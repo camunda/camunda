@@ -93,7 +93,7 @@ public final class BannedInstanceStateTest {
   @Test
   public void shouldNotCallCallbackIfNotProcessInstanceIntent() {
     // given
-    final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+    final var processInstanceRecord = new ProcessInstanceRecord();
     processInstanceRecord.setElementId("PI");
     processInstanceRecord.setBpmnProcessId(wrapString("process1"));
     processInstanceRecord.setProcessInstanceKey(1000L);
@@ -101,11 +101,11 @@ public final class BannedInstanceStateTest {
     processInstanceRecord.setProcessDefinitionKey(2);
     processInstanceRecord.setBpmnElementType(BpmnElementType.START_EVENT);
 
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
     metadata.intent(ProcessInstanceIntent.CANCEL);
     metadata.valueType(ValueType.PROCESS_INSTANCE);
 
-    final TypedRecordImpl typedEvent = new TypedRecordImpl(1);
+    final var typedEvent = new TypedRecordImpl(1);
     final LoggedEvent loggedEvent = mock(LoggedEvent.class);
     when(loggedEvent.getPosition()).thenReturn(1024L);
 
@@ -139,7 +139,7 @@ public final class BannedInstanceStateTest {
   }
 
   private TypedRecordImpl createRecord(final long processInstanceKey) {
-    final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+    final var processInstanceRecord = new ProcessInstanceRecord();
     processInstanceRecord.setElementId("startEvent");
     processInstanceRecord.setBpmnProcessId(wrapString("process1"));
     processInstanceRecord.setProcessInstanceKey(processInstanceKey);
@@ -148,11 +148,11 @@ public final class BannedInstanceStateTest {
     processInstanceRecord.setProcessDefinitionKey(2);
     processInstanceRecord.setBpmnElementType(BpmnElementType.START_EVENT);
 
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
     metadata.intent(ProcessInstanceIntent.ACTIVATE_ELEMENT);
     metadata.valueType(ValueType.PROCESS_INSTANCE);
 
-    final TypedRecordImpl typedEvent = new TypedRecordImpl(1);
+    final var typedEvent = new TypedRecordImpl(1);
     final LoggedEvent loggedEvent = mock(LoggedEvent.class);
     when(loggedEvent.getPosition()).thenReturn(1024L);
 

@@ -139,7 +139,7 @@ public class UserCreateInitialAdminProcessor implements TypedRecordProcessor<Use
   }
 
   private Either<String, Void> checkAdminRoleHasNoMembers(final String adminRoleId) {
-    final AtomicBoolean hasMembers = new AtomicBoolean(false);
+    final var hasMembers = new AtomicBoolean(false);
     membershipState.forEachMember(
         RelationType.ROLE,
         adminRoleId,

@@ -61,7 +61,7 @@ public class UserTaskProcessInstanceHandler
       final Record<ProcessInstanceRecordValue> record, final TaskProcessInstanceEntity entity) {
     entity.setPartitionId(record.getPartitionId()).setTenantId(record.getValue().getTenantId());
     entity.setProcessInstanceId(record.getKey());
-    final TaskJoinRelationship join = new TaskJoinRelationship();
+    final var join = new TaskJoinRelationship();
     join.setName(TaskJoinRelationshipType.PROCESS.getType());
 
     entity.setJoin(join);

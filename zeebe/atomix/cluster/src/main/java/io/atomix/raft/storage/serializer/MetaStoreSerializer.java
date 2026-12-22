@@ -131,7 +131,7 @@ public class MetaStoreSerializer {
     final var newMembers = new ArrayList<RaftMember>(newMembersDecoder.count());
     for (final var member : newMembersDecoder) {
       final RaftMember.Type type = getRaftMemberType(member.type());
-      final Instant updated = Instant.ofEpochMilli(member.updated());
+      final var updated = Instant.ofEpochMilli(member.updated());
       final var memberId = member.memberId();
       requireBlock(
           member.actingBlockLength(),
@@ -149,7 +149,7 @@ public class MetaStoreSerializer {
     final var oldMembers = new ArrayList<RaftMember>(oldMembersDecoder.count());
     for (final var member : oldMembersDecoder) {
       final RaftMember.Type type = getRaftMemberType(member.type());
-      final Instant updated = Instant.ofEpochMilli(member.updated());
+      final var updated = Instant.ofEpochMilli(member.updated());
       final var memberId = member.memberId();
       requireBlock(
           member.actingBlockLength(),

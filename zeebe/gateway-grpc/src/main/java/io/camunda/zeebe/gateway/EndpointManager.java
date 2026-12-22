@@ -227,7 +227,7 @@ public final class EndpointManager {
       final ActivateJobsRequest request,
       final ServerStreamObserver<ActivateJobsResponse> responseObserver) {
     try {
-      final BrokerActivateJobsRequest brokerRequest =
+      final var brokerRequest =
           (BrokerActivateJobsRequest)
               mapToBrokerRequest(request, RequestMapper::toActivateJobsRequest);
       activateJobsHandler.activateJobs(

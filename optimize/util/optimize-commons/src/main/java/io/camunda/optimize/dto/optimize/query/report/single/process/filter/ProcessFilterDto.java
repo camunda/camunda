@@ -112,7 +112,7 @@ public abstract class ProcessFilterDto<DATA extends FilterDataDto> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessFilterDto<?> that = (ProcessFilterDto<?>) o;
+    final var that = (ProcessFilterDto<?>) o;
     return Objects.equals(data, that.data)
         && filterLevel == that.filterLevel
         && Objects.equals(appliedTo, that.appliedTo);

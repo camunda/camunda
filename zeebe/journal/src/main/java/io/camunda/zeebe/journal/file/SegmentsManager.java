@@ -405,7 +405,7 @@ final class SegmentsManager implements AutoCloseable {
     if (lastSegment != null) {
       currentSegment = lastSegment;
     } else {
-      final SegmentDescriptor descriptor =
+      final var descriptor =
           SegmentDescriptor.builder()
               .withId(FIRST_SEGMENT_ID)
               .withIndex(INITIAL_INDEX)
@@ -441,7 +441,7 @@ final class SegmentsManager implements AutoCloseable {
     if (!segments.isEmpty()) {
       currentSegment = segments.lastEntry().getValue();
     } else {
-      final SegmentDescriptor descriptor =
+      final var descriptor =
           SegmentDescriptor.builder()
               .withId(FIRST_SEGMENT_ID)
               .withIndex(INITIAL_INDEX)

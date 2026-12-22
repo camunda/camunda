@@ -111,7 +111,7 @@ public class VariableAggregationServiceES {
 
   private Optional<Map<String, Aggregation.Builder.ContainerBuilder>> createDateVariableAggregation(
       final VariableAggregationContextES context) {
-    final DateAggregationContextES dateAggContext =
+    final var dateAggContext =
         DateAggregationContextES.builder()
             .aggregateByDateUnit(context.getDateUnit())
             .dateField(context.getNestedVariableValueFieldLabel())
@@ -196,7 +196,7 @@ public class VariableAggregationServiceES {
       final String nestedVariableValueFieldLabel,
       final String[] indexNames,
       final Query baseQuery) {
-    final Query filterQuery =
+    final var filterQuery =
         Query.of(
             q ->
                 q.bool(

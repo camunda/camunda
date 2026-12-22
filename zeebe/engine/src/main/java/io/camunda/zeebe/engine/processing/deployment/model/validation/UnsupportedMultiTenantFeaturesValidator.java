@@ -62,7 +62,7 @@ public final class UnsupportedMultiTenantFeaturesValidator {
     if (failures.isEmpty()) {
       return Either.right(null);
     } else {
-      final StringWriter writer = new StringWriter();
+      final var writer = new StringWriter();
       failures.forEach(failure -> writer.write(failure.getMessage()));
       return Either.left(new Failure(writer.toString()));
     }
@@ -143,7 +143,7 @@ public final class UnsupportedMultiTenantFeaturesValidator {
       final DeploymentResource resource,
       final ExecutableProcess executableProcess,
       final String message) {
-    final StringWriter writer = new StringWriter();
+    final var writer = new StringWriter();
     writer.write(
         String.format(
             "`%s`: - Process: %s",
@@ -162,7 +162,7 @@ public final class UnsupportedMultiTenantFeaturesValidator {
 
     @Override
     public String toString() {
-      final StringBuilder builder = new StringBuilder();
+      final var builder = new StringBuilder();
       builder.append("'%s'".formatted(BufferUtil.bufferAsString(id)));
 
       if (eventType == null || eventType == BpmnEventType.UNSPECIFIED) {

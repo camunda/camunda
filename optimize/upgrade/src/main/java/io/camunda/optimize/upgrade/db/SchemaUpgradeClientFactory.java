@@ -33,11 +33,10 @@ public final class SchemaUpgradeClientFactory {
   public static SchemaUpgradeClient<?, ?, ?> createSchemaUpgradeClient(
       final UpgradeExecutionDependencies upgradeDependencies) {
     if (upgradeDependencies.databaseType().equals(DatabaseType.ELASTICSEARCH)) {
-      final OptimizeElasticsearchClient esClient =
-          (OptimizeElasticsearchClient) upgradeDependencies.databaseClient();
-      final ElasticSearchMetadataService metadataService =
+      final var esClient = (OptimizeElasticsearchClient) upgradeDependencies.databaseClient();
+      final var metadataService =
           (ElasticSearchMetadataService) upgradeDependencies.metadataService();
-      final MappingMetadataUtilES mappingUtil = new MappingMetadataUtilES(esClient);
+      final var mappingUtil = new MappingMetadataUtilES(esClient);
       return new SchemaUpgradeClientES(
           new ElasticSearchSchemaManager(
               metadataService,
@@ -50,11 +49,9 @@ public final class SchemaUpgradeClientFactory {
           new ObjectMapperFactory(new OptimizeDateTimeFormatterFactory().getObject())
               .createOptimizeMapper());
     } else if (upgradeDependencies.databaseType().equals(DatabaseType.OPENSEARCH)) {
-      final OptimizeOpenSearchClient osClient =
-          (OptimizeOpenSearchClient) upgradeDependencies.databaseClient();
-      final OpenSearchMetadataService metadataService =
-          (OpenSearchMetadataService) upgradeDependencies.metadataService();
-      final MappingMetadataUtilOS mappingUtil = new MappingMetadataUtilOS(osClient);
+      final var osClient = (OptimizeOpenSearchClient) upgradeDependencies.databaseClient();
+      final var metadataService = (OpenSearchMetadataService) upgradeDependencies.metadataService();
+      final var mappingUtil = new MappingMetadataUtilOS(osClient);
       return new SchemaUpgradeClientOS(
           new OpenSearchSchemaManager(
               metadataService,

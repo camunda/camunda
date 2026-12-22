@@ -251,7 +251,7 @@ public class LocalizationService implements ConfigurationReloadable {
   @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
   private String getMessageForCode(
       final String localeCode, final String categoryCode, final String messageCode) {
-    final Map<String, String> categoryMessageCodeMap =
+    final var categoryMessageCodeMap =
         (Map<String, String>) localeToLocalizationMapCache.get(localeCode).get(categoryCode);
     return categoryMessageCodeMap.get(messageCode);
   }

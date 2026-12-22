@@ -47,7 +47,7 @@ public final class ExporterTest {
     // given
     final Exception expectedException = new IOException("catch me");
 
-    final Exporter exporter =
+    final var exporter =
         new Exporter() {
           @Override
           public void configure(final Context context) throws Exception {
@@ -65,7 +65,7 @@ public final class ExporterTest {
   @Test
   public void shouldAllowFilteringOnIntent() {
     // given
-    final TestExporterContainer exporter = new TestExporterContainer();
+    final var exporter = new TestExporterContainer();
     final var record = new TestMessageRecord(MessageIntent.EXPIRED);
     exporter.exportRecord(record);
 
@@ -76,7 +76,7 @@ public final class ExporterTest {
   @Test
   public void shouldRejectDisallowedIntent() {
     // given
-    final TestExporterContainer exporter = new TestExporterContainer();
+    final var exporter = new TestExporterContainer();
     final var record = new TestMessageRecord(MessageIntent.PUBLISHED);
 
     // then

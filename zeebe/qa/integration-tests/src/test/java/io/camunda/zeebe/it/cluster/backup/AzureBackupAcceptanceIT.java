@@ -63,7 +63,7 @@ final class AzureBackupAcceptanceIT implements BackupAcceptance {
 
   @BeforeEach
   void beforeEach() {
-    final AzureBackupConfig config =
+    final var config =
         new AzureBackupConfig.Builder()
             .withConnectionString(AZURITE_CONTAINER.getConnectString())
             .withContainerName(containerName)

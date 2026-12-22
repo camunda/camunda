@@ -75,7 +75,7 @@ class AwsRequestSigningApacheInterceptorTest {
     // then
     assertThat(request.getRequestLine().getMethod()).isEqualTo("PUT");
     assertAwsHeaders(request);
-    final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+    final var outputStream = new ByteArrayOutputStream();
     request.getEntity().writeTo(outputStream);
     assertThat(outputStream.toString()).isEqualTo(content);
   }
@@ -94,7 +94,7 @@ class AwsRequestSigningApacheInterceptorTest {
 
     // then
     assertThat(request.getRequestLine().getMethod()).isEqualTo("POST");
-    final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+    final var outputStream = new ByteArrayOutputStream();
     request.getEntity().writeTo(outputStream);
     assertThat(outputStream.toString()).isEqualTo(content);
     assertAwsHeaders(request);
@@ -107,7 +107,7 @@ class AwsRequestSigningApacheInterceptorTest {
 
     final String payload = "{\"test\": \"val\"}";
     request.setEntity(new StringEntity(payload));
-    final HttpCoreContext context = new HttpCoreContext();
+    final var context = new HttpCoreContext();
     context.setTargetHost(HttpHost.create("localhost"));
     interceptor.process(request, context);
 

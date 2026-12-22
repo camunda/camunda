@@ -51,7 +51,7 @@ public class CamundaClientMtlsPropertiesTest {
       // A local instance: the toString() check needs no binding, and mutating the autowired
       // Spring-context singleton would leak state into shouldDefaultToNoMtls depending on method
       // order.
-      final CamundaClientMtlsProperties mtls = new CamundaClientMtlsProperties();
+      final var mtls = new CamundaClientMtlsProperties();
       mtls.setCert("INLINE CERT");
       mtls.setKey("INLINE KEY");
       mtls.setKeyPassphrase("key-secret");

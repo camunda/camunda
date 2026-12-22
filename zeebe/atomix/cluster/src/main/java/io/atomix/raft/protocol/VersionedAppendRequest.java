@@ -143,7 +143,7 @@ public class VersionedAppendRequest extends AbstractRaftRequest {
       return false;
     }
 
-    final VersionedAppendRequest that = (VersionedAppendRequest) o;
+    final var that = (VersionedAppendRequest) o;
 
     if (version != that.version) {
       return false;

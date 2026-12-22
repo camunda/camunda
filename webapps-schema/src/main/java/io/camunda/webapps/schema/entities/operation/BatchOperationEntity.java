@@ -285,7 +285,7 @@ public class BatchOperationEntity extends AbstractExporterEntity<BatchOperationE
       return false;
     }
 
-    final BatchOperationEntity that = (BatchOperationEntity) o;
+    final var that = (BatchOperationEntity) o;
 
     if (name != null ? !name.equals(that.name) : that.name != null) {
       return false;

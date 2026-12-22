@@ -484,7 +484,7 @@ public class DigestService implements ConfigurationReloadable {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final DigestTemplateKpiSummaryDto that = (DigestTemplateKpiSummaryDto) o;
+      final var that = (DigestTemplateKpiSummaryDto) o;
       return targetMet == that.targetMet
           && Objects.equals(reportName, that.reportName)
           && Objects.equals(reportLink, that.reportLink)

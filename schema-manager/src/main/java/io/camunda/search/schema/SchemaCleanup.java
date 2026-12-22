@@ -75,7 +75,7 @@ public class SchemaCleanup {
       return legacyIndexes;
     }
 
-    final StringBuilder logMessageBuilder = new StringBuilder();
+    final var logMessageBuilder = new StringBuilder();
     if (!performCleanup) {
       /* Sort the list, so that they are grouped by index prefix */
       final List<String> sortedLegacyIndexes = legacyIndexes.stream().sorted().toList();

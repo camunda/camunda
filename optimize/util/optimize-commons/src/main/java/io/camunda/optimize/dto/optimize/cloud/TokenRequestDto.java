@@ -90,7 +90,7 @@ public class TokenRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TokenRequestDto that = (TokenRequestDto) o;
+    final var that = (TokenRequestDto) o;
     return Objects.equals(clientId, that.clientId)
         && Objects.equals(clientSecret, that.clientSecret)
         && Objects.equals(audience, that.audience)

@@ -83,8 +83,8 @@ public abstract class DatabaseTestService {
   }
 
   private static ObjectMapper createObjectMapper() {
-    final DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(OPTIMIZE_DATE_FORMAT);
-    final JavaTimeModule javaTimeModule = new JavaTimeModule();
+    final var dateTimeFormatter = DateTimeFormatter.ofPattern(OPTIMIZE_DATE_FORMAT);
+    final var javaTimeModule = new JavaTimeModule();
     javaTimeModule.addSerializer(
         OffsetDateTime.class, new CustomOffsetDateTimeSerializer(dateTimeFormatter));
     javaTimeModule.addDeserializer(
@@ -263,7 +263,7 @@ public abstract class DatabaseTestService {
   }
 
   protected String buildUpdateScript(final long duration) {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put("flowNodesField", FLOW_NODE_INSTANCES)

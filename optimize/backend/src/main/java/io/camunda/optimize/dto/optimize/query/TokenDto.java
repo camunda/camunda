@@ -36,7 +36,7 @@ public class TokenDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TokenDto tokenDto = (TokenDto) o;
+    final var tokenDto = (TokenDto) o;
     return Objects.equals(token, tokenDto.token);
   }
 

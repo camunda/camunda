@@ -60,7 +60,7 @@ public final class Failure {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final Failure failure = (Failure) o;
+    final var failure = (Failure) o;
     return variableScopeKey == failure.variableScopeKey
         && Objects.equals(message, failure.message)
         && errorType == failure.errorType;

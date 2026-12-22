@@ -42,8 +42,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldBuildChatModel() {
     // given
-    final OpenAiCompatibleConfig config =
-        new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
 
     // when
     final ChatModel chatModel = OpenAiCompatibleChatModelBuilder.build(config);
@@ -55,7 +54,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldSetRequiredFieldsOnBuilder() {
     // given
-    final OpenAiCompatibleConfig config = new OpenAiCompatibleConfig(MODEL, BASE_URL, null, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, null, null);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
 
@@ -72,8 +71,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldApplyApiKeyToBuilderWhenNoAuthorizationHeader() {
     // given
-    final OpenAiCompatibleConfig config =
-        new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
 
@@ -87,9 +85,8 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldNotApplyApiKeyWhenAuthorizationHeaderPresent() {
     // given
-    final Map<String, String> headers = Map.of("Authorization", "Bearer test-token");
-    final OpenAiCompatibleConfig config =
-        new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, headers);
+    final var headers = Map.of("Authorization", "Bearer test-token");
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, headers);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
 
@@ -106,7 +103,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldNotApplyApiKeyToBuilderWhenNullOrBlank(final String apiKey) {
     // given
-    final OpenAiCompatibleConfig config = new OpenAiCompatibleConfig(MODEL, BASE_URL, apiKey, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, apiKey, null);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
 
@@ -120,9 +117,8 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldApplyHeadersToBuilder() {
     // given
-    final Map<String, String> headers = Map.of("X-Test-Header", "test-header-value");
-    final OpenAiCompatibleConfig config =
-        new OpenAiCompatibleConfig(MODEL, BASE_URL, null, headers);
+    final var headers = Map.of("X-Test-Header", "test-header-value");
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, null, headers);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
 
@@ -136,8 +132,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldApplyTimeoutToBuilder() {
     // given
-    final OpenAiCompatibleConfig config =
-        new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
     config.setTimeout(Duration.ofSeconds(30));
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
@@ -153,8 +148,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @Test
   void shouldApplyTemperatureToBuilder() {
     // given
-    final OpenAiCompatibleConfig config =
-        new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, BASE_URL, API_KEY, null);
     config.setTemperature(0.7);
     final OpenAiChatModel.OpenAiChatModelBuilder mockBuilder =
         mock(OpenAiChatModel.OpenAiChatModelBuilder.class);
@@ -172,7 +166,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenBaseUrlMissingOrBlank(final String baseUrl) {
     // given
-    final OpenAiCompatibleConfig config = new OpenAiCompatibleConfig(MODEL, baseUrl, null, null);
+    final var config = new OpenAiCompatibleConfig(MODEL, baseUrl, null, null);
 
     // when / then
     assertThatThrownBy(() -> OpenAiCompatibleChatModelBuilder.build(config))
@@ -186,7 +180,7 @@ class OpenAiCompatibleChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenModelMissingOrBlank(final String model) {
     // given
-    final OpenAiCompatibleConfig config = new OpenAiCompatibleConfig(model, BASE_URL, null, null);
+    final var config = new OpenAiCompatibleConfig(model, BASE_URL, null, null);
 
     // when / then
     assertThatThrownBy(() -> OpenAiCompatibleChatModelBuilder.build(config))

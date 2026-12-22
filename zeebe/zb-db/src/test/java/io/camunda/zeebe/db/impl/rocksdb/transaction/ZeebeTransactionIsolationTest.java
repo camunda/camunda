@@ -248,9 +248,9 @@ final class ZeebeTransactionIsolationTest {
   @Test
   void shouldHandleMultipleWritesAndCommit() {
     // given - multiple writes in one transaction
-    final DbString key2 = new DbString();
+    final var key2 = new DbString();
     key2.wrapString("key2");
-    final DbString value2 = new DbString();
+    final var value2 = new DbString();
     value2.wrapString("value2");
 
     // when
@@ -271,9 +271,9 @@ final class ZeebeTransactionIsolationTest {
   @Test
   void shouldHandleMultipleWritesAndRollback() {
     // given - multiple writes with a forced rollback
-    final DbString key2 = new DbString();
+    final var key2 = new DbString();
     key2.wrapString("key2");
-    final DbString value2 = new DbString();
+    final var value2 = new DbString();
     value2.wrapString("value2");
 
     try {

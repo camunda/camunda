@@ -221,7 +221,7 @@ class OptimizedPhysicalTenantRequestMappingHandlerMappingTest {
   }
 
   private static BuilderConfiguration builderConfiguration() {
-    final BuilderConfiguration cfg = new BuilderConfiguration();
+    final var cfg = new BuilderConfiguration();
     cfg.setPatternParser(new PathPatternParser());
     return cfg;
   }

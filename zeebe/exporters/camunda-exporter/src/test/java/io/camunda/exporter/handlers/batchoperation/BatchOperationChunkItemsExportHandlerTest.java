@@ -60,7 +60,7 @@ class BatchOperationChunkItemsExportHandlerTest {
     final long batchOperationKey = 42L;
     final var record = aChunkRecordWithItems(batchOperationKey, 3);
     final var items = record.getValue().getItems();
-    final List<Integer> ordinals = List.of(0, 1001, 1002);
+    final var ordinals = List.of(0, 1001, 1002);
     for (int i = 0; i < items.size(); i++) {
       givenItemLocatedAtOrdinal(items.get(i), ordinals.get(i));
     }

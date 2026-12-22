@@ -31,7 +31,7 @@ public class ValidationHelperTest {
   @Test
   void shouldBeSuccessfullyValidatedWhenDtoHasValidFieldValues() {
     // given
-    final BranchAnalysisRequestDto dto = new BranchAnalysisRequestDto();
+    final var dto = new BranchAnalysisRequestDto();
     dto.setFilter(
         List.of(
             new AssigneeFilterDto(
@@ -48,7 +48,7 @@ public class ValidationHelperTest {
   @Test
   void shouldThrowExceptionWhenDtoIsInvalid() {
     // given
-    final BranchAnalysisRequestDto dto = new BranchAnalysisRequestDto();
+    final var dto = new BranchAnalysisRequestDto();
 
     // when
     final Throwable thrown = Assertions.catchThrowable(() -> ValidationHelper.validate(dto));
@@ -228,7 +228,7 @@ public class ValidationHelperTest {
   @Test
   void shouldThrowExceptionWhenAggregationIsInvalid() {
     // given
-    final AggregationDto invalidAggregation = new AggregationDto();
+    final var invalidAggregation = new AggregationDto();
     invalidAggregation.setType(AggregationType.PERCENTILE);
     invalidAggregation.setValue(150.0);
 

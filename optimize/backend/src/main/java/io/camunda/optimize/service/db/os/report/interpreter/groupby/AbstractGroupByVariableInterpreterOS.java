@@ -106,13 +106,13 @@ public abstract class AbstractGroupByVariableInterpreterOS<
   @Override
   public Map<String, Aggregation> createAggregation(
       final Query query, final ExecutionContext<DATA, PLAN> context) {
-    final Aggregation reverseNestedAggregation =
+    final var reverseNestedAggregation =
         new Aggregation.Builder()
             .reverseNested(b -> b)
             .aggregations(createDistributedBySubAggregations(context, query))
             .build();
 
-    final VariableAggregationContextOS varAggContext =
+    final var varAggContext =
         VariableAggregationContextOS.builder()
             .variableName(getVariableName(context))
             .variableType(getVariableType(context))
@@ -142,10 +142,10 @@ public abstract class AbstractGroupByVariableInterpreterOS<
       return Map.of();
     }
 
-    final Aggregation emptyReverseNestedAggregation =
+    final var emptyReverseNestedAggregation =
         new Aggregation.Builder().reverseNested(b -> b).build();
 
-    final Aggregation filteredVariablesAggregation =
+    final var filteredVariablesAggregation =
         new Aggregation.Builder()
             .filter(
                 f ->
@@ -172,7 +172,7 @@ public abstract class AbstractGroupByVariableInterpreterOS<
                     emptyReverseNestedAggregation))
             .build();
 
-    final Aggregation variableAggregation =
+    final var variableAggregation =
         new Aggregation.Builder()
             .nested(b -> b.path(getVariablePath()))
             .aggregations(Map.of(FILTERED_VARIABLES_AGGREGATION, filteredVariablesAggregation))
@@ -201,7 +201,7 @@ public abstract class AbstractGroupByVariableInterpreterOS<
       final ExecutionContext<DATA, PLAN> context, final Query baseQuery) {
     if (isFlownodeReport(context.getPlan())) {
       // Nest the distributed by part to ensure the aggregation is on flownode level
-      final Aggregation filterAggregation =
+      final var filterAggregation =
           new Aggregation.Builder()
               .filter(
                   createModelElementAggregationFilter(
@@ -213,7 +213,7 @@ public abstract class AbstractGroupByVariableInterpreterOS<
               .aggregations(getDistributedByInterpreter().createAggregations(context, baseQuery))
               .build();
 
-      final Aggregation nestedFlownodeAggregation =
+      final var nestedFlownodeAggregation =
           new Aggregation.Builder()
               .nested(b -> b.path(FLOW_NODE_INSTANCES))
               .aggregations(Map.of(FILTERED_FLOW_NODE_AGGREGATION, filterAggregation))

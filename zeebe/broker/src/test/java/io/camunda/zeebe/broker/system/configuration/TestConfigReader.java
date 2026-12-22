@@ -18,7 +18,7 @@ public final class TestConfigReader {
   public static BrokerCfg readConfig(final String name, final Map<String, String> environment) {
     final String configPath = "/system/" + name + ".yaml";
 
-    final Environment environmentVariables = new Environment(environment);
+    final var environmentVariables = new Environment(environment);
 
     final BrokerCfg config =
         new TestConfigurationFactory()

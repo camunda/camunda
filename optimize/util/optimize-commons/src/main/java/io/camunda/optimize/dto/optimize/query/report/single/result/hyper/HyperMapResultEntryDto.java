@@ -58,7 +58,7 @@ public class HyperMapResultEntryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final HyperMapResultEntryDto that = (HyperMapResultEntryDto) o;
+    final var that = (HyperMapResultEntryDto) o;
     return Objects.equals(key, that.key)
         && Objects.equals(value, that.value)
         && Objects.equals(label, that.label);

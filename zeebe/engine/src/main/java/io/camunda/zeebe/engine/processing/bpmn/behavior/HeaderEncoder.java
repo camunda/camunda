@@ -48,7 +48,7 @@ public final class HeaderEncoder {
       logger.debug("Ignored {} invalid headers.", taskHeaders.size() - validHeaders.size());
     }
 
-    final ExpandableArrayBuffer expandableBuffer =
+    final var expandableBuffer =
         new ExpandableArrayBuffer(INITIAL_SIZE_KEY_VALUE_PAIR * validHeaders.size());
 
     msgPackWriter.wrap(expandableBuffer, 0);

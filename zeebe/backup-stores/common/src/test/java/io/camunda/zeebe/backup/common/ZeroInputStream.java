@@ -33,7 +33,7 @@ final class ZeroInputStream extends InputStream {
     if (remaining == 0) {
       return -1;
     }
-    final int count = (int) Math.min(length, remaining);
+    final var count = (int) Math.min(length, remaining);
     Arrays.fill(buffer, offset, offset + count, (byte) 0);
     remaining -= count;
     return count;

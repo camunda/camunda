@@ -159,7 +159,7 @@ public final class BackupSegmentWriter implements AutoCloseable {
       final long bodyLength = out.bytesWritten();
       final var metadataBytes =
           MetadataCodec.encode(encodedIdentity, open.frames, options.extraMetadata());
-      final int metadataCrc32c = (int) Crc32c.of(metadataBytes);
+      final var metadataCrc32c = (int) Crc32c.of(metadataBytes);
       final var footer =
           new BackupSegmentFooter(
               historyId,

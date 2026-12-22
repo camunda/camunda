@@ -56,7 +56,7 @@ class JsonMapperAutoConfigurationJackson3Test {
     @Test
     void shouldUseDefaultMapper() {
       // given
-      final Map<String, Object> variables = Map.of("date", new Date(EPOCH_MILLIS));
+      final var variables = Map.of("date", new Date(EPOCH_MILLIS));
 
       // when
       final String json = jsonMapper.toJson(variables);

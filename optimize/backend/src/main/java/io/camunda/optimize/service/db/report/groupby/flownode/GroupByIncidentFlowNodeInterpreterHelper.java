@@ -48,7 +48,7 @@ public class GroupByIncidentFlowNodeInterpreterHelper {
           .keySet()
           .forEach(
               flowNodeKey -> {
-                final CompositeCommandResult.GroupByResult emptyResult =
+                final var emptyResult =
                     CompositeCommandResult.GroupByResult.createGroupByResult(
                         flowNodeKey, flowNodeNames.get(flowNodeKey), emptyDistributedByResult);
                 groupedData.add(emptyResult);

@@ -131,7 +131,7 @@ class ProcessDefinitionsWithAgentsIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private void persistAgentDefinition(final String processKey, final String tenantId) {
-    final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
+    final var agentDefinition = new AgentDefinitionDto();
     agentDefinition.setAgentId(processKey + ":agent");
     agentDefinition.setTenantId(tenantId);
     agentDefinition.setProcessDefinitionKey(processKey);

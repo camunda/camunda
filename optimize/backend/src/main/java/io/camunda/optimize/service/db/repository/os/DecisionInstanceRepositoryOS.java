@@ -75,7 +75,7 @@ public class DecisionInstanceRepositoryOS implements DecisionInstanceRepository 
   private BulkOperation addImportDecisionInstanceRequest(
       final DecisionInstanceDto decisionInstanceDto) {
     final String decisionInstanceId = decisionInstanceDto.getDecisionInstanceId();
-    final IndexOperation<DecisionInstanceDto> indexOperation =
+    final var indexOperation =
         new IndexOperation.Builder<DecisionInstanceDto>()
             .index(aliasForDecisionDefinitionKey(decisionInstanceDto.getDecisionDefinitionKey()))
             .id(decisionInstanceId)

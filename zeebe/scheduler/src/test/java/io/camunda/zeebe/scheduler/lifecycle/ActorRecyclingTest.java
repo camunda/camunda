@@ -29,7 +29,7 @@ public final class ActorRecyclingTest {
   @Test
   public void shouldPerformFullLifecycleAfterRecycle() {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     actor.closeAsync();
     schedulerRule.workUntilDone();
@@ -47,7 +47,7 @@ public final class ActorRecyclingTest {
   @Test
   public void shouldReturnNonCompletedFutureAfterRecycle() {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     actor.closeAsync();
     schedulerRule.workUntilDone();
@@ -60,7 +60,7 @@ public final class ActorRecyclingTest {
   @Test
   public void shouldNotAllowMultipleActorSubmit() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -79,9 +79,9 @@ public final class ActorRecyclingTest {
   @Test
   public void shouldAllowMultipleActorSubmitAfterClosed() throws Exception {
     // given
-    final AtomicLong startedCount = new AtomicLong(0);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final LifecycleRecordingActor actor =
+    final var startedCount = new AtomicLong(0);
+    final var latch = new CountDownLatch(1);
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -111,7 +111,7 @@ public final class ActorRecyclingTest {
     // given
     final Runnable action = mock(Runnable.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -139,7 +139,7 @@ public final class ActorRecyclingTest {
   @Ignore("TODO")
   public void shouldNotRecycleIfNotClosed() {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     schedulerRule.submitActor(actor);
   }

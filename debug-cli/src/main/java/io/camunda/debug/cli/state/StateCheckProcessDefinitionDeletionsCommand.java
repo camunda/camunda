@@ -154,7 +154,7 @@ public class StateCheckProcessDefinitionDeletionsCommand implements Callable<Int
 
     // One SnapshotUtil is shared across all partitions so its 512MB RocksDB block cache is
     // allocated once, not once per partition.
-    final SnapshotUtil snapshotUtil = new SnapshotUtil();
+    final var snapshotUtil = new SnapshotUtil();
 
     try {
       final var definitions = new HashMap<Long, DefinitionInfo>();
@@ -385,8 +385,8 @@ public class StateCheckProcessDefinitionDeletionsCommand implements Callable<Int
       final ZeebeDb<ZbColumnFamilies> db,
       final TransactionContext context,
       final Map<Long, Set<Integer>> pendingByDefinition) {
-    final DbLong processDefinitionKey = new DbLong();
-    final DbInt partitionId = new DbInt();
+    final var processDefinitionKey = new DbLong();
+    final var partitionId = new DbInt();
     final ColumnFamily<DbCompositeKey<DbLong, DbInt>, DbNil> pendingDeletions =
         db.createColumnFamily(
             ZbColumnFamilies.PENDING_PROCESS_DELETIONS_PER_PARTITION,

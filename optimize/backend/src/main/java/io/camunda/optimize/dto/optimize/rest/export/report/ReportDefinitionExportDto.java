@@ -69,7 +69,7 @@ public abstract class ReportDefinitionExportDto extends OptimizeEntityExportDto 
     if (!super.equals(o)) {
       return false;
     }
-    final ReportDefinitionExportDto that = (ReportDefinitionExportDto) o;
+    final var that = (ReportDefinitionExportDto) o;
     return Objects.equals(collectionId, that.collectionId);
   }
 

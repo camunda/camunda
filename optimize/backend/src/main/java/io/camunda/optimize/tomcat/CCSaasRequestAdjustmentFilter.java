@@ -46,8 +46,8 @@ public class CCSaasRequestAdjustmentFilter implements Filter {
       final ServletRequest request, final ServletResponse response, final FilterChain chain)
       throws IOException, ServletException {
     boolean pathModified = false;
-    final HttpServletRequest httpRequest = (HttpServletRequest) request;
-    final HttpServletResponse httpResponse = (HttpServletResponse) response;
+    final var httpRequest = (HttpServletRequest) request;
+    final var httpResponse = (HttpServletResponse) response;
     String requestURI = httpRequest.getRequestURI();
 
     /* Handle missing final slash from the home page request */

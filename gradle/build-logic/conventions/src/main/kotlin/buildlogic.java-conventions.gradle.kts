@@ -46,6 +46,9 @@ val isCi =
   providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
 val quickly = providers.gradleProperty("quickly").asEnabledFlag()
 val skipErrorProne = providers.gradleProperty("errorprone.skip").asEnabledFlag().get()
+val errorPronePatchChecks = providers.gradleProperty("errorprone.patchChecks").orNull
+val errorPronePatchMinRelease =
+  providers.gradleProperty("errorprone.patchMinRelease").map { it.toInt() }.orElse(11).get()
 // Maven's error-prone.checks property is the single source of truth so the two builds cannot
 // enforce different checks.
 val errorProneChecks =
@@ -203,6 +206,27 @@ tasks.named<JavaCompile>("compileJava") {
   options.errorprone.option("NullAway:JSpecifyMode", "true")
   options.errorprone.option("NullAway:OnlyNullMarked", "true")
   options.errorprone.option("NullAway:AcknowledgeRestrictiveAnnotations", "true")
+}
+
+if (errorPronePatchChecks != null) {
+  // One-off refactoring helper: run Error Prone in patch mode over main and test sources.
+  // Evaluated after project evaluation so module-level `options.release` overrides are visible.
+  afterEvaluate {
+    tasks.withType<JavaCompile>().configureEach {
+      if (name != "compileJava" && name != "compileTestJava") return@configureEach
+      // Skip tasks below the minimum language level (default 11). Override with
+      // -Perrorprone.patchMinRelease=<n>; for example, Varifier needs at least 10 for `var`.
+      val release = options.release.orNull ?: java.targetCompatibility.majorVersion.toInt()
+      if (release >= errorPronePatchMinRelease) {
+        options.errorprone.isEnabled.set(true)
+        options.errorprone.disableAllWarnings.set(false)
+        errorPronePatchChecks.split(",").forEach { options.errorprone.warn(it) }
+        options.errorprone.errorproneArgs.addAll(
+          listOf("-XepPatchChecks:$errorPronePatchChecks", "-XepPatchLocation:IN_PLACE")
+        )
+      }
+    }
+  }
 }
 
 tasks.withType<Javadoc>().configureEach { options.encoding = "utf-8" }

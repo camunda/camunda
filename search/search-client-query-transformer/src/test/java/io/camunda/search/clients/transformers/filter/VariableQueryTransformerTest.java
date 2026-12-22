@@ -145,10 +145,8 @@ public class VariableQueryTransformerTest extends AbstractTransformerTest {
               final SearchQuery valueMustQuery = outerBoolQuery.must().get(1);
               assertThat(valueMustQuery.queryOption()).isInstanceOf(SearchTermQuery.class);
 
-              final SearchTermQuery innerNameTermQuery =
-                  (SearchTermQuery) nameMustQuery.queryOption();
-              final SearchTermQuery innerValueTermQuery =
-                  (SearchTermQuery) valueMustQuery.queryOption();
+              final var innerNameTermQuery = (SearchTermQuery) nameMustQuery.queryOption();
+              final var innerValueTermQuery = (SearchTermQuery) valueMustQuery.queryOption();
 
               // Ensure name query is correct
               assertThat(innerNameTermQuery)

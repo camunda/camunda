@@ -61,7 +61,7 @@ public class CallActivityBlockBuilder extends AbstractBlockBuilder {
 
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
 
     if (calledProcessBuilder != null) {
       final var calledProcessExecutionPath = calledProcessBuilder.findRandomExecutionPath(context);

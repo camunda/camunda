@@ -24,11 +24,11 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldSerializeWithDefaultValue() {
     // given
-    final Document document = new Document();
+    final var document = new Document();
     final int writeLength = document.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     document.write(resultBuffer, 0);
 
     // then
@@ -40,8 +40,8 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldThrowExceptionIfInvalidDocumentIsSet() {
     // given
-    final Document document = new Document();
-    final UnsafeBuffer documentBytes = new UnsafeBuffer("Hallo".getBytes());
+    final var document = new Document();
+    final var documentBytes = new UnsafeBuffer("Hallo".getBytes());
 
     // when
     final Throwable throwable = catchThrowable(() -> document.setDocument(documentBytes));
@@ -55,7 +55,7 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldSerializeValue() {
     // given
-    final Document document = new Document();
+    final var document = new Document();
     final DirectBuffer documentBytes =
         encodeMsgPack(
             (w) -> {
@@ -67,7 +67,7 @@ public final class DocumentPropertyTest {
     final int writeLength = document.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     document.write(resultBuffer, 0);
 
     // then
@@ -82,13 +82,13 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldSerializeEmptyEvenIfNilIsSetAsValue() {
     // given
-    final Document document = new Document();
-    final UnsafeBuffer documentBytes = new UnsafeBuffer(MsgPackHelper.NIL);
+    final var document = new Document();
+    final var documentBytes = new UnsafeBuffer(MsgPackHelper.NIL);
     document.setDocument(documentBytes);
     final int writeLength = document.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     document.write(resultBuffer, 0);
 
     // then
@@ -100,13 +100,13 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldSerializeEmptyEvenIfZeroArraysIsSetAsValue() {
     // given
-    final Document document = new Document();
-    final UnsafeBuffer documentBytes = new UnsafeBuffer(new byte[0]);
+    final var document = new Document();
+    final var documentBytes = new UnsafeBuffer(new byte[0]);
     document.setDocument(documentBytes);
     final int writeLength = document.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     document.write(resultBuffer, 0);
 
     // then
@@ -118,7 +118,7 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldDeserializeWithDefaultValueIfByteArrayHasZeroLength() {
     // given
-    final Document document = new Document();
+    final var document = new Document();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -138,7 +138,7 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldDeserializeWithDefaultValueIfValueIsNil() {
     // given
-    final Document document = new Document();
+    final var document = new Document();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -158,8 +158,8 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldThrowExceptionOnDeserializeInvalidDocument() {
     // given
-    final Document document = new Document();
-    final UnsafeBuffer documentBytes = new UnsafeBuffer("Hallo".getBytes());
+    final var document = new Document();
+    final var documentBytes = new UnsafeBuffer("Hallo".getBytes());
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -190,7 +190,7 @@ public final class DocumentPropertyTest {
   @Test
   public void shouldDeserializeDocument() {
     // given
-    final Document document = new Document();
+    final var document = new Document();
     final DirectBuffer documentBytes =
         encodeMsgPack(
             (w) -> {

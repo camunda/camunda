@@ -206,7 +206,7 @@ class SaasOrgAndClusterIdBackfillTest {
   // running the tests cannot decide the outcome. System properties stay, because they are how a
   // test feeds the legacy keys to both ConfigurationParser and the backfill.
   private static ConfigurableEnvironment environmentWith(final PropertySource<?> source) {
-    final StandardEnvironment environment = new StandardEnvironment();
+    final var environment = new StandardEnvironment();
     environment
         .getPropertySources()
         .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);

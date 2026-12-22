@@ -59,7 +59,7 @@ public abstract class AbstractProcessDistributedByIdentityInterpreterES
   public Map<String, Aggregation.Builder.ContainerBuilder> createAggregations(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final BoolQuery baseQuery) {
-    final TermsAggregation.Builder builder = new TermsAggregation.Builder();
+    final var builder = new TermsAggregation.Builder();
     builder
         .size(getConfigurationService().getElasticSearchConfiguration().getAggregationBucketLimit())
         .order(NamedValue.of(AGGREGATION_FIELD_KEY, SortOrder.Asc))

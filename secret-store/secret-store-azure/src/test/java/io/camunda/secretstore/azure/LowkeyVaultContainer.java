@@ -124,7 +124,7 @@ final class LowkeyVaultContainer extends GenericContainer<LowkeyVaultContainer> 
    * from the {@code version.lowkey-vault.container} property in {@code parent/pom.xml}.
    */
   private static String lowkeyVaultImage() {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     try (final InputStream in = LowkeyVaultContainer.class.getResourceAsStream(VERSIONS_FILE)) {
       if (in == null) {
         throw new IllegalStateException(VERSIONS_FILE + " is not on the classpath");

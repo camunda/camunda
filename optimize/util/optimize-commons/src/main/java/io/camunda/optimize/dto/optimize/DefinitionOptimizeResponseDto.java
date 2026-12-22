@@ -162,7 +162,7 @@ public abstract class DefinitionOptimizeResponseDto implements Serializable, Opt
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DefinitionOptimizeResponseDto that = (DefinitionOptimizeResponseDto) o;
+    final var that = (DefinitionOptimizeResponseDto) o;
     return deleted == that.deleted
         && Objects.equals(id, that.id)
         && Objects.equals(key, that.key)

@@ -44,7 +44,7 @@ public class ExternalVariableConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExternalVariableConfiguration that = (ExternalVariableConfiguration) o;
+    final var that = (ExternalVariableConfiguration) o;
     return Objects.equals(importConfiguration, that.importConfiguration);
   }
 

@@ -807,8 +807,8 @@ public class SwimMembershipProtocol
     final Collection<SwimMember> members =
         selectRandomMembers(config.getSuspectProbes() - 1, suspect);
     if (!members.isEmpty()) {
-      final AtomicInteger counter = new AtomicInteger();
-      final AtomicBoolean succeeded = new AtomicBoolean();
+      final var counter = new AtomicInteger();
+      final var succeeded = new AtomicBoolean();
       PROBE_LOGGER.debug(
           "{} - Requesting probe of {} from [{}]", localMember.id(), suspect, members);
       for (final SwimMember member : members) {
@@ -834,7 +834,7 @@ public class SwimMembershipProtocol
 
   /** Marks the given member suspect after all probes failing. */
   private void failProbes(final ImmutableMember suspect) {
-    final SwimMember swimMember = new SwimMember(suspect);
+    final var swimMember = new SwimMember(suspect);
     PROBE_LOGGER.info(
         "{} - Failed all probes of {}. Marking as suspect.", localMember.id(), swimMember);
     swimMember.setState(State.SUSPECT);
@@ -1030,7 +1030,7 @@ public class SwimMembershipProtocol
   /** Handles a node join event. */
   private void handleJoinEvent(final Node node) {
     // just joined, there's no version yet: it will be sent afterward
-    final SwimMember member = new SwimMember(MemberId.from(node.id().id()), node.address());
+    final var member = new SwimMember(MemberId.from(node.id().id()), node.address());
     if (!members.containsKey(member.id())) {
       probe(member.copy());
     }

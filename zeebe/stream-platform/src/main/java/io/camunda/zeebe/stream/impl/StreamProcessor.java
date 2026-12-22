@@ -414,8 +414,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
     streamProcessorContext.keyGeneratorControls(
         new DbKeyGenerator(partitionId, zeebeDb, transactionContext));
 
-    final StreamProcessorDbState streamProcessorDbState =
-        new StreamProcessorDbState(zeebeDb, transactionContext);
+    final var streamProcessorDbState = new StreamProcessorDbState(zeebeDb, transactionContext);
     streamProcessorContext.lastProcessedPositionState(
         streamProcessorDbState.getLastProcessedPositionState());
 
@@ -642,7 +641,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
 
     // If healthCheckTick was not invoked it indicates the actor is blocked in a runUntilDone loop.
     if (ActorClock.currentTimeMillis() - lastTickTime > HEALTH_CHECK_TICK_DURATION.toMillis() * 2) {
-      final StringBuilder message = new StringBuilder("actor appears blocked, ");
+      final var message = new StringBuilder("actor appears blocked, ");
       if (processingStateMachine != null) {
         message.append(processingStateMachine.describeCurrentState());
       } else if (replayStateMachine != null) {

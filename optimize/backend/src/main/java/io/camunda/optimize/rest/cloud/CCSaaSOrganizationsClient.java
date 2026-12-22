@@ -36,7 +36,7 @@ public class CCSaaSOrganizationsClient extends AbstractCCSaaSClient {
   public Optional<String> getSalesPlanType(final String accessToken) {
     try {
       LOG.info("Fetching cloud organisation.");
-      final HttpGet request =
+      final var request =
           new HttpGet(
               String.format(
                   GET_ORGS_TEMPLATE,
@@ -88,7 +88,7 @@ public class CCSaaSOrganizationsClient extends AbstractCCSaaSClient {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AccountsOrganisationResponse that = (AccountsOrganisationResponse) o;
+      final var that = (AccountsOrganisationResponse) o;
       return Objects.equals(salesPlan, that.salesPlan);
     }
 
@@ -132,7 +132,7 @@ public class CCSaaSOrganizationsClient extends AbstractCCSaaSClient {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AccountsSalesPlanDto that = (AccountsSalesPlanDto) o;
+      final var that = (AccountsSalesPlanDto) o;
       return Objects.equals(type, that.type);
     }
 

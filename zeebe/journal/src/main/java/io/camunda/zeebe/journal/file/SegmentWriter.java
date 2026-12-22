@@ -287,7 +287,7 @@ final class SegmentWriter {
 
   private void writeMetadata(
       final int startPosition, final int frameLength, final int recordLength, final long checksum) {
-    final RecordMetadata recordMetadata = new RecordMetadata(checksum, recordLength);
+    final var recordMetadata = new RecordMetadata(checksum, recordLength);
     serializer.writeMetadata(recordMetadata, writeBuffer, startPosition + frameLength);
   }
 

@@ -119,11 +119,11 @@ final class ClusterAdminPhysicalTenantModeChangeIT {
 
   private static HttpResponse<String> changeMode(final String physicalTenantId, final String mode)
       throws Exception {
-    final URI uri =
+    final var uri =
         URI.create(
             "%scluster/v2/mode?mode=%s&physicalTenantId=%s"
                 .formatted(BROKER.restAddress(), mode, physicalTenantId));
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder(uri)
             .header("Authorization", basicAuth(CLUSTER_ADMIN_USER, CLUSTER_ADMIN_PASSWORD))
             .method("PATCH", BodyPublishers.noBody())

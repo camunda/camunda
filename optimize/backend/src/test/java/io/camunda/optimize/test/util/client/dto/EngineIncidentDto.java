@@ -150,7 +150,7 @@ public class EngineIncidentDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EngineIncidentDto that = (EngineIncidentDto) o;
+    final var that = (EngineIncidentDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(processDefinitionId, that.processDefinitionId)
         && Objects.equals(processInstanceId, that.processInstanceId)

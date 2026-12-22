@@ -32,7 +32,7 @@ class AgentModelAggregationOSTest {
   @Test
   void shouldBucketByProviderThenModelWithUnknownFallbackAtEachLevel() {
     // given
-    final Map<String, Aggregation> subAggregations =
+    final var subAggregations =
         Map.of(
             VIEW_AGGREGATION, Aggregation.of(a -> a.sum(s -> s.field(AgentRunIndex.TOTAL_TOKENS))));
 
@@ -52,8 +52,8 @@ class AgentModelAggregationOSTest {
   @Test
   void shouldReadOneBucketPerProviderAndModel() {
     // given
-    final Map<String, Aggregate> openAiView = Map.of(VIEW_AGGREGATION, sum(3));
-    final Map<String, Aggregate> response =
+    final var openAiView = Map.of(VIEW_AGGREGATION, sum(3));
+    final var response =
         Map.of(
             PROVIDER_AGGREGATION,
             terms(

@@ -224,7 +224,7 @@ public final class BackupReadRateLimiter {
       return Reservation.FREE;
     }
 
-    final long costNanos = (long) ((double) bytes * TimeUnit.SECONDS.toNanos(1) / bytesPerSecond);
+    final var costNanos = (long) ((double) bytes * TimeUnit.SECONDS.toNanos(1) / bytesPerSecond);
     final long now = nanoClock.getAsLong();
     // nanoTime values may overflow, so only their difference is meaningful
     final long endNanos =

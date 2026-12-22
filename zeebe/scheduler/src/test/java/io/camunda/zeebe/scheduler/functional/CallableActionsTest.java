@@ -27,8 +27,8 @@ public final class CallableActionsTest {
   @Test
   public void shouldCompleteFutureOnException() throws Exception {
     // given
-    final Exception expected = new Exception();
-    final ExceptionActor actor = new ExceptionActor();
+    final var expected = new Exception();
+    final var actor = new ExceptionActor();
     schedulerRule.submitActor(actor);
 
     final Future<Void> future = actor.failWith(expected);
@@ -45,7 +45,7 @@ public final class CallableActionsTest {
   @Test
   public void shouldCompleteFutureExceptionallyWhenCalledAfterActorClosed() {
     // given
-    final CloseableActor actor = new CloseableActor();
+    final var actor = new CloseableActor();
     schedulerRule.submitActor(actor);
 
     actor.closeAsync();
@@ -65,7 +65,7 @@ public final class CallableActionsTest {
   @Test
   public void shouldCompleteFutureExceptionallyWhenActorClosesAfterSubmission() {
     // given
-    final CloseableActor actor = new CloseableActor();
+    final var actor = new CloseableActor();
     schedulerRule.submitActor(actor);
 
     actor.closeAsync();

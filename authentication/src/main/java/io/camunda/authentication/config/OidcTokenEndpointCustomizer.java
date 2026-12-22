@@ -46,8 +46,7 @@ public class OidcTokenEndpointCustomizer
 
   @Override
   public void customize(final OAuth2LoginConfigurer<HttpSecurity>.TokenEndpointConfig config) {
-    final RestClientAuthorizationCodeTokenResponseClient tokenResponseClient =
-        new RestClientAuthorizationCodeTokenResponseClient();
+    final var tokenResponseClient = new RestClientAuthorizationCodeTokenResponseClient();
     tokenResponseClient.setRestClient(restClient);
     final var resourceParameterConverter = createResourceParameterConverter();
     final var jwtClientAuthenticationParametersConverter =

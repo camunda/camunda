@@ -156,7 +156,7 @@ public final class DeployedResourceEntity implements ExporterEntity<DeployedReso
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DeployedResourceEntity that = (DeployedResourceEntity) o;
+    final var that = (DeployedResourceEntity) o;
     return resourceKey == that.resourceKey
         && version == that.version
         && deploymentKey == that.deploymentKey

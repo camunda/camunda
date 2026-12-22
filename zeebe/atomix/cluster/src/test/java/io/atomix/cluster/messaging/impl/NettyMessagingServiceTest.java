@@ -469,7 +469,7 @@ final class NettyMessagingServiceTest {
     @Test
     void testSendAndReceive() {
       final String subject = nextSubject();
-      final AtomicBoolean handlerInvoked = new AtomicBoolean(false);
+      final var handlerInvoked = new AtomicBoolean(false);
       final AtomicReference<byte[]> request = new AtomicReference<>();
       final AtomicReference<Address> sender = new AtomicReference<>();
 
@@ -505,7 +505,7 @@ final class NettyMessagingServiceTest {
           });
       Uninterruptibles.awaitUninterruptibly(latch1);
 
-      final CountDownLatch latch2 = new CountDownLatch(1);
+      final var latch2 = new CountDownLatch(1);
       response = netty1.sendAsync(invalidAddress, subject, "hello world".getBytes());
       response.whenComplete(
           (r, e) -> {
@@ -607,7 +607,7 @@ final class NettyMessagingServiceTest {
     @Test
     void testTransientSendAndReceive() {
       final String subject = nextSubject();
-      final AtomicBoolean handlerInvoked = new AtomicBoolean(false);
+      final var handlerInvoked = new AtomicBoolean(false);
       final AtomicReference<byte[]> request = new AtomicReference<>();
       final AtomicReference<Address> sender = new AtomicReference<>();
 
@@ -657,7 +657,7 @@ final class NettyMessagingServiceTest {
       final AtomicReference<String> handlerThreadName = new AtomicReference<>();
       final AtomicReference<String> completionThreadName = new AtomicReference<>();
 
-      final CountDownLatch latch = new CountDownLatch(1);
+      final var latch = new CountDownLatch(1);
 
       final BiFunction<Address, byte[], byte[]> handler =
           (ep, data) -> {

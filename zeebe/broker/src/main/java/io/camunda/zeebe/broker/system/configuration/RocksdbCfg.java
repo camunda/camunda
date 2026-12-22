@@ -127,7 +127,7 @@ public final class RocksdbCfg implements ConfigurationEntry {
               maxMemoryFraction));
     }
 
-    final long maxRocksDbMem = (long) (totalMemorySize * maxMemoryFraction);
+    final var maxRocksDbMem = (long) (totalMemorySize * maxMemoryFraction);
 
     if (blockCacheBytes > maxRocksDbMem) {
       throw new IllegalArgumentException(

@@ -116,7 +116,7 @@ public class AppendRequest extends AbstractRaftRequest {
   @Override
   public boolean equals(final Object object) {
     if (object != null && object.getClass() == getClass()) {
-      final AppendRequest request = (AppendRequest) object;
+      final var request = (AppendRequest) object;
       return request.term == term
           && request.leader.equals(leader)
           && request.prevLogIndex == prevLogIndex

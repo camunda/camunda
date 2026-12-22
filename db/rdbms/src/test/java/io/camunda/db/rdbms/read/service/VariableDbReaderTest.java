@@ -41,8 +41,8 @@ class VariableDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final VariableQuery query = VariableQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = VariableQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -54,8 +54,8 @@ class VariableDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final VariableQuery query = VariableQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = VariableQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = variableDbReader.search(query, resourceAccessChecks).items();
@@ -66,8 +66,8 @@ class VariableDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(variableMapper.count(any())).thenReturn(21L);
 
-    final VariableQuery query = VariableQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = VariableQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = variableDbReader.search(query, resourceAccessChecks);
@@ -81,7 +81,7 @@ class VariableDbReaderTest {
   void shouldReadTheFullValueByDefault() {
     // given
     when(variableMapper.count(any())).thenReturn(1L);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -97,7 +97,7 @@ class VariableDbReaderTest {
   void shouldSkipTheFullValueWhenOnlyThePreviewIsRequested() {
     // given
     when(variableMapper.count(any())).thenReturn(1L);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when
@@ -115,8 +115,8 @@ class VariableDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenNoProcessDefinitionKeyGiven() {
-    final VariableNameQuery query = VariableNameQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = VariableNameQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var names = variableDbReader.searchVariableNames(query, resourceAccessChecks);
@@ -127,9 +127,8 @@ class VariableDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNullForNameSearch() {
-    final VariableNameQuery query =
-        VariableNameQuery.of(b -> b.filter(f -> f.processDefinitionKeys(1L)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = VariableNameQuery.of(b -> b.filter(f -> f.processDefinitionKeys(1L)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -146,12 +145,12 @@ class VariableDbReaderTest {
   void shouldRejectUndecodablePaginationCursorForNameSearch(final String direction) {
     // given a cursor that is valid base64 but not a decodable pagination cursor
     final var cursor = "bm90IGEgcmVhbCBjdXJzb3IgcGF5bG9hZA==";
-    final VariableNameQuery query =
+    final var query =
         VariableNameQuery.of(
             b ->
                 b.filter(f -> f.processDefinitionKeys(1L))
                     .page(p -> "after".equals(direction) ? p.after(cursor) : p.before(cursor)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     // when / then
@@ -167,9 +166,9 @@ class VariableDbReaderTest {
     final var authorizedIds = List.of("process-a", "process-b");
     when(variableMapper.findVariableNames(any())).thenReturn(List.of("amount", "total"));
 
-    final VariableNameQuery query =
+    final var query =
         VariableNameQuery.of(b -> b.filter(f -> f.processDefinitionKeys(1L)).page(p -> p.size(5)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(

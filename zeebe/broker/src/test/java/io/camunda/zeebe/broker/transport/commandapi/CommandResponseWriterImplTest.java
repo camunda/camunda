@@ -43,7 +43,7 @@ public final class CommandResponseWriterImplTest {
         .intent(JobIntent.CREATED)
         .valueWriter(eventWriter);
 
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[responseWriter.getLength()]);
+    final var buf = new UnsafeBuffer(new byte[responseWriter.getLength()]);
 
     // when
     responseWriter.write(buf, 0);

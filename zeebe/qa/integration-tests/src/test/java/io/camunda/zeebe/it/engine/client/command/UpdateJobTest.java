@@ -93,7 +93,7 @@ public class UpdateJobTest {
     final var job = activateJob(client, useRest, jobType);
     final long jobKey = job.getKey();
     final long initialDeadline = job.getDeadline();
-    final Duration timeout = Duration.ofMinutes(15);
+    final var timeout = Duration.ofMinutes(15);
 
     // when
     getTimeoutCommand(client, useRest, jobKey).timeout(timeout).send().join();
@@ -111,7 +111,7 @@ public class UpdateJobTest {
     final var job = activateJob(client, useRest, jobType);
     final long jobKey = job.getKey();
     final long initialDeadline = job.getDeadline();
-    final Duration timeout = Duration.ofMinutes(13);
+    final var timeout = Duration.ofMinutes(13);
 
     // when
     getTimeoutCommand(client, useRest, jobKey).timeout(timeout).send().join();
@@ -304,7 +304,7 @@ public class UpdateJobTest {
     createProcessInstance(jobType);
     final var job = activateJob(client, true, jobType);
     final long jobKey = job.getKey();
-    final Duration timeout = Duration.ofMinutes(15);
+    final var timeout = Duration.ofMinutes(15);
     final var initialDeadline = job.getDeadline();
     final var initialRetries = job.getRetries();
 

@@ -200,7 +200,7 @@ public final class RaftRule extends ExternalResource {
       members.add(nextMember(RaftMember.Type.ACTIVE));
     }
 
-    final CountDownLatch latch = new CountDownLatch(nodes);
+    final var latch = new CountDownLatch(nodes);
 
     for (int i = 0; i < nodes; i++) {
       final var raftMember = members.get(i);

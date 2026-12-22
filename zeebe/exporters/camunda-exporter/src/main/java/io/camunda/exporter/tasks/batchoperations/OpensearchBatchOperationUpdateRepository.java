@@ -163,8 +163,8 @@ public class OpensearchBatchOperationUpdateRepository extends OpensearchReposito
   }
 
   private BulkOperation createUpdateOperation(final DocumentUpdate update) {
-    final Map<String, Object> params =
-        Map.of(
+    final var params =
+        Map.<String, Object>of(
             OPERATIONS_FINISHED_COUNT,
             update.finishedOperationsCount(),
             OPERATIONS_FAILED_COUNT,

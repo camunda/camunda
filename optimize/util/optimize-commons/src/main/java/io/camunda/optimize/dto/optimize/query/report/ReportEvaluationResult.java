@@ -56,7 +56,7 @@ public abstract class ReportEvaluationResult {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportEvaluationResult that = (ReportEvaluationResult) o;
+    final var that = (ReportEvaluationResult) o;
     return Objects.equals(reportDefinition, that.reportDefinition);
   }
 

@@ -171,12 +171,12 @@ public class OpensearchReaderUtil {
         break;
       }
       try {
-        final Optional<JsonData> optionalMappedHit = Optional.ofNullable(hit.source());
+        final var optionalMappedHit = Optional.ofNullable(hit.source());
         optionalMappedHit.ifPresent(
             hitValue -> {
               try {
                 final T definitionDto = hitValue.to(typeClass);
-                final Hit<T> adaptedHit =
+                final var adaptedHit =
                     new Hit.Builder<T>().index(hit.index()).source(definitionDto).build();
                 final T enrichedDto = mappingFunction.apply(adaptedHit);
                 results.add(enrichedDto);

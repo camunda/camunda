@@ -578,7 +578,7 @@ final class JobHandlerTest {
     final Boolean denied = true;
     final String deniedReason = "reason to deny";
 
-    final Map<String, String> customHeaders = Map.of("key", "val");
+    final var customHeaders = Map.of("key", "val");
     final JobEntity jobEntity =
         new JobEntity()
             .setId(jobId)
@@ -641,7 +641,7 @@ final class JobHandlerTest {
     final Boolean denied = true;
     final String deniedReason = "reason to deny";
 
-    final Map<String, String> customHeaders = Map.of("key", "val");
+    final var customHeaders = Map.of("key", "val");
     final JobEntity jobEntity =
         new JobEntity()
             .setId(jobId)

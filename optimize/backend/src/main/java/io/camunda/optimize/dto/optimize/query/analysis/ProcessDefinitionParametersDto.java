@@ -96,7 +96,7 @@ public class ProcessDefinitionParametersDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessDefinitionParametersDto that = (ProcessDefinitionParametersDto) o;
+    final var that = (ProcessDefinitionParametersDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersions, that.processDefinitionVersions)
         && Objects.equals(tenantIds, that.tenantIds)

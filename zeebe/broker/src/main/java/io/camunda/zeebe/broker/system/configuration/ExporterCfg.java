@@ -80,7 +80,7 @@ public final class ExporterCfg implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExporterCfg that = (ExporterCfg) o;
+    final var that = (ExporterCfg) o;
     return Objects.equals(jarPath, that.jarPath)
         && Objects.equals(className, that.className)
         && Objects.equals(args, that.args);

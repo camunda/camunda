@@ -150,7 +150,7 @@ public class DashboardImportService {
 
   private DashboardDefinitionRestDto createDashboardDefinition(
       final String collectionId, final DashboardDefinitionExportDto dashboardToImport) {
-    final DashboardDefinitionRestDto dashboardDefinition = new DashboardDefinitionRestDto();
+    final var dashboardDefinition = new DashboardDefinitionRestDto();
     dashboardDefinition.setName(dashboardToImport.getName());
     dashboardDefinition.setDescription(dashboardToImport.getDescription());
     dashboardDefinition.setCollectionId(collectionId);

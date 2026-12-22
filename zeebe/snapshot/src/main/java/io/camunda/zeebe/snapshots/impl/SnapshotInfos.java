@@ -28,7 +28,7 @@ final class SnapshotInfos {
 
   public static ImmutableChecksumsSFV read(final Path checksumPath) throws IOException {
     try (final RandomAccessFile checksumFile = new RandomAccessFile(checksumPath.toFile(), "r")) {
-      final SfvChecksumImpl sfvChecksum = new SfvChecksumImpl();
+      final var sfvChecksum = new SfvChecksumImpl();
       String line;
       while ((line = checksumFile.readLine()) != null) {
         sfvChecksum.updateFromSfvFile(line);
@@ -58,7 +58,7 @@ final class SnapshotInfos {
 
     try (final var fileStream =
         Files.list(snapshotDirectory).filter(SnapshotInfos::isNotMetadataFile).sorted()) {
-      final SfvChecksumImpl sfvChecksum = new SfvChecksumImpl();
+      final var sfvChecksum = new SfvChecksumImpl();
       final SnapshotFilesInfo filesInfo = provider.getSnapshotFilesInfo(snapshotDirectory);
       final Map<String, Long> fileChecksums = filesInfo.checksums();
       final Map<String, Long> fileSizes = filesInfo.sizes();

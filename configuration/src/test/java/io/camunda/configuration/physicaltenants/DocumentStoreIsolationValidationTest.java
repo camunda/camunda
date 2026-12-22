@@ -63,8 +63,8 @@ class DocumentStoreIsolationValidationTest {
       final String bucketPath,
       final String region,
       final String endpoint) {
-    final Camunda camunda = new Camunda();
-    final AwsStore store = new AwsStore();
+    final var camunda = new Camunda();
+    final var store = new AwsStore();
     store.setBucketName(bucketName);
     store.setBucketPath(bucketPath);
     store.setRegion(region);
@@ -76,8 +76,8 @@ class DocumentStoreIsolationValidationTest {
   }
 
   private static Camunda gcpCamunda(final String bucketName, final String prefix) {
-    final Camunda camunda = new Camunda();
-    final GcpStore store = new GcpStore();
+    final var camunda = new Camunda();
+    final var store = new GcpStore();
     store.setBucketName(bucketName);
     store.setPrefix(prefix);
     final Map<String, GcpStore> gcp = new LinkedHashMap<>();
@@ -88,14 +88,14 @@ class DocumentStoreIsolationValidationTest {
 
   private static Camunda azureEndpointCamunda(
       final String endpoint, final String containerName, final String containerPath) {
-    final AzureStore store = new AzureStore();
+    final var store = new AzureStore();
     store.setEndpoint(endpoint);
     return azureCamunda(store, containerName, containerPath);
   }
 
   private static Camunda azureConnectionStringCamunda(
       final String connectionString, final String containerName, final String containerPath) {
-    final AzureStore store = new AzureStore();
+    final var store = new AzureStore();
     store.setConnectionString(connectionString);
     return azureCamunda(store, containerName, containerPath);
   }
@@ -105,7 +105,7 @@ class DocumentStoreIsolationValidationTest {
       final String endpoint,
       final String containerName,
       final String containerPath) {
-    final AzureStore store = new AzureStore();
+    final var store = new AzureStore();
     store.setConnectionString(connectionString);
     store.setEndpoint(endpoint);
     return azureCamunda(store, containerName, containerPath);
@@ -113,7 +113,7 @@ class DocumentStoreIsolationValidationTest {
 
   private static Camunda azureCamunda(
       final AzureStore store, final String containerName, final String containerPath) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     store.setContainerName(containerName);
     store.setContainerPath(containerPath);
     final Map<String, AzureStore> azure = new LinkedHashMap<>();
@@ -123,8 +123,8 @@ class DocumentStoreIsolationValidationTest {
   }
 
   private static Camunda localCamunda(final String path) {
-    final Camunda camunda = new Camunda();
-    final LocalStore store = new LocalStore();
+    final var camunda = new Camunda();
+    final var store = new LocalStore();
     store.setPath(path);
     final Map<String, LocalStore> local = new LinkedHashMap<>();
     local.put("shared-local", store);
@@ -133,7 +133,7 @@ class DocumentStoreIsolationValidationTest {
   }
 
   private static Camunda inMemoryCamunda(final String storeId) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final Map<String, InMemoryStore> inMemory = new LinkedHashMap<>();
     inMemory.put(storeId, new InMemoryStore());
     camunda.getDocument().setInMemory(inMemory);
@@ -399,7 +399,7 @@ class DocumentStoreIsolationValidationTest {
       // given overlap within a single tenant is not a cross-tenant leak
       final Camunda tenantA = gcpCamunda("camunda-shared", "tenant-a/");
       final Map<String, GcpStore> stores = new LinkedHashMap<>(tenantA.getDocument().getGcp());
-      final GcpStore nested = new GcpStore();
+      final var nested = new GcpStore();
       nested.setBucketName("camunda-shared");
       nested.setPrefix("tenant-a/nested/");
       stores.put("secondary", nested);

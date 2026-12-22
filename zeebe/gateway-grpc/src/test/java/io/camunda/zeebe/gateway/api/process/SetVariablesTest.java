@@ -31,14 +31,14 @@ public final class SetVariablesTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final SetVariablesStub stub = new SetVariablesStub();
+    final var stub = new SetVariablesStub();
     stub.registerWith(brokerClient);
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("key", "value"));
 
     final int partitionId = 1;
     final long elementInstanceKey = Protocol.encodePartitionId(partitionId, 1);
-    final SetVariablesRequest request =
+    final var request =
         SetVariablesRequest.newBuilder()
             .setElementInstanceKey(elementInstanceKey)
             .setVariables(variables)
@@ -71,7 +71,7 @@ public final class SetVariablesTest extends GatewayTest {
           throw new TimeoutException("request timeout");
         });
 
-    final SetVariablesRequest request =
+    final var request =
         SetVariablesRequest.newBuilder()
             .setElementInstanceKey(Protocol.encodePartitionId(1, 1))
             .setVariables("{\"key\":\"value\"}")

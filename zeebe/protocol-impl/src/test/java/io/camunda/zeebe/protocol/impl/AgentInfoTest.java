@@ -33,7 +33,7 @@ final class AgentInfoTest {
     @Test
     void shouldEncodeDecodeEmptyAgentInfo() {
       // given
-      final AgentInfo info = new AgentInfo();
+      final var info = new AgentInfo();
 
       // when
       encodeDecode(info);
@@ -44,7 +44,7 @@ final class AgentInfoTest {
 
     private void encodeDecode(final AgentInfo info) {
       // encode
-      final UnsafeBuffer buffer = new UnsafeBuffer(new byte[info.getLength()]);
+      final var buffer = new UnsafeBuffer(new byte[info.getLength()]);
       info.write(buffer, 0);
 
       // decode
@@ -58,7 +58,7 @@ final class AgentInfoTest {
     @Test
     void shouldReturnNullWhenOfCalledWithNull() {
       // when
-      final AgentInfo result = AgentInfo.of(null);
+      final var result = AgentInfo.of(null);
 
       // then
       assertThat(result).isNull();
@@ -67,11 +67,11 @@ final class AgentInfoTest {
     @Test
     void shouldCopyAgentInfoWhenOfCalledWithNonNull() {
       // given
-      final AgentInfo original = new AgentInfo();
+      final var original = new AgentInfo();
       original.setElementId("test-element-id");
 
       // when
-      final AgentInfo copy = AgentInfo.of(original);
+      final var copy = AgentInfo.of(original);
 
       // then
       assertThat(copy).isNotNull();

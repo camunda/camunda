@@ -211,7 +211,7 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     if (!(o instanceof ProcessReportDataDto)) {
       return false;
     }
-    final ProcessReportDataDto that = (ProcessReportDataDto) o;
+    final var that = (ProcessReportDataDto) o;
     return Combinable.isCombinable(getView(), that.getView())
         && isGroupByCombinable(that)
         && Combinable.isCombinable(getDistributedBy(), that.getDistributedBy())
@@ -438,7 +438,7 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessReportDataDto that = (ProcessReportDataDto) o;
+    final var that = (ProcessReportDataDto) o;
     return managementReport == that.managementReport
         && instantPreviewReport == that.instantPreviewReport
         && agenticControlReport == that.agenticControlReport

@@ -141,7 +141,7 @@ public class ZeebeVariableImportService
 
   private SimpleProcessVariableDto convertToSimpleProcessVariableDto(
       final ProcessVariableDto processVariableDto) {
-    final SimpleProcessVariableDto simpleProcessVariableDto = new SimpleProcessVariableDto();
+    final var simpleProcessVariableDto = new SimpleProcessVariableDto();
     simpleProcessVariableDto.setId(String.valueOf(processVariableDto.getId()));
     simpleProcessVariableDto.setName(processVariableDto.getName());
     simpleProcessVariableDto.setType(processVariableDto.getType());
@@ -156,7 +156,7 @@ public class ZeebeVariableImportService
     return getVariableTypeFromJsonNode(zeebeVariableDataDto, variableRecordDto.getKey())
         .map(
             type -> {
-              final ProcessVariableUpdateDto processVariableDto = new ProcessVariableUpdateDto();
+              final var processVariableDto = new ProcessVariableUpdateDto();
               processVariableDto.setId(String.valueOf(variableRecordDto.getKey()));
               processVariableDto.setName(zeebeVariableDataDto.getName());
               processVariableDto.setVersion(variableRecordDto.getPosition());

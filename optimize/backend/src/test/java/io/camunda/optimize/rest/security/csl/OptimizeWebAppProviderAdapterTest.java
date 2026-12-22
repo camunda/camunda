@@ -67,7 +67,7 @@ class OptimizeWebAppProviderAdapterTest {
   }
 
   private static OAuth2AuthenticationToken loginSession() {
-    final OidcIdToken idToken = new OidcIdToken("id-token", null, null, Map.of("sub", "kermit"));
+    final var idToken = new OidcIdToken("id-token", null, null, Map.of("sub", "kermit"));
     return new OAuth2AuthenticationToken(
         new DefaultOidcUser(AuthorityUtils.NO_AUTHORITIES, idToken, "sub"), List.of(), "oidc");
   }

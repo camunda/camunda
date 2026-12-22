@@ -77,7 +77,7 @@ public class AuthorizedCollectionDefinitionDto extends AuthorizedEntityDto {
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedCollectionDefinitionDto that = (AuthorizedCollectionDefinitionDto) o;
+    final var that = (AuthorizedCollectionDefinitionDto) o;
     return Objects.equals(definitionDto, that.definitionDto);
   }
 

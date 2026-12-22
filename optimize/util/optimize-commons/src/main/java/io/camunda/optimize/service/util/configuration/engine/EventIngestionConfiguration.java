@@ -47,7 +47,7 @@ public class EventIngestionConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EventIngestionConfiguration that = (EventIngestionConfiguration) o;
+    final var that = (EventIngestionConfiguration) o;
     return maxBatchRequestBytes == that.maxBatchRequestBytes && maxRequests == that.maxRequests;
   }
 

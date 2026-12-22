@@ -52,11 +52,11 @@ public class CompatibleKryoPool extends Pool<Kryo> {
 
   @Override
   protected Kryo create() {
-    final Kryo kryo = new Kryo();
+    final var kryo = new Kryo();
 
     // These settings allow unknown data to be skipped (for forward compatibility)
     // https://github.com/EsotericSoftware/kryo#compatiblefieldserializer
-    final CompatibleFieldSerializerConfig serializerConfig = new CompatibleFieldSerializerConfig();
+    final var serializerConfig = new CompatibleFieldSerializerConfig();
     serializerConfig.setChunkedEncoding(true);
     serializerConfig.setReadUnknownFieldData(false);
     kryo.setDefaultSerializer(new CompatibleFieldSerializerFactory(serializerConfig));

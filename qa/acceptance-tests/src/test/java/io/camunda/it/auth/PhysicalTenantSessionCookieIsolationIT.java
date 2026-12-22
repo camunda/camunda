@@ -89,7 +89,7 @@ public class PhysicalTenantSessionCookieIsolationIT {
 
   private static List<HttpCookie> logInUnderPhysicalTenant(final String tenantId) {
     final String base = CAMUNDA.restAddress().toString().replaceAll("/+$", "");
-    final URI tenantRoot = URI.create(base + "/physical-tenants/" + tenantId + "/");
+    final var tenantRoot = URI.create(base + "/physical-tenants/" + tenantId + "/");
     try (final var loggedIn =
         new TestWebappClient(tenantRoot).logIn(tenantId + "-admin", PT_ADMIN_PASSWORD)) {
       return loggedIn.getCookies();

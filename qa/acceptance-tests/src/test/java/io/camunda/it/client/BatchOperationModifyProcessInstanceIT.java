@@ -70,8 +70,7 @@ public class BatchOperationModifyProcessInstanceIT {
         testInfo.getTestMethod().map(Method::toString).orElse(UUID.randomUUID().toString());
 
     Objects.requireNonNull(camundaClient);
-    final List<String> processes =
-        List.of("multi_instance_subprocess.bpmn", "service_tasks_v1.bpmn");
+    final var processes = List.of("multi_instance_subprocess.bpmn", "service_tasks_v1.bpmn");
     processes.forEach(
         process ->
             deployedProcesses.addAll(

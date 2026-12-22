@@ -127,7 +127,7 @@ public final class CreateProcessInstanceWithResultTest {
   @Test
   public void shouldSendRequestedVariablesAfterCompletion() {
     // given
-    final Set<String> fetchVariables = Set.of("x", "y");
+    final var fetchVariables = Set.of("x", "y");
 
     ENGINE
         .processInstance()
@@ -150,7 +150,7 @@ public final class CreateProcessInstanceWithResultTest {
   @Test
   public void shouldSendRequestedVariablesWhenSomeAreNotAvailableAfterCompletion() {
     // given
-    final Set<String> fetchVariables = Set.of("x", "none-existing");
+    final var fetchVariables = Set.of("x", "none-existing");
 
     ENGINE
         .processInstance()

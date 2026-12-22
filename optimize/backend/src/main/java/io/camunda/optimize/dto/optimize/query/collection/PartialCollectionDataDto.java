@@ -34,7 +34,7 @@ public class PartialCollectionDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PartialCollectionDataDto that = (PartialCollectionDataDto) o;
+    final var that = (PartialCollectionDataDto) o;
     return Objects.equals(configuration, that.configuration);
   }
 

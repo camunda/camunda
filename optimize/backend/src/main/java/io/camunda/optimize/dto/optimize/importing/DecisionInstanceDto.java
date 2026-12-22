@@ -218,7 +218,7 @@ public class DecisionInstanceDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionInstanceDto that = (DecisionInstanceDto) o;
+    final var that = (DecisionInstanceDto) o;
     return Objects.equals(decisionInstanceId, that.decisionInstanceId)
         && Objects.equals(processDefinitionId, that.processDefinitionId)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

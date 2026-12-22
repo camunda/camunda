@@ -36,7 +36,7 @@ public class UserTaskPropertiesParameterResolverTest {
   void shouldReturnUserTask() {
     final UserTaskProperties userTask = mock(UserTaskProperties.class);
     when(job.getUserTask()).thenReturn(userTask);
-    final UserTaskPropertiesParameterResolver resolver = new UserTaskPropertiesParameterResolver();
+    final var resolver = new UserTaskPropertiesParameterResolver();
     final Object resolve = resolver.resolve(jobClient, job);
     assertThat(resolve).isEqualTo(userTask);
   }
@@ -44,7 +44,7 @@ public class UserTaskPropertiesParameterResolverTest {
   @Test
   void shouldReturnNullWhenNoUserTask() {
     when(job.getUserTask()).thenReturn(null);
-    final UserTaskPropertiesParameterResolver resolver = new UserTaskPropertiesParameterResolver();
+    final var resolver = new UserTaskPropertiesParameterResolver();
     final Object resolve = resolver.resolve(jobClient, job);
     assertThat(resolve).isNull();
   }

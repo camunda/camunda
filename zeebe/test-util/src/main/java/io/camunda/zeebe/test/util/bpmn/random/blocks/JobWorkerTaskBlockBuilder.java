@@ -104,7 +104,7 @@ public class JobWorkerTaskBlockBuilder extends AbstractBlockBuilder {
    */
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
 
     final var activateStep = new StepActivateBPMNElement(getElementId());
     result.appendDirectSuccessor(activateStep);
@@ -124,7 +124,7 @@ public class JobWorkerTaskBlockBuilder extends AbstractBlockBuilder {
   }
 
   private ExecutionPathSegment buildStepsForFailedExecutions(final Random random) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
 
     // If we already have a timer boundary event we should not timeout the job,
     // otherwise this makes the test too fragile (flaky).

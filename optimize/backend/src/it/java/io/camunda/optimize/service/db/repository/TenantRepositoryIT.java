@@ -30,7 +30,7 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @Test
   void shouldInsertANewTenantIfAbsent() {
     // given
-    final TenantDto tenant = new TenantDto(uniqueId("tenant"), "Analysts", null);
+    final var tenant = new TenantDto(uniqueId("tenant"), "Analysts", null);
 
     // when / then
     assertThat(tenantRepository.insertIfAbsent(tenant)).isTrue();
@@ -41,7 +41,7 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldLeaveAnExistingTenantUntouchedOnInsertIfAbsent() {
     // given
     final String tenantId = uniqueId("tenant");
-    final TenantDto existing = new TenantDto(tenantId, "Analysts", "Can open Optimize");
+    final var existing = new TenantDto(tenantId, "Analysts", "Can open Optimize");
     tenantRepository.upsert(existing);
 
     // when / then
@@ -69,7 +69,7 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldKeepMembersWhenReplacingTenant() {
     // given
     final String tenantId = uniqueId("tenant");
-    final TenantMemberDto member = new TenantMemberDto(EntityType.USER, uniqueId("user"));
+    final var member = new TenantMemberDto(EntityType.USER, uniqueId("user"));
     tenantRepository.upsert(new TenantDto(tenantId, "Analysts", null));
     tenantRepository.addMember(tenantId, member);
 
@@ -85,7 +85,7 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given one tenant with a member, and a member left without its tenant
     final String existing = uniqueId("tenant");
     final String missing = uniqueId("tenant");
-    final TenantMemberDto member = new TenantMemberDto(EntityType.USER, uniqueId("user"));
+    final var member = new TenantMemberDto(EntityType.USER, uniqueId("user"));
     tenantRepository.upsert(new TenantDto(existing, "Analysts", null));
     tenantRepository.addMember(existing, member);
     tenantRepository.addMember(missing, new TenantMemberDto(EntityType.USER, uniqueId("user")));
@@ -130,9 +130,8 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldAddMembersOnce() {
     // given
     final String tenantId = uniqueId("tenant");
-    final TenantMemberDto user = new TenantMemberDto(EntityType.USER, uniqueId("user"));
-    final TenantMemberDto mappingRule =
-        new TenantMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule"));
+    final var user = new TenantMemberDto(EntityType.USER, uniqueId("user"));
+    final var mappingRule = new TenantMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule"));
     tenantRepository.upsert(new TenantDto(tenantId, "Analysts", null));
 
     // when
@@ -151,8 +150,8 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldRemoveOnlyTheGivenMember() {
     // given
     final String tenantId = uniqueId("tenant");
-    final TenantMemberDto removed = new TenantMemberDto(EntityType.USER, uniqueId("user"));
-    final TenantMemberDto kept = new TenantMemberDto(EntityType.CLIENT, uniqueId("client"));
+    final var removed = new TenantMemberDto(EntityType.USER, uniqueId("user"));
+    final var kept = new TenantMemberDto(EntityType.CLIENT, uniqueId("client"));
     tenantRepository.upsert(new TenantDto(tenantId, "Analysts", null));
     tenantRepository.addMember(tenantId, removed);
     tenantRepository.addMember(tenantId, kept);
@@ -174,8 +173,8 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given tenant "<p>" with user "x-user-y" and tenant "<p>-user-x" with user "y"
     final String tenantId = uniqueId("tenant");
     final String otherTenantId = tenantId + "-user-x";
-    final TenantMemberDto member = new TenantMemberDto(EntityType.USER, "x-user-y");
-    final TenantMemberDto otherMember = new TenantMemberDto(EntityType.USER, "y");
+    final var member = new TenantMemberDto(EntityType.USER, "x-user-y");
+    final var otherMember = new TenantMemberDto(EntityType.USER, "y");
     tenantRepository.upsert(new TenantDto(tenantId, "Analysts", null));
     tenantRepository.upsert(new TenantDto(otherTenantId, "Admins", null));
     tenantRepository.addMember(tenantId, member);
@@ -192,9 +191,9 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @Test
   void shouldReadSeveralTenantsByIdAndSkipTheOnesThatDoNotExist() {
     // given
-    final TenantDto first = new TenantDto(uniqueId("tenant"), "Analysts", null);
-    final TenantDto second = new TenantDto(uniqueId("tenant"), "Admins", "All admins");
-    final TenantDto unrelated = new TenantDto(uniqueId("tenant"), "Viewers", null);
+    final var first = new TenantDto(uniqueId("tenant"), "Analysts", null);
+    final var second = new TenantDto(uniqueId("tenant"), "Admins", "All admins");
+    final var unrelated = new TenantDto(uniqueId("tenant"), "Viewers", null);
     tenantRepository.upsert(first);
     tenantRepository.upsert(second);
     tenantRepository.upsert(unrelated);
@@ -241,9 +240,9 @@ public class TenantRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     final String secondTenantId = uniqueId("tenant");
     final String clientTenantId = uniqueId("tenant");
     final String user = uniqueId("user");
-    final TenantMemberDto other = new TenantMemberDto(EntityType.USER, uniqueId("user"));
+    final var other = new TenantMemberDto(EntityType.USER, uniqueId("user"));
     // same id, other member type: must not be removed with the user
-    final TenantMemberDto client = new TenantMemberDto(EntityType.CLIENT, user);
+    final var client = new TenantMemberDto(EntityType.CLIENT, user);
     tenantRepository.upsert(new TenantDto(firstTenantId, "Analysts", null));
     tenantRepository.upsert(new TenantDto(secondTenantId, "Admins", null));
     tenantRepository.upsert(new TenantDto(clientTenantId, "Viewers", null));

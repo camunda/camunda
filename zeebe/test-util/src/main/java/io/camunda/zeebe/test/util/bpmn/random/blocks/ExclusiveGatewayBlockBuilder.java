@@ -89,7 +89,7 @@ public class ExclusiveGatewayBlockBuilder extends AbstractBlockBuilder {
 
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
     final Random random = context.getRandom();
 
     final Optional<Integer> branchContainingStartElement =

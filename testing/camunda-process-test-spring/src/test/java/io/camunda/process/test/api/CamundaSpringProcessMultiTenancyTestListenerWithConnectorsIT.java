@@ -81,7 +81,7 @@ public class CamundaSpringProcessMultiTenancyTestListenerWithConnectorsIT {
     // when: invoke the inbound connector
     final String inboundAddress =
         processTestContext.getConnectorsAddress() + "/inbound/" + INBOUND_CONNECTOR_ID;
-    final HttpPost request = new HttpPost(inboundAddress);
+    final var request = new HttpPost(inboundAddress);
     final String requestBody = "{\"key\":\"key-1\"}";
     request.setEntity(HttpEntities.create(requestBody, ContentType.APPLICATION_JSON));
 

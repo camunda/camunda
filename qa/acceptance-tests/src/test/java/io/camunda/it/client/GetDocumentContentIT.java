@@ -46,7 +46,7 @@ public class GetDocumentContentIT {
     try (final InputStream is =
         camundaClient.newDocumentContentGetRequest(documentReference).send().join()) {
       // then
-      final String content = new String(is.readAllBytes());
+      final var content = new String(is.readAllBytes());
       assertThat(content).isEqualTo(DOCUMENT_CONTENT);
 
     } catch (final Exception e) {

@@ -46,7 +46,7 @@ public class OracleXmlArrayTypeHandler extends BaseTypeHandler<List<Long>> {
       return;
     }
 
-    final StringBuilder xml = new StringBuilder("<d>");
+    final var xml = new StringBuilder("<d>");
     for (final Long value : parameter) {
       xml.append("<r>").append(value).append("</r>");
     }

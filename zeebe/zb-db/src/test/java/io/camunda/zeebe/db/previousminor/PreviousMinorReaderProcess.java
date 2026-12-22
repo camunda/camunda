@@ -64,7 +64,7 @@ final class PreviousMinorReaderProcess {
     command.add(readerSource.toString());
     command.addAll(List.of(readerArgs));
 
-    final ProcessBuilder builder = new ProcessBuilder(command);
+    final var builder = new ProcessBuilder(command);
     // No LD_LIBRARY_PATH, DYLD_LIBRARY_PATH or ROCKSDB_SHAREDLIB_DIR may leak in: the child must
     // load the RocksDB native library from the old rocksdbjni jar. The java launcher only needs the
     // locale: without it, Java on Linux decodes paths and arguments as ASCII.
@@ -96,7 +96,7 @@ final class PreviousMinorReaderProcess {
       process.destroyForcibly();
     }
 
-    final Properties reported = new Properties();
+    final var reported = new Properties();
     try (final Reader reader = Files.newBufferedReader(stdout)) {
       reported.load(reader);
     }

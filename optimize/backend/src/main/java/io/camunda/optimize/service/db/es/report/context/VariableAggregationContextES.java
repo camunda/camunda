@@ -41,7 +41,7 @@ public class VariableAggregationContextES extends VariableAggregationContext {
     if (!super.equals(o)) {
       return false;
     }
-    final VariableAggregationContextES that = (VariableAggregationContextES) o;
+    final var that = (VariableAggregationContextES) o;
     return Objects.equals(baseQueryForMinMaxStats, that.baseQueryForMinMaxStats)
         && Objects.equals(subAggregations, that.subAggregations);
   }

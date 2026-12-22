@@ -65,7 +65,7 @@ public class AuthCookieService {
     // a sensible default of 5.
     final List<Cookie> cookies = new ArrayList<>();
     for (int i = 0; i < 5; i++) {
-      final Cookie cookie = new Cookie(getAuthorizationCookieNameWithSuffix(i), "");
+      final var cookie = new Cookie(getAuthorizationCookieNameWithSuffix(i), "");
       cookie.setPath(getCookiePath());
       cookie.setDomain(null);
       cookie.setMaxAge(0);
@@ -83,7 +83,7 @@ public class AuthCookieService {
 
   public Cookie createDeleteOptimizeRefreshNewCookie(final boolean secure) {
     LOG.trace("Deleting Optimize refresh cookie.");
-    final Cookie cookie = new Cookie(OPTIMIZE_REFRESH_TOKEN, "");
+    final var cookie = new Cookie(OPTIMIZE_REFRESH_TOKEN, "");
     cookie.setPath(getCookiePath());
     cookie.setDomain(null);
     cookie.setMaxAge(0);
@@ -111,7 +111,7 @@ public class AuthCookieService {
       final String cookieValue, final Instant expiresAt, final String requestScheme) {
     final int maxCookieLength =
         configurationService.getAuthConfiguration().getCookieConfiguration().getMaxSize();
-    final int numberOfCookies = (int) Math.ceil((double) cookieValue.length() / maxCookieLength);
+    final var numberOfCookies = (int) Math.ceil((double) cookieValue.length() / maxCookieLength);
     final List<Cookie> cookies = new ArrayList<>();
     for (int i = 0; i < numberOfCookies; i++) {
       cookies.add(
@@ -139,7 +139,7 @@ public class AuthCookieService {
     final String tokenValue = accessToken.getTokenValue();
     final int maxCookieLength =
         configurationService.getAuthConfiguration().getCookieConfiguration().getMaxSize();
-    final int numberOfCookies = (int) Math.ceil((double) tokenValue.length() / maxCookieLength);
+    final var numberOfCookies = (int) Math.ceil((double) tokenValue.length() / maxCookieLength);
     final List<jakarta.servlet.http.Cookie> cookies = new ArrayList<>();
     for (int i = 0; i < numberOfCookies; i++) {
       cookies.add(
@@ -177,7 +177,7 @@ public class AuthCookieService {
   public static Optional<String> getServiceAccessToken(final HttpServletRequest servletRequest) {
     boolean serviceTokenExtracted = false;
     int serviceTokenSuffixToExtract = 0;
-    final StringBuilder serviceAccessToken = new StringBuilder();
+    final var serviceAccessToken = new StringBuilder();
     while (!serviceTokenExtracted) {
       final String serviceCookieName = getServiceCookieNameWithSuffix(serviceTokenSuffixToExtract);
       String authorizationValue = null;
@@ -277,8 +277,7 @@ public class AuthCookieService {
       final String requestScheme,
       final boolean isDelete) {
     final String cookiePath = getCookiePath();
-    final jakarta.servlet.http.Cookie cookie =
-        new jakarta.servlet.http.Cookie(cookieName, cookieValue);
+    final var cookie = new jakarta.servlet.http.Cookie(cookieName, cookieValue);
     cookie.setPath(cookiePath);
     cookie.setHttpOnly(true);
     cookie.setSecure(isSecureScheme(requestScheme));

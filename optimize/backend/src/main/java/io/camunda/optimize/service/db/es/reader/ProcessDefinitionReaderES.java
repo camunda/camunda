@@ -55,7 +55,7 @@ public class ProcessDefinitionReaderES implements ProcessDefinitionReader {
   @Override
   public Optional<ProcessDefinitionOptimizeDto> getProcessDefinition(
       final String definitionId, final boolean includeXml) {
-    final BoolQuery.Builder query = new BoolQuery.Builder();
+    final var query = new BoolQuery.Builder();
     query.must(m -> m.matchAll(l -> l));
     query.must(
         t ->

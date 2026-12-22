@@ -36,7 +36,7 @@ public final class ResolveIncidentStub
   @Override
   public BrokerResponse<IncidentRecord> handle(final BrokerResolveIncidentRequest request) {
 
-    final IncidentRecord response = new IncidentRecord();
+    final var response = new IncidentRecord();
     response.setElementInstanceKey(PROCESS_INSTANCE_KEY);
     response.setProcessInstanceKey(PROCESS_INSTANCE_KEY);
     response.setElementId(PROCESS_ID);

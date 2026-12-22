@@ -144,7 +144,7 @@ final class AdditivePartitionReassignerTest {
   @Test
   void shouldPassThroughExistingPartitionsOfTheSameGroupUnchanged() {
     // given — tenantB already has partition 1; the full target list is partitions 1 and 2
-    final PartitionMetadata existingPartition =
+    final var existingPartition =
         new PartitionMetadata(
             new PartitionId(NEW_GROUP, 1),
             Set.of(member(0), member(1)),

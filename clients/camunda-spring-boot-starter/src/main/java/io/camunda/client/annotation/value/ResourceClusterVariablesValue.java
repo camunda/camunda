@@ -46,7 +46,7 @@ public final class ResourceClusterVariablesValue implements ClusterVariablesValu
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ResourceClusterVariablesValue that = (ResourceClusterVariablesValue) o;
+    final var that = (ResourceClusterVariablesValue) o;
     return Objects.equals(resources, that.resources) && Objects.equals(tenantId, that.tenantId);
   }
 

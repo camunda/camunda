@@ -307,7 +307,7 @@ public interface BackupCompatibilityAcceptance {
     final var backupActuator = BackupActuator.of(broker);
     backupActuator.take(backupId);
 
-    final MutableBoolean shouldRetry = new MutableBoolean(false);
+    final var shouldRetry = new MutableBoolean(false);
     Awaitility.await("until backup is completed")
         .atMost(Duration.ofSeconds(120))
         .ignoreExceptions()

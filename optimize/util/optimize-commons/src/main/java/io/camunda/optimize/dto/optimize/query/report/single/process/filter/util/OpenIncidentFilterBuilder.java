@@ -41,7 +41,7 @@ public final class OpenIncidentFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final OpenIncidentFilterDto filter = new OpenIncidentFilterDto();
+    final var filter = new OpenIncidentFilterDto();
     filter.setFilterLevel(filterLevel);
     Optional.ofNullable(appliedTo).ifPresent(value -> filter.setAppliedTo(appliedTo));
     filterBuilder.addFilter(filter);

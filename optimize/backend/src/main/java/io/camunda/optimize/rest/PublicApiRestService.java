@@ -146,7 +146,7 @@ public class PublicApiRestService {
   public PaginatedDataExportDto exportReportData(
       @PathVariable("reportId") final String reportId,
       @Valid final PaginationScrollableRequestDto paginationRequestDto) {
-    final ZoneId timezone = ZoneId.of("UTC");
+    final var timezone = ZoneId.of("UTC");
     try {
       return jsonReportResultExportService.getJsonForEvaluatedReportResult(
           reportId, timezone, PaginationScrollableDto.fromPaginationRequest(paginationRequestDto));
@@ -237,13 +237,13 @@ public class PublicApiRestService {
 
   @PostMapping(SHARE_PATH + "/enable")
   public void enableShare() {
-    final SettingsDto settings = SettingsDto.builder().sharingEnabled(true).build();
+    final var settings = SettingsDto.builder().sharingEnabled(true).build();
     settingsService.setSettings(settings);
   }
 
   @PostMapping(SHARE_PATH + "/disable")
   public void disableShare() {
-    final SettingsDto settings = SettingsDto.builder().sharingEnabled(false).build();
+    final var settings = SettingsDto.builder().sharingEnabled(false).build();
     settingsService.setSettings(settings);
   }
 

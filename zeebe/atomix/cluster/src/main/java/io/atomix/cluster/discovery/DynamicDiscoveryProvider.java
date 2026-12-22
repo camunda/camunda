@@ -63,7 +63,7 @@ public final class DynamicDiscoveryProvider
   private final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(
           runnable -> {
-            final Thread thread = new Thread(runnable, "dynamic-discovery");
+            final var thread = new Thread(runnable, "dynamic-discovery");
             thread.setDaemon(true);
             return thread;
           });
@@ -226,12 +226,12 @@ public final class DynamicDiscoveryProvider
 
       for (final InetAddress inetAddress : addresses) {
         final String ipAddress = inetAddress.getHostAddress();
-        final Address nodeAddress = new Address(ipAddress, port, inetAddress);
+        final var nodeAddress = new Address(ipAddress, port, inetAddress);
 
         // Create node ID from the resolved address
         final NodeId nodeId = NodeId.from(ipAddress + ":" + port);
         final NodeConfig nodeConfig = new NodeConfig().setId(nodeId).setAddress(nodeAddress);
-        final Node node = new Node(nodeConfig);
+        final var node = new Node(nodeConfig);
 
         nodes.add(node);
         LOGGER.debug("Resolved {} to {} ({}:{})", address, inetAddress, ipAddress, port);

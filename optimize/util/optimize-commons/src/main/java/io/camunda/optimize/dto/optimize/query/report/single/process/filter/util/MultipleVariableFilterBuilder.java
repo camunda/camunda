@@ -45,9 +45,8 @@ public final class MultipleVariableFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final MultipleVariableFilterDataDto variableFilterDataDto =
-        new MultipleVariableFilterDataDto(variableFilters);
-    final MultipleVariableFilterDto variableFilterDto = new MultipleVariableFilterDto();
+    final var variableFilterDataDto = new MultipleVariableFilterDataDto(variableFilters);
+    final var variableFilterDto = new MultipleVariableFilterDto();
     variableFilterDto.setData(variableFilterDataDto);
     variableFilterDto.setFilterLevel(FILTER_LEVEL);
     filterBuilder.addFilter(variableFilterDto);

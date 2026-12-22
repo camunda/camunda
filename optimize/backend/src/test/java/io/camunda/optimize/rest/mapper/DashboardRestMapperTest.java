@@ -37,7 +37,7 @@ public class DashboardRestMapperTest {
             LOCALE, "agenticControlPlaneDashboardName"))
         .thenReturn("Agentic Control Dashboard");
 
-    final DashboardDefinitionRestDto dashboard = new DashboardDefinitionRestDto();
+    final var dashboard = new DashboardDefinitionRestDto();
     dashboard.setAgenticControlDashboard(true);
     dashboard.setName("agenticControlPlaneDashboardName");
 

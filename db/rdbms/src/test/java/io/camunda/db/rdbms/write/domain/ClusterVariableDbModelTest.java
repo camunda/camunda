@@ -20,8 +20,7 @@ public class ClusterVariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForNullValue() {
     // given
-    final ClusterVariableDbModel.ClusterVariableDbModelBuilder builder =
-        new ClusterVariableDbModel.ClusterVariableDbModelBuilder();
+    final var builder = new ClusterVariableDbModel.ClusterVariableDbModelBuilder();
 
     // when
     final ClusterVariableDbModel model =
@@ -43,8 +42,7 @@ public class ClusterVariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForLongValue() {
     // given
-    final ClusterVariableDbModel.ClusterVariableDbModelBuilder builder =
-        new ClusterVariableDbModel.ClusterVariableDbModelBuilder();
+    final var builder = new ClusterVariableDbModel.ClusterVariableDbModelBuilder();
 
     // when
     final ClusterVariableDbModel model =
@@ -83,12 +81,11 @@ public class ClusterVariableDbModelTest {
   @Test
   public void shouldCopyClusterVariable() {
     // given
-    final List<MetadataEntry> metadata =
+    final var metadata =
         List.of(
             new MetadataEntry("kind", "CREDENTIAL", null),
             new MetadataEntry("schemaVersion", "2", 2.0));
-    final ClusterVariableDbModel.ClusterVariableDbModelBuilder builder =
-        new ClusterVariableDbModel.ClusterVariableDbModelBuilder();
+    final var builder = new ClusterVariableDbModel.ClusterVariableDbModelBuilder();
 
     // when
     final ClusterVariableDbModel model =

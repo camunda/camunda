@@ -31,8 +31,8 @@ class ProcessDefinitionDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final ProcessDefinitionQuery query = ProcessDefinitionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = ProcessDefinitionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -44,8 +44,8 @@ class ProcessDefinitionDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final ProcessDefinitionQuery query = ProcessDefinitionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = ProcessDefinitionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = processDefinitionDbReader.search(query, resourceAccessChecks).items();
@@ -56,8 +56,8 @@ class ProcessDefinitionDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(processDefinitionMapper.count(any())).thenReturn(21L);
 
-    final ProcessDefinitionQuery query = ProcessDefinitionQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = ProcessDefinitionQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = processDefinitionDbReader.search(query, resourceAccessChecks);

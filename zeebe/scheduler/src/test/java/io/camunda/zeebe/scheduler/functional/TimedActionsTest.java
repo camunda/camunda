@@ -55,7 +55,7 @@ public final class TimedActionsTest {
     public void shouldNotRunActionIfDeadlineNotReached() throws InterruptedException {
       // given
       final Runnable action = mock(Runnable.class);
-      final Actor actor =
+      final var actor =
           new Actor() {
             @Override
             protected void onActorStarted() {
@@ -76,7 +76,7 @@ public final class TimedActionsTest {
     public void shouldRunActionWhenDeadlineReached() throws InterruptedException {
       // given
       final Runnable action = mock(Runnable.class);
-      final Actor actor =
+      final var actor =
           new Actor() {
             @Override
             protected void onActorStarted() {
@@ -101,7 +101,7 @@ public final class TimedActionsTest {
       // about 317 years, which overflows a long of nanoseconds (about 292 years)
       final var delay = Duration.ofSeconds(9_999_999_990L);
       final Runnable action = mock(Runnable.class);
-      final Actor actor =
+      final var actor =
           new Actor() {
             @Override
             protected void onActorStarted() {
@@ -131,7 +131,7 @@ public final class TimedActionsTest {
     public void shouldRunAtFixedRate() throws InterruptedException {
       // given
       final Runnable action = mock(Runnable.class);
-      final Actor actor =
+      final var actor =
           new Actor() {
             @Override
             protected void onActorStarted() {
@@ -161,7 +161,7 @@ public final class TimedActionsTest {
     public void shouldCancelRunDelayed() {
       // given
       final Runnable action = mock(Runnable.class);
-      final TimerActor actor =
+      final var actor =
           new TimerActor(actorControl -> actorControl.schedule(Duration.ofMillis(10), action));
 
       // when
@@ -205,7 +205,7 @@ public final class TimedActionsTest {
     public void shouldCancelRunAtFixedRate() {
       // given
       final Runnable action = mock(Runnable.class);
-      final TimerActor actor =
+      final var actor =
           new TimerActor(
               actorControl -> actorControl.runAtFixedRate(Duration.ofMillis(10), action));
 
@@ -271,7 +271,7 @@ public final class TimedActionsTest {
     public void shouldNotRunActionIfDeadlineNotReached() throws InterruptedException {
       // given
       final Runnable action = mock(Runnable.class);
-      final Actor actor =
+      final var actor =
           new Actor() {
             @Override
             protected void onActorStarted() {
@@ -292,7 +292,7 @@ public final class TimedActionsTest {
     public void shouldRunActionWhenDeadlineReached() throws InterruptedException {
       // given
       final Runnable action = mock(Runnable.class);
-      final Actor actor =
+      final var actor =
           new Actor() {
             @Override
             protected void onActorStarted() {
@@ -315,7 +315,7 @@ public final class TimedActionsTest {
     public void shouldCancelRunAt() {
       // given
       final Runnable action = mock(Runnable.class);
-      final TimerActor actor = new TimerActor(actorControl -> actorControl.runAt(1000, action));
+      final var actor = new TimerActor(actorControl -> actorControl.runAt(1000, action));
 
       // when
       actorScheduler.setClockTime(100);

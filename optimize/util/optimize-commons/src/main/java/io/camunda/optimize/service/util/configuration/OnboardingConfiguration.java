@@ -93,7 +93,7 @@ public class OnboardingConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OnboardingConfiguration that = (OnboardingConfiguration) o;
+    final var that = (OnboardingConfiguration) o;
     return enabled == that.enabled
         && scheduleProcessOnboardingChecks == that.scheduleProcessOnboardingChecks
         && enableOnboardingEmails == that.enableOnboardingEmails
@@ -173,7 +173,7 @@ public class OnboardingConfiguration {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final Properties that = (Properties) o;
+      final var that = (Properties) o;
       return Objects.equals(organizationId, that.organizationId)
           && Objects.equals(clusterId, that.clusterId);
     }

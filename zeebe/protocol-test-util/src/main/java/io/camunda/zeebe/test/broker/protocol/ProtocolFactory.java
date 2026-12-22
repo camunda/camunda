@@ -564,7 +564,7 @@ public final class ProtocolFactory {
     final var seedRecord = random.nextObject(Record.class);
 
     //noinspection unchecked
-    final Builder<T> builder =
+    final var builder =
         (Builder<T>)
             defaultModifier.apply(
                 ImmutableRecord.builder()

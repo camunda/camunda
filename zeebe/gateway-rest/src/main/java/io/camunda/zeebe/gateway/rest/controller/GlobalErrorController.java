@@ -43,15 +43,14 @@ public class GlobalErrorController implements ErrorController {
   @RequestMapping("/error")
   public ResponseEntity<ProblemDetail> handleError(final HttpServletRequest request) {
     final WebRequest webRequest = new ServletWebRequest(request);
-    final ErrorAttributeOptions options =
-        ErrorAttributeOptions.of(Include.MESSAGE, Include.PATH, Include.STATUS);
+    final var options = ErrorAttributeOptions.of(Include.MESSAGE, Include.PATH, Include.STATUS);
 
     final Map<String, Object> attributes = errorAttributes.getErrorAttributes(webRequest, options);
     LOG.trace("GlobalErrorController: error attributes = {}", attributes);
 
-    final String path = (String) attributes.getOrDefault("path", request.getRequestURI());
-    final int status = (int) attributes.getOrDefault("status", 500);
-    final String detail = (String) attributes.getOrDefault("message", "No message available");
+    final var path = (String) attributes.getOrDefault("path", request.getRequestURI());
+    final var status = (int) attributes.getOrDefault("status", 500);
+    final var detail = (String) attributes.getOrDefault("message", "No message available");
 
     final ProblemDetail problemDetail =
         CamundaProblemDetail.forStatusAndDetail(HttpStatus.valueOf(status), detail);

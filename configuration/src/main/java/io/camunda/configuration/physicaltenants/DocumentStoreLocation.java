@@ -133,11 +133,11 @@ record DocumentStoreLocation(String provider, List<String> namespace, String key
       return "";
     }
     try {
-      final URI uri = new URI(endpoint);
+      final var uri = new URI(endpoint);
       if (uri.getHost() == null) {
         return withoutCredentials(endpoint);
       }
-      final StringBuilder identity = new StringBuilder();
+      final var identity = new StringBuilder();
       if (uri.getScheme() != null) {
         identity.append(uri.getScheme()).append("://");
       }

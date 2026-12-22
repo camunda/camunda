@@ -107,7 +107,7 @@ public class IndexConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IndexConfiguration that = (IndexConfiguration) o;
+    final var that = (IndexConfiguration) o;
     return Objects.equals(numberOfShards, that.numberOfShards)
         && Objects.equals(numberOfReplicas, that.numberOfReplicas)
         && Objects.equals(templatePriority, that.templatePriority)

@@ -341,7 +341,7 @@ public class BusinessValueOverviewComputeService {
       return;
     }
 
-    final DefinitionEntry entry =
+    final var entry =
         new DefinitionEntry(
             target.getTenantId(),
             target.getProcessDefinitionKey(),
@@ -650,11 +650,10 @@ public class BusinessValueOverviewComputeService {
             .map(def -> new ReportDataDefinitionDto(def.processDefinitionKey(), List.of(tenantId)))
             .toList());
 
-    final AdditionalProcessReportEvaluationFilterDto additionalFilters =
-        new AdditionalProcessReportEvaluationFilterDto();
+    final var additionalFilters = new AdditionalProcessReportEvaluationFilterDto();
     additionalFilters.setFilter(completedInstancesInRolling(range));
 
-    final SingleReportEvaluationResult<?> evaluationResult =
+    final var evaluationResult =
         (SingleReportEvaluationResult<?>)
             reportEvaluationHandler
                 .evaluateReport(
@@ -664,8 +663,7 @@ public class BusinessValueOverviewComputeService {
                         .build())
                 .getEvaluationResult();
 
-    final MapCommandResult commandResult =
-        (MapCommandResult) evaluationResult.getFirstCommandResult();
+    final var commandResult = (MapCommandResult) evaluationResult.getFirstCommandResult();
     final List<MapResultEntryDto> entries = commandResult.getFirstMeasureData();
     if (entries == null) {
       return Map.of();

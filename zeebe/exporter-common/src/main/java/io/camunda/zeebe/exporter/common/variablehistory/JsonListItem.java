@@ -64,11 +64,11 @@ final class JsonListItem {
         throw noItemAt(index, index);
       }
 
-      final int start = (int) parser.currentTokenLocation().getCharOffset();
+      final var start = (int) parser.currentTokenLocation().getCharOffset();
       parser.skipChildren();
       // the parser reads a string lazily, so the end of a string item is known only once read
       parser.finishToken();
-      final int end = (int) parser.currentLocation().getCharOffset();
+      final var end = (int) parser.currentLocation().getCharOffset();
       if (start < 0 || end <= start || end > json.length()) {
         throw new IllegalArgumentException(
             "Expected the item to lie within the value of %d characters, but it spans [%d, %d)"

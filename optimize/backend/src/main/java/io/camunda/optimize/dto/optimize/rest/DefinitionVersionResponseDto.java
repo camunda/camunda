@@ -46,7 +46,7 @@ public class DefinitionVersionResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DefinitionVersionResponseDto that = (DefinitionVersionResponseDto) o;
+    final var that = (DefinitionVersionResponseDto) o;
     return Objects.equals(version, that.version) && Objects.equals(versionTag, that.versionTag);
   }
 

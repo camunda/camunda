@@ -77,7 +77,7 @@ public abstract class AbstractRaftResponse implements RaftResponse {
       return false;
     }
 
-    final AbstractRaftResponse response = (AbstractRaftResponse) object;
+    final var response = (AbstractRaftResponse) object;
     return response.status == status && Objects.equals(response.error, error);
   }
 

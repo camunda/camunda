@@ -170,7 +170,7 @@ class CslAccessStoreInitializerTest {
   void shouldGiveEveryInstanceTheSameIdsForTheSameGrants() {
     // given two instances that both find an empty store
     adminMembers("users", List.of("demo"));
-    final InMemoryAuthorizations otherInstanceAuthorizations = new InMemoryAuthorizations();
+    final var otherInstanceAuthorizations = new InMemoryAuthorizations();
 
     // when
     start();
@@ -333,7 +333,7 @@ class CslAccessStoreInitializerTest {
   void shouldRejectAGrantWithoutAResourceId() {
     // given
     adminMembers("users", List.of("demo"));
-    final ConfiguredAuthorization withoutResourceId = new ConfiguredAuthorization();
+    final var withoutResourceId = new ConfiguredAuthorization();
     withoutResourceId.setOwnerType(AuthorizationOwnerType.USER);
     withoutResourceId.setOwnerId("demo");
     withoutResourceId.setResourceType(AuthorizationResourceType.COMPONENT);

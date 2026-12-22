@@ -271,7 +271,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
   static String encodeSegments(final String path) {
     final var encoded = new StringBuilder(path.length());
     for (final byte b : path.getBytes(StandardCharsets.UTF_8)) {
-      final char c = (char) (b & 0xFF);
+      final var c = (char) (b & 0xFF);
       if (c == '/' || isUnreserved(c)) {
         encoded.append(c);
       } else {

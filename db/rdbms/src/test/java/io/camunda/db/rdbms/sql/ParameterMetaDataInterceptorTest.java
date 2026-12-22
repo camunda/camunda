@@ -115,7 +115,7 @@ class ParameterMetaDataInterceptorTest {
   }
 
   private static ParameterHandler intercepted(final StatementBinder binder) {
-    final ParameterHandler target =
+    final var target =
         new ParameterHandler() {
           @Override
           public Object getParameterObject() {

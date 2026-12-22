@@ -109,7 +109,7 @@ public final class OptimizeMetrics {
         .computeIfAbsent(
             new GaugeKey(metric, tags),
             key -> {
-              final AtomicLong gaugeValue = new AtomicLong();
+              final var gaugeValue = new AtomicLong();
               Gauge.builder(metric.getName(), gaugeValue, AtomicLong::get)
                   .description(metric.getDescription())
                   .baseUnit(metric.getBaseUnit())

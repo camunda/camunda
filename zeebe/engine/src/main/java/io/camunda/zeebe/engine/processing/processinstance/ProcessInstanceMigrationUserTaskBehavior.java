@@ -382,7 +382,7 @@ public class ProcessInstanceMigrationUserTaskBehavior {
   }
 
   private static UserTaskProperties mapUserTaskProperties(final Map<String, String> customHeaders) {
-    final UserTaskProperties userTaskProperties = new UserTaskProperties();
+    final var userTaskProperties = new UserTaskProperties();
 
     final String candidateGroups =
         customHeaders.get(Protocol.USER_TASK_CANDIDATE_GROUPS_HEADER_NAME);

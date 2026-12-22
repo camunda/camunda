@@ -46,7 +46,7 @@ public class InitialProcessOwnerDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final InitialProcessOwnerDto that = (InitialProcessOwnerDto) o;
+    final var that = (InitialProcessOwnerDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(owner, that.owner);
   }

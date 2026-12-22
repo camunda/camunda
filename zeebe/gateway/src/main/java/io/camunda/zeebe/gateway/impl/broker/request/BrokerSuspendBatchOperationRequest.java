@@ -35,8 +35,7 @@ public class BrokerSuspendBatchOperationRequest
 
   @Override
   protected BatchOperationLifecycleManagementRecord toResponseDto(final DirectBuffer buffer) {
-    final BatchOperationLifecycleManagementRecord responseDto =
-        new BatchOperationLifecycleManagementRecord();
+    final var responseDto = new BatchOperationLifecycleManagementRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

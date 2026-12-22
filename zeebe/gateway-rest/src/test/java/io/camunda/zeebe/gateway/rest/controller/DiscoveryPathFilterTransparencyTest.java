@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -45,7 +44,7 @@ class DiscoveryPathFilterTransparencyTest {
   static Stream<Arguments> filtersAndPaths() {
     final var configuration = new ApiFiltersConfiguration();
     final var objectMapper = new ObjectMapper();
-    final List<FilterRegistrationBean<? extends Filter>> registrations =
+    final var registrations =
         List.of(
             configuration.physicalTenantFilter(),
             configuration.physicalTenantStatusScopeFilter(),

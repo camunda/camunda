@@ -159,7 +159,7 @@ public final class LeadershipTransferInitiateRequest extends AbstractRaftRequest
     if (object == null || !getClass().isAssignableFrom(object.getClass())) {
       return false;
     }
-    final LeadershipTransferInitiateRequest other = (LeadershipTransferInitiateRequest) object;
+    final var other = (LeadershipTransferInitiateRequest) object;
     return coordinatorConfigVersion == other.coordinatorConfigVersion
         && correlationId == other.correlationId
         && desiredLeader.equals(other.desiredLeader)

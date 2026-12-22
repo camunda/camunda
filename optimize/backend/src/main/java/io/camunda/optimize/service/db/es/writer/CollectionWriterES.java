@@ -188,7 +188,7 @@ public class CollectionWriterES implements CollectionWriter {
     final String updateItem = String.format("collection scope entry with ID [%s].", scopeEntryId);
     LOG.info("Removing {} from all collections.", updateItem);
 
-    final Script removeScopeEntryFromCollectionsScript =
+    final var removeScopeEntryFromCollectionsScript =
         Script.of(
             s ->
                 s.lang(ScriptLanguage.Painless)
@@ -196,7 +196,7 @@ public class CollectionWriterES implements CollectionWriter {
                     .source(
                         src -> src.scriptString(REMOVE_SCOPE_ENTRY_FROM_COLLECTION_SCRIPT_CODE)));
 
-    final Query query =
+    final var query =
         Query.of(
             q ->
                 q.nested(

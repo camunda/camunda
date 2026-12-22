@@ -98,7 +98,7 @@ public class CSVUtilsTest {
             + ".048+01:00\",\"0\",\"engine\",\"tenant\",\"test\"\r\n";
 
     // when
-    final String resultString =
+    final var resultString =
         new String(mapCsvLinesToCsvBytes(mapRawProcessReportInstances(toMap, true), ','));
 
     // then
@@ -116,7 +116,7 @@ public class CSVUtilsTest {
         RawDataHelper.getRawDataProcessInstanceDtoWithVariables(variables);
 
     // when
-    final String resultString =
+    final var resultString =
         new String(mapCsvLinesToCsvBytes(mapRawProcessReportInstances(toMap, true), delimiter));
 
     // then
@@ -131,8 +131,7 @@ public class CSVUtilsTest {
     final List<String> excludedColumns =
         Lists.newArrayList(RawDataProcessInstanceDto.class.getDeclaredFields()[0].getName());
 
-    final SingleProcessReportDefinitionRequestDto reportDefinition =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinition = new SingleProcessReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -143,8 +142,7 @@ public class CSVUtilsTest {
     reportDefinition.getData().getConfiguration().getTableColumns().setIncludeNewVariables(false);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -166,8 +164,7 @@ public class CSVUtilsTest {
     final List<String> includedColumns = extractAllProcessInstanceDtoFieldKeys();
     final List<String> excludedColumns =
         Lists.newArrayList(RawDataProcessInstanceDto.class.getDeclaredFields()[1].getName());
-    final SingleProcessReportDefinitionRequestDto reportDefinition =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinition = new SingleProcessReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -184,8 +181,7 @@ public class CSVUtilsTest {
     reportDefinition.getData().getConfiguration().getTableColumns().setIncludeNewVariables(false);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -208,8 +204,7 @@ public class CSVUtilsTest {
         Lists.newArrayList(toMap.get(0).getVariables().keySet());
     final List<String> excludedColumns =
         Lists.newArrayList(VARIABLE_PREFIX + firstRowVariableColumnNames.get(0));
-    final SingleProcessReportDefinitionRequestDto reportDefinition =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinition = new SingleProcessReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -218,8 +213,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault(), false);
 
@@ -240,8 +234,7 @@ public class CSVUtilsTest {
     final List<String> includedColumns =
         Lists.newArrayList(VARIABLE_PREFIX + firstRowVariableColumnNames.get(0));
     includedColumns.addAll(extractAllProcessInstanceDtoFieldKeys());
-    final SingleProcessReportDefinitionRequestDto reportDefinition =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinition = new SingleProcessReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -251,8 +244,7 @@ public class CSVUtilsTest {
     reportDefinition.getData().getConfiguration().getTableColumns().setIncludeNewVariables(false);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault(), false);
 
@@ -273,8 +265,7 @@ public class CSVUtilsTest {
         Lists.newArrayList(VARIABLE_PREFIX + firstRowVariableColumnNames.get(1));
     final List<String> excludedColumns =
         Lists.newArrayList(VARIABLE_PREFIX + firstRowVariableColumnNames.get(1));
-    final SingleProcessReportDefinitionRequestDto reportDefinition =
-        new SingleProcessReportDefinitionRequestDto();
+    final var reportDefinition = new SingleProcessReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -289,8 +280,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault(), false);
 
@@ -337,8 +327,7 @@ public class CSVUtilsTest {
             RawDataDecisionInstanceDto.class.getDeclaredFields()[0].getName(),
             RawDataDecisionInstanceDto.class.getDeclaredFields()[1].getName());
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -349,8 +338,7 @@ public class CSVUtilsTest {
     reportDefinition.getData().getConfiguration().getTableColumns().setIncludeNewVariables(false);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -370,8 +358,7 @@ public class CSVUtilsTest {
         Lists.newArrayList(RawDataDecisionInstanceDto.class.getDeclaredFields()[1].getName());
     final List<String> excludedColumns =
         Lists.newArrayList(RawDataDecisionInstanceDto.class.getDeclaredFields()[1].getName());
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -386,8 +373,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -407,8 +393,7 @@ public class CSVUtilsTest {
     final List<String> excludedColumns =
         Lists.newArrayList(INPUT_PREFIX + firstRowInputVariableColumnNames.get(1));
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -417,8 +402,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -438,8 +422,7 @@ public class CSVUtilsTest {
     final List<String> includedColumns =
         Lists.newArrayList(INPUT_PREFIX + firstRowInputVariableColumnNames.get(1));
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -449,8 +432,7 @@ public class CSVUtilsTest {
     reportDefinition.getData().getConfiguration().getTableColumns().setIncludeNewVariables(false);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -473,8 +455,7 @@ public class CSVUtilsTest {
     final List<String> excludedColumns =
         Lists.newArrayList(INPUT_PREFIX + firstRowInputVariableColumnNames.get(1));
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -489,8 +470,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -510,8 +490,7 @@ public class CSVUtilsTest {
     final List<String> excludedColumns =
         Lists.newArrayList(OUTPUT_PREFIX + firstRowOutputVariableColumnNames.get(0));
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -520,8 +499,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -541,8 +519,7 @@ public class CSVUtilsTest {
     final List<String> includedColumns =
         Lists.newArrayList(OUTPUT_PREFIX + firstRowOutputVariableColumnNames.get(0));
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -552,8 +529,7 @@ public class CSVUtilsTest {
     reportDefinition.getData().getConfiguration().getTableColumns().setIncludeNewVariables(false);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 
@@ -576,8 +552,7 @@ public class CSVUtilsTest {
     final List<String> excludedColumns =
         Collections.singletonList(OUTPUT_PREFIX + firstRowOutputVariableColumnNames.get(1));
 
-    final SingleDecisionReportDefinitionRequestDto reportDefinition =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var reportDefinition = new SingleDecisionReportDefinitionRequestDto();
     reportDefinition
         .getData()
         .getConfiguration()
@@ -592,8 +567,7 @@ public class CSVUtilsTest {
         .addAll(excludedColumns);
 
     // when
-    final RawDataCommandResult rawDataReportResult =
-        new RawDataCommandResult(toMap, reportDefinition.getData());
+    final var rawDataReportResult = new RawDataCommandResult(toMap, reportDefinition.getData());
     final List<String[]> result =
         rawDataReportResult.getResultAsCsv(10, null, ZoneId.systemDefault());
 

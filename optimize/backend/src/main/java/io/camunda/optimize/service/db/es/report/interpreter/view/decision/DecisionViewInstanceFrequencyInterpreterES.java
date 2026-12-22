@@ -37,7 +37,7 @@ public class DecisionViewInstanceFrequencyInterpreterES implements DecisionViewI
   @Override
   public Map<String, Aggregation.Builder.ContainerBuilder> createAggregations(
       final ExecutionContext<DecisionReportDataDto, DecisionExecutionPlan> context) {
-    final Aggregation.Builder builder = new Aggregation.Builder();
+    final var builder = new Aggregation.Builder();
     return Map.of(FREQUENCY_AGGREGATION, builder.filter(f -> f.matchAll(m -> m)));
   }
 

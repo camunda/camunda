@@ -46,7 +46,7 @@ public class DeleteDataStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final DeleteDataStep that = (DeleteDataStep) o;
+    final var that = (DeleteDataStep) o;
     return Objects.equals(queryWrapper, that.queryWrapper);
   }
 

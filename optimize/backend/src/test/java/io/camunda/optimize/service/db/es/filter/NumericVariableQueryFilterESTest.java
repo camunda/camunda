@@ -126,7 +126,7 @@ public class NumericVariableQueryFilterESTest {
       names = {"LESS_THAN", "LESS_THAN_EQUALS", "GREATER_THAN", "GREATER_THAN_EQUALS"})
   public void shouldBuildDoubleVariableRangeQueryWithDoubleBounds(final FilterOperator operator) {
     // given
-    final OperatorMultipleValuesVariableFilterDataDto filter =
+    final var filter =
         new OperatorMultipleValuesVariableFilterDataDto(
             "aVariableName",
             VariableType.DOUBLE,

@@ -83,7 +83,7 @@ final class GeneratedCodecPropertyTest {
 
     // when it is copied, and the buffer it was read from is reused
     @SuppressWarnings({"unchecked", "rawtypes"})
-    final MsgpackBufferValue<?> copying = (MsgpackBufferValue) target;
+    final var copying = (MsgpackBufferValue) target;
     copyFrom(copying, source);
     assertThat(target)
         .as("a copy equals its source%n%s", scenario.schema().source())

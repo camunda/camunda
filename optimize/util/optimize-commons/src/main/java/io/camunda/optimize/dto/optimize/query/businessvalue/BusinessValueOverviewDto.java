@@ -135,7 +135,7 @@ public class BusinessValueOverviewDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BusinessValueOverviewDto that = (BusinessValueOverviewDto) o;
+    final var that = (BusinessValueOverviewDto) o;
     return hasAnyTarget == that.hasAnyTarget
         && targetsSet == that.targetsSet
         && targetsMet == that.targetsMet
@@ -259,7 +259,7 @@ public class BusinessValueOverviewDto implements OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final CycleTimeBlock that = (CycleTimeBlock) o;
+      final var that = (CycleTimeBlock) o;
       return Objects.equals(value, that.value)
           && Objects.equals(target, that.target)
           && Objects.equals(met, that.met);
@@ -319,7 +319,7 @@ public class BusinessValueOverviewDto implements OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AutomationRateBlock that = (AutomationRateBlock) o;
+      final var that = (AutomationRateBlock) o;
       return Objects.equals(value, that.value)
           && Objects.equals(target, that.target)
           && Objects.equals(met, that.met);

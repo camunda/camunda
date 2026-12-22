@@ -45,7 +45,7 @@ public class InsertDataStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final InsertDataStep that = (InsertDataStep) o;
+    final var that = (InsertDataStep) o;
     return Objects.equals(data, that.data);
   }
 

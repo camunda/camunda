@@ -27,7 +27,7 @@ class HistoryDeletionTest {
 
   @Test
   void shouldHaveDefaults() {
-    final HistoryDeletion historyDeletion = new HistoryDeletion();
+    final var historyDeletion = new HistoryDeletion();
 
     assertThat(historyDeletion.getDelayBetweenRuns())
         .as("Default delayBetweenRuns should be 1 second")
@@ -45,7 +45,7 @@ class HistoryDeletionTest {
 
   @Test
   void shouldConvertToHistoryDeletionConfiguration() {
-    final HistoryDeletion historyDeletion = new HistoryDeletion();
+    final var historyDeletion = new HistoryDeletion();
 
     // mutate values to ensure mapping works for non-defaults
     historyDeletion.setDelayBetweenRuns(Duration.ofSeconds(3));

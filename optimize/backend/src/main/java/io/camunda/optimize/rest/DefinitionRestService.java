@@ -139,7 +139,7 @@ public class DefinitionRestService {
       @RequestParam(value = "filterByCollectionScope", required = false) final String collectionId,
       final HttpServletRequest request) {
     final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    final Optional<String> optionalCollectionId = Optional.ofNullable(collectionId);
+    final var optionalCollectionId = Optional.ofNullable(collectionId);
 
     final List<DefinitionVersionResponseDto> definitionVersions =
         optionalCollectionId

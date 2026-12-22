@@ -320,7 +320,7 @@ public class DefaultRaftServer implements RaftServer {
               : threadContextFactory;
       final Supplier<Random> randomSupplier = randomFactory == null ? Random::new : randomFactory;
 
-      final RaftContext raft =
+      final var raft =
           new RaftContext(
               name,
               partitionId,

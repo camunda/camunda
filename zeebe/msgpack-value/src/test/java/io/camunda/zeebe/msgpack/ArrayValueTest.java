@@ -338,7 +338,7 @@ public final class ArrayValueTest {
     array.add().setLongProp(2);
     array.add().setLongProp(3);
 
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
 
     // when
     array.writeJSON(builder);

@@ -31,7 +31,6 @@ import org.opensearch.client.opensearch._types.aggregations.Aggregation;
 import org.opensearch.client.opensearch._types.aggregations.CompositeAggregation;
 import org.opensearch.client.opensearch._types.aggregations.CompositeAggregationSource;
 import org.opensearch.client.opensearch._types.aggregations.CompositeTermsAggregationSource;
-import org.opensearch.client.opensearch._types.aggregations.NestedAggregation;
 import org.opensearch.client.opensearch._types.aggregations.NestedAggregation.Builder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.slf4j.Logger;
@@ -108,10 +107,10 @@ public class AssigneeAndCandidateGroupsReaderOS implements AssigneeAndCandidateG
                         .field(getUserTaskFieldPath(userTaskFieldName))
                         .build())
                 .build()));
-    final CompositeAggregation assigneeCompositeAgg =
+    final var assigneeCompositeAgg =
         new CompositeAggregation.Builder().sources(sources).size(resolvedBatchSize).build();
 
-    final NestedAggregation nestedAgg = new Builder().path(FLOW_NODE_INSTANCES).build();
+    final var nestedAgg = new Builder().path(FLOW_NODE_INSTANCES).build();
 
     final Aggregation userTasksAgg =
         AggregationDSL.withSubaggregations(

@@ -53,7 +53,7 @@ public class UpgradeProcedure {
     final Optional<String> optionalSchemaVersion = schemaUpgradeClient.getSchemaVersion();
 
     if (optionalSchemaVersion.isPresent()) {
-      final Semver schemaVersion = new Semver(optionalSchemaVersion.get());
+      final var schemaVersion = new Semver(optionalSchemaVersion.get());
       if (schemaVersion.isLowerThan(targetVersion)) {
         validateVersions(schemaVersion, upgradePlan);
         try {
@@ -86,7 +86,7 @@ public class UpgradeProcedure {
         upgradeStepLogService.getAllAppliedStepsForUpdateToById(
             schemaUpgradeClient, upgradePlan.getToVersion().toString());
     for (final UpgradeStep step : upgradeSteps) {
-      final UpgradeStepLogEntryDto logEntryDto =
+      final var logEntryDto =
           UpgradeStepLogEntryDto.builder()
               .indexName(getIndexNameForStep(step))
               .optimizeVersion(upgradePlan.getToVersion().toString())
@@ -139,7 +139,7 @@ public class UpgradeProcedure {
 
   private String getIndexNameForStep(final UpgradeStep step) {
     if (REINDEX.equals(step.getType())) {
-      final ReindexStep reindexStep = (ReindexStep) step;
+      final var reindexStep = (ReindexStep) step;
       return String.format(
           "%s-TO-%s",
           dbClient

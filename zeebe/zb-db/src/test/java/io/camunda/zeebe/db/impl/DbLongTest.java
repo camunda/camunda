@@ -24,7 +24,7 @@ public final class DbLongTest {
     zbLong.wrapLong(234L);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbLong.write(buffer, 0);
 
     // then
@@ -36,12 +36,12 @@ public final class DbLongTest {
   @Test
   public void shouldWrap() {
     // given
-    final ExpandableArrayBuffer longBuffer = new ExpandableArrayBuffer();
+    final var longBuffer = new ExpandableArrayBuffer();
     longBuffer.putLong(0, 234, ZB_DB_BYTE_ORDER);
     zbLong.wrap(longBuffer, 0, Long.BYTES);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbLong.write(buffer, 0);
 
     // then

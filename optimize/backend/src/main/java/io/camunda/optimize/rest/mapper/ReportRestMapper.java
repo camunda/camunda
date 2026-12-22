@@ -87,7 +87,7 @@ public class ReportRestMapper {
           new CombinedProcessReportResultDataDto<>(
               reportResults, combinedReportEvaluationResult.getInstanceCount()));
     } else {
-      final SingleReportEvaluationResult<?> singleReportEvaluationResult =
+      final var singleReportEvaluationResult =
           (SingleReportEvaluationResult<?>) reportEvaluationResult.getEvaluationResult();
       return mapToLocalizedEvaluationResponseDto(
           reportEvaluationResult.getCurrentUserRole(), singleReportEvaluationResult, locale);

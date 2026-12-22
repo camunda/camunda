@@ -31,7 +31,7 @@ public class AuthorizedCollectionDefinitionRestDto extends AuthorizedEntityDto {
 
     final CollectionDefinitionDto collectionDefinitionDto =
         authorizedCollectionDto.getDefinitionDto();
-    final CollectionDefinitionRestDto resolvedCollection = new CollectionDefinitionRestDto();
+    final var resolvedCollection = new CollectionDefinitionRestDto();
     resolvedCollection.setId(collectionDefinitionDto.getId());
     resolvedCollection.setName(collectionDefinitionDto.getName());
     resolvedCollection.setLastModifier(collectionDefinitionDto.getLastModifier());
@@ -75,7 +75,7 @@ public class AuthorizedCollectionDefinitionRestDto extends AuthorizedEntityDto {
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedCollectionDefinitionRestDto that = (AuthorizedCollectionDefinitionRestDto) o;
+    final var that = (AuthorizedCollectionDefinitionRestDto) o;
     return Objects.equals(definitionDto, that.definitionDto);
   }
 

@@ -67,7 +67,7 @@ class M2mTokenManagerTest {
 
   @BeforeEach
   public void setup() {
-    final IncidentNotifierConfiguration configuration = new IncidentNotifierConfiguration();
+    final var configuration = new IncidentNotifierConfiguration();
     configuration.setAuth0Domain(AUTH0_DOMAIN);
     configuration.setM2mClientId(M2M_CLIENT_ID);
     configuration.setM2mClientSecret(M2M_CLIENT_SECRET);
@@ -199,8 +199,8 @@ class M2mTokenManagerTest {
 
   private String extractBody(final HttpRequest.BodyPublisher bodyPublisher)
       throws IOException, InterruptedException {
-    final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var outputStream = new ByteArrayOutputStream();
+    final var latch = new CountDownLatch(1);
 
     bodyPublisher.subscribe(
         new Subscriber<>() {

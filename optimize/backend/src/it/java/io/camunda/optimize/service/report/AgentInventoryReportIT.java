@@ -335,7 +335,7 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private static AdditionalProcessReportEvaluationFilterDto endedInLast30Days() {
-    final InstanceEndDateFilterDto filter = new InstanceEndDateFilterDto();
+    final var filter = new InstanceEndDateFilterDto();
     filter.setData(new RollingDateFilterDataDto(new RollingDateFilterStartDto(30L, DateUnit.DAYS)));
     filter.setFilterLevel(FilterApplicationLevel.INSTANCE);
     return new AdditionalProcessReportEvaluationFilterDto(List.of(filter));
@@ -366,7 +366,7 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
       final String name,
       final String agentType,
       final String... versions) {
-    final AgentDefinitionDto definition = new AgentDefinitionDto();
+    final var definition = new AgentDefinitionDto();
     definition.setAgentId(processKey + ":" + flowNodeId);
     definition.setTenantId(tenantId);
     definition.setProcessDefinitionKey(processKey);
@@ -404,7 +404,7 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
       final String tenantId,
       final long totalTokens,
       final OffsetDateTime endDate) {
-    final AgentRunDto run = new AgentRunDto();
+    final var run = new AgentRunDto();
     run.setAgentInstanceId(UUID.randomUUID().toString());
     run.setAgentId(processKey + ":" + flowNodeId);
     run.setFlowNodeId(flowNodeId);

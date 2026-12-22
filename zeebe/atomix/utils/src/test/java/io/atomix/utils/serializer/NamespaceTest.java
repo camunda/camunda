@@ -28,7 +28,7 @@ public class NamespaceTest {
   @Test
   public void shouldDeserializeObject() {
     // given
-    final Namespace ns = new Namespace.Builder().register(Integer.class).build();
+    final var ns = new Namespace.Builder().register(Integer.class).build();
     final Integer want = 99;
 
     // when
@@ -42,7 +42,7 @@ public class NamespaceTest {
   @Test
   public void shouldRegisterMultipleTypesSimultaneously() {
     // given
-    final Namespace ns =
+    final var ns =
         new Namespace.Builder().register(new NumberSerializer(), Integer.class, Long.class).build();
     final Long expectedLong = 5L;
     final Integer expectedInteger = 7;

@@ -387,7 +387,7 @@ class AgenticReliabilityKpiTilesIT extends AbstractBrokerlessZeebeCCSMIT {
             .toList());
 
     // when scoping the definition filter to version 2 only
-    final ReportDataDefinitionDto scopedToV2 = new ReportDataDefinitionDto(procKey);
+    final var scopedToV2 = new ReportDataDefinitionDto(procKey);
     scopedToV2.setVersions(List.of("2"));
     final List<MapResultEntryDto> buckets =
         reports.evaluateMapData(

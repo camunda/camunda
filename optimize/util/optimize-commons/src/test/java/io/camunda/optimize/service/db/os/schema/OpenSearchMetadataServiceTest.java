@@ -33,11 +33,10 @@ class OpenSearchMetadataServiceTest {
   @Test
   void shouldReportUnavailableDatabaseAsMetadataReadFailure() {
     // given
-    final OptimizeRuntimeException unavailable =
-        new OptimizeRuntimeException("Failed to check if index exists");
+    final var unavailable = new OptimizeRuntimeException("Failed to check if index exists");
     given(osClient.getRichOpenSearchClient().index().indexExists(METADATA_INDEX_NAME))
         .willThrow(unavailable);
-    final OpenSearchMetadataService underTest = new OpenSearchMetadataService(new ObjectMapper());
+    final var underTest = new OpenSearchMetadataService(new ObjectMapper());
 
     // when / then
     assertThatThrownBy(() -> underTest.readMetadata(osClient))
@@ -48,7 +47,7 @@ class OpenSearchMetadataServiceTest {
   @Test
   void shouldReportUnavailableMetadataShardAsMetadataReadFailure() {
     // given
-    final OpenSearchException noShardAvailable =
+    final var noShardAvailable =
         new OpenSearchException(
             new ErrorResponse.Builder()
                 .status(503)
@@ -60,7 +59,7 @@ class OpenSearchMetadataServiceTest {
                 .build());
     given(osClient.getRichOpenSearchClient().index().indexExists(METADATA_INDEX_NAME))
         .willThrow(noShardAvailable);
-    final OpenSearchMetadataService underTest = new OpenSearchMetadataService(new ObjectMapper());
+    final var underTest = new OpenSearchMetadataService(new ObjectMapper());
 
     // when / then
     assertThatThrownBy(() -> underTest.readMetadata(osClient))

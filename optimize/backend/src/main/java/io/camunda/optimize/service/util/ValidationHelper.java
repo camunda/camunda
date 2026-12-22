@@ -128,15 +128,15 @@ public final class ValidationHelper {
   public static void validateCombinedReportDefinition(
       final CombinedReportDefinitionRequestDto combinedReportDefinitionDto,
       final RoleType currentUserRole) {
-    final AuthorizedReportDefinitionResponseDto authorizedReportDefinitionDto =
+    final var authorizedReportDefinitionDto =
         new AuthorizedReportDefinitionResponseDto(combinedReportDefinitionDto, currentUserRole);
     if (combinedReportDefinitionDto.getData() == null) {
-      final OptimizeValidationException ex =
+      final var ex =
           new OptimizeValidationException(
               "Report data for a combined report is not allowed to be null!");
       throw new ReportEvaluationException(authorizedReportDefinitionDto, ex);
     } else if (combinedReportDefinitionDto.getData().getReportIds() == null) {
-      final OptimizeValidationException ex =
+      final var ex =
           new OptimizeValidationException(
               "Reports list for a combined report is not allowed to be null!");
       throw new ReportEvaluationException(authorizedReportDefinitionDto, ex);
@@ -145,7 +145,7 @@ public final class ValidationHelper {
 
   private static void validateDefinitionData(final ReportDataDto data) {
     if (data instanceof SingleReportDataDto) {
-      final SingleReportDataDto singleReportData = (SingleReportDataDto) data;
+      final var singleReportData = (SingleReportDataDto) data;
       if (data instanceof ProcessReportDataDto
           && !((ProcessReportDataDto) data).isSystemGeneratedReport()) {
         // system-generated reports (management, instant preview, agentic control) have their
@@ -175,7 +175,7 @@ public final class ValidationHelper {
     validateDefinitionData(dataDto);
 
     if (dataDto instanceof ProcessReportDataDto) {
-      final ProcessReportDataDto processReportDataDto = (ProcessReportDataDto) dataDto;
+      final var processReportDataDto = (ProcessReportDataDto) dataDto;
       ensureNotNull("report data", processReportDataDto);
       final ProcessViewDto viewDto = processReportDataDto.getView();
       ensureNotNull("view", viewDto);
@@ -183,7 +183,7 @@ public final class ValidationHelper {
       validateProcessFilters(processReportDataDto.getFilter());
       validateAggregationTypes(processReportDataDto.getConfiguration().getAggregationTypes());
     } else if (dataDto instanceof DecisionReportDataDto) {
-      final DecisionReportDataDto decisionReportDataDto = (DecisionReportDataDto) dataDto;
+      final var decisionReportDataDto = (DecisionReportDataDto) dataDto;
       ensureNotNull("report data", decisionReportDataDto);
       final DecisionViewDto viewDto = decisionReportDataDto.getView();
       ensureNotNull("view", viewDto);
@@ -203,42 +203,38 @@ public final class ValidationHelper {
                   filterDto.getFilterLevel()));
         }
         if (filterDto instanceof InstanceStartDateFilterDto) {
-          final InstanceStartDateFilterDto instanceStartDateFilterDto =
-              (InstanceStartDateFilterDto) filterDto;
+          final var instanceStartDateFilterDto = (InstanceStartDateFilterDto) filterDto;
           final DateFilterDataDto<?> startDateFilterDataDto = instanceStartDateFilterDto.getData();
           ensureAtLeastOneNotNull(
               "start date filter ",
               startDateFilterDataDto.getStart(),
               startDateFilterDataDto.getEnd());
         } else if (filterDto instanceof VariableFilterDto) {
-          final VariableFilterDto variableFilterDto = (VariableFilterDto) filterDto;
+          final var variableFilterDto = (VariableFilterDto) filterDto;
           final VariableFilterDataDto<?> variableFilterData = variableFilterDto.getData();
           ensureNotEmpty("data", variableFilterData.getData());
           ensureNotEmpty("name", variableFilterData.getName());
           ensureNotEmpty("type", variableFilterData.getType());
         } else if (filterDto instanceof ExecutedFlowNodeFilterDto) {
-          final ExecutedFlowNodeFilterDto executedFlowNodeFilterDto =
-              (ExecutedFlowNodeFilterDto) filterDto;
+          final var executedFlowNodeFilterDto = (ExecutedFlowNodeFilterDto) filterDto;
           final ExecutedFlowNodeFilterDataDto flowNodeFilterData =
               executedFlowNodeFilterDto.getData();
           ensureNotEmpty("operator", flowNodeFilterData.getOperator());
           ensureNotEmpty("values", flowNodeFilterData.getValues());
         } else if (filterDto instanceof ExecutingFlowNodeFilterDto) {
-          final ExecutingFlowNodeFilterDto executingFlowNodeFilterDto =
-              (ExecutingFlowNodeFilterDto) filterDto;
+          final var executingFlowNodeFilterDto = (ExecutingFlowNodeFilterDto) filterDto;
           final ExecutingFlowNodeFilterDataDto flowNodeFilterData =
               executingFlowNodeFilterDto.getData();
           ensureNotEmpty("values", flowNodeFilterData.getValues());
         } else if (filterDto instanceof CanceledFlowNodeFilterDto) {
-          final CanceledFlowNodeFilterDto executingFlowNodeFilterDto =
-              (CanceledFlowNodeFilterDto) filterDto;
+          final var executingFlowNodeFilterDto = (CanceledFlowNodeFilterDto) filterDto;
           final CanceledFlowNodeFilterDataDto flowNodeFilterData =
               executingFlowNodeFilterDto.getData();
           ensureNotEmpty("values", flowNodeFilterData.getValues());
         } else if (filterDto instanceof FlowNodeStartDateFilterDto
             || filterDto instanceof FlowNodeEndDateFilterDto) {
           @SuppressWarnings(UNCHECKED_CAST)
-          final ProcessFilterDto<FlowNodeDateFilterDataDto<?>> flowNodeDateFilterDto =
+          final var flowNodeDateFilterDto =
               (ProcessFilterDto<FlowNodeDateFilterDataDto<?>>) filterDto;
           validateFlowNodeDateFilter(flowNodeDateFilterDto);
         }
@@ -276,12 +272,11 @@ public final class ValidationHelper {
       ensureNotNull(DateFilterDataDto.Fields.start, flowNodeDateFilterDataDto.getStart());
     }
     if (flowNodeDateFilterDataDto.getStart() instanceof RollingDateFilterStartDto) {
-      final RollingDateFilterStartDto rollingStartDto =
-          (RollingDateFilterStartDto) flowNodeDateFilterDataDto.getStart();
+      final var rollingStartDto = (RollingDateFilterStartDto) flowNodeDateFilterDataDto.getStart();
       ensureNotNull(RollingDateFilterStartDto.Fields.unit, rollingStartDto.getUnit());
       ensureNotNull(RollingDateFilterStartDto.Fields.value, rollingStartDto.getValue());
     } else if (flowNodeDateFilterDataDto.getStart() instanceof RelativeDateFilterStartDto) {
-      final RelativeDateFilterStartDto relativeStartDto =
+      final var relativeStartDto =
           (RelativeDateFilterStartDto) flowNodeDateFilterDataDto.getStart();
       ensureNotNull(RelativeDateFilterStartDto.Fields.unit, relativeStartDto.getUnit());
       ensureNotNull(RelativeDateFilterStartDto.Fields.value, relativeStartDto.getValue());
@@ -299,8 +294,7 @@ public final class ValidationHelper {
     if (filters != null) {
       for (final DecisionFilterDto<?> filterDto : filters) {
         if (filterDto instanceof EvaluationDateFilterDto) {
-          final EvaluationDateFilterDto evaluationDateFilterDto =
-              (EvaluationDateFilterDto) filterDto;
+          final var evaluationDateFilterDto = (EvaluationDateFilterDto) filterDto;
           final DateFilterDataDto<?> evaluationDateFilterDataDto =
               evaluationDateFilterDto.getData();
 
@@ -309,13 +303,13 @@ public final class ValidationHelper {
               evaluationDateFilterDataDto.getStart(),
               evaluationDateFilterDataDto.getEnd());
         } else if (filterDto instanceof InputVariableFilterDto) {
-          final InputVariableFilterDto variableFilterDto = (InputVariableFilterDto) filterDto;
+          final var variableFilterDto = (InputVariableFilterDto) filterDto;
           final VariableFilterDataDto<?> variableFilterData = variableFilterDto.getData();
           ensureNotEmpty("data", variableFilterData.getData());
           ensureNotEmpty("name", variableFilterData.getName());
           ensureNotEmpty("type", variableFilterData.getType());
         } else if (filterDto instanceof OutputVariableFilterDto) {
-          final OutputVariableFilterDto variableFilterDto = (OutputVariableFilterDto) filterDto;
+          final var variableFilterDto = (OutputVariableFilterDto) filterDto;
           final VariableFilterDataDto<?> variableFilterData = variableFilterDto.getData();
           ensureNotEmpty("data", variableFilterData.getData());
           ensureNotEmpty("name", variableFilterData.getName());

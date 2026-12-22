@@ -82,12 +82,12 @@ class SegmentDescriptorSerializerTest {
   void shouldFailWithChecksumMismatch() {
     // given
     final ByteBuffer buffer = ByteBuffer.allocate(serializer.encodingLength());
-    final SegmentDescriptor descriptor =
+    final var descriptor =
         SegmentDescriptor.builder().withId(123).withIndex(456).withMaxSegmentSize(789).build();
     serializer.writeTo(descriptor, buffer);
 
     // when
-    final byte corruptByte = (byte) ~buffer.get(buffer.capacity() - 1);
+    final var corruptByte = (byte) ~buffer.get(buffer.capacity() - 1);
     buffer.put(buffer.capacity() - 1, corruptByte);
 
     // then
@@ -97,11 +97,11 @@ class SegmentDescriptorSerializerTest {
   @Test
   void shouldReadV2WithSbeVersion1Message() {
     // given
-    final SegmentDescriptor descriptor =
+    final var descriptor =
         SegmentDescriptor.builder().withId(2).withIndex(100).withMaxSegmentSize(1024).build();
 
     final ByteBuffer buffer = ByteBuffer.allocate(serializer.encodingLength());
-    final UnsafeBuffer directBuffer = new UnsafeBuffer();
+    final var directBuffer = new UnsafeBuffer();
     directBuffer.wrap(buffer);
     writeDescriptorV2minor1(descriptor, directBuffer, buffer);
 
@@ -122,12 +122,12 @@ class SegmentDescriptorSerializerTest {
   @Test
   void shouldNotOverwriteV2WithSbeVersion1Descriptor() {
     // given
-    final SegmentDescriptor descriptor =
+    final var descriptor =
         SegmentDescriptor.builder().withId(2).withIndex(100).withMaxSegmentSize(1024).build();
 
     final var descriptorSerializer = new SegmentDescriptorSerializerSbe();
     final ByteBuffer buffer = ByteBuffer.allocate(descriptorSerializer.encodingLength());
-    final UnsafeBuffer directBuffer = new UnsafeBuffer();
+    final var directBuffer = new UnsafeBuffer();
     directBuffer.wrap(buffer);
     writeDescriptorV2minor1(descriptor, directBuffer, buffer);
 
@@ -168,8 +168,8 @@ class SegmentDescriptorSerializerTest {
             + MessageHeaderEncoder.ENCODED_LENGTH
             + DescriptorMetadataEncoder.BLOCK_LENGTH;
 
-    final SegmentDescriptorEncoder segmentDescriptorEncoder = new SegmentDescriptorEncoder();
-    final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
+    final var segmentDescriptorEncoder = new SegmentDescriptorEncoder();
+    final var headerEncoder = new MessageHeaderEncoder();
 
     headerEncoder
         .wrap(directBuffer, descHeaderOffset)
@@ -188,7 +188,7 @@ class SegmentDescriptorSerializerTest {
     final long checksum =
         new ChecksumGenerator()
             .compute(buffer, descHeaderOffset, headerEncoder.encodedLength() + 20);
-    final DescriptorMetadataEncoder metadataEncoder = new DescriptorMetadataEncoder();
+    final var metadataEncoder = new DescriptorMetadataEncoder();
 
     metadataEncoder
         .wrapAndApplyHeader(directBuffer, versionLength, headerEncoder)

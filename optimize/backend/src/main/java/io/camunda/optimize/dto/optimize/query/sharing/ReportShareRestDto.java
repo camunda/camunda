@@ -42,7 +42,7 @@ public class ReportShareRestDto implements Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportShareRestDto that = (ReportShareRestDto) o;
+    final var that = (ReportShareRestDto) o;
     return Objects.equals(id, that.id) && Objects.equals(reportId, that.reportId);
   }
 

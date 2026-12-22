@@ -22,7 +22,7 @@ class GlobalListenerEntityTransformerTest {
   @Test
   void shouldTransformEntityToSearchEntity() {
     // given
-    final GlobalListenerEntity entity = new GlobalListenerEntity();
+    final var entity = new GlobalListenerEntity();
     entity.setId("USER_TASK-my-listener");
     entity.setListenerId("my-listener");
     entity.setType("my-job");

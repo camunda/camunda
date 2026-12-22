@@ -68,10 +68,9 @@ class LocalStorageDocumentStoreTest {
     // given
     final String documentId = UUID.randomUUID().toString();
     final byte[] content = "some content I don't know".getBytes();
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+    final var inputStream = new ByteArrayInputStream(content);
     final DocumentMetadataModel metadata = givenMetadata(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(documentId, inputStream, metadata);
+    final var request = new DocumentCreationRequest(documentId, inputStream, metadata);
 
     // when
     final var result = documentStore.createDocument(request).join();
@@ -94,10 +93,9 @@ class LocalStorageDocumentStoreTest {
   void createDocumentWithoutIdShouldReturnTheDocumentId() {
     // given
     final byte[] content = "test-content".getBytes();
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+    final var inputStream = new ByteArrayInputStream(content);
     final DocumentMetadataModel metadata = givenMetadata(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(null, inputStream, metadata);
+    final var request = new DocumentCreationRequest(null, inputStream, metadata);
 
     // when
     final var result = documentStore.createDocument(request).join();
@@ -121,7 +119,7 @@ class LocalStorageDocumentStoreTest {
     final byte[] content = "test-content".getBytes();
     createDocumentForTest(content, documentId); // create a document to simulate existing document
 
-    final DocumentCreationRequest request =
+    final var request =
         new DocumentCreationRequest(
             documentId, new ByteArrayInputStream(content), givenMetadata(content));
 
@@ -140,7 +138,7 @@ class LocalStorageDocumentStoreTest {
     final byte[] content = "test-content".getBytes();
     createDocumentForTest(content, documentId);
 
-    final DocumentCreationRequest request =
+    final var request =
         new DocumentCreationRequest(
             documentId, new ByteArrayInputStream(content), givenMetadata(content));
 
@@ -243,17 +241,17 @@ class LocalStorageDocumentStoreTest {
     // given
     final byte[] content = "test content".getBytes();
     final Path tempPath = Files.createTempDirectory("test");
-    final DocumentStoreConfigurationRecord config =
+    final var config =
         new DocumentStoreConfigurationRecord(
             "localstorage",
             LocalStorageDocumentStoreProvider.class,
             Map.of("PATH", tempPath.toString()));
 
-    final LocalStorageDocumentStoreProvider provider = new LocalStorageDocumentStoreProvider();
+    final var provider = new LocalStorageDocumentStoreProvider();
     final DocumentStore store =
         provider.createDocumentStore(config, Executors.newSingleThreadExecutor());
 
-    final DocumentMetadataModel metadata =
+    final var metadata =
         new DocumentMetadataModel(
             "text/plain",
             "test.txt",
@@ -264,7 +262,7 @@ class LocalStorageDocumentStoreTest {
             null);
 
     // when - store document with OffsetDateTime
-    final DocumentCreationRequest request =
+    final var request =
         new DocumentCreationRequest(
             UUID.randomUUID().toString(), new ByteArrayInputStream(content), metadata);
     final var result = store.createDocument(request).join();
@@ -279,9 +277,8 @@ class LocalStorageDocumentStoreTest {
     // given
     final String documentId = UUID.randomUUID().toString();
     final byte[] content = "test content".getBytes();
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(documentId, inputStream, metadata);
+    final var inputStream = new ByteArrayInputStream(content);
+    final var request = new DocumentCreationRequest(documentId, inputStream, metadata);
 
     // when
     final var result = documentStore.createDocument(request).join();
@@ -357,10 +354,9 @@ class LocalStorageDocumentStoreTest {
   }
 
   private void createDocumentForTest(final byte[] content, final String documentId) {
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+    final var inputStream = new ByteArrayInputStream(content);
     final DocumentMetadataModel metadata = givenMetadata(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(documentId, inputStream, metadata);
+    final var request = new DocumentCreationRequest(documentId, inputStream, metadata);
     documentStore.createDocument(request).join();
   }
 

@@ -111,7 +111,7 @@ public class MixpanelConfigResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MixpanelConfigResponseDto that = (MixpanelConfigResponseDto) o;
+    final var that = (MixpanelConfigResponseDto) o;
     return enabled == that.enabled
         && Objects.equals(token, that.token)
         && Objects.equals(apiHost, that.apiHost)

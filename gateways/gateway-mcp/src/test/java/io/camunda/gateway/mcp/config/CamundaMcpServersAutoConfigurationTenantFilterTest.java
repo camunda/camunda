@@ -30,7 +30,7 @@ class CamundaMcpServersAutoConfigurationTenantFilterTest {
   void shouldSetDefaultPhysicalTenantIdAndProceed() throws Exception {
     // given
     final var filter = CamundaMcpServersAutoConfiguration.defaultTenantFilter();
-    final MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+    final var servletRequest = new MockHttpServletRequest();
     final ServerRequest request = mock(ServerRequest.class);
     when(request.servletRequest()).thenReturn(servletRequest);
     final ServerResponse expectedResponse = ServerResponse.ok().build();
@@ -52,7 +52,7 @@ class CamundaMcpServersAutoConfigurationTenantFilterTest {
     // given
     final var filter =
         CamundaMcpServersAutoConfiguration.tenantFilter(resolverKnownTenants(Set.of("tenant-a")));
-    final MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+    final var servletRequest = new MockHttpServletRequest();
     final ServerRequest request = mock(ServerRequest.class);
     when(request.pathVariable(PhysicalTenantContext.PATH_VARIABLE_PHYSICAL_TENANT_ID))
         .thenReturn("tenant-a");
@@ -75,7 +75,7 @@ class CamundaMcpServersAutoConfigurationTenantFilterTest {
     // given
     final var filter =
         CamundaMcpServersAutoConfiguration.tenantFilter(resolverKnownTenants(Set.of()));
-    final MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+    final var servletRequest = new MockHttpServletRequest();
     final ServerRequest request = mock(ServerRequest.class);
     when(request.pathVariable(PhysicalTenantContext.PATH_VARIABLE_PHYSICAL_TENANT_ID))
         .thenReturn("ghost");
@@ -105,7 +105,7 @@ class CamundaMcpServersAutoConfigurationTenantFilterTest {
     when(emptyProvider.getIfAvailable()).thenReturn(null);
     final var filter = CamundaMcpServersAutoConfiguration.tenantFilter(emptyProvider);
 
-    final MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+    final var servletRequest = new MockHttpServletRequest();
     final ServerRequest request = mock(ServerRequest.class);
     when(request.pathVariable(PhysicalTenantContext.PATH_VARIABLE_PHYSICAL_TENANT_ID))
         .thenReturn(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);

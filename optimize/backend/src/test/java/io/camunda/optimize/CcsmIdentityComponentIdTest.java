@@ -60,7 +60,7 @@ class CcsmIdentityComponentIdTest {
         new PropertiesPropertySourceLoader()
             .load("application", new ClassPathResource("application.properties"));
 
-    final StandardEnvironment environment = new StandardEnvironment();
+    final var environment = new StandardEnvironment();
     packaged.forEach(source -> environment.getPropertySources().addLast(source));
 
     // Ahead of the packaged defaults, the way the mounted file is ahead of the jar.

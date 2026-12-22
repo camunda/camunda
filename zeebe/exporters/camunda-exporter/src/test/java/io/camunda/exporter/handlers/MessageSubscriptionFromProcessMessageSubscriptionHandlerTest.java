@@ -368,7 +368,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
                 new CachedProcessEntity(
                     processName, 3, "v3", List.of(), Map.of(), false, Map.of())));
 
-    final ImmutableProcessMessageSubscriptionRecordValue value =
+    final var value =
         ImmutableProcessMessageSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(processDefinitionKey)
             .withBpmnProcessId("proc")
@@ -385,7 +385,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
             ValueType.PROCESS_MESSAGE_SUBSCRIPTION,
             r -> r.withIntent(ProcessMessageSubscriptionIntent.CREATED).withValue(value));
 
-    final MessageSubscriptionEntity entity = new MessageSubscriptionEntity();
+    final var entity = new MessageSubscriptionEntity();
 
     // when
     underTest.updateEntity(record, entity);
@@ -400,7 +400,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
     // given
     final long processDefinitionKey = 100L;
     final String elementId = "Event_1";
-    final Map<String, String> extProps =
+    final var extProps =
         Map.of("io.camunda.tool:name", "myTool", "inbound.type", "io.camunda:http-webhook:1");
     Mockito.when(processCache.get(processDefinitionKey))
         .thenReturn(
@@ -408,7 +408,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
                 new CachedProcessEntity(
                     "Process", 1, null, List.of(), Map.of(), false, Map.of(elementId, extProps))));
 
-    final ImmutableProcessMessageSubscriptionRecordValue value =
+    final var value =
         ImmutableProcessMessageSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(processDefinitionKey)
             .withBpmnProcessId("proc")
@@ -425,7 +425,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
             ValueType.PROCESS_MESSAGE_SUBSCRIPTION,
             r -> r.withIntent(ProcessMessageSubscriptionIntent.CREATED).withValue(value));
 
-    final MessageSubscriptionEntity entity = new MessageSubscriptionEntity();
+    final var entity = new MessageSubscriptionEntity();
 
     // when
     underTest.updateEntity(record, entity);
@@ -441,7 +441,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
     // given
     Mockito.when(processCache.get(Mockito.anyLong())).thenReturn(Optional.empty());
 
-    final ImmutableProcessMessageSubscriptionRecordValue value =
+    final var value =
         ImmutableProcessMessageSubscriptionRecordValue.builder()
             .withProcessDefinitionKey(999L)
             .withBpmnProcessId("proc")
@@ -458,7 +458,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
             ValueType.PROCESS_MESSAGE_SUBSCRIPTION,
             r -> r.withIntent(ProcessMessageSubscriptionIntent.CREATED).withValue(value));
 
-    final MessageSubscriptionEntity entity = new MessageSubscriptionEntity();
+    final var entity = new MessageSubscriptionEntity();
 
     // when - then (no exception)
     underTest.updateEntity(record, entity);
@@ -476,7 +476,7 @@ final class MessageSubscriptionFromProcessMessageSubscriptionHandlerTest {
     final long position = 456L;
     final long key = 333L;
 
-    final MessageSubscriptionMetadataEntity metadata = new MessageSubscriptionMetadataEntity();
+    final var metadata = new MessageSubscriptionMetadataEntity();
     metadata.setMessageName("messageName");
     metadata.setCorrelationKey("correlationKey");
     final MessageSubscriptionEntity inputEntity =

@@ -279,7 +279,7 @@ public class SchemaManager implements CloseableSilently {
   private void startSchemaCleanup() {
     LOG.debug("Starting legacy indexes cleanup...");
     final boolean performCleanup = config.schemaManager().isPerformCleanup();
-    final SchemaCleanup schemaCleanup = new SchemaCleanup(performCleanup, searchEngineClient);
+    final var schemaCleanup = new SchemaCleanup(performCleanup, searchEngineClient);
     CompletableFuture.runAsync(schemaCleanup::performCleanup, virtualThreadExecutor);
   }
 
@@ -798,7 +798,7 @@ public class SchemaManager implements CloseableSilently {
       return true;
     }
 
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     if (!indexesWithMissingAliases.isEmpty()) {
       sb.append(INDICES_MISSING_ALIAS)
           .append(String.join(", ", indexesWithMissingAliases))

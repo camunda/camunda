@@ -146,7 +146,7 @@ public class GcpDocumentStore implements DocumentStore {
 
     final String hash;
     try {
-      final BlobId blobId = BlobId.of(bucketName, fullBlobName);
+      final var blobId = BlobId.of(bucketName, fullBlobName);
       final var blobInfoBuilder = BlobInfo.newBuilder(blobId);
       applyMetadata(blobInfoBuilder, request.metadata(), fileName, "");
       hash =

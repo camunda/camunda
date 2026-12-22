@@ -74,7 +74,7 @@ public class CollectionRoleRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionRoleRequestDto that = (CollectionRoleRequestDto) o;
+    final var that = (CollectionRoleRequestDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(identity, that.identity)
         && Objects.equals(role, that.role);

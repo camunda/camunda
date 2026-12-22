@@ -61,8 +61,7 @@ public class AssigneeCandidateGroupReportSearchRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AssigneeCandidateGroupReportSearchRequestDto that =
-        (AssigneeCandidateGroupReportSearchRequestDto) o;
+    final var that = (AssigneeCandidateGroupReportSearchRequestDto) o;
     return limit == that.limit
         && Objects.equals(terms, that.terms)
         && Objects.equals(reportIds, that.reportIds);

@@ -29,7 +29,7 @@ public final class BrokerResolveIncidentRequest extends BrokerExecuteCommand<Inc
 
   @Override
   protected IncidentRecord toResponseDto(final DirectBuffer buffer) {
-    final IncidentRecord responseDto = new IncidentRecord();
+    final var responseDto = new IncidentRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

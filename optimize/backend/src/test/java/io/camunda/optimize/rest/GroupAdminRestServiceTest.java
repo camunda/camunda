@@ -44,7 +44,7 @@ class GroupAdminRestServiceTest {
   @Test
   void shouldAnswerACreatedGroupWith201() throws Exception {
     // given
-    final GroupDto group = new GroupDto("finance", "Finance", null);
+    final var group = new GroupDto("finance", "Finance", null);
     when(service.createGroup(any())).thenReturn(group);
 
     // when / then

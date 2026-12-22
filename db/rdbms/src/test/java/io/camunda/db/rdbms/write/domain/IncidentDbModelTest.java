@@ -64,7 +64,7 @@ class IncidentDbModelTest {
   @Test
   void shouldKeepStorageOrdinalWhenTruncatingAndCopying() {
     // given
-    final IncidentDbModel model =
+    final var model =
         new IncidentDbModel.Builder()
             .incidentKey(123L)
             .errorMessage("errorMessage")

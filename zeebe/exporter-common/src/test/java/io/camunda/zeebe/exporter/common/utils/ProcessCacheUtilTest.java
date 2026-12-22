@@ -30,9 +30,8 @@ public class ProcessCacheUtilTest {
     final ExporterEntityCache<Long, CachedProcessEntity> mockProcessCache =
         mock(ExporterEntityCache.class);
     final CachedProcessEntity mockCachedProcessEntity = mock(CachedProcessEntity.class);
-    final Optional<CachedProcessEntity> optionalCachedProcessEntity =
-        Optional.of(mockCachedProcessEntity);
-    final List<String> shortCallElementIds = List.of("callActivity_1", "callActivity_2");
+    final var optionalCachedProcessEntity = Optional.of(mockCachedProcessEntity);
+    final var shortCallElementIds = List.of("callActivity_1", "callActivity_2");
 
     // with
     when(mockProcessCache.get(fakeProcessDefinitionKey)).thenReturn(optionalCachedProcessEntity);

@@ -213,7 +213,7 @@ public final class ClusterCfgTest {
   @Test
   public void shouldSanitizeContactPoints() {
     // given
-    final ClusterCfg sutClusterConfig = new ClusterCfg();
+    final var sutClusterConfig = new ClusterCfg();
     final List<String> input = Arrays.asList("", "foo ", null, "   ", "bar");
     final List<String> expected = Arrays.asList("foo", "bar");
 
@@ -229,7 +229,7 @@ public final class ClusterCfgTest {
   @Test
   public void shouldGeneratePartitionIds() {
     // given
-    final ClusterCfg clusterCfg = new ClusterCfg();
+    final var clusterCfg = new ClusterCfg();
     clusterCfg.setPartitionsCount(8);
 
     // when
@@ -390,7 +390,7 @@ public final class ClusterCfgTest {
   @Test
   public void shouldUseSpecifiedContactPoints() {
     // given
-    final List<String> expectedContactPoints = List.of("broker1", "broker2", "broker3");
+    final var expectedContactPoints = List.of("broker1", "broker2", "broker3");
 
     // when
     final ClusterCfg contactPointsCfg =

@@ -48,14 +48,14 @@ public abstract class AbstractProcessDistributedByModelElementInterpreterOS
   public Map<String, Aggregation> createAggregations(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final Query baseQuery) {
-    final TermsAggregation termsAggregation =
+    final var termsAggregation =
         new TermsAggregation.Builder()
             .size(
                 getConfigurationService().getOpenSearchConfiguration().getAggregationBucketLimit())
             .order(Map.of(AGGREGATION_FIELD_KEY, SortOrder.Asc))
             .field(getModelElementIdPath())
             .build();
-    final Aggregation aggregation =
+    final var aggregation =
         new Aggregation.Builder()
             .terms(termsAggregation)
             .aggregations(getViewInterpreter().createAggregations(context))

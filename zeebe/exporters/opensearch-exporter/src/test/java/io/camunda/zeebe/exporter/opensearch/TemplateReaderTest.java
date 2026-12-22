@@ -67,7 +67,7 @@ final class TemplateReaderTest {
     assertThat(request.template().settings().index().numberOfReplicas()).isEqualTo(1);
     assertThat(request.template().settings().index().queries().cache().enabled()).isFalse();
 
-    final Map<String, Property> expectedProperties =
+    final var expectedProperties =
         Map.ofEntries(
             Map.entry(
                 "position", Property.builder().long_(LongNumberProperty.builder().build()).build()),
@@ -202,7 +202,7 @@ final class TemplateReaderTest {
     assertThat(request.template().settings().index().numberOfReplicas()).isEqualTo(1);
     assertThat(request.template().settings().index().queries().cache().enabled()).isFalse();
 
-    final Map<String, Property> expectedProperties =
+    final var expectedProperties =
         Map.ofEntries(
             Map.entry("name", Property.builder().keyword(k -> k).build()),
             Map.entry("value", Property.builder().keyword(k -> k.ignoreAbove(8191)).build()),

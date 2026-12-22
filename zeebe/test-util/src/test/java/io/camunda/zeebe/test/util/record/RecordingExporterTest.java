@@ -36,7 +36,7 @@ public final class RecordingExporterTest {
   @Test
   public void shouldCollectToList() {
     // given
-    final RecordingExporter exporter = new RecordingExporter();
+    final var exporter = new RecordingExporter();
     exporter.export(new TestRecord(1));
     exporter.export(new TestRecord(2));
     exporter.export(new TestRecord(3));

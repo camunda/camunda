@@ -52,13 +52,13 @@ public class CamundaExporterITTemplateExtension implements TestTemplateInvocatio
   @Override
   public @NonNull Stream<TestTemplateInvocationContext> provideTestTemplateInvocationContexts(
       final @NonNull ExtensionContext extensionContext) {
-    final SearchClientAdapter osClientAdapter =
+    final var osClientAdapter =
         new SearchClientAdapter(extension.osClient(), extension.objectMapper());
 
     final var openSearchAwsInstanceUrl =
         Optional.ofNullable(System.getProperty(TEST_INTEGRATION_OPENSEARCH_AWS_URL)).orElse("");
     if (openSearchAwsInstanceUrl.isEmpty()) {
-      final SearchClientAdapter elsClientAdapter =
+      final var elsClientAdapter =
           new SearchClientAdapter(extension.esClient(), extension.objectMapper());
       return Stream.of(
           invocationContext(getConfigWithConnectionDetails(OPENSEARCH), osClientAdapter),

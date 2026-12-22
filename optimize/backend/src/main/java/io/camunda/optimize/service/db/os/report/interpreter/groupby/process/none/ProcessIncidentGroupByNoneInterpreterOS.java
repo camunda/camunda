@@ -68,7 +68,7 @@ public class ProcessIncidentGroupByNoneInterpreterOS extends AbstractProcessGrou
     final Map<String, Aggregation> distributedByAggs =
         getDistributedByInterpreter().createAggregations(context, query);
 
-    final Aggregation filteredIncidentAggregation =
+    final var filteredIncidentAggregation =
         new Aggregation.Builder()
             .filter(
                 IncidentFilterQueryUtilOS.createIncidentAggregationFilterQuery(
@@ -76,7 +76,7 @@ public class ProcessIncidentGroupByNoneInterpreterOS extends AbstractProcessGrou
             .aggregations(distributedByAggs)
             .build();
 
-    final Aggregation nestedAggregation =
+    final var nestedAggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(INCIDENTS))
             .aggregations(FILTERED_INCIDENT_AGGREGATION, filteredIncidentAggregation)
@@ -96,7 +96,7 @@ public class ProcessIncidentGroupByNoneInterpreterOS extends AbstractProcessGrou
               final List<CompositeCommandResult.DistributedByResult> distributions =
                   getDistributedByInterpreter()
                       .retrieveResult(response, nestedIncidents.aggregations(), context);
-              final CompositeCommandResult.GroupByResult groupByResult =
+              final var groupByResult =
                   CompositeCommandResult.GroupByResult.createGroupByNone(distributions);
               compositeCommandResult.setGroup(groupByResult);
             });

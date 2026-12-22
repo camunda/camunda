@@ -32,7 +32,7 @@ public final class ProcessTransformer implements ModelElementTransformer<Process
   public void transform(final Process element, final TransformContext context) {
 
     final String id = element.getId();
-    final ExecutableProcess process = new ExecutableProcess(id);
+    final var process = new ExecutableProcess(id);
 
     process.setElementType(
         BpmnElementType.bpmnElementTypeFor(element.getElementType().getTypeName()));

@@ -21,22 +21,22 @@ class BackupListResponseTest {
   @Test
   void shouldEncodeAndDecodeBackupListResponse() {
     // given
-    final List<BackupStatus> backups =
+    final var backups =
         List.of(
             new BackupStatus(
                 1, 1, BackupStatusCode.COMPLETED, "", "8.1.1", Instant.now().toString()),
             new BackupStatus(
                 1, 1, BackupStatusCode.FAILED, "ERROR", "8.1.2", Instant.now().toString()));
 
-    final BackupListResponse toEncode = new BackupListResponse(backups);
+    final var toEncode = new BackupListResponse(backups);
 
     // when
     final byte[] bytes = new byte[toEncode.getLength()];
-    final UnsafeBuffer buffer = new UnsafeBuffer(bytes);
+    final var buffer = new UnsafeBuffer(bytes);
     toEncode.write(buffer, 0);
 
     // then
-    final BackupListResponse decoded = new BackupListResponse(buffer, 0, buffer.capacity());
+    final var decoded = new BackupListResponse(buffer, 0, buffer.capacity());
 
     assertThat(decoded.getBackups()).containsExactlyInAnyOrderElementsOf(toEncode.getBackups());
   }

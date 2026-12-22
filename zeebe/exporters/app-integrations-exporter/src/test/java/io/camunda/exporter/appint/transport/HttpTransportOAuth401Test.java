@@ -51,7 +51,7 @@ class HttpTransportOAuth401Test {
     wireMock.stubFor(
         post("/").inScenario("unauthorized").whenScenarioStateIs("authorized").willReturn(ok()));
 
-    final RotatingProvider provider = new RotatingProvider();
+    final var provider = new RotatingProvider();
     final var httpConfig = new HttpTransportConfig(url, new OAuth(provider), 2, 50, 5000);
     final var registry = new SimpleMeterRegistry();
     final var transport =

@@ -94,7 +94,7 @@ public class ProcessReportDistributedByDto<VALUE extends ProcessReportDistribute
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessReportDistributedByDto<?> that = (ProcessReportDistributedByDto<?>) o;
+    final var that = (ProcessReportDistributedByDto<?>) o;
     return type == that.type && Objects.equals(value, that.value);
   }
 

@@ -40,7 +40,7 @@ public class CloudUsersConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CloudUsersConfiguration that = (CloudUsersConfiguration) o;
+    final var that = (CloudUsersConfiguration) o;
     return Objects.equals(accountsUrl, that.accountsUrl);
   }
 

@@ -175,7 +175,7 @@ public class CamundaLicenseTest {
     testProperties.put(LICENSE_TYPE_KEY, PRODUCTION_LICENSE_TYPE);
     when(mockKey.getProperties()).thenReturn(testProperties);
 
-    final Date testDate = new Date();
+    final var testDate = new Date();
     when(mockKey.getValidUntil()).thenReturn(testDate);
 
     Mockito.doReturn(mockKey).when(testLicense).getLicenseKey(anyString());

@@ -141,7 +141,7 @@ public class DefaultClusterEventServiceTest {
     final ClusterEventService eventService3 = buildServices(3, bootstrapLocations);
     membersDiscovered.await();
     final Set<Integer> events = new CopyOnWriteArraySet<>();
-    final CountDownLatch latch = new CountDownLatch(3);
+    final var latch = new CountDownLatch(3);
 
     final String topic = "test-topic";
 
@@ -204,7 +204,7 @@ public class DefaultClusterEventServiceTest {
     final ClusterEventService eventService2 = buildServices(2, bootstrapLocations);
     membersDiscovered.await();
     final Set<Integer> events = new CopyOnWriteArraySet<>();
-    final CountDownLatch latch = new CountDownLatch(2);
+    final var latch = new CountDownLatch(2);
 
     final String topic1 = "test-topic1";
     final String topic2 = "test-topic2";
@@ -253,7 +253,7 @@ public class DefaultClusterEventServiceTest {
     final ClusterEventService eventService1 = buildServices(1, bootstrapLocations);
 
     final Set<Integer> events = new CopyOnWriteArraySet<>();
-    final CountDownLatch latch = new CountDownLatch(2);
+    final var latch = new CountDownLatch(2);
 
     final String topic = "test-topic1";
 
@@ -298,7 +298,7 @@ public class DefaultClusterEventServiceTest {
     final ClusterEventService eventService1 = buildServices(1, bootstrapLocations);
 
     final Set<Integer> events = new CopyOnWriteArraySet<>();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     final String topic = "test-topic1";
 
@@ -338,7 +338,7 @@ public class DefaultClusterEventServiceTest {
     final ClusterEventService eventService2 = buildServices(2, bootstrapLocations);
     membersDiscovered.await();
     final Set<Integer> events = new CopyOnWriteArraySet<>();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     final String topic = "test-topic";
     eventService1
@@ -375,8 +375,8 @@ public class DefaultClusterEventServiceTest {
     final Collection<Node> bootstrapLocations = buildBootstrapNodes(1);
     final ClusterEventService eventService1 = buildServices(1, bootstrapLocations);
 
-    final AtomicInteger eventsCounter = new AtomicInteger(0);
-    final CountDownLatch awaitCompletion = new CountDownLatch(1);
+    final var eventsCounter = new AtomicInteger(0);
+    final var awaitCompletion = new CountDownLatch(1);
     final AtomicReference<String> received = new AtomicReference<>("");
     eventService1
         .<String>subscribe(

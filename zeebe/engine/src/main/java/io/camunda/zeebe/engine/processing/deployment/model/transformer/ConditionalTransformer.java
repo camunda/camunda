@@ -27,7 +27,7 @@ public class ConditionalTransformer implements ModelElementTransformer<Condition
   public void transform(final ConditionalEventDefinition element, final TransformContext context) {
     final String id = element.getId();
     final ExpressionLanguage expressionLanguage = context.getExpressionLanguage();
-    final ExecutableConditional executableElement = new ExecutableConditional(id);
+    final var executableElement = new ExecutableConditional(id);
 
     transformConditionExpression(element, expressionLanguage, executableElement);
 

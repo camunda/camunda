@@ -219,7 +219,7 @@ public class ElasticsearchBackupRepository implements BackupRepository {
       throw new InvalidRequestException(ex.getMessage());
     }
 
-    final GetSnapshotRequest snapshotsStatusRequest =
+    final var snapshotsStatusRequest =
         GetSnapshotRequest.of(
             b -> {
               b.repository(repositoryName)
@@ -356,7 +356,7 @@ public class ElasticsearchBackupRepository implements BackupRepository {
 
   // Check: see inner
   public List<SnapshotInfo> findSnapshots(final String repositoryName, final Long backupId) {
-    final GetSnapshotRequest snapshotsStatusRequest =
+    final var snapshotsStatusRequest =
         GetSnapshotRequest.of(
             b ->
                 b.repository(repositoryName)
@@ -457,7 +457,7 @@ public class ElasticsearchBackupRepository implements BackupRepository {
   // Check: done with differences see ChecK: BELOW
   private GetBackupStateResponseDto getBackupResponse(
       final Long backupId, final List<SnapshotInfo> snapshots) {
-    final GetBackupStateResponseDto response = new GetBackupStateResponseDto(backupId);
+    final var response = new GetBackupStateResponseDto(backupId);
     final var firstSnapshot = snapshots.getFirst();
     final Metadata metadata = extractMetadata(firstSnapshot);
     final Integer expectedSnapshotsCount = metadata.partCount();
@@ -490,7 +490,7 @@ public class ElasticsearchBackupRepository implements BackupRepository {
     }
     final List<GetBackupStateResponseDetailDto> details = new ArrayList<>();
     for (final SnapshotInfo snapshot : snapshots) {
-      final GetBackupStateResponseDetailDto detail = new GetBackupStateResponseDetailDto();
+      final var detail = new GetBackupStateResponseDetailDto();
       detail.setSnapshotName(snapshot.snapshot());
       if (snapshot.startTimeInMillis() != null && snapshot.startTimeInMillis() > 0) {
         detail.setStartTime(

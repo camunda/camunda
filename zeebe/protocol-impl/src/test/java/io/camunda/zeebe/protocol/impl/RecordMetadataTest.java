@@ -32,7 +32,7 @@ final class RecordMetadataTest {
   @Test
   void shouldEncodeDecodeMetadataWithNullValues() {
     // given
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
 
     // when
     encodeDecode(metadata);
@@ -201,7 +201,7 @@ final class RecordMetadataTest {
   }
 
   private static UnsafeBuffer write(final RecordMetadata metadata) {
-    final UnsafeBuffer buffer = new UnsafeBuffer(new byte[metadata.getLength()]);
+    final var buffer = new UnsafeBuffer(new byte[metadata.getLength()]);
     metadata.write(buffer, 0);
     return buffer;
   }
@@ -225,7 +225,7 @@ final class RecordMetadataTest {
   @Test
   void shouldDecodeMissingInternalOperationAsNone() {
     // given
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
 
     // when
     encodeDecode(metadata);

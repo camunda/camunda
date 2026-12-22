@@ -203,7 +203,7 @@ public final class ClusterCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ClusterCfg that = (ClusterCfg) o;
+    final var that = (ClusterCfg) o;
     return port == that.port
         && Objects.equals(initialContactPoints, that.initialContactPoints)
         && Objects.equals(requestTimeout, that.requestTimeout)

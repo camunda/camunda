@@ -16,7 +16,6 @@ import static org.mockito.Mockito.when;
 import io.camunda.search.clients.VariableSearchClient;
 import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.exception.ResourceAccessDeniedException;
-import io.camunda.search.filter.VariableFilter;
 import io.camunda.search.filter.VariableFilter.Builder;
 import io.camunda.search.query.SearchQueryBuilders;
 import io.camunda.search.query.SearchQueryResult;
@@ -59,7 +58,7 @@ public class VariableServiceTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchVariables(any())).thenReturn(result);
 
-    final VariableFilter filter = new Builder().build();
+    final var filter = new Builder().build();
     final var searchQuery = SearchQueryBuilders.variableSearchQuery((b) -> b.filter(filter));
 
     // when

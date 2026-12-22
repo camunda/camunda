@@ -47,7 +47,7 @@ public final class ExecutionPath {
       return false;
     }
 
-    final ExecutionPath that = (ExecutionPath) o;
+    final var that = (ExecutionPath) o;
 
     if (!steps.equals(that.steps)) {
       return false;

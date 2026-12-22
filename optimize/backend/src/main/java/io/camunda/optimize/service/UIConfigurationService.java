@@ -64,7 +64,7 @@ public class UIConfigurationService {
   }
 
   public UIConfigurationResponseDto getUIConfiguration() {
-    final UIConfigurationResponseDto uiConfigurationDto = new UIConfigurationResponseDto();
+    final var uiConfigurationDto = new UIConfigurationResponseDto();
     uiConfigurationDto.setLogoutHidden(configurationService.getUiConfiguration().isLogoutHidden());
     uiConfigurationDto.setCslEnabled(
         Boolean.parseBoolean(environment.getProperty("optimize.security.csl.enabled", "true")));

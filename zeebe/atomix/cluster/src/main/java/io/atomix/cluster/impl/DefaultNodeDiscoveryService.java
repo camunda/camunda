@@ -57,7 +57,7 @@ public class DefaultNodeDiscoveryService
   public CompletableFuture<NodeDiscoveryService> start() {
     if (started.compareAndSet(false, true)) {
       provider.addListener(discoveryEventListener);
-      final Node node =
+      final var node =
           Node.builder().withId(localNode.id().id()).withAddress(localNode.address()).build();
       return provider.join(bootstrapService, node).thenApply(v -> this);
     }

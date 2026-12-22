@@ -87,11 +87,10 @@ class ReportServiceTest {
   @Test
   void shouldClearXmlForComparisonReportWhereKeyIsFirstListedDefinition() {
     // given -- a comparison report referencing BPMN_PROCESS_ID as its first of two definitions
-    final ProcessReportDataDto comparisonData = new ProcessReportDataDto();
+    final var comparisonData = new ProcessReportDataDto();
     comparisonData.setProcessDefinitionKey(BPMN_PROCESS_ID);
     comparisonData.getDefinitions().add(new ReportDataDefinitionDto(OTHER_BPMN_PROCESS_ID));
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto(comparisonData);
+    final var report = new SingleProcessReportDefinitionRequestDto(comparisonData);
     report.setId("report-3");
     when(reportReader.getAllReportsForProcessDefinitionKeyOmitXml(BPMN_PROCESS_ID))
         .thenReturn(List.of(report));
@@ -107,11 +106,10 @@ class ReportServiceTest {
   @Test
   void shouldNotClearXmlForReportWhereKeyIsNotFirstListedDefinition() {
     // given -- a comparison report referencing BPMN_PROCESS_ID only as its second definition
-    final ProcessReportDataDto comparisonData = new ProcessReportDataDto();
+    final var comparisonData = new ProcessReportDataDto();
     comparisonData.setProcessDefinitionKey(OTHER_BPMN_PROCESS_ID);
     comparisonData.getDefinitions().add(new ReportDataDefinitionDto(BPMN_PROCESS_ID));
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto(comparisonData);
+    final var report = new SingleProcessReportDefinitionRequestDto(comparisonData);
     report.setId("report-2");
     when(reportReader.getAllReportsForProcessDefinitionKeyOmitXml(BPMN_PROCESS_ID))
         .thenReturn(List.of(report));
@@ -126,8 +124,7 @@ class ReportServiceTest {
   @Test
   void shouldIgnoreCombinedReportsAndNotClearXml() {
     // given
-    final CombinedReportDefinitionRequestDto combinedReport =
-        new CombinedReportDefinitionRequestDto();
+    final var combinedReport = new CombinedReportDefinitionRequestDto();
     combinedReport.setId("combined-1");
     when(reportReader.getAllReportsForProcessDefinitionKeyOmitXml(BPMN_PROCESS_ID))
         .thenReturn(List.of(combinedReport));
@@ -206,10 +203,9 @@ class ReportServiceTest {
   void shouldRejectCreatingReportThatUsesAgentRunOnlyParts() {
     // given
     stubEntityNameLimit();
-    final ProcessReportDataDto data = new ProcessReportDataDto();
+    final var data = new ProcessReportDataDto();
     data.setGroupBy(new AgentModelGroupByDto());
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto(data);
+    final var report = new SingleProcessReportDefinitionRequestDto(data);
 
     // when / then
     assertThatThrownBy(() -> reportService.createNewSingleProcessReport("user", report))
@@ -224,8 +220,7 @@ class ReportServiceTest {
     stubEntityNameLimit();
     when(identityService.getEnabledAuthorizations())
         .thenReturn(List.of(AuthorizationType.ENTITY_EDITOR));
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto(new ProcessReportDataDto());
+    final var report = new SingleProcessReportDefinitionRequestDto(new ProcessReportDataDto());
 
     // when
     reportService.createNewSingleProcessReport("user", report);
@@ -240,10 +235,9 @@ class ReportServiceTest {
 
   private SingleProcessReportDefinitionRequestDto singleProcessReport(
       final String reportId, final String definitionKey) {
-    final ProcessReportDataDto data = new ProcessReportDataDto();
+    final var data = new ProcessReportDataDto();
     data.setProcessDefinitionKey(definitionKey);
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto(data);
+    final var report = new SingleProcessReportDefinitionRequestDto(data);
     report.setId(reportId);
     return report;
   }

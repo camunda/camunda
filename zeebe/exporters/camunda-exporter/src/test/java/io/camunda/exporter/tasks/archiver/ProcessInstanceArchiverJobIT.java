@@ -34,7 +34,6 @@ import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.ExporterEntity;
 import io.camunda.webapps.schema.entities.cases.CaseEntity;
-import io.camunda.webapps.schema.entities.cases.CaseStageEntity;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -199,7 +198,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           final ProcessInstanceForListViewEntity processInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
 
-          final List<ExporterEntity<?>> childEntities =
+          final var childEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(processInstance),
                   flowNodeInstanceForListViewEntity(processInstance),
@@ -280,8 +279,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           final ProcessInstanceForListViewEntity processInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
           final CaseEntity caseEntity = caseEntity(processInstance);
-          final List<CaseStageEntity> stages =
-              List.of(caseStageEntity(caseEntity), caseStageEntity(caseEntity));
+          final var stages = List.of(caseStageEntity(caseEntity), caseStageEntity(caseEntity));
 
           store(listViewTemplate, client, processInstance);
           store(caseTemplate, client, caseEntity);
@@ -361,7 +359,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           final ProcessInstanceForListViewEntity finishedInstance =
               processInstanceForListViewEntity("2020-01-01T00:00:00+00:00");
 
-          final List<ExporterEntity<?>> finishedChildEntities =
+          final var finishedChildEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(finishedInstance),
                   flowNodeInstanceForListViewEntity(finishedInstance),
@@ -375,7 +373,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           final ProcessInstanceForListViewEntity unfinishedInstance =
               processInstanceForListViewEntity(null);
 
-          final List<ExporterEntity<?>> unfinishedChildEntities =
+          final var unfinishedChildEntities =
               List.of(
                   flowNodeInstanceForListViewEntity(unfinishedInstance),
                   flowNodeInstanceForListViewEntity(unfinishedInstance),
@@ -527,7 +525,7 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
           final var dependents = new ArrayList<DependentEntities>();
           dependents.addAll(getProcessInstanceDependentEntities(resourceProvider, root));
           dependents.addAll(getProcessInstanceDependentEntities(resourceProvider, child));
-          final List<ExporterEntity<?>> childListViewEntities =
+          final var childListViewEntities =
               List.of(flowNodeInstanceForListViewEntity(child), variableForListViewEntity(child));
 
           store(listViewTemplate, client, root);

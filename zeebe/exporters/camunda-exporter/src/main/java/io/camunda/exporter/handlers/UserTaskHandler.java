@@ -133,7 +133,7 @@ public class UserTaskHandler implements OrdinalIndexExportHandler<TaskEntity, Us
       default -> {}
     }
 
-    final TaskJoinRelationship joinRelation = new TaskJoinRelationship();
+    final var joinRelation = new TaskJoinRelationship();
     joinRelation.setName(TaskJoinRelationshipType.TASK.getType());
     joinRelation.setParent(Long.parseLong(entity.getProcessInstanceId()));
     entity.setJoin(joinRelation);

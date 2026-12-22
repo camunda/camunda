@@ -29,7 +29,7 @@ public class CustomClaimValidator implements OAuth2TokenValidator<Jwt> {
 
   @Override
   public OAuth2TokenValidatorResult validate(final Jwt jwt) {
-    final JwtAuthenticationToken auth = (JwtAuthenticationToken) delegate.convert(jwt);
+    final var auth = (JwtAuthenticationToken) delegate.convert(jwt);
     final Map<String, Object> payload = auth.getTokenAttributes();
     return isClaimValid(payload);
   }

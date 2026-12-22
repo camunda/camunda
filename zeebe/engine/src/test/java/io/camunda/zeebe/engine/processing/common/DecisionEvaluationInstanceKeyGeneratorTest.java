@@ -36,10 +36,8 @@ public class DecisionEvaluationInstanceKeyGeneratorTest {
 
   @Test
   void testMultipleGeneratorsIndependentCounters() {
-    final DecisionEvaluationInstanceKeyGenerator gen1 =
-        new DecisionEvaluationInstanceKeyGenerator(1L);
-    final DecisionEvaluationInstanceKeyGenerator gen2 =
-        new DecisionEvaluationInstanceKeyGenerator(2L);
+    final var gen1 = new DecisionEvaluationInstanceKeyGenerator(1L);
+    final var gen2 = new DecisionEvaluationInstanceKeyGenerator(2L);
 
     assertThat("1-1").isEqualTo(gen1.next());
     assertThat("2-1").isEqualTo(gen2.next());

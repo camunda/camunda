@@ -1362,7 +1362,7 @@ class SecretsTest {
     @Test
     void shouldKeepTheDefaultTtlWhenSetToNull() {
       // given the default cache configuration
-      final Secrets.Cache cache = new Secrets.Cache();
+      final var cache = new Secrets.Cache();
 
       // when a caller sets the ttl to null directly, which Spring's binder never does
       cache.setTtl(null);
@@ -1374,7 +1374,7 @@ class SecretsTest {
     @Test
     void shouldKeepTheDefaultMaxSizeWhenSetToNull() {
       // given the default cache configuration
-      final Secrets.Cache cache = new Secrets.Cache();
+      final var cache = new Secrets.Cache();
 
       // when a caller sets the max size to null directly
       cache.setMaxSize(null);
@@ -1477,7 +1477,7 @@ class SecretsTest {
     @Test
     void shouldKeepTheDefaultMaxConcurrencyWhenSetToNull() {
       // given the default secrets configuration
-      final Secrets secrets = new Secrets();
+      final var secrets = new Secrets();
 
       // when a caller sets max concurrency to null directly, which Spring's binder never does
       secrets.setMaxConcurrency(null);

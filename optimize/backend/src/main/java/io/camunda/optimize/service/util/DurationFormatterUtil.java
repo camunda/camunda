@@ -34,7 +34,7 @@ public final class DurationFormatterUtil {
     final long seconds = TimeUnit.MILLISECONDS.toSeconds(durationInMs);
     durationInMs -= TimeUnit.SECONDS.toMillis(seconds);
 
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     if (years > 0) {
       sb.append(String.format("%dyrs", years));
     }

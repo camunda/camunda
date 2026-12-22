@@ -36,7 +36,7 @@ public final class DateHistogramFilterUtilES {
   public static BoolQuery.Builder createModelElementDateHistogramLimitingFilterFor(
       final DateAggregationContextES context, final DateTimeFormatter dateTimeFormatter) {
 
-    final BoolQuery.Builder queryDate = new BoolQuery.Builder();
+    final var queryDate = new BoolQuery.Builder();
     queryDate.filter(
         f ->
             f.range(
@@ -168,7 +168,7 @@ public final class DateHistogramFilterUtilES {
       final List<DateFilterDataDto<?>> filters,
       final QueryFilterES<DateFilterDataDto<?>> queryFilter,
       final FilterContext filterContext) {
-    final BoolQuery.Builder limitFilterQuery = new BoolQuery.Builder();
+    final var limitFilterQuery = new BoolQuery.Builder();
     queryFilter.addFilters(limitFilterQuery, filters, filterContext);
     return limitFilterQuery;
   }

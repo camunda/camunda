@@ -422,7 +422,7 @@ public class ClusteringRule extends ExternalResource {
             PhysicalTenantIds.DEFAULT);
     systemContexts.put(nodeId, systemContext);
 
-    final Broker broker =
+    final var broker =
         new Broker(
             systemContext,
             getSpringBrokerBridge(nodeId),
@@ -447,7 +447,7 @@ public class ClusteringRule extends ExternalResource {
   }
 
   private BrokerBasedProperties createBrokerCfg(final int nodeId) {
-    final BrokerBasedProperties brokerCfg = new BrokerBasedProperties();
+    final var brokerCfg = new BrokerBasedProperties();
 
     // build-in exporters
     if (ENABLE_DEBUG_EXPORTER) {
@@ -517,7 +517,7 @@ public class ClusteringRule extends ExternalResource {
                         brokerCfg.getNetwork().getInternalApi().getAddress()))
             .collect(Collectors.toList());
 
-    final GatewayBasedProperties gatewayCfg = new GatewayBasedProperties();
+    final var gatewayCfg = new GatewayBasedProperties();
     gatewayCfg
         .getCluster()
         .setInitialContactPoints(initialContactPoints)

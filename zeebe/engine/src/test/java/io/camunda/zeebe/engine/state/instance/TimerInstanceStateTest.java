@@ -53,7 +53,7 @@ public final class TimerInstanceStateTest {
   public void shouldPersistStorageOrdinal() {
     // given
     createElementInstance(1);
-    final TimerInstance timer = new TimerInstance();
+    final var timer = new TimerInstance();
     timer.setElementInstanceKey(1);
     timer.setKey(2);
     timer.setDueDate(1000L);
@@ -74,7 +74,7 @@ public final class TimerInstanceStateTest {
     createTimerInstance(2, 0, 2000L);
 
     // when
-    final TimerInstance timer = new TimerInstance();
+    final var timer = new TimerInstance();
     timer.setElementInstanceKey(1L);
     timer.setDueDate(1000L);
     state.remove(timer);
@@ -91,7 +91,7 @@ public final class TimerInstanceStateTest {
   public void shouldGetTimerByElementInstanceKey() {
     // given
     createElementInstance(1L);
-    final TimerInstance timer = new TimerInstance();
+    final var timer = new TimerInstance();
     timer.setElementInstanceKey(1L);
     timer.setProcessInstanceKey(1L);
     timer.setKey(2L);
@@ -220,19 +220,19 @@ public final class TimerInstanceStateTest {
     // given
     createElementInstance(1);
     createElementInstance(2);
-    final TimerInstance timer1 = new TimerInstance();
+    final var timer1 = new TimerInstance();
     timer1.setElementInstanceKey(1L);
     timer1.setKey(1L);
     timer1.setDueDate(1000L);
     state.store(timer1);
 
-    final TimerInstance timer2 = new TimerInstance();
+    final var timer2 = new TimerInstance();
     timer2.setElementInstanceKey(1L);
     timer2.setKey(2L);
     timer2.setDueDate(2000L);
     state.store(timer2);
 
-    final TimerInstance timer3 = new TimerInstance();
+    final var timer3 = new TimerInstance();
     timer3.setElementInstanceKey(2L);
     timer3.setKey(3L);
     timer3.setDueDate(2000L);
@@ -249,7 +249,7 @@ public final class TimerInstanceStateTest {
   private TimerInstance createTimerInstance(
       final long elementInstanceKey, final long timerKey, final long dueDate) {
     createElementInstance(elementInstanceKey);
-    final TimerInstance timer = new TimerInstance();
+    final var timer = new TimerInstance();
     timer.setElementInstanceKey(elementInstanceKey);
     timer.setKey(timerKey);
     timer.setDueDate(dueDate);

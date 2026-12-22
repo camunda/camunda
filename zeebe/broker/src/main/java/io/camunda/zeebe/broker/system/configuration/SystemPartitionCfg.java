@@ -120,7 +120,7 @@ public final class SystemPartitionCfg implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SystemPartitionCfg that = (SystemPartitionCfg) o;
+    final var that = (SystemPartitionCfg) o;
     return enabled == that.enabled
         && Objects.equals(logSegmentSize, that.logSegmentSize)
         && Objects.equals(electionTimeout, that.electionTimeout)

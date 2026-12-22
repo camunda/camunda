@@ -190,8 +190,8 @@ final class ZeebeRocksDbPreviousMinorIT {
       final long toIndexExclusive,
       final int valueSize) {
     final TransactionContext context = db.createContext();
-    final DbLong key = new DbLong();
-    final DbBytes value = new DbBytes();
+    final var key = new DbLong();
+    final var value = new DbBytes();
     for (final ZbColumnFamilies family : FAMILIES) {
       final var columnFamily = db.createColumnFamily(family, context, key, value);
       for (long from = fromIndex; from < toIndexExclusive; from += TRANSACTION_SIZE) {
@@ -216,8 +216,8 @@ final class ZeebeRocksDbPreviousMinorIT {
       final long valueSeed,
       final int valueSize) {
     final TransactionContext context = db.createContext();
-    final DbLong key = new DbLong();
-    final DbBytes value = new DbBytes();
+    final var key = new DbLong();
+    final var value = new DbBytes();
     for (final ZbColumnFamilies family : FAMILIES) {
       final var columnFamily = db.createColumnFamily(family, context, key, value);
       context.runInTransaction(
@@ -235,8 +235,8 @@ final class ZeebeRocksDbPreviousMinorIT {
   private static void deleteEvery1000thPlusTwo(
       final ZeebeDb<ZbColumnFamilies> db, final long toIndexExclusive) {
     final TransactionContext context = db.createContext();
-    final DbLong key = new DbLong();
-    final DbBytes value = new DbBytes();
+    final var key = new DbLong();
+    final var value = new DbBytes();
     for (final ZbColumnFamilies family : FAMILIES) {
       final var columnFamily = db.createColumnFamily(family, context, key, value);
       context.runInTransaction(
@@ -255,8 +255,8 @@ final class ZeebeRocksDbPreviousMinorIT {
       final int count,
       final int valueSize) {
     final TransactionContext context = db.createContext();
-    final DbLong key = new DbLong();
-    final DbBytes value = new DbBytes();
+    final var key = new DbLong();
+    final var value = new DbBytes();
     for (final ZbColumnFamilies family : FAMILIES) {
       final var columnFamily = db.createColumnFamily(family, context, key, value);
       context.runInTransaction(
@@ -278,10 +278,10 @@ final class ZeebeRocksDbPreviousMinorIT {
       final long valueSeed,
       final int valueSize) {
     final TransactionContext context = db.createContext();
-    final DbLong firstKey = new DbLong();
-    final DbLong secondKey = new DbLong();
+    final var firstKey = new DbLong();
+    final var secondKey = new DbLong();
     final var key = new DbCompositeKey<>(firstKey, secondKey);
-    final DbBytes value = new DbBytes();
+    final var value = new DbBytes();
     for (final ZbColumnFamilies family : FAMILIES) {
       final var columnFamily = db.createColumnFamily(family, context, key, value);
       context.runInTransaction(

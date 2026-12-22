@@ -402,10 +402,9 @@ public class OpenSearchSchemaManager
 
   private Map<String, JsonData> convertToMap(final IndexSettings indexSettings) {
     try {
-      final JacksonJsonpMapper jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
-      final StringWriter writer = new StringWriter();
-      final JacksonJsonpGenerator generator =
-          new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
+      final var jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
+      final var writer = new StringWriter();
+      final var generator = new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
       indexSettings.serialize(generator, jsonpMapper);
       generator.flush();
 
@@ -424,7 +423,7 @@ public class OpenSearchSchemaManager
   }
 
   private TypeMapping getMappings(final String json) {
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     JsonNode indexAsJSONNode = null;
     final String jsonNew =
         "{\"mappings\": "
@@ -485,7 +484,7 @@ public class OpenSearchSchemaManager
       throw new OptimizeRuntimeException(errorMsg, e);
     }
     for (final String indexBlocked : indexesBlocked) {
-      final PutIndicesSettingsRequest indexUpdateRequest =
+      final var indexUpdateRequest =
           new PutIndicesSettingsRequest.Builder()
               .index(indexBlocked)
               .settings(
@@ -515,7 +514,7 @@ public class OpenSearchSchemaManager
     final String errorMsgTemplate = "Could not update [%s] for index [%s]. ";
     try {
       final IndexSettings indexSettings = buildDynamicSettings(configurationService);
-      final PutIndicesSettingsRequest indexUpdateRequest =
+      final var indexUpdateRequest =
           new PutIndicesSettingsRequest.Builder().index(indexName).settings(indexSettings).build();
       final PutIndicesSettingsResponse response =
           osClient.getOpenSearchClient().indices().putSettings(indexUpdateRequest);

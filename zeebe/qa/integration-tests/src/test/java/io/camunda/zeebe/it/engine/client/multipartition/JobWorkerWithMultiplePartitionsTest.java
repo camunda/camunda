@@ -41,7 +41,7 @@ public final class JobWorkerWithMultiplePartitionsTest {
     // given
     final String jobType = helper.getJobType();
 
-    final RecordingJobHandler handler = new RecordingJobHandler();
+    final var handler = new RecordingJobHandler();
 
     IntStream.range(0, PARTITION_COUNT).forEach(p -> CLIENT_RULE.createSingleJob(jobType));
 

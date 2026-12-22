@@ -20,7 +20,7 @@ class MsgPackConverterTest {
   @Test
   void shouldConvertMapToObject() {
     // given
-    final Map<String, Object> value = Map.of("key", "value", "count", 42);
+    final var value = Map.of("key", "value", "count", 42);
     final DirectBuffer buffer = BufferUtil.wrapArray(MsgPackConverter.convertToMsgPack(value));
 
     // when
@@ -33,7 +33,7 @@ class MsgPackConverterTest {
   @Test
   void shouldConvertArrayToObject() {
     // given
-    final List<Object> value = List.of(Map.of("id", 1), Map.of("id", 2));
+    final var value = List.of(Map.of("id", 1), Map.of("id", 2));
     final DirectBuffer buffer = BufferUtil.wrapArray(MsgPackConverter.convertToMsgPack(value));
 
     // when

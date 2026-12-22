@@ -93,10 +93,10 @@ class SubscriptionFactoryContextHeadersTest {
       throws Exception {
     final Field transportField = Subscription.class.getDeclaredField("transport");
     transportField.setAccessible(true);
-    final HttpTransportImpl transport = (HttpTransportImpl) transportField.get(subscription);
+    final var transport = (HttpTransportImpl) transportField.get(subscription);
     final Field headersField = HttpTransportImpl.class.getDeclaredField("contextHeaders");
     headersField.setAccessible(true);
-    final ContextHeaders headers = (ContextHeaders) headersField.get(transport);
+    final var headers = (ContextHeaders) headersField.get(transport);
     final Map<String, String> collected = new LinkedHashMap<>();
     headers.applyTo(collected::put);
     return collected;

@@ -46,7 +46,7 @@ public class AlertInterval {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AlertInterval that = (AlertInterval) o;
+    final var that = (AlertInterval) o;
     return value == that.value && unit == that.unit;
   }
 

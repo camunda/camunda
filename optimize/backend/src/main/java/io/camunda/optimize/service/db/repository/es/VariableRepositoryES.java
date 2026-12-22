@@ -147,7 +147,7 @@ public class VariableRepositoryES implements VariableRepository {
   @Override
   public void deleteVariableDataByProcessInstanceIds(
       final String processDefinitionKey, final List<String> processInstanceIds) {
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b -> {
               b.refresh(Refresh.True);
@@ -284,7 +284,7 @@ public class VariableRepositoryES implements VariableRepository {
   public void writeExternalProcessVariables(
       final List<ExternalProcessVariableDto> variables, final String itemName) {
     if (!variables.isEmpty()) {
-      final BulkRequest.Builder bulkRequestBuilder = new BulkRequest.Builder();
+      final var bulkRequestBuilder = new BulkRequest.Builder();
       variables.forEach(variable -> addInsertExternalVariableRequest(bulkRequestBuilder, variable));
 
       esClient.doBulkRequest(
@@ -522,7 +522,7 @@ public class VariableRepositoryES implements VariableRepository {
   public List<String> getVariableValues(
       final ProcessVariableValuesQueryDto requestDto,
       final List<ProcessVariableSourceDto> processVariableSources) {
-    final BoolQuery.Builder boolBuilder = new BoolQuery.Builder();
+    final var boolBuilder = new BoolQuery.Builder();
     processVariableSources.forEach(
         source -> {
           boolBuilder.should(
@@ -673,7 +673,7 @@ public class VariableRepositoryES implements VariableRepository {
       final String variablePath,
       final VariableType type,
       final String valueFilter) {
-    final BoolQuery.Builder filterQuery = new BoolQuery.Builder();
+    final var filterQuery = new BoolQuery.Builder();
     filterQuery.must(
         m -> m.term(t -> t.field(getVariableClauseIdField(variablePath)).value(variableId)));
 

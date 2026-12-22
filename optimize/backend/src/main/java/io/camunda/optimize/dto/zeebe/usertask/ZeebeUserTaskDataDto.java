@@ -284,7 +284,7 @@ public class ZeebeUserTaskDataDto implements UserTaskRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeUserTaskDataDto that = (ZeebeUserTaskDataDto) o;
+    final var that = (ZeebeUserTaskDataDto) o;
     return userTaskKey == that.userTaskKey
         && elementInstanceKey == that.elementInstanceKey
         && processDefinitionVersion == that.processDefinitionVersion

@@ -57,7 +57,7 @@ public final class RaftRolesTest {
     final CompletableFuture<Void> joinFuture =
         startSingleNodeSinglePartitionWithPartitionConsumer(
             partition -> {
-              final RaftPartition raftPartition = (RaftPartition) partition;
+              final var raftPartition = (RaftPartition) partition;
               raftPartition.addRoleChangeListener((role, term) -> roleChanged.complete(null));
             });
 
@@ -74,7 +74,7 @@ public final class RaftRolesTest {
     final CompletableFuture<Void> joinFuture =
         startSingleNodeSinglePartitionWithPartitionConsumer(
             partition -> {
-              final RaftPartition raftPartition = (RaftPartition) partition;
+              final var raftPartition = (RaftPartition) partition;
               raftPartition.addRoleChangeListener(
                   (role, term) -> {
                     roleChanged.complete(null);
@@ -97,7 +97,7 @@ public final class RaftRolesTest {
 
     startSingleNodeSinglePartitionWithPartitionConsumer(
             partition -> {
-              final RaftPartition raftPartition = (RaftPartition) partition;
+              final var raftPartition = (RaftPartition) partition;
               raftPartition.addRoleChangeListener(
                   (role, term) -> {
                     roles.add(role);

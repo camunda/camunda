@@ -39,7 +39,7 @@ public class AuthorizationRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @Test
   void shouldReadBackEveryAuthorizationField() {
     // given
-    final AuthorizationDto authorization =
+    final var authorization =
         new AuthorizationDto(
             uniqueId(),
             AuthorizationOwnerType.MAPPING_RULE,

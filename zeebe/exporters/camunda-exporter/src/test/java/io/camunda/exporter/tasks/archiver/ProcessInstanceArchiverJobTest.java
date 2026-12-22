@@ -94,7 +94,7 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
   @Test
   void shouldOnlyMoveProcessInstancesWhenNoDependentTemplates() {
     // given
-    final ProcessInstanceArchiverJob processInstanceJob =
+    final var processInstanceJob =
         new ProcessInstanceArchiverJob(
             historyConfiguration,
             repository,
@@ -238,7 +238,7 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
     // given
     repository.batches =
         List.of(new ProcessInstanceArchiveBatch("2024-01-01", List.of(3L), List.of(10L, 20L)));
-    final ProcessInstanceArchiverJob processInstanceJob =
+    final var processInstanceJob =
         new ProcessInstanceArchiverJob(
             historyConfiguration,
             repository,
@@ -255,7 +255,7 @@ final class ProcessInstanceArchiverJobTest extends ArchiverJobRecordingMetricsAb
     assertThat(count).isEqualTo(3);
     final var source = processInstanceTemplate.getFullQualifiedName();
     final var destination = source + "2024-01-01";
-    final Map<String, List<String>> batchKeys =
+    final var batchKeys =
         Map.of(
             ListViewTemplate.PROCESS_INSTANCE_KEY,
             List.of("3"),

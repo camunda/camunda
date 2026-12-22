@@ -70,7 +70,7 @@ final class ProbeLateCreationIT {
       @Authenticated(CREATOR) final CamundaClient creator,
       @Authenticated(ADMIN) final CamundaClient admin) {
     // given - the engine's clock is ahead of the gateway's by more than the request timeout
-    final Duration requestTimeout = Duration.ofSeconds(10);
+    final var requestTimeout = Duration.ofSeconds(10);
     ActorClockActuator.of(BROKER)
         .addTime(new AddTimeRequest(requestTimeout.plusMinutes(1).toMillis()));
 

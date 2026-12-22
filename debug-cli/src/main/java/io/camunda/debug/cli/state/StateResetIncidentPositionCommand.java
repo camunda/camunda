@@ -80,7 +80,7 @@ public class StateResetIncidentPositionCommand extends SnapshotEditCommand {
 
   @Override
   String edit(final ZeebeDb db, final TransactionContext context) {
-    final DbString exporterKey = new DbString();
+    final var exporterKey = new DbString();
     final ColumnFamily<DbString, ExporterStateEntry> exporterColumnFamily =
         db.createColumnFamily(
             ZbColumnFamilies.EXPORTER, context, exporterKey, new ExporterStateEntry());

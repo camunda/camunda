@@ -52,7 +52,7 @@ public class MessageCorrelationDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MessageCorrelationDto that = (MessageCorrelationDto) o;
+    final var that = (MessageCorrelationDto) o;
     return all == that.all
         && Objects.equals(processVariables, that.processVariables)
         && Objects.equals(messageName, that.messageName);

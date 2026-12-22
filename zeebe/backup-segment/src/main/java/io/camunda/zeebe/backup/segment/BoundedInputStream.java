@@ -37,7 +37,7 @@ final class BoundedInputStream extends InputStream {
     if (consumed >= limit) {
       return -1;
     }
-    final int toRead = (int) Math.min(len, limit - consumed);
+    final var toRead = (int) Math.min(len, limit - consumed);
     final int read = in.read(b, off, toRead);
     if (read > 0) {
       consumed += read;

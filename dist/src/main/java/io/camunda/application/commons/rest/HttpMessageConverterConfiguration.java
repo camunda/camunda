@@ -63,7 +63,7 @@ public class HttpMessageConverterConfiguration {
   @ConditionalOnRestGatewayEnabled
   public MappingJackson2HttpMessageConverter gatewayRestMappingJackson2HttpMessageConverter(
       @Qualifier("gatewayRestObjectMapper") final ObjectMapper objectMapper) {
-    final PackageSpecificJackson2HttpMessageConverter messageConverter =
+    final var messageConverter =
         new PackageSpecificJackson2HttpMessageConverter("io.camunda.gateway.protocol.model");
     messageConverter.setObjectMapper(objectMapper);
     return messageConverter;

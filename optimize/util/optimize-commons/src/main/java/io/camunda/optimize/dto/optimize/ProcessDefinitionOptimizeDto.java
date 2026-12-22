@@ -147,7 +147,7 @@ public class ProcessDefinitionOptimizeDto extends DefinitionOptimizeResponseDto 
     if (!super.equals(o)) {
       return false;
     }
-    final ProcessDefinitionOptimizeDto that = (ProcessDefinitionOptimizeDto) o;
+    final var that = (ProcessDefinitionOptimizeDto) o;
     return onboarded == that.onboarded
         && Objects.equals(bpmn20Xml, that.bpmn20Xml)
         && Objects.equals(flowNodeData, that.flowNodeData)

@@ -118,13 +118,13 @@ public class ProtectedApiSecurityFilterChainTest extends AbstractWebSecurityConf
   }
 
   private static HttpHeaders basicAuthDemo() {
-    final HttpHeaders headers = new HttpHeaders();
+    final var headers = new HttpHeaders();
     headers.add(HttpHeaders.AUTHORIZATION, basicAuthentication("demo", "demo"));
     return headers;
   }
 
   private static HttpHeaders basicAuthInvalid() {
-    final HttpHeaders headers = new HttpHeaders();
+    final var headers = new HttpHeaders();
     headers.add(HttpHeaders.AUTHORIZATION, basicAuthentication("invalid", "invalid"));
     return headers;
   }

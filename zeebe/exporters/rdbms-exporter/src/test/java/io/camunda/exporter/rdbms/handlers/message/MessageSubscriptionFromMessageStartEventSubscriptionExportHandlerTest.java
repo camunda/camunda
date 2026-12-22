@@ -158,7 +158,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionExportHandlerTes
     final String tenantId = "tenant-1";
     final String processName = "Process One";
     final int processVersion = 2;
-    final Map<String, String> extProps =
+    final var extProps =
         Map.of("io.camunda.tool:name", "myTool", "inbound.type", "io.camunda:http-webhook:1");
 
     final var recordValue =
@@ -181,7 +181,7 @@ final class MessageSubscriptionFromMessageStartEventSubscriptionExportHandlerTes
                     .withTimestamp(timestamp)
                     .withValue(recordValue));
 
-    final CachedProcessEntity cached =
+    final var cached =
         new CachedProcessEntity(
             processName, processVersion, null, null, null, false, Map.of(elementId, extProps));
     when(processCache.get(pdKey)).thenReturn(Optional.of(cached));

@@ -54,7 +54,7 @@ public class DashboardImportServiceTest {
     when(configurationService.getEntityConfiguration().getNameMaxLength()).thenReturn(255);
 
     // the real DashboardService is used on purpose: the bug lives in its filter validation
-    final DashboardService dashboardService =
+    final var dashboardService =
         new DashboardService(
             mock(DashboardWriter.class),
             mock(DashboardReader.class),
@@ -146,11 +146,11 @@ public class DashboardImportServiceTest {
 
   private static DashboardDefinitionExportDto dashboardWithFilters(
       final List<DashboardFilterDto<?>> filters) {
-    final DashboardReportTileDto tile = new DashboardReportTileDto();
+    final var tile = new DashboardReportTileDto();
     tile.setId(IdGenerator.getNextId());
     tile.setType(DashboardTileType.OPTIMIZE_REPORT);
 
-    final DashboardDefinitionExportDto dashboard = new DashboardDefinitionExportDto();
+    final var dashboard = new DashboardDefinitionExportDto();
     dashboard.setId(IdGenerator.getNextId());
     dashboard.setName("Imported dashboard");
     dashboard.setSourceIndexVersion(DashboardIndex.VERSION);
@@ -161,7 +161,7 @@ public class DashboardImportServiceTest {
 
   private static DashboardVariableFilterDto variableFilter(
       final DashboardVariableFilterDataDto data) {
-    final DashboardVariableFilterDto filter = new DashboardVariableFilterDto();
+    final var filter = new DashboardVariableFilterDto();
     filter.setData(data);
     return filter;
   }

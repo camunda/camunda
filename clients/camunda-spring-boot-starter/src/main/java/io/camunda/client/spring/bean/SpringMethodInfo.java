@@ -99,7 +99,7 @@ public class SpringMethodInfo implements MethodInfo {
       final Parameter parameter = parameters[i];
       if (filter.test(parameter)) {
         final String parameterName = parameterNames[i];
-        final ParameterInfo parameterInfo =
+        final var parameterInfo =
             ParameterInfo.builder()
                 .parameterName(parameterName)
                 .parameter(parameter)

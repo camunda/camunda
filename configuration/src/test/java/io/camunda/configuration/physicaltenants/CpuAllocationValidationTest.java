@@ -26,7 +26,7 @@ class CpuAllocationValidationTest {
 
   private static CpuAllocation rootAllocation(
       final CpuAllocationMode mode, final double minimumShare, final Double share) {
-    final CpuAllocation allocation = new CpuAllocation();
+    final var allocation = new CpuAllocation();
     allocation.setMode(mode);
     allocation.setMinimumShare(minimumShare);
     allocation.setShare(share);
@@ -34,7 +34,7 @@ class CpuAllocationValidationTest {
   }
 
   private static Camunda tenantWithShare(final Double share) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getSystem().getCpuAllocation().setShare(share);
     return camunda;
   }
@@ -56,7 +56,7 @@ class CpuAllocationValidationTest {
     final CpuAllocation root = rootAllocation(CpuAllocationMode.NONE, -1.0, null);
     root.setReservedFraction(1.5);
     root.setSamplePeriod(Duration.ZERO);
-    final Map<String, Camunda> tenants =
+    final var tenants =
         Map.of(
             PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
             tenantWithShare(null),
@@ -90,8 +90,7 @@ class CpuAllocationValidationTest {
   void shouldRejectFixedModeWhenTenantActorPoolsAreDisabled() {
     // given mode=fixed with actor pools disabled
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, 1.0);
-    final Map<String, Camunda> tenants =
-        Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(1.0));
+    final var tenants = Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(1.0));
 
     // when / then fails naming both properties and explaining the ThreadGroup requirement
     assertThatExceptionOfType(UnifiedConfigurationException.class)
@@ -107,8 +106,7 @@ class CpuAllocationValidationTest {
   void shouldRejectInvalidMinimumShare(final double invalidMinimumShare) {
     // given mode=fixed, pools enabled, and a non-finite or non-positive minimum share
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, invalidMinimumShare, 1.0);
-    final Map<String, Camunda> tenants =
-        Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(1.0));
+    final var tenants = Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(1.0));
 
     // when / then
     assertThatExceptionOfType(UnifiedConfigurationException.class)
@@ -121,7 +119,7 @@ class CpuAllocationValidationTest {
   void shouldAcceptWhenEveryTenantHasValidShareViaRootDefaultOrPerTenant() {
     // given mode=fixed, pools enabled, and valid shares across default and named tenants
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, 0.5);
-    final Map<String, Camunda> tenants =
+    final var tenants =
         Map.of(
             PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
             tenantWithShare(0.5),
@@ -139,8 +137,7 @@ class CpuAllocationValidationTest {
   void shouldAcceptSingleDefaultTenantWithValidShare() {
     // given only the default tenant with a valid share
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, 1.0);
-    final Map<String, Camunda> tenants =
-        Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(1.0));
+    final var tenants = Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(1.0));
 
     // when / then
     assertThatCode(() -> CpuAllocationValidation.validate(root, true, tenants))
@@ -151,8 +148,7 @@ class CpuAllocationValidationTest {
   void shouldRejectSingleDefaultTenantWithoutShare() {
     // given only the default tenant with no share
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, null);
-    final Map<String, Camunda> tenants =
-        Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(null));
+    final var tenants = Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, tenantWithShare(null));
 
     // when / then fails naming default and both share properties
     assertThatExceptionOfType(UnifiedConfigurationException.class)
@@ -166,7 +162,7 @@ class CpuAllocationValidationTest {
   void shouldRejectWhenOneOrMoreTenantsHaveNoShare() {
     // given multiple tenants, two of which have no share
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, null);
-    final Map<String, Camunda> tenants =
+    final var tenants =
         Map.of(
             PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
             tenantWithShare(1.0),
@@ -192,7 +188,7 @@ class CpuAllocationValidationTest {
   void shouldRejectNonPositiveOrNonFiniteTenantShare(final double invalidShare) {
     // given a tenant with an invalid share value
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.1, null);
-    final Map<String, Camunda> tenants =
+    final var tenants =
         Map.of(
             PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
             tenantWithShare(1.0),
@@ -210,7 +206,7 @@ class CpuAllocationValidationTest {
   void shouldRejectTenantShareBelowMinimumShare() {
     // given a tenant whose share is positive but below minimum-share
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.25, null);
-    final Map<String, Camunda> tenants =
+    final var tenants =
         Map.of(
             PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
             tenantWithShare(1.0),
@@ -230,7 +226,7 @@ class CpuAllocationValidationTest {
   void shouldAcceptTenantShareEqualToMinimumShare() {
     // given a tenant whose share equals minimum-share exactly
     final CpuAllocation root = rootAllocation(CpuAllocationMode.FIXED, 0.25, null);
-    final Map<String, Camunda> tenants =
+    final var tenants =
         Map.of(
             PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
             tenantWithShare(1.0),

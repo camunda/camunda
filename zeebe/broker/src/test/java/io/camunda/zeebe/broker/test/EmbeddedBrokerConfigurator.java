@@ -25,7 +25,7 @@ public final class EmbeddedBrokerConfigurator {
 
   public static final Consumer<BrokerCfg> TEST_RECORDER =
       cfg -> {
-        final ExporterCfg exporterCfg = new ExporterCfg();
+        final var exporterCfg = new ExporterCfg();
         exporterCfg.setClassName(RecordingExporter.class.getName());
         cfg.getExporters().put("test-recorder", exporterCfg);
       };

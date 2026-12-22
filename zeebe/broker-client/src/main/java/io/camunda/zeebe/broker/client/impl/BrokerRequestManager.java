@@ -100,8 +100,8 @@ final class BrokerRequestManager extends Actor {
   }
 
   private static boolean responseValidation(final DirectBuffer responseContent) {
-    final ErrorResponseHandler errorHandler = new ErrorResponseHandler();
-    final MessageHeaderDecoder headerDecoder = new MessageHeaderDecoder();
+    final var errorHandler = new ErrorResponseHandler();
+    final var headerDecoder = new MessageHeaderDecoder();
     headerDecoder.wrap(responseContent, 0);
 
     if (errorHandler.handlesResponse(headerDecoder)) {

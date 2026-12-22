@@ -37,7 +37,7 @@ public class SpringPropertiesPostProcessor implements EnvironmentPostProcessor {
   }
 
   private Map<String, Object> createSpringProperties() {
-    final ConfigurationService preAutowireConfigService = ConfigurationService.createDefault();
+    final var preAutowireConfigService = ConfigurationService.createDefault();
     return Map.of(
         SPRING_HTTP2_ENABLED_PROPERTY, preAutowireConfigService.getContainerHttp2Enabled());
   }

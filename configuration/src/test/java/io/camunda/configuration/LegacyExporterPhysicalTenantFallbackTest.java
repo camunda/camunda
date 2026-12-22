@@ -31,7 +31,7 @@ class LegacyExporterPhysicalTenantFallbackTest {
 
   private static Map<String, ExporterCfg> resolveThroughResolverAlone(
       final Environment environment, final Camunda rootCamunda, final String tenantId) {
-    final PhysicalTenantResolver resolver = PhysicalTenantResolver.of(environment, rootCamunda);
+    final var resolver = PhysicalTenantResolver.of(environment, rootCamunda);
     return BrokerBasedPropertiesOverride.convert(resolver.forPhysicalTenant(tenantId))
         .getExporters();
   }

@@ -47,7 +47,7 @@ public class JobRegistryReaderES implements JobRegistryReader {
   @Override
   public List<JobRegistryEntryDto> findOldestQueuedJobs(final int limit) {
     LOG.debug("Fetching up to [{}] oldest QUEUED job registry entries.", limit);
-    final Query query =
+    final var query =
         Query.of(q -> q.term(t -> t.field(JobRegistryIndex.STATUS).value(JobStatus.QUEUED.name())));
 
     final SearchRequest searchRequest =
@@ -88,7 +88,7 @@ public class JobRegistryReaderES implements JobRegistryReader {
         jobType,
         entityType,
         entityId);
-    final Query query =
+    final var query =
         Query.of(
             q ->
                 q.bool(

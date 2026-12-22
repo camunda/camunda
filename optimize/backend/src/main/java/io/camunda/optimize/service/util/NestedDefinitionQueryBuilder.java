@@ -40,8 +40,8 @@ public class NestedDefinitionQueryBuilder {
       final List<String> definitionVersions,
       final List<String> tenantIds,
       final DefinitionService definitionService) {
-    final Query.Builder builder = new Query.Builder();
-    final BoolQuery.Builder queryBuilder = new BoolQuery.Builder();
+    final var builder = new Query.Builder();
+    final var queryBuilder = new BoolQuery.Builder();
     queryBuilder.filter(
         DefinitionQueryUtilES.createTenantIdQuery(nestedFieldReference(tenantIdField), tenantIds));
     queryBuilder.filter(

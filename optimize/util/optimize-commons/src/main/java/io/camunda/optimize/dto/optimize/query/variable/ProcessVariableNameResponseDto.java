@@ -65,7 +65,7 @@ public class ProcessVariableNameResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableNameResponseDto that = (ProcessVariableNameResponseDto) o;
+    final var that = (ProcessVariableNameResponseDto) o;
     return Objects.equals(name, that.name)
         && Objects.equals(type, that.type)
         && Objects.equals(label, that.label);

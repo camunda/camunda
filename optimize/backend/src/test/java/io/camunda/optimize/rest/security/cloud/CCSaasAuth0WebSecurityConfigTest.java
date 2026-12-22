@@ -55,8 +55,7 @@ class CCSaasAuth0WebSecurityConfigTest {
   }
 
   private ClientRegistration registration() {
-    final CCSaasAuth0WebSecurityConfig config =
-        new CCSaasAuth0WebSecurityConfig(configurationService);
+    final var config = new CCSaasAuth0WebSecurityConfig(configurationService);
     final ClientRegistrationRepository repository = config.clientRegistrationRepository();
     return repository.findByRegistrationId(
         CCSaasAuth0WebSecurityConfig.AUTH_0_CLIENT_REGISTRATION_ID);

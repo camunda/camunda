@@ -72,7 +72,7 @@ public class GetBackupStateResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GetBackupStateResponseDto that = (GetBackupStateResponseDto) o;
+    final var that = (GetBackupStateResponseDto) o;
     return Objects.equals(backupId, that.backupId)
         && state == that.state
         && Objects.equals(failureReason, that.failureReason)

@@ -60,7 +60,7 @@ public class DefinitionVariableLabelsDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DefinitionVariableLabelsDto that = (DefinitionVariableLabelsDto) o;
+    final var that = (DefinitionVariableLabelsDto) o;
     return Objects.equals(definitionKey, that.definitionKey) && Objects.equals(labels, that.labels);
   }
 

@@ -44,7 +44,7 @@ public class UserCredentialsDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UserCredentialsDto that = (UserCredentialsDto) o;
+    final var that = (UserCredentialsDto) o;
     return Objects.equals(password, that.password);
   }
 

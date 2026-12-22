@@ -90,7 +90,7 @@ public enum DecisionExecutionPlan implements ExecutionPlan {
   }
 
   private String buildCommandKey() {
-    final DecisionReportDataDto decisionReportDataDto =
+    final var decisionReportDataDto =
         DecisionReportDataDto.builder()
             .groupBy(groupBy.getDto())
             .distributedBy(distributedBy.getDto())

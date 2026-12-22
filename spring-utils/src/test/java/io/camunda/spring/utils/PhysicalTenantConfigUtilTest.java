@@ -35,7 +35,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldReturnEmptySetWhenPrefixAbsent() {
     // given
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
 
     // when
     final Set<String> tenantIds = PhysicalTenantConfigUtil.discover(environment);
@@ -47,7 +47,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldDiscoverTenantIdsAcrossMultiplePropertySources() {
     // given two separate property sources, each declaring a different tenant
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -130,7 +130,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldRejectDiscoveredTenantIdThatFailsValidation() {
     // given a property source declaring a tenant id over the 64-character limit
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -215,7 +215,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldDiscoverTenantIdFromEnvironmentVariable() {
     // given a tenant declared only through an environment variable
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -233,7 +233,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldInvokeConsumerPerTenantPropertyWithRelativeName() {
     // given a tenant declaring two properties
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -263,7 +263,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldPassEmptyRelativeNameWhenKeyIsOnlyTheTenantIdSegment() {
     // given a value bound directly to the tenant-id segment, with no property beneath it
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(new MapPropertySource("test", Map.of("camunda.physical-tenants.tenanta", "v")));
@@ -283,7 +283,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldValidateIdsDuringForEachTenantProperty() {
     // given a tenant id over the length limit
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -333,7 +333,7 @@ class PhysicalTenantConfigUtilTest {
   void shouldNameMapEntriesInTheFormTheyAreDeclared() {
     // given entries declared dotted with an underscore and in brackets with capital letters or a
     // dot; Spring keys the map by these spellings as written
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.providers.azure_ad.client-id", "underscore");
     environment.setProperty("camunda.providers[AzureAd].client-id", "camel-bracket");
     environment.setProperty("camunda.providers[azure-ad].client-id", "dashed-bracket");
@@ -350,7 +350,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldNameMapEntryInTheFormsDeclaredUnderRelatedMap() {
     // given an entry the cluster declares in brackets and a tenant overrides in the dotted form
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.providers[AzureAd].client-id", "cluster");
     environment.setProperty("camunda.tenant.providers.AzureAd.client-secret", "tenant");
 
@@ -378,7 +378,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldReturnNoNameForUndeclaredMapEntry() {
     // given
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.providers.other.client-id", "c");
 
     // when / then
@@ -394,7 +394,7 @@ class PhysicalTenantConfigUtilTest {
   }
 
   private static MockEnvironment environmentWithTenantProperty(final String relativeName) {
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(

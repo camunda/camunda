@@ -112,7 +112,7 @@ class AgentRunQueryFilterEnhancerOSTest {
 
   private static String toJson(final Query query) {
     final JsonpMapper mapper = new JacksonJsonpMapper();
-    final StringWriter writer = new StringWriter();
+    final var writer = new StringWriter();
     try (final JsonGenerator generator = mapper.jsonProvider().createGenerator(writer)) {
       query.serialize(generator, mapper);
     }

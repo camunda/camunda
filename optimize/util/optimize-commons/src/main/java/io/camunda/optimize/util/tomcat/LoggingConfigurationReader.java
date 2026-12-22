@@ -33,7 +33,7 @@ public class LoggingConfigurationReader {
   public void defineLog4jLoggingConfiguration() {
     final InputStream configStream = getLog4j2ConfigurationFileStream();
     try {
-      final ConfigurationSource configSource = new ConfigurationSource(configStream);
+      final var configSource = new ConfigurationSource(configStream);
       final LoggerContext loggerContext = Configurator.initialize(null, configSource);
       enableElasticsearchRequestLogging(loggerContext);
     } catch (final IOException e) {

@@ -27,7 +27,7 @@ final class AgentInstanceRecordTest {
   @Test
   void shouldExposeIdentityDefaults() {
     // given
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
 
     // then
     assertThat(record.getAgentInstanceKey()).isEqualTo(-1L);
@@ -61,7 +61,7 @@ final class AgentInstanceRecordTest {
             .setTenantId("acme");
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -82,7 +82,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultStatusToUnspecified() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getStatus()).isEqualTo(AgentInstanceStatus.UNSPECIFIED);
   }
 
@@ -93,7 +93,7 @@ final class AgentInstanceRecordTest {
         new AgentInstanceRecord().setStatus(AgentInstanceStatus.THINKING);
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -102,7 +102,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultDefinitionFieldsToEmpty() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getDefinition().getModel()).isEmpty();
     assertThat(record.getDefinition().getProvider()).isEmpty();
     assertThat(record.getDefinition().getSystemPrompt()).isEmpty();
@@ -115,7 +115,7 @@ final class AgentInstanceRecordTest {
         new AgentHistoryMessageContent()
             .setContentType(AgentHistoryContentType.TEXT)
             .setText("Extract vendor, amount, date.");
-    final AgentInstanceRecord original = new AgentInstanceRecord();
+    final var original = new AgentInstanceRecord();
     original
         .getDefinition()
         .setModel("gpt-4o")
@@ -123,7 +123,7 @@ final class AgentInstanceRecordTest {
         .setSystemPrompt(List.of(systemPromptBlock));
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -136,7 +136,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultLimitsToMinusOne() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getLimits().getMaxTokens()).isEqualTo(-1L);
     assertThat(record.getLimits().getMaxModelCalls()).isEqualTo(-1);
     assertThat(record.getLimits().getMaxToolCalls()).isEqualTo(-1);
@@ -145,11 +145,11 @@ final class AgentInstanceRecordTest {
   @Test
   void shouldRoundTripLimitsViaMsgPack() {
     // given
-    final AgentInstanceRecord original = new AgentInstanceRecord();
+    final var original = new AgentInstanceRecord();
     original.getLimits().setMaxTokens(8000L).setMaxModelCalls(10).setMaxToolCalls(20);
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -160,7 +160,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultMetricsToZero() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getMetrics().getInputTokens()).isZero();
     assertThat(record.getMetrics().getOutputTokens()).isZero();
     assertThat(record.getMetrics().getReasoningTokenCount()).isZero();
@@ -173,7 +173,7 @@ final class AgentInstanceRecordTest {
   @Test
   void shouldRoundTripMetricsViaMsgPack() {
     // given
-    final AgentInstanceRecord original = new AgentInstanceRecord();
+    final var original = new AgentInstanceRecord();
     original
         .getMetrics()
         .setInputTokens(1340L)
@@ -185,7 +185,7 @@ final class AgentInstanceRecordTest {
         .setToolCalls(2);
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -200,7 +200,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultToolsToEmptyList() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getTools()).isEmpty();
   }
 
@@ -219,7 +219,7 @@ final class AgentInstanceRecordTest {
     final AgentInstanceRecord original = new AgentInstanceRecord().setTools(List.of(first, second));
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -235,7 +235,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultElementInstanceKeysToEmptyList() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getElementInstanceKeys()).isEmpty();
   }
 
@@ -247,7 +247,7 @@ final class AgentInstanceRecordTest {
             .setElementInstanceKeys(List.of(2251799813685248L, 2251799813685249L));
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -283,7 +283,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultChangedAttributesToEmptyList() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getChangedAttributes()).isEmpty();
   }
 
@@ -294,7 +294,7 @@ final class AgentInstanceRecordTest {
         new AgentInstanceRecord().setChangedAttributes(List.of("status", "metrics"));
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -331,7 +331,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultJobFieldsToUnset() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getJobKey()).isEqualTo(-1L);
     assertThat(record.getJobLeaseToken()).isEmpty();
   }
@@ -343,7 +343,7 @@ final class AgentInstanceRecordTest {
         new AgentInstanceRecord().setJobKey(2251799813685300L).setJobLeaseToken("job-lease-xyz789");
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then
@@ -353,7 +353,7 @@ final class AgentInstanceRecordTest {
 
   @Test
   void shouldDefaultHistoryToEmptyList() {
-    final AgentInstanceRecord record = new AgentInstanceRecord();
+    final var record = new AgentInstanceRecord();
     assertThat(record.getHistory()).isEmpty();
   }
 
@@ -381,7 +381,7 @@ final class AgentInstanceRecordTest {
         new AgentInstanceRecord().setHistory(List.of(assistantItem, userItem));
 
     // when
-    final AgentInstanceRecord copy = new AgentInstanceRecord();
+    final var copy = new AgentInstanceRecord();
     copy.copyFrom(original);
 
     // then

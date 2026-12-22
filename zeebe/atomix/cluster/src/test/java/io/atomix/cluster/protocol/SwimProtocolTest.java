@@ -24,7 +24,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.collect.HashMultiset;
 import com.google.common.collect.Maps;
-import com.google.common.collect.Multiset;
 import com.google.common.collect.Sets;
 import io.atomix.cluster.BootstrapService;
 import io.atomix.cluster.Member;
@@ -734,9 +733,9 @@ public class SwimProtocolTest extends ConcurrentTestCase {
                 .setProbeTimeout(PROBE_TIMEOUT)
                 .setFailureTimeout(FAILURE_INTERVAL)
                 .setSyncInterval(SYNC_INTERVAL));
-    final SwimMembershipProtocol protocol =
+    final var protocol =
         new SwimMembershipProtocol(config, actorSchedulerName, meterRegistry, instanceId);
-    final TestGroupMembershipEventListener listener = new TestGroupMembershipEventListener();
+    final var listener = new TestGroupMembershipEventListener();
     listeners.put(member.id(), listener);
     protocol.addListener(listener);
     final BootstrapService bootstrap =
@@ -813,7 +812,7 @@ public class SwimProtocolTest extends ConcurrentTestCase {
 
   private void checkEvents(final Member member, final GroupMembershipEvent... types)
       throws InterruptedException {
-    final Multiset<GroupMembershipEvent> events = HashMultiset.create(Arrays.asList(types));
+    final var events = HashMultiset.create(Arrays.asList(types));
     for (int i = 0; i < types.length; i++) {
       final GroupMembershipEvent event = nextEvent(member);
       if (!events.remove(event)) {

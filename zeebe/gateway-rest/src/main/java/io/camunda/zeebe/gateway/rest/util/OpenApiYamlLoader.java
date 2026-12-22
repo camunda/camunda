@@ -124,12 +124,12 @@ public final class OpenApiYamlLoader {
   }
 
   private static SwaggerParseResult loadYamlContent(final String yamlPath) throws IOException {
-    final ParseOptions options = new ParseOptions();
+    final var options = new ParseOptions();
     options.setResolve(true);
     options.setResolveFully(true);
     options.setResolveCombinators(false);
 
-    final Path filePath = Path.of(yamlPath);
+    final var filePath = Path.of(yamlPath);
     if (Files.exists(filePath) && Files.isRegularFile(filePath)) {
       // Load from file path (absolute or relative) - convert to file:// URL
       LOG.debug("Loading OpenAPI from file path: {}", yamlPath);

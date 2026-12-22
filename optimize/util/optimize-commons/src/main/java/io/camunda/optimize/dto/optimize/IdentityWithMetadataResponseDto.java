@@ -86,7 +86,7 @@ public abstract class IdentityWithMetadataResponseDto extends IdentityDto {
     if (!super.equals(o)) {
       return false;
     }
-    final IdentityWithMetadataResponseDto that = (IdentityWithMetadataResponseDto) o;
+    final var that = (IdentityWithMetadataResponseDto) o;
     return Objects.equals(name, that.name);
   }
 

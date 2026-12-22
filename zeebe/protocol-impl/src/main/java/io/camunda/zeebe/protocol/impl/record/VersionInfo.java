@@ -76,7 +76,7 @@ public final class VersionInfo implements Comparable<VersionInfo> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VersionInfo that = (VersionInfo) o;
+    final var that = (VersionInfo) o;
     return majorVersion == that.majorVersion
         && minorVersion == that.minorVersion
         && patchVersion == that.patchVersion;

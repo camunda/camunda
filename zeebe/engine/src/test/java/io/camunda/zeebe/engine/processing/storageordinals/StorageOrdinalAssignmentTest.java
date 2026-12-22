@@ -702,7 +702,7 @@ public final class StorageOrdinalAssignmentTest {
             .withProcessInstanceKey(processInstanceKey)
             .getFirst()
             .getKey();
-    final Duration backoff = Duration.ofMinutes(1);
+    final var backoff = Duration.ofMinutes(1);
     engine.jobs().withType("job-backoff").activate();
     engine.job().withKey(jobKey).withRetries(1).withBackOff(backoff).fail();
 

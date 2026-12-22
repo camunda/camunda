@@ -52,7 +52,7 @@ public final class DefinitionQueryUtilOS {
       final String definitionVersionFieldName,
       final String tenantIdFieldName,
       final UnaryOperator<String> getLatestVersionToKey) {
-    final BoolQuery.Builder queryBuilder = new BoolQuery.Builder();
+    final var queryBuilder = new BoolQuery.Builder();
     queryBuilder.must(createTenantIdQuery(tenantIdFieldName, tenantIds));
     queryBuilder.must(term(definitionKeyFieldName, definitionKey));
     if (isDefinitionVersionSetToLatest(definitionVersions)) {

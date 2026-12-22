@@ -235,7 +235,7 @@ public final class UserTaskRecord extends UnifiedRecordValue implements UserTask
 
   /** Returns a full copy of the record. */
   public UserTaskRecord copy() {
-    final UserTaskRecord copy = new UserTaskRecord();
+    final var copy = new UserTaskRecord();
     copy.copyFrom(this);
     return copy;
   }

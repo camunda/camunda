@@ -57,7 +57,7 @@ public class EntityNameResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntityNameResponseDto that = (EntityNameResponseDto) o;
+    final var that = (EntityNameResponseDto) o;
     return Objects.equals(collectionName, that.collectionName)
         && Objects.equals(dashboardName, that.dashboardName)
         && Objects.equals(reportName, that.reportName);

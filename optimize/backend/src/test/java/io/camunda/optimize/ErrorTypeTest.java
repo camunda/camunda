@@ -212,7 +212,7 @@ class ErrorTypeTest {
   @Test
   void shouldReturnElasticsearchErrorForUnhandledElasticsearchException() {
     // given
-    final ElasticsearchException exception =
+    final var exception =
         new ElasticsearchException(
             "some_elasticsearch_failure",
             ErrorResponse.of(
@@ -230,7 +230,7 @@ class ErrorTypeTest {
   @Test
   void shouldReturnOpenSearchErrorForUnhandledOpenSearchException() {
     // given
-    final OpenSearchException exception =
+    final var exception =
         new OpenSearchException(
             new org.opensearch.client.opensearch._types.ErrorResponse.Builder()
                 .status(500)
@@ -253,7 +253,7 @@ class ErrorTypeTest {
   @Test
   void shouldReturnElasticsearchErrorWhenWrappedByOptimizeRuntimeException() {
     // given - OptimizeRuntimeException wraps a generic ElasticsearchException (no pattern match)
-    final ElasticsearchException esException =
+    final var esException =
         new ElasticsearchException(
             "generic_elasticsearch_failure",
             ErrorResponse.of(
@@ -270,7 +270,7 @@ class ErrorTypeTest {
   @Test
   void shouldReturnOpenSearchErrorWhenWrappedByOptimizeRuntimeException() {
     // given - OptimizeRuntimeException wraps a generic OpenSearchException (no pattern match)
-    final OpenSearchException osException =
+    final var osException =
         new OpenSearchException(
             new org.opensearch.client.opensearch._types.ErrorResponse.Builder()
                 .status(500)
@@ -292,7 +292,7 @@ class ErrorTypeTest {
   @Test
   void shouldPreferSpecificTypeOverElasticsearchFallbackWhenWrapperMessageMatches() {
     // given - wrapper has the specific message pattern; cause is a generic ElasticsearchException
-    final ElasticsearchException esException =
+    final var esException =
         new ElasticsearchException(
             "generic_elasticsearch_failure",
             ErrorResponse.of(
@@ -310,7 +310,7 @@ class ErrorTypeTest {
   @Test
   void shouldPreferSpecificTypeOverElasticsearchFallbackWhenCauseMessageMatches() {
     // given - wrapper is generic; the ElasticsearchException itself has the specific message
-    final ElasticsearchException esException =
+    final var esException =
         new ElasticsearchException(
             "index_not_found_exception",
             ErrorResponse.of(
@@ -327,7 +327,7 @@ class ErrorTypeTest {
   @Test
   void shouldPreferSpecificVersionConflictOverElasticsearchFallback() {
     // given
-    final ElasticsearchException exception =
+    final var exception =
         new ElasticsearchException(
             "version_conflict_engine_exception",
             ErrorResponse.of(
@@ -345,7 +345,7 @@ class ErrorTypeTest {
   @Test
   void shouldPreferSpecificIndexNotFoundOverOpenSearchFallback() {
     // given
-    final OpenSearchException exception =
+    final var exception =
         new OpenSearchException(
             new org.opensearch.client.opensearch._types.ErrorResponse.Builder()
                 .status(404)

@@ -39,7 +39,7 @@ public class ResponseTimezoneFilter implements Filter {
   public void doFilter(
       final ServletRequest request, final ServletResponse response, final FilterChain chain)
       throws IOException, ServletException {
-    final HttpServletRequest servletRequest = (HttpServletRequest) request;
+    final var servletRequest = (HttpServletRequest) request;
     final ZoneId timezone = extractTimezone(servletRequest);
     Optional.ofNullable(RequestContextHolder.getRequestAttributes())
         .ifPresent(

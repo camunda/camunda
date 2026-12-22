@@ -65,7 +65,7 @@ public class PositionBasedImportIndexDto extends ImportIndexDto<ZeebeDataSourceD
     if (!super.equals(o)) {
       return false;
     }
-    final PositionBasedImportIndexDto that = (PositionBasedImportIndexDto) o;
+    final var that = (PositionBasedImportIndexDto) o;
     return positionOfLastEntity == that.positionOfLastEntity
         && sequenceOfLastEntity == that.sequenceOfLastEntity
         && hasSeenSequenceField == that.hasSeenSequenceField;

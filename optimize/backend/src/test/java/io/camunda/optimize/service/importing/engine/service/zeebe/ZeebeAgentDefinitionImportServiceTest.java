@@ -139,7 +139,7 @@ class ZeebeAgentDefinitionImportServiceTest {
       final String name,
       final AgentDefinitionType agentType,
       final String tenantId) {
-    final ZeebeAgentDefinitionDataDto value = new ZeebeAgentDefinitionDataDto();
+    final var value = new ZeebeAgentDefinitionDataDto();
     value.setAgentDefinitionKey(100L * version + elementId.hashCode());
     value.setAgentType(agentType);
     value.setName(name);
@@ -148,7 +148,7 @@ class ZeebeAgentDefinitionImportServiceTest {
     value.setProcessDefinitionKey(1000L + version);
     value.setProcessDefinitionVersion(version);
     value.setTenantId(tenantId);
-    final ZeebeAgentDefinitionRecordDto record = new ZeebeAgentDefinitionRecordDto();
+    final var record = new ZeebeAgentDefinitionRecordDto();
     record.setIntent(intent);
     record.setValue(value);
     return record;

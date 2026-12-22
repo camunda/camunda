@@ -40,7 +40,7 @@ public class GatewayRestPropertiesOverride {
   @Bean
   @Primary
   public GatewayRestProperties gatewayRestProperties() {
-    final GatewayRestProperties override = new GatewayRestProperties();
+    final var override = new GatewayRestProperties();
     BeanUtils.copyProperties(legacyGatewayRestProperties, override);
     new Converter(unifiedConfiguration.getCamunda()).applyTo(override);
     return override;
@@ -56,7 +56,7 @@ public class GatewayRestPropertiesOverride {
     }
 
     public GatewayRestConfiguration convert() {
-      final GatewayRestConfiguration config = new GatewayRestConfiguration();
+      final var config = new GatewayRestConfiguration();
       applyTo(config);
       return config;
     }

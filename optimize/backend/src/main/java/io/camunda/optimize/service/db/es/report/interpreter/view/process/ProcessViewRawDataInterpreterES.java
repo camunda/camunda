@@ -121,7 +121,7 @@ public class ProcessViewRawDataInterpreterES extends AbstractProcessViewRawDataI
             .collect(Collectors.toList());
     final Supplier<BoolQuery.Builder> builderSupplier =
         () -> {
-          final BoolQuery.Builder variableQuery = new BoolQuery.Builder();
+          final var variableQuery = new BoolQuery.Builder();
           variableQuery.must(m -> m.bool(b -> baseQueryBuilder));
           // we do not fetch the variable labels as part of the /evaluate
           // endpoint, but the frontend will query the /variables endpoint
@@ -292,8 +292,7 @@ public class ProcessViewRawDataInterpreterES extends AbstractProcessViewRawDataI
               response.hits(), Integer.MAX_VALUE, ProcessInstanceDto.class, mappingFunction);
     }
 
-    final RawProcessDataResultDtoMapper rawDataSingleReportResultDtoMapper =
-        new RawProcessDataResultDtoMapper();
+    final var rawDataSingleReportResultDtoMapper = new RawProcessDataResultDtoMapper();
     final Map<String, String> flowNodeIdsToFlowNodeNames =
         definitionService.fetchDefinitionFlowNodeNamesAndIdsForProcessInstances(
             rawDataProcessInstanceDtos);

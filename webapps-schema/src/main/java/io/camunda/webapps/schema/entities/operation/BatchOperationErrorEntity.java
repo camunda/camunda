@@ -62,7 +62,7 @@ public class BatchOperationErrorEntity implements PartitionedEntity<BatchOperati
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BatchOperationErrorEntity that = (BatchOperationErrorEntity) o;
+    final var that = (BatchOperationErrorEntity) o;
     return partitionId == that.partitionId
         && Objects.equals(type, that.type)
         && Objects.equals(message, that.message);

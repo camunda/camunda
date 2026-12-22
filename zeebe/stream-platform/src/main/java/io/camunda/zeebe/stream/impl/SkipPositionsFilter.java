@@ -23,7 +23,7 @@ public final class SkipPositionsFilter implements EventFilter {
   }
 
   public static SkipPositionsFilter of(final Set<Long> positionsToSkip) {
-    final LongHashSet longHashSet = new LongHashSet(positionsToSkip.size());
+    final var longHashSet = new LongHashSet(positionsToSkip.size());
     longHashSet.addAll(positionsToSkip);
     return new SkipPositionsFilter(longHashSet);
   }

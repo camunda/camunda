@@ -261,7 +261,7 @@ public class ProcessDefinitionMetricsTest {
         getClass().getResourceAsStream("/processes/bankCustomerComplaintDisputeHandling.bpmn")) {
       baseBpmn = in.readAllBytes();
     }
-    final String baseXml = new String(baseBpmn, StandardCharsets.UTF_8);
+    final var baseXml = new String(baseBpmn, StandardCharsets.UTF_8);
     final String originalProcessId = "bankDisputeHandling";
 
     final int processCount = 1000;
@@ -285,7 +285,7 @@ public class ProcessDefinitionMetricsTest {
     engine.stop();
     final long startNanos = System.nanoTime();
     engine.start();
-    final Duration restartDuration = Duration.ofNanos(System.nanoTime() - startNanos);
+    final var restartDuration = Duration.ofNanos(System.nanoTime() - startNanos);
 
     LOG.info(
         "Engine restart with {} deployed process definitions (~{} bytes each) took {}",

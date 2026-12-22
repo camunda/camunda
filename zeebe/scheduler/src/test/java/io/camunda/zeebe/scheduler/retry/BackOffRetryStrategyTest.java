@@ -34,7 +34,7 @@ public final class BackOffRetryStrategyTest {
 
   @Before
   public void setUp() {
-    final ControllableActor actor = new ControllableActor();
+    final var actor = new ControllableActor();
     actorControl = actor.getActor();
     retryStrategy = new BackOffRetryStrategy(actorControl, Duration.ofSeconds(10));
 
@@ -71,7 +71,7 @@ public final class BackOffRetryStrategyTest {
   @Test
   public void shouldRunWithBackOff() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
+    final var count = new AtomicInteger(0);
     final List<Long> callRecorder = new ArrayList<>();
 
     // when
@@ -120,7 +120,7 @@ public final class BackOffRetryStrategyTest {
   @Test
   public void shouldRetryOnExceptionAndAbortWhenConditionReturnsTrue() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
+    final var count = new AtomicInteger(0);
 
     // when
     actorControl.run(
@@ -151,8 +151,8 @@ public final class BackOffRetryStrategyTest {
   @Test
   public void shouldRetryOnExceptionWithMaxBackOff() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
-    final AtomicBoolean toggle = new AtomicBoolean(false);
+    final var count = new AtomicInteger(0);
+    final var toggle = new AtomicBoolean(false);
     final List<Long> callRecorder = new ArrayList<>();
 
     // when

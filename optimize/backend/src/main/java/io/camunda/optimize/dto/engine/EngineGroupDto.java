@@ -58,7 +58,7 @@ public class EngineGroupDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EngineGroupDto that = (EngineGroupDto) o;
+    final var that = (EngineGroupDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(type, that.type);

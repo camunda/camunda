@@ -17,14 +17,14 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testValidateOkOnDefaultConfig() {
-    final ProxyConfiguration proxyConfiguration = new ProxyConfiguration();
+    final var proxyConfiguration = new ProxyConfiguration();
 
     proxyConfiguration.validate();
   }
 
   @Test
   public void testValidateFailOnMissingHost() {
-    final ProxyConfiguration proxyConfiguration = new ProxyConfiguration(true, null, 80, false);
+    final var proxyConfiguration = new ProxyConfiguration(true, null, 80, false);
 
     assertThatExceptionOfType(OptimizeConfigurationException.class)
         .isThrownBy(() -> proxyConfiguration.validate());
@@ -32,7 +32,7 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testValidateFailOnEmptyHost() {
-    final ProxyConfiguration proxyConfiguration = new ProxyConfiguration(true, "", 80, false);
+    final var proxyConfiguration = new ProxyConfiguration(true, "", 80, false);
 
     assertThatExceptionOfType(OptimizeConfigurationException.class)
         .isThrownBy(() -> proxyConfiguration.validate());
@@ -40,8 +40,7 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testValidateFailOnMissingPort() {
-    final ProxyConfiguration proxyConfiguration =
-        new ProxyConfiguration(true, "localhost", null, false);
+    final var proxyConfiguration = new ProxyConfiguration(true, "localhost", null, false);
 
     assertThatExceptionOfType(OptimizeConfigurationException.class)
         .isThrownBy(() -> proxyConfiguration.validate());
@@ -49,7 +48,7 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testUsernameAndPasswordFieldsAreStoredAndRetrieved() {
-    final ProxyConfiguration proxyConfiguration =
+    final var proxyConfiguration =
         new ProxyConfiguration(true, "proxy.example.com", 8080, false, "user", "pass");
 
     assertThat(proxyConfiguration.getUsername()).isEqualTo("user");
@@ -62,7 +61,7 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testValidatePassesWithUsernameAndPassword() {
-    final ProxyConfiguration proxyConfiguration =
+    final var proxyConfiguration =
         new ProxyConfiguration(true, "proxy.example.com", 8080, true, "user", "pass");
 
     proxyConfiguration.validate();
@@ -70,15 +69,14 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testValidatePassesWithoutUsernameAndPassword() {
-    final ProxyConfiguration proxyConfiguration =
-        new ProxyConfiguration(true, "proxy.example.com", 8080, false);
+    final var proxyConfiguration = new ProxyConfiguration(true, "proxy.example.com", 8080, false);
 
     proxyConfiguration.validate();
   }
 
   @Test
   public void testValidateWithConfigPath() {
-    final ProxyConfiguration proxyConfiguration = new ProxyConfiguration(true, null, 80, false);
+    final var proxyConfiguration = new ProxyConfiguration(true, null, 80, false);
 
     assertThatExceptionOfType(OptimizeConfigurationException.class)
         .isThrownBy(() -> proxyConfiguration.validate("$.opensearch.connection.proxy"))
@@ -87,12 +85,9 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testEqualsAndHashCodeIncludeUsernameAndPassword() {
-    final ProxyConfiguration config1 =
-        new ProxyConfiguration(true, "host", 80, false, "user1", "pass1");
-    final ProxyConfiguration config2 =
-        new ProxyConfiguration(true, "host", 80, false, "user1", "pass1");
-    final ProxyConfiguration config3 =
-        new ProxyConfiguration(true, "host", 80, false, "user2", "pass2");
+    final var config1 = new ProxyConfiguration(true, "host", 80, false, "user1", "pass1");
+    final var config2 = new ProxyConfiguration(true, "host", 80, false, "user1", "pass1");
+    final var config3 = new ProxyConfiguration(true, "host", 80, false, "user2", "pass2");
 
     assertThat(config1).isEqualTo(config2);
     assertThat(config1.hashCode()).isEqualTo(config2.hashCode());
@@ -101,7 +96,7 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testToStringDoesNotContainPassword() {
-    final ProxyConfiguration proxyConfiguration =
+    final var proxyConfiguration =
         new ProxyConfiguration(true, "host", 80, false, "user", "secret");
 
     final String toString = proxyConfiguration.toString();
@@ -112,7 +107,7 @@ public class ProxyConfigurationTest {
 
   @Test
   public void testSettersWork() {
-    final ProxyConfiguration proxyConfiguration = new ProxyConfiguration();
+    final var proxyConfiguration = new ProxyConfiguration();
     proxyConfiguration.setUsername("user");
     proxyConfiguration.setPassword("pass");
 

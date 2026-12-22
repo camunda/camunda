@@ -46,7 +46,7 @@ public class RelativeDateFilterStartDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RelativeDateFilterStartDto that = (RelativeDateFilterStartDto) o;
+    final var that = (RelativeDateFilterStartDto) o;
     return Objects.equals(value, that.value) && unit == that.unit;
   }
 

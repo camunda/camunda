@@ -43,7 +43,7 @@ public class ResponseChecker extends Thread {
         resultMetrics.recordJobCompletion(e);
         final Throwable cause = e.getCause();
         if (cause instanceof StatusRuntimeException) {
-          final StatusRuntimeException statusRuntimeException = (StatusRuntimeException) cause;
+          final var statusRuntimeException = (StatusRuntimeException) cause;
           if (statusRuntimeException.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
             // we don't want to flood the log
             THROTTLED_LOGGER.warn("Request failed", e);

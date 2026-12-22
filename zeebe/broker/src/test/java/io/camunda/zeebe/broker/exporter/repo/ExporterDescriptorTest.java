@@ -18,11 +18,11 @@ class ExporterDescriptorTest {
   @Test
   void shouldCheckIfIsSameTypeForSameExporter() {
     // GIVEN we have a descriptor and a factory
-    final ExporterDescriptor exporterDescriptor1 =
+    final var exporterDescriptor1 =
         new ExporterDescriptor(TestExporterFactory.EXPORTER_ID, new TestExporterFactory());
 
     // AND we have another descriptor and a factory
-    final ExporterDescriptor exporterDescriptor2 =
+    final var exporterDescriptor2 =
         new ExporterDescriptor(TestExporterFactory.EXPORTER_ID, new TestExporterFactory());
 
     // THEN we should get a true
@@ -32,11 +32,11 @@ class ExporterDescriptorTest {
   @Test
   void shouldCheckIfIsNotSameTypeForSameExporter() {
     // GIVEN we have a descriptor and a factory
-    final ExporterDescriptor exporterDescriptor1 =
+    final var exporterDescriptor1 =
         new ExporterDescriptor(TestExporterFactory.EXPORTER_ID, new TestExporterFactory());
 
     // AND we have another descriptor and a factory
-    final ExporterDescriptor exporterDescriptor2 =
+    final var exporterDescriptor2 =
         new ExporterDescriptor("otherExporter", ControlledTestExporter.class, null);
 
     // THEN we should get a true

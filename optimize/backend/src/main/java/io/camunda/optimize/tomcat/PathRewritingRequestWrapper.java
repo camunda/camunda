@@ -59,7 +59,7 @@ public class PathRewritingRequestWrapper extends HttpServletRequestWrapper {
   @Override
   public StringBuffer getRequestURL() {
     // Build URL from getRequestURI() which already handles forward delegation
-    final StringBuffer url = new StringBuffer();
+    final var url = new StringBuffer();
     final String scheme = getScheme();
     final int port = getServerPort();
     url.append(scheme).append("://").append(getServerName());

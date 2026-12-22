@@ -47,12 +47,12 @@ public class AwsDocumentStoreProviderTest {
                       eq((Boolean) null)))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "aws", AwsDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("BUCKET", bucketName);
       configuration.properties().put("BUCKET_TTL", String.valueOf(bucketTtl));
-      final AwsDocumentStoreProvider provider = new AwsDocumentStoreProvider();
+      final var provider = new AwsDocumentStoreProvider();
 
       // when
       final DocumentStore documentStore =
@@ -66,10 +66,10 @@ public class AwsDocumentStoreProviderTest {
   @Test
   public void shouldThrowIfBucketNameIsMissing() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "my-aws", AwsDocumentStoreProvider.class, new HashMap<>());
-    final AwsDocumentStoreProvider provider = new AwsDocumentStoreProvider();
+    final var provider = new AwsDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -89,12 +89,12 @@ public class AwsDocumentStoreProviderTest {
     // given
     final String bucketName = "bucketName";
 
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "aws", AwsDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("BUCKET", bucketName);
     configuration.properties().put("BUCKET_TTL", "invalid_ttl");
-    final AwsDocumentStoreProvider provider = new AwsDocumentStoreProvider();
+    final var provider = new AwsDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -113,14 +113,14 @@ public class AwsDocumentStoreProviderTest {
   public void shouldThrowIfBucketPathIsInvalid() {
     // given
 
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "aws", AwsDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("BUCKET", "bucketName");
     configuration.properties().put("BUCKET_TTL", "30");
     configuration.properties().put("BUCKET_PATH", "test\\path");
 
-    final AwsDocumentStoreProvider provider = new AwsDocumentStoreProvider();
+    final var provider = new AwsDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -156,7 +156,7 @@ public class AwsDocumentStoreProviderTest {
                       any()))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "aws", AwsDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("BUCKET", "bucket");
@@ -185,7 +185,7 @@ public class AwsDocumentStoreProviderTest {
                       any(), any(), any(), any(), any(), pathStyleCaptor.capture(), any(), any()))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "aws", AwsDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("BUCKET", "bucket");
@@ -204,13 +204,13 @@ public class AwsDocumentStoreProviderTest {
   @Test
   public void shouldThrowIfEndpointIsNotAValidUri() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "aws", AwsDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("BUCKET", "bucket");
     configuration.properties().put("ENDPOINT", "not a uri");
 
-    final AwsDocumentStoreProvider provider = new AwsDocumentStoreProvider();
+    final var provider = new AwsDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -238,7 +238,7 @@ public class AwsDocumentStoreProviderTest {
                       any(), any(), any(), any(), any(), any(), chunkedCaptor.capture(), any()))
           .thenReturn(mockDocumentStore);
 
-      final DocumentStoreConfigurationRecord configuration =
+      final var configuration =
           new DocumentStoreConfigurationRecord(
               "aws", AwsDocumentStoreProvider.class, new HashMap<>());
       configuration.properties().put("BUCKET", "bucket");

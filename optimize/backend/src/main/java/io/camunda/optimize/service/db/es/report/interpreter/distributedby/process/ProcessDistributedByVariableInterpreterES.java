@@ -102,7 +102,7 @@ public class ProcessDistributedByVariableInterpreterES
     getViewInterpreter()
         .createAggregations(context)
         .forEach((k, v) -> rnBuilder.aggregations(k, v.build()));
-    final VariableAggregationContextES varAggContext =
+    final var varAggContext =
         VariableAggregationContextES.builder()
             .variableName(getVariableName(context))
             .variableType(getVariableType(context))

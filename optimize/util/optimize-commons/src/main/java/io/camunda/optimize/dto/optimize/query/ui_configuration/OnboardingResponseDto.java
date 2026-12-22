@@ -89,7 +89,7 @@ public class OnboardingResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OnboardingResponseDto that = (OnboardingResponseDto) o;
+    final var that = (OnboardingResponseDto) o;
     return enabled == that.enabled
         && Objects.equals(appCuesScriptUrl, that.appCuesScriptUrl)
         && Objects.equals(orgId, that.orgId)

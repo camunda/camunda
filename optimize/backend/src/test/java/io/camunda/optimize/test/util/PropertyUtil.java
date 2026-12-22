@@ -17,7 +17,7 @@ public class PropertyUtil {
   private static final Logger LOG = LoggerFactory.getLogger(PropertyUtil.class);
 
   public static Properties loadProperties(final String resource) {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     try {
       properties.load(PropertyUtil.class.getClassLoader().getResourceAsStream(resource));
     } catch (final IOException ex) {

@@ -51,10 +51,10 @@ class DefinitionServiceTest {
 
   @BeforeEach
   void setUp() {
-    final CacheConfiguration cacheConfiguration = new CacheConfiguration();
+    final var cacheConfiguration = new CacheConfiguration();
     cacheConfiguration.setMaxSize(10);
     cacheConfiguration.setDefaultTtlMillis(10_000);
-    final GlobalCacheConfiguration globalCacheConfiguration = new GlobalCacheConfiguration();
+    final var globalCacheConfiguration = new GlobalCacheConfiguration();
     globalCacheConfiguration.setDefinitions(cacheConfiguration);
     when(configurationService.getCaches()).thenReturn(globalCacheConfiguration);
     underTest =
@@ -69,7 +69,7 @@ class DefinitionServiceTest {
   @Test
   void shouldReturnEmptyFlowNodeNamesWhenProcessDefinitionVersionIsNull() {
     // given
-    final ProcessInstanceDto instance = new ProcessInstanceDto();
+    final var instance = new ProcessInstanceDto();
     instance.setProcessDefinitionKey("my-process");
     instance.setProcessDefinitionVersion(null);
 
@@ -95,7 +95,7 @@ class DefinitionServiceTest {
   void shouldEvictWhenDeletedVersionIsTheCachedLatestForTenant() {
     // given
     final String definitionKey = "invoice-process";
-    final ProcessDefinitionOptimizeDto definition = new ProcessDefinitionOptimizeDto();
+    final var definition = new ProcessDefinitionOptimizeDto();
     definition.setKey(definitionKey);
     definition.setTenantId("tenant-a");
     definition.setVersion("3");
@@ -119,7 +119,7 @@ class DefinitionServiceTest {
   void shouldNotEvictWhenDeletedVersionIsNotTheCachedLatestForTenant() {
     // given
     final String definitionKey = "invoice-process";
-    final ProcessDefinitionOptimizeDto definition = new ProcessDefinitionOptimizeDto();
+    final var definition = new ProcessDefinitionOptimizeDto();
     definition.setKey(definitionKey);
     definition.setTenantId("tenant-a");
     definition.setVersion("3");
@@ -143,7 +143,7 @@ class DefinitionServiceTest {
   void shouldNotEvictWhenTenantHasNoCachedLatestDefinition() {
     // given -- the cache only holds a latest definition for tenant-a
     final String definitionKey = "invoice-process";
-    final ProcessDefinitionOptimizeDto definition = new ProcessDefinitionOptimizeDto();
+    final var definition = new ProcessDefinitionOptimizeDto();
     definition.setKey(definitionKey);
     definition.setTenantId("tenant-a");
     definition.setVersion("3");
@@ -181,10 +181,10 @@ class DefinitionServiceTest {
   @Test
   void shouldKeepProcessesWithAnAgentDefinitionOnTheirTenants() {
     // given
-    final AgenticPhase2Configuration phase2Configuration = new AgenticPhase2Configuration();
+    final var phase2Configuration = new AgenticPhase2Configuration();
     phase2Configuration.setEnabled(true);
     when(configurationService.getAgenticPhase2Configuration()).thenReturn(phase2Configuration);
-    final TenantDto tenantA = new TenantDto("a", "a", "zeebe");
+    final var tenantA = new TenantDto("a", "a", "zeebe");
     final DefinitionResponseDto agentic = processDefinition("agentic", tenantA, TENANT_NOT_DEFINED);
     final DefinitionResponseDto plain = processDefinition("plain", tenantA);
     final Set<String> agenticTenants = new HashSet<>();

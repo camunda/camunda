@@ -31,7 +31,7 @@ public class StringViewPropertyDto implements TypedViewPropertyDto {
     if (!(o instanceof StringViewPropertyDto)) {
       return false;
     }
-    final StringViewPropertyDto stringViewPropertyDto = (StringViewPropertyDto) o;
+    final var stringViewPropertyDto = (StringViewPropertyDto) o;
     return Objects.equals(getId(), stringViewPropertyDto.getId());
   }
 
@@ -44,7 +44,7 @@ public class StringViewPropertyDto implements TypedViewPropertyDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final StringViewPropertyDto that = (StringViewPropertyDto) o;
+    final var that = (StringViewPropertyDto) o;
     return Objects.equals(id, that.id);
   }
 

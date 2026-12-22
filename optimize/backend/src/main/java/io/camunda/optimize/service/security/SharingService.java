@@ -332,7 +332,7 @@ public class SharingService implements ReportReferencingService, DashboardRefere
   }
 
   public ShareSearchResultResponseDto checkShareStatus(final ShareSearchRequestDto searchRequest) {
-    final ShareSearchResultResponseDto result = new ShareSearchResultResponseDto();
+    final var result = new ShareSearchResultResponseDto();
     if (searchRequest != null
         && searchRequest.getReports() != null
         && !searchRequest.getReports().isEmpty()) {

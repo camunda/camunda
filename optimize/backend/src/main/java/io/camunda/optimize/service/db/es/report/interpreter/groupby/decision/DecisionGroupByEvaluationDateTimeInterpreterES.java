@@ -86,7 +86,7 @@ public class DecisionGroupByEvaluationDateTimeInterpreterES
             getIndexNames(context),
             EVALUATION_DATE_TIME);
 
-    final DateAggregationContextES dateAggContext =
+    final var dateAggContext =
         DateAggregationContextES.builder()
             .aggregateByDateUnit(unit)
             .dateField(EVALUATION_DATE_TIME)

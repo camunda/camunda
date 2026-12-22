@@ -29,14 +29,14 @@ class AuditLogTest {
 
   @Test
   void shouldBeEnabledByDefault() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.isEnabled()).as("AuditLog should be enabled by default").isTrue();
   }
 
   @Test
   void shouldHaveClientDefaults() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.getClient().getCategories())
         .as("Client categories should be empty by default (opt-in logging)")
@@ -48,7 +48,7 @@ class AuditLogTest {
 
   @Test
   void shouldHaveUserDefaults() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.getUser().getCategories())
         .as("All categories should be enabled for user by default")
@@ -64,7 +64,7 @@ class AuditLogTest {
 
   @Test
   void shouldHaveUnknownDefaults() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.getUnknown().getCategories())
         .as("Unknown categories should be empty by default (opt-in logging)")
@@ -77,7 +77,7 @@ class AuditLogTest {
   @Test
   void shouldHaveEngineDefaults() {
     // when
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     // then
     assertThat(auditLog.getEngine().getCategories())
@@ -91,7 +91,7 @@ class AuditLogTest {
   @Test
   void shouldEnableVariableHistoryByDefault() {
     // when
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     // then
     assertThat(auditLog.isVariableHistoryEnabled())
@@ -102,7 +102,7 @@ class AuditLogTest {
 
   @Test
   void shouldConvertToAuditLogConfiguration() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     final AuditLogConfiguration config = auditLog.toConfiguration();
 
@@ -132,7 +132,7 @@ class AuditLogTest {
   @Test
   void shouldConvertVariableHistorySwitch() {
     // given the switch is off, against its default, and no actor has categories
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
     auditLog.getUser().setCategories(Set.of());
     auditLog.setVariableHistoryEnabled(false);
 
@@ -147,7 +147,7 @@ class AuditLogTest {
   @Test
   void shouldConvertConfiguredEngineSection() {
     // given
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
     auditLog.getEngine().setCategories(Set.of(AuditLogOperationCategory.DEPLOYED_RESOURCES));
     auditLog.getEngine().setExcludes(Set.of(AuditLogEntityType.INCIDENT));
 

@@ -93,7 +93,7 @@ public class HttpTransportImpl implements Transport<Event> {
     // when obtaining credentials (e.g. OAuth token endpoint blips) are retried as well.
     post(
         () -> {
-          final HttpPost httpPost = new HttpPost(url);
+          final var httpPost = new HttpPost(url);
           switch (authentication) {
             case final ApiKey apiKeyAuth ->
                 httpPost.setHeader(ApiKey.HEADER_NAME, apiKeyAuth.apiKey());
@@ -116,7 +116,7 @@ public class HttpTransportImpl implements Transport<Event> {
   }
 
   private StringEntity createJsonEntity(final String json) {
-    final StringEntity entity = new StringEntity(json, "UTF-8");
+    final var entity = new StringEntity(json, "UTF-8");
     entity.setContentType(CONTENT_TYPE_JSON);
     log.trace("Created JSON entity: {}", json);
     return entity;

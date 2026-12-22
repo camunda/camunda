@@ -168,7 +168,7 @@ public final class TestStreams {
 
     logStreamConsumer.accept(logStream);
 
-    final LogContext logContext = new LogContext(logStream, meterRegistry);
+    final var logContext = new LogContext(logStream, meterRegistry);
     logContextMap.put(name, logContext);
     closeables.manage(logContext);
     closeables.manage(() -> logContextMap.remove(name));
@@ -349,7 +349,7 @@ public final class TestStreams {
     }
     openFuture.join(15, TimeUnit.SECONDS);
 
-    final ProcessorContext processorContext =
+    final var processorContext =
         ProcessorContext.createStreamContext(
             streamProcessor, zeebeDb, storage, snapshot, streamClockRef.get(), meterRegistry);
     streamContextMap.put(logName, processorContext);

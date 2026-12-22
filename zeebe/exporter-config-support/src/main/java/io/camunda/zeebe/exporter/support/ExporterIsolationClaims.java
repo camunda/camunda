@@ -50,8 +50,7 @@ public final class ExporterIsolationClaims {
       final String engine, final List<String> urls, final String indexPrefix) {
     final String kind = engine.toLowerCase(Locale.ROOT);
     final List<String> connection = normalizeUrls(urls);
-    final Map<String, Object> identity =
-        Map.of("engine", kind, "connection", connection, "namespace", indexPrefix);
+    final var identity = Map.of("engine", kind, "connection", connection, "namespace", indexPrefix);
     final String description =
         String.format(
             "generic-exporter write target [kind=%s, connection=%s, namespace='%s']",
@@ -67,8 +66,7 @@ public final class ExporterIsolationClaims {
       final String engine, final List<String> urls, final String policyName) {
     final String kind = engine.toLowerCase(Locale.ROOT);
     final List<String> connection = normalizeUrls(urls);
-    final Map<String, Object> identity =
-        Map.of("engine", kind, "connection", connection, "policyName", policyName);
+    final var identity = Map.of("engine", kind, "connection", connection, "policyName", policyName);
     final String description =
         String.format(
             "generic-exporter lifecycle policy [kind=%s, connection=%s, policyName='%s']",

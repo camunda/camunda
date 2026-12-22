@@ -53,7 +53,7 @@ final class BedrockChatModelBuilder {
     builder.modelId(model);
     if (config.getTemperature() != null) {
       LOG.debug("Setting temperature to {}", config.getTemperature());
-      final BedrockChatRequestParameters requestParameters =
+      final var requestParameters =
           BedrockChatRequestParameters.builder().temperature(config.getTemperature()).build();
       builder.defaultRequestParameters(requestParameters);
     }

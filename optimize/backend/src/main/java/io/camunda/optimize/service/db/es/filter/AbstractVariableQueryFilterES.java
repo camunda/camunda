@@ -80,7 +80,7 @@ public abstract class AbstractVariableQueryFilterES {
       final VariableType type,
       final FilterOperator operator,
       final Object value) {
-    final Number bound = (Number) value;
+    final var bound = (Number) value;
 
     if (VariableType.DOUBLE == type) {
       final NumberRangeQuery.Builder range = new NumberRangeQuery.Builder().field(field);

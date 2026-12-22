@@ -81,7 +81,7 @@ public class ProcessModelReaderTest {
   @Test
   void shouldExtractFlowNodes() throws IOException {
     final String processAId = "Process_A";
-    final Map<String, String> processAFlowNodes =
+    final var processAFlowNodes =
         Map.of(
             "StartEvent_A",
             "Start Event A",
@@ -94,7 +94,7 @@ public class ProcessModelReaderTest {
             "EndEvent_A",
             "End Event A");
     final String processBId = "Process_B";
-    final Map<String, String> processBFlowNodes =
+    final var processBFlowNodes =
         Map.of(
             "StartEvent_B",
             "Start Event B",
@@ -133,10 +133,10 @@ public class ProcessModelReaderTest {
   @Test
   void shouldExtractCallActivities() throws IOException {
     final String processAId = "Process_A";
-    final Map<String, String> processACallActivities =
+    final var processACallActivities =
         Map.of("A1_CallActivity", "A1 Call Activity", "A2_CallActivity", "A2 Call Activity");
     final String processBId = "Process_B";
-    final Map<String, String> processBCallActivities =
+    final var processBCallActivities =
         Map.of("B1_CallActivity", "B1 Call Activity", "B2_CallActivity", "B2 Call Activity");
 
     final var bpmnBytes = parseBpmnResourceXml("two-processes.bpmn");
@@ -177,8 +177,8 @@ public class ProcessModelReaderTest {
   @Test
   void shouldExtractEmbeddedForm() throws IOException {
     final String processId = "embeddedFormProcess";
-    final ObjectMapper objectMapper = new ObjectMapper();
-    final Map<String, String> formSchemas =
+    final var objectMapper = new ObjectMapper();
+    final var formSchemas =
         Map.of("my-embedded-form-one", formOneJson(), "my-embedded-form-two", formTwoJson());
 
     final var bpmnBytes = parseBpmnResourceXml("embedded-forms-process.bpmn");
@@ -210,7 +210,7 @@ public class ProcessModelReaderTest {
 
     final var reader = ProcessModelReader.of(bpmnBytes, processId);
     assertThat(reader).isPresent();
-    final List<String> expectedFlowNodes =
+    final var expectedFlowNodes =
         List.of(
             "L0_StartEvent",
             "L0_CallActivity",
@@ -242,7 +242,7 @@ public class ProcessModelReaderTest {
 
     final var reader = ProcessModelReader.of(bpmnBytes, processId);
     assertThat(reader).isPresent();
-    final List<String> expectedCallActivities = List.of("L0_CallActivity", "L2_CallActivity");
+    final var expectedCallActivities = List.of("L0_CallActivity", "L2_CallActivity");
     final var flowNodes = reader.get().extractCallActivities();
     assertThat(flowNodes).hasSize(expectedCallActivities.size());
     expectedCallActivities.forEach(

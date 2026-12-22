@@ -265,7 +265,7 @@ public final class StreamingBackupCoordinator {
     }
 
     final UUID historyId = history.historyId();
-    final LogId logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
+    final var logId = new LogId(history.clusterId(), history.tenantId(), partitionId);
     final long requiredIndex = Math.max(1L, targetIndex);
     final long previousBackupPosition = descriptor.firstLogPosition().orElse(-1L);
     final var tail = new UploadedTail(logId, historyId, requiredIndex);

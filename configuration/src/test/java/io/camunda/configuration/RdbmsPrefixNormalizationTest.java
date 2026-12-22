@@ -21,7 +21,7 @@ class RdbmsPrefixNormalizationTest {
   @CsvSource({"ta_, TA_", "Ta_, TA_", "TA_, TA_", "c8, C8", "my_prefix_, MY_PREFIX_"})
   void shouldUpperCasePrefix(final String configured, final String expected) {
     // given
-    final Rdbms rdbms = new Rdbms();
+    final var rdbms = new Rdbms();
 
     // when
     rdbms.setPrefix(configured);
@@ -33,7 +33,7 @@ class RdbmsPrefixNormalizationTest {
   @Test
   void shouldKeepNullPrefix() {
     // given
-    final Rdbms rdbms = new Rdbms();
+    final var rdbms = new Rdbms();
 
     // when
     rdbms.setPrefix(null);
@@ -51,7 +51,7 @@ class RdbmsPrefixNormalizationTest {
   @Test
   void shouldUpperCaseIndependentlyOfDefaultLocale() {
     // given
-    final Rdbms rdbms = new Rdbms();
+    final var rdbms = new Rdbms();
 
     // when
     rdbms.setPrefix("ti_");

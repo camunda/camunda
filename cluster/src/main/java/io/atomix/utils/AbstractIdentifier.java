@@ -69,7 +69,7 @@ public class AbstractIdentifier<T extends Comparable<T>> implements Identifier<T
       return true;
     }
     if (obj instanceof AbstractIdentifier) {
-      final AbstractIdentifier that = (AbstractIdentifier) obj;
+      final var that = (AbstractIdentifier) obj;
       return getClass() == that.getClass() && Objects.equals(identifier, that.identifier);
     }
     return false;

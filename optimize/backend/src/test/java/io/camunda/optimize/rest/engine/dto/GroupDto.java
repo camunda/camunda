@@ -56,7 +56,7 @@ public class GroupDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GroupDto groupDto = (GroupDto) o;
+    final var groupDto = (GroupDto) o;
     return Objects.equals(id, groupDto.id)
         && Objects.equals(name, groupDto.name)
         && Objects.equals(type, groupDto.type);

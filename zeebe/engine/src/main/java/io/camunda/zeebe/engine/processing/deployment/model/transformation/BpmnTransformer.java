@@ -221,11 +221,11 @@ public final class BpmnTransformer {
       final BpmnModelInstance modelInstance, final Map<TransformerSlot, Integer> slotVersions) {
     validateVersions(slotVersions);
 
-    final TransformContext context = new TransformContext();
+    final var context = new TransformContext();
     context.setExpressionLanguage(expressionLanguage);
     context.setMaxNameFieldLength(maxNameFieldLength);
 
-    final ModelWalker walker = new ModelWalker(modelInstance);
+    final var walker = new ModelWalker(modelInstance);
     for (final TransformationVisitor visitor : buildVisitors(slotVersions)) {
       visitor.setContext(context);
       walker.walk(visitor);

@@ -29,7 +29,7 @@ public final class CanceledFlowNodesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final CanceledFlowNodesOnlyFilterDto filter = new CanceledFlowNodesOnlyFilterDto();
+    final var filter = new CanceledFlowNodesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

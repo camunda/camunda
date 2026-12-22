@@ -124,7 +124,7 @@ public class MixpanelConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MixpanelConfiguration that = (MixpanelConfiguration) o;
+    final var that = (MixpanelConfiguration) o;
     return Objects.equals(apiHost, that.apiHost)
         && Objects.equals(importPath, that.importPath)
         && Objects.equals(token, that.token)
@@ -214,7 +214,7 @@ public class MixpanelConfiguration {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final TrackingProperties that = (TrackingProperties) o;
+      final var that = (TrackingProperties) o;
       return Objects.equals(stage, that.stage)
           && Objects.equals(organizationId, that.organizationId)
           && Objects.equals(clusterId, that.clusterId);
@@ -282,7 +282,7 @@ public class MixpanelConfiguration {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ServiceAccount that = (ServiceAccount) o;
+      final var that = (ServiceAccount) o;
       return Objects.equals(username, that.username) && Objects.equals(secret, that.secret);
     }
 

@@ -86,7 +86,7 @@ public abstract class AbstractCamundaAnnotationProcessor
     for (final String beanName : applicationContext.getBeanDefinitionNames()) {
       final Class<?> beanType = applicationContext.getType(beanName, false);
       if (beanType != null) {
-        final BeanInfo beanInfo =
+        final var beanInfo =
             BeanInfo.builder()
                 .beanName(beanName)
                 // use Spring's ClassUtils to get the user class in case of a proxy

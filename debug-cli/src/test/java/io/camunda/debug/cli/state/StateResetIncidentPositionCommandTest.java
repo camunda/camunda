@@ -178,7 +178,7 @@ class StateResetIncidentPositionCommandTest {
     try (final var initialRuntime =
         SnapshotTestUtil.newDbFactory().createDb(tempDir.resolve("initialRuntime").toFile())) {
       final var context = initialRuntime.createContext();
-      final DbString exporterKey = new DbString();
+      final var exporterKey = new DbString();
       final ColumnFamily<DbString, ExporterStateEntry> exporterColumnFamily =
           initialRuntime.createColumnFamily(
               ZbColumnFamilies.EXPORTER, context, exporterKey, new ExporterStateEntry());
@@ -222,7 +222,7 @@ class StateResetIncidentPositionCommandTest {
     try (final ZeebeDb db =
         new SnapshotUtil().openSnapshot(newSnapshotPath, tempDir.resolve("openedRuntime"))) {
       final var context = db.createContext();
-      final DbString exporterKey = new DbString();
+      final var exporterKey = new DbString();
       final ColumnFamily<DbString, ExporterStateEntry> exporterColumnFamily =
           db.createColumnFamily(
               ZbColumnFamilies.EXPORTER, context, exporterKey, new ExporterStateEntry());

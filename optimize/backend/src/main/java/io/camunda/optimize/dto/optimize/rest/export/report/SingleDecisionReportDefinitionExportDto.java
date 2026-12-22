@@ -64,8 +64,7 @@ public class SingleDecisionReportDefinitionExportDto extends ReportDefinitionExp
     if (!super.equals(o)) {
       return false;
     }
-    final SingleDecisionReportDefinitionExportDto that =
-        (SingleDecisionReportDefinitionExportDto) o;
+    final var that = (SingleDecisionReportDefinitionExportDto) o;
     return Objects.equals(data, that.data);
   }
 

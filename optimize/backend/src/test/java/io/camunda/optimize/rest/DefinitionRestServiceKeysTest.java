@@ -90,8 +90,7 @@ class DefinitionRestServiceKeysTest {
   }
 
   private MockMvc mockMvc() {
-    final DefaultFormattingConversionService conversionService =
-        new DefaultFormattingConversionService();
+    final var conversionService = new DefaultFormattingConversionService();
     conversionService.addConverter(new StringToDefinitionTypeConverter());
     return MockMvcBuilders.standaloneSetup(
             new DefinitionRestService(

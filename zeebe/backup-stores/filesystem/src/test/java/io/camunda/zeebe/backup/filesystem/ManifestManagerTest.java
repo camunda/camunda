@@ -218,7 +218,7 @@ class ManifestManagerTest {
   void shouldListManifests(final BackupIdentifierWildcardImpl wildcard, final int expectedSize)
       throws IOException {
 
-    final List<BackupIdentifier> backupIdentifiers =
+    final var backupIdentifiers =
         List.of(
             new BackupIdentifierImpl(1337, 0, 42L),
             new BackupIdentifierImpl(1337, 1, 42L),

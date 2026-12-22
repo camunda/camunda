@@ -79,7 +79,7 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
 
     // Note that for raft safety, irrespective of the storage level, <term, vote> metadata is always
     // persisted on disk.
-    final File metaFile = new File(storage.directory(), String.format("%s.meta", storage.prefix()));
+    final var metaFile = new File(storage.directory(), String.format("%s.meta", storage.prefix()));
     MetaStoreRecord record = null;
     final var initFromFile = metaFile.exists();
     if (!initFromFile) {

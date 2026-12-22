@@ -169,7 +169,7 @@ class HistoryCleanupServiceTest {
   @Test
   void testFirstCleanupHistory() {
     // given
-    final List<Long> expiredProcessInstanceKeys = java.util.List.of(1L, 2L, 3L);
+    final var expiredProcessInstanceKeys = java.util.List.of(1L, 2L, 3L);
     when(processInstanceReader.selectExpiredRootProcessInstances(anyInt(), any(), anyInt()))
         .thenReturn(expiredProcessInstanceKeys);
     // All child delete less than batch size, which means they were all deleted

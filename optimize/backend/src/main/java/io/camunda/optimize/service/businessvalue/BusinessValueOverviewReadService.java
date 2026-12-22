@@ -426,8 +426,7 @@ public class BusinessValueOverviewReadService {
     final Set<DefinitionKey> synthesizedKeys = new HashSet<>();
     for (final BusinessValueTargetDto target :
         targetRepository.readByTenants(authorizedTenantIds)) {
-      final DefinitionKey key =
-          new DefinitionKey(target.getTenantId(), target.getProcessDefinitionKey());
+      final var key = new DefinitionKey(target.getTenantId(), target.getProcessDefinitionKey());
       // A cleared target keeps its document with every field null. Synthesizing for those would
       // add an untargeted process to the coverage denominator while an identical process that was
       // never targeted stays absent, making the denominator depend on target history.
@@ -436,7 +435,7 @@ public class BusinessValueOverviewReadService {
           || !BusinessValueOverviewComputeService.hasAnyTarget(target)) {
         continue;
       }
-      final BusinessValueOverviewDto row =
+      final var row =
           new BusinessValueOverviewDto(
               target.getTenantId(),
               target.getProcessDefinitionKey(),

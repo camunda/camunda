@@ -980,7 +980,7 @@ abstract class IncidentUpdateRepositoryIT {
 
     private IndexDescriptor createDatedIndex(final IndexDescriptor source) {
       final LocalDate date = LocalDate.now().minusDays(1);
-      final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+      final var formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
       final String suffix = date.format(formatter);
       return new IndexDescriptor() {
         @Override

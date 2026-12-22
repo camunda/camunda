@@ -306,7 +306,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldExtractOnlyUpdatedIdsFromResponseWhenBulkUpdatingIncidents() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(false)
@@ -330,7 +330,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldThrowPartialUpdateExceptionWhenSomeIncidentsUpdateButOthersFail() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(true)
@@ -359,7 +359,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldExtractOnlyUpdatedIdsFromResponseWhenBulkUpdatingNonIncidents() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(false)
@@ -383,7 +383,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldThrowExporterExceptionWhenSomeNonIncidentsUpdateButOthersFail() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(true)

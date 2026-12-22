@@ -150,7 +150,7 @@ class PhysicalTenantOverridablePropertiesGoldenTest {
     final Set<String> nonOverridable = new TreeSet<>();
 
     for (final String fullName : readMetadataPropertyNames()) {
-      final ConfigurationPropertyName name = ConfigurationPropertyName.of(fullName);
+      final var name = ConfigurationPropertyName.of(fullName);
       // skip 'camunda' itself and the physical-tenants override map
       if (name.getNumberOfElements() < 2
           || !"camunda".equals(name.getElement(0, ConfigurationPropertyName.Form.DASHED))) {
@@ -205,7 +205,7 @@ class PhysicalTenantOverridablePropertiesGoldenTest {
    */
   private static Set<String> readMetadataPropertyNames() {
     final Set<String> names = new TreeSet<>();
-    final ObjectMapper mapper = new ObjectMapper();
+    final var mapper = new ObjectMapper();
     try {
       final Enumeration<URL> resources =
           PhysicalTenantOverridablePropertiesGoldenTest.class

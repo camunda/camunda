@@ -136,7 +136,7 @@ final class LogFormatSerializerCompatibilityTest {
   private static DirectBuffer writeJournalRecord(
       final long index, final long asqn, final DirectBuffer payload) {
     final var buffer = new UnsafeBuffer(new byte[payload.capacity() + 64]);
-    final BufferWriter writer =
+    final var writer =
         new BufferWriter() {
           @Override
           public int getLength() {

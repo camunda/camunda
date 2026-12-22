@@ -77,7 +77,7 @@ public class CookieConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CookieConfiguration that = (CookieConfiguration) o;
+    final var that = (CookieConfiguration) o;
     return sameSiteFlagEnabled == that.sameSiteFlagEnabled
         && cookieSecureMode == that.cookieSecureMode
         && Objects.equals(maxSize, that.maxSize);

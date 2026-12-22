@@ -146,7 +146,7 @@ public class ListViewVariableFromVariableHandlerTest {
         factory.generateRecord(ValueType.VARIABLE, r -> r.withIntent(VariableIntent.CREATED));
 
     // when
-    final VariableForListViewEntity entity = new VariableForListViewEntity();
+    final var entity = new VariableForListViewEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then
@@ -183,7 +183,7 @@ public class ListViewVariableFromVariableHandlerTest {
                             .build()));
 
     // when
-    final VariableForListViewEntity entity = new VariableForListViewEntity();
+    final var entity = new VariableForListViewEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then
@@ -206,7 +206,7 @@ public class ListViewVariableFromVariableHandlerTest {
                             .build()));
 
     // when
-    final VariableForListViewEntity entity = new VariableForListViewEntity();
+    final var entity = new VariableForListViewEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then
@@ -230,7 +230,7 @@ public class ListViewVariableFromVariableHandlerTest {
                             .build()));
 
     // when
-    final VariableForListViewEntity entity = new VariableForListViewEntity();
+    final var entity = new VariableForListViewEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then
@@ -253,7 +253,7 @@ public class ListViewVariableFromVariableHandlerTest {
                             .build()));
 
     // when
-    final VariableForListViewEntity entity = new VariableForListViewEntity();
+    final var entity = new VariableForListViewEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then
@@ -275,7 +275,7 @@ public class ListViewVariableFromVariableHandlerTest {
                             .build()));
 
     // when
-    final VariableForListViewEntity entity = new VariableForListViewEntity();
+    final var entity = new VariableForListViewEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then

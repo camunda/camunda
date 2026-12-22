@@ -24,7 +24,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   public void shouldExecuteInternallySubmittedActionsInStartingPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -47,7 +47,7 @@ public final class ActorLifecyclePhasesAndRunTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -72,7 +72,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   public void shouldExecuteInternallySubmittedActionsInStartedPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -92,7 +92,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   public void shouldExecuteInternallySubmittedActionsInCloseRequestedPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -114,7 +114,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   public void shouldExecuteInternallySubmittedActionsInClosingPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -136,7 +136,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   public void shouldExecuteInternallySubmittedActionsInClosedPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {
@@ -157,7 +157,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   @Test
   public void shouldNotExecuteExternallySubmittedActionsInStartingPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -181,7 +181,7 @@ public final class ActorLifecyclePhasesAndRunTest {
       throws Exception {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -206,7 +206,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   @Test
   public void shouldExecuteExternallySubmittedActionsInStartedPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     schedulerRule.workUntilDone();
 
@@ -222,7 +222,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   @Test
   public void shouldNotExecuteExternallySubmittedActionsInCloseRequestedPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -245,7 +245,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   @Test
   public void shouldNotExecuteExternallySubmittedActionsInClosingPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -269,7 +269,7 @@ public final class ActorLifecyclePhasesAndRunTest {
   @Test
   public void shouldNotExecuteExternallySubmittedActionsInClosedPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {

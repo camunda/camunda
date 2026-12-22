@@ -229,7 +229,7 @@ public class ClusterAdminOidcAuthenticationIT {
   }
 
   private static void configureRealm() {
-    final RealmRepresentation realm = new RealmRepresentation();
+    final var realm = new RealmRepresentation();
     realm.setRealm(REALM);
     realm.setEnabled(true);
     realm.setClients(
@@ -246,7 +246,7 @@ public class ClusterAdminOidcAuthenticationIT {
 
   private static ClientRepresentation client(
       final String clientId, final ProtocolMapperRepresentation... mappers) {
-    final ClientRepresentation client = new ClientRepresentation();
+    final var client = new ClientRepresentation();
     client.setClientId(clientId);
     client.setEnabled(true);
     client.setClientAuthenticatorType("client-secret");
@@ -265,7 +265,7 @@ public class ClusterAdminOidcAuthenticationIT {
 
   private static ProtocolMapperRepresentation hardcodedClaim(
       final String claimName, final String claimValue, final String jsonType) {
-    final ProtocolMapperRepresentation mapper = new ProtocolMapperRepresentation();
+    final var mapper = new ProtocolMapperRepresentation();
     mapper.setName(claimName + "-mapper");
     mapper.setProtocol("openid-connect");
     mapper.setProtocolMapper("oidc-hardcoded-claim-mapper");
@@ -282,7 +282,7 @@ public class ClusterAdminOidcAuthenticationIT {
   private static String accessToken(final String clientId) throws Exception {
     final String form =
         "grant_type=client_credentials&client_id=" + clientId + "&client_secret=" + clientId;
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(
                 URI.create(

@@ -65,7 +65,7 @@ public class DecisionVariableNameResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionVariableNameResponseDto that = (DecisionVariableNameResponseDto) o;
+    final var that = (DecisionVariableNameResponseDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(type, that.type);

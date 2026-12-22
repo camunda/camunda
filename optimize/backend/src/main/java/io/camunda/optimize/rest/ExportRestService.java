@@ -136,7 +136,7 @@ public class ExportRestService {
     validateAuthorization();
     final ZoneId timezone = extractTimezone(servletRequest);
 
-    final SingleProcessReportDefinitionRequestDto reportDefinitionDto =
+    final var reportDefinitionDto =
         SingleProcessReportDefinitionRequestDto.builder()
             .reportType(ReportType.PROCESS)
             .combined(false)

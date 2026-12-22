@@ -108,7 +108,7 @@ public class SharingReaderES implements SharingReader {
   @Override
   public Optional<ReportShareRestDto> findShareForReport(final String reportId) {
     LOG.debug("Fetching share for resource [{}]", reportId);
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> b.must(m -> m.term(t -> t.field(ReportShareIndex.REPORT_ID).value(reportId))));
     return findReportShareByQuery(builder);
@@ -126,7 +126,7 @@ public class SharingReaderES implements SharingReader {
   @Override
   public Map<String, ReportShareRestDto> findShareForReports(final List<String> reports) {
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b ->
             b.must(
@@ -142,7 +142,7 @@ public class SharingReaderES implements SharingReader {
 
   @Override
   public Map<String, DashboardShareRestDto> findShareForDashboards(final List<String> dashboards) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b ->
             b.must(

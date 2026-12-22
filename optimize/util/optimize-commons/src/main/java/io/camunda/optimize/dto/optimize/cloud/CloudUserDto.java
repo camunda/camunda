@@ -73,7 +73,7 @@ public class CloudUserDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CloudUserDto that = (CloudUserDto) o;
+    final var that = (CloudUserDto) o;
     return Objects.equals(userId, that.userId)
         && Objects.equals(name, that.name)
         && Objects.equals(email, that.email)

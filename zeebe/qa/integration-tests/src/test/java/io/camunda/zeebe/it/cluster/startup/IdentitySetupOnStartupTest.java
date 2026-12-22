@@ -72,7 +72,7 @@ final class IdentitySetupOnStartupTest {
     private final ListAppender appender;
 
     public LogCapturer(final String loggerName) {
-      final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+      final var context = (LoggerContext) LogManager.getContext(false);
       appender = new ListAppender("TestAppender");
       appender.start();
       context.getConfiguration().getLoggerConfig(loggerName).addAppender(appender, null, null);

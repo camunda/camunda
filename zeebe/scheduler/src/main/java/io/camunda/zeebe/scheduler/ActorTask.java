@@ -95,7 +95,7 @@ public class ActorTask {
     lifecyclePhase = ActorLifecyclePhase.STARTING;
 
     // create initial job to invoke on start callback
-    final ActorJob j = new ActorJob();
+    final var j = new ActorJob();
     j.setRunnable(actor::onActorStarting);
     j.setResultFuture(jobStartingTaskFuture);
     j.onJobAddedToTask(this);

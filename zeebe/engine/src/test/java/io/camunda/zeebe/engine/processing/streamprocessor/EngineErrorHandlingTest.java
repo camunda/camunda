@@ -105,8 +105,8 @@ public final class EngineErrorHandlingTest {
   @Test
   public void shouldAutoRejectCommandOnProcessingFailure() {
     // given
-    final MutableLong failingKey = new MutableLong();
-    final MutableLong secondKey = new MutableLong();
+    final var failingKey = new MutableLong();
+    final var secondKey = new MutableLong();
     streamProcessor =
         streams.startStreamProcessor(
             STREAM_NAME,
@@ -185,7 +185,7 @@ public final class EngineErrorHandlingTest {
   }
 
   DeploymentRecord deployment(final String name) {
-    final DeploymentRecord event = new DeploymentRecord();
+    final var event = new DeploymentRecord();
     event.resources().add().setResource(wrapString("foo")).setResourceName(wrapString(name));
     return event;
   }
@@ -216,7 +216,7 @@ public final class EngineErrorHandlingTest {
                       });
             });
     final AtomicReference<HealthReport> reportRef = new AtomicReference<>();
-    final AtomicBoolean unrecoverableFailure = new AtomicBoolean(false);
+    final var unrecoverableFailure = new AtomicBoolean(false);
     streamProcessor.addFailureListener(
         new FailureListener() {
           @Override
@@ -260,7 +260,7 @@ public final class EngineErrorHandlingTest {
   @Test
   public void shouldWriteErrorEvent() {
     // given
-    final ErrorProneProcessor errorProneProcessor = new ErrorProneProcessor();
+    final var errorProneProcessor = new ErrorProneProcessor();
 
     streamProcessor =
         streams.startStreamProcessor(
@@ -456,7 +456,7 @@ public final class EngineErrorHandlingTest {
   public void shouldBanInstance() {
     // given
     final AtomicReference<DumpProcessor> dumpProcessorRef = new AtomicReference<>();
-    final ErrorProneProcessor processor = new ErrorProneProcessor();
+    final var processor = new ErrorProneProcessor();
 
     streamProcessor =
         streams.startStreamProcessor(
@@ -526,8 +526,7 @@ public final class EngineErrorHandlingTest {
   public void shouldBanInstanceOnStackOverflowError() {
     // given
     final AtomicReference<DumpProcessor> dumpProcessorRef = new AtomicReference<>();
-    final ErrorProneProcessor processor =
-        new ErrorProneProcessor(() -> new StackOverflowError("expected"));
+    final var processor = new ErrorProneProcessor(() -> new StackOverflowError("expected"));
 
     streamProcessor =
         streams.startStreamProcessor(
@@ -731,7 +730,7 @@ public final class EngineErrorHandlingTest {
   @Test
   public void shouldRejectCommandForBannedProcessInstance() {
     // given
-    final ErrorProneProcessor processor = new ErrorProneProcessor();
+    final var processor = new ErrorProneProcessor();
 
     streamProcessor =
         streams.startStreamProcessor(
@@ -805,7 +804,7 @@ public final class EngineErrorHandlingTest {
             .timerWithDuration("PT1S")
             .endEvent()
             .done();
-    final DeploymentRecord deploymentRecord = new DeploymentRecord();
+    final var deploymentRecord = new DeploymentRecord();
     deploymentRecord
         .resources()
         .add()

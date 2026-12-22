@@ -71,7 +71,7 @@ class PerClientCredentialsIsolationTest {
   }
 
   private static StandardEnvironment environmentWith(final Map<String, Object> properties) {
-    final StandardEnvironment environment = new StandardEnvironment();
+    final var environment = new StandardEnvironment();
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
     return environment;
   }

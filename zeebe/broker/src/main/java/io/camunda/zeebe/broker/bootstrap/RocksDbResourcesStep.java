@@ -49,7 +49,7 @@ final class RocksDbResourcesStep extends AbstractBrokerStartupStep {
                         .getLocalMember()
                         .id(),
                     brokerStartupContext.getBrokerConfiguration());
-            final RuntimeInfo runtimeInfo = new RuntimeInfo(partitionsPerBroker);
+            final var runtimeInfo = new RuntimeInfo(partitionsPerBroker);
             // after having the number of partitions per broker from the topology we can validate
             // the config.
             brokerStartupContext
@@ -116,7 +116,7 @@ final class RocksDbResourcesStep extends AbstractBrokerStartupStep {
     // before the dynamic config reflects the JOINING state). Estimate the per-broker partition
     // count from the static cluster config so the RocksDB cache is sized appropriately.
     final var clusterCfg = brokerCfg.getCluster();
-    final int estimate =
+    final var estimate =
         (int)
             Math.ceil(
                 (double) clusterCfg.getPartitionsCount()

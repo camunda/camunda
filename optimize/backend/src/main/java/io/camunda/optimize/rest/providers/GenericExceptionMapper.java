@@ -98,7 +98,7 @@ public class GenericExceptionMapper {
 
     OptimizeMetrics.recordError(ErrorType.fromException(throwable));
 
-    final ErrorResponseDto errorResponseDto =
+    final var errorResponseDto =
         new ErrorResponseDto(errorCode, localizedMessage, throwable.getMessage());
 
     return ResponseEntity.status(status)

@@ -50,7 +50,7 @@ public @interface ConditionalOnWebappEnabled {
             "Failed to retrieve annotation attributes for " + getConditionalClassName());
       }
 
-      final String[] webappNames = (String[]) attributes.get("value");
+      final var webappNames = (String[]) attributes.get("value");
       if (webappNames == null || webappNames.length == 0) {
         throw new RuntimeException(
             "Failed to retrieve webapp name from " + getConditionalClassName() + " annotation");

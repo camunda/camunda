@@ -25,7 +25,7 @@ public class UserTaskEntityMapperTest {
   @Test
   public void testToEntity() {
     // Given
-    final UserTaskDbModel dbModel =
+    final var dbModel =
         new Builder()
             .userTaskKey(1L)
             .elementId("flowNodeBpmnId")
@@ -88,7 +88,7 @@ public class UserTaskEntityMapperTest {
   @Test
   public void testToEntitySortsCandidateGroupsAndUsers() {
     // Given
-    final UserTaskDbModel dbModel =
+    final var dbModel =
         new Builder()
             .userTaskKey(1L)
             .elementId("flowNodeBpmnId")
@@ -124,7 +124,7 @@ public class UserTaskEntityMapperTest {
   @Test
   public void testToEntityWithNullDates() {
     // Given
-    final UserTaskDbModel dbModel =
+    final var dbModel =
         new Builder()
             .userTaskKey(1L)
             .elementId("flowNodeBpmnId")
@@ -179,7 +179,7 @@ public class UserTaskEntityMapperTest {
   @Test
   public void testToEntityWithNullStringValues() {
     // Given
-    final UserTaskDbModel dbModel =
+    final var dbModel =
         new Builder()
             .userTaskKey(1L)
             .elementId(null)

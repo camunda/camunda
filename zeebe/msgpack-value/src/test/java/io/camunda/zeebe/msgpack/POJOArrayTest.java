@@ -29,7 +29,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializePOJO() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
     final ValueArray<MinimalPOJO> iterator1 = pojo.simpleArray();
     iterator1.add().setLongProp(123L);
     iterator1.add().setLongProp(456L);
@@ -38,7 +38,7 @@ public final class POJOArrayTest {
     final int writeLength = pojo.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(resultBuffer, 0);
 
     // then
@@ -51,12 +51,12 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializePOJOWithEmptyArray() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final int writeLength = pojo.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(resultBuffer, 0);
 
     // then
@@ -68,14 +68,14 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializePOJOAfterReset() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
     pojo.simpleArray().add().setLongProp(124);
     pojo.reset();
 
     final int writeLength = pojo.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(resultBuffer, 0);
 
     // then
@@ -87,14 +87,14 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializePOJOWithDefaultValues() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
     final ValueArray<MinimalPOJO> iterator1 = pojo.simpleArray();
     iterator1.add().setLongProp(123L);
 
     final int writeLength = pojo.getLength();
 
     // when
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var resultBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(resultBuffer, 0);
 
     // then
@@ -106,7 +106,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializeAfterPartiallyReadEntries() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -124,7 +124,7 @@ public final class POJOArrayTest {
     final int writeLength = pojo.getLength();
 
     // when
-    final UnsafeBuffer pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(pojoBuffer, 0);
 
     // then
@@ -139,7 +139,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldNotSerializeRemovedEntry() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -159,7 +159,7 @@ public final class POJOArrayTest {
 
     // then
     final int writeLength = pojo.getLength();
-    final UnsafeBuffer pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(pojoBuffer, 0);
 
     final Map<String, Object> msgPackMap = MsgPackUtil.asMap(pojoBuffer, 0, pojoBuffer.capacity());
@@ -172,7 +172,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializeAppendedEntry() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -194,7 +194,7 @@ public final class POJOArrayTest {
 
     // then
     final int writeLength = pojo.getLength();
-    final UnsafeBuffer pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(pojoBuffer, 0);
 
     final Map<String, Object> msgPackMap = MsgPackUtil.asMap(pojoBuffer, 0, pojoBuffer.capacity());
@@ -208,7 +208,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldSerializeInbetweenAddedEntry() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
     final DirectBuffer buffer =
         encodeMsgPack(
             (w) -> {
@@ -223,7 +223,7 @@ public final class POJOArrayTest {
 
     // then
     final int writeLength = pojo.getLength();
-    final UnsafeBuffer pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
+    final var pojoBuffer = new UnsafeBuffer(new byte[writeLength]);
     pojo.write(pojoBuffer, 0);
 
     final Map<String, Object> msgPackMap = MsgPackUtil.asMap(pojoBuffer, 0, pojoBuffer.capacity());
@@ -237,7 +237,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldDeserializePOJO() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -277,7 +277,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldDeserializePOJOWithDefaultValues() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -307,7 +307,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldFailOnInitialRemove() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -329,7 +329,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldFailOnRemovingEntryTwice() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -353,7 +353,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldFailOnRemovingWhenEntryHasBeenAddedBefore() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
 
     final DirectBuffer buffer =
         encodeMsgPack(
@@ -377,7 +377,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldAddFirstEntryToSimpleArrayProp() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
     final ValueArray<MinimalPOJO> iterator = pojo.simpleArray();
 
     // when
@@ -385,7 +385,7 @@ public final class POJOArrayTest {
 
     // then
     final int length = pojo.getLength();
-    final UnsafeBuffer resultBuffer = new UnsafeBuffer(new byte[length]);
+    final var resultBuffer = new UnsafeBuffer(new byte[length]);
     pojo.write(resultBuffer, 0);
 
     final Map<String, Object> msgPackMap =
@@ -396,7 +396,7 @@ public final class POJOArrayTest {
   @Test
   public void shouldIterateOverModifiedArray() {
     // given
-    final POJOArray pojo = new POJOArray();
+    final var pojo = new POJOArray();
     final ValueArray<MinimalPOJO> array = pojo.simpleArray();
 
     // when

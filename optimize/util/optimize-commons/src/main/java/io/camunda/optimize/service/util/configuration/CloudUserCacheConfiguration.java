@@ -49,7 +49,7 @@ public class CloudUserCacheConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CloudUserCacheConfiguration that = (CloudUserCacheConfiguration) o;
+    final var that = (CloudUserCacheConfiguration) o;
     return Objects.equals(minFetchIntervalSeconds, that.minFetchIntervalSeconds)
         && Objects.equals(maxSize, that.maxSize);
   }

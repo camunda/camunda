@@ -53,7 +53,7 @@ class JudgeConfigResolverTest {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class))
         .thenReturn(Map.of("myAdapter", ADAPTER_A));
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.setThreshold(0.8);
     config.setCustomPrompt("Custom criteria");
     config.setAttachDocuments(true);
@@ -87,7 +87,7 @@ class JudgeConfigResolverTest {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class))
         .thenReturn(Map.of("my-adapter", ADAPTER_A));
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.getChatModel().setProvider("my-adapter");
 
     final Optional<JudgeConfig> result = JudgeConfigResolver.resolve(applicationContext, config);
@@ -101,7 +101,7 @@ class JudgeConfigResolverTest {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class))
         .thenReturn(Map.of("my-adapter", ADAPTER_A));
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.getChatModel().setProvider("openai");
     config.getChatModel().setModel("gpt-4o");
     config.getChatModel().setApiKey("sk-test");
@@ -117,7 +117,7 @@ class JudgeConfigResolverTest {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class))
         .thenReturn(Map.of("my-custom", ADAPTER_A, "another", ADAPTER_B));
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.getChatModel().setProvider("my-custom");
 
     final Optional<JudgeConfig> result = JudgeConfigResolver.resolve(applicationContext, config);
@@ -131,7 +131,7 @@ class JudgeConfigResolverTest {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class))
         .thenReturn(Map.of("custom-a", ADAPTER_A, "custom-b", ADAPTER_B));
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.getChatModel().setProvider("openai");
     config.getChatModel().setModel("gpt-4o");
     config.getChatModel().setApiKey("sk-test");
@@ -157,7 +157,7 @@ class JudgeConfigResolverTest {
   void shouldFallBackToSpiWhenNoBeansPresent() {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class)).thenReturn(Map.of());
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.getChatModel().setProvider("openai");
     config.getChatModel().setModel("gpt-4o");
     config.getChatModel().setApiKey("sk-test");
@@ -172,7 +172,7 @@ class JudgeConfigResolverTest {
   void shouldThrowWhenProviderConfiguredButNotResolvable() {
     when(applicationContext.getBeansOfType(ChatModelAdapter.class)).thenReturn(Map.of());
 
-    final JudgeConfiguration config = new JudgeConfiguration();
+    final var config = new JudgeConfiguration();
     config.getChatModel().setProvider("unknown-provider");
     config.getChatModel().setModel("some-model");
 

@@ -129,7 +129,7 @@ class BackupServiceImplTest {
   @Test
   void shouldTakeBackup() {
     // given
-    final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
+    final var inProgressBackup = new ControllableInProgressBackup();
     mockSaveBackup();
 
     // when
@@ -164,7 +164,7 @@ class BackupServiceImplTest {
   @Test
   void shouldCloseInProgressBackupsAfterBackupIsTaken() {
     // given
-    final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
+    final var inProgressBackup = new ControllableInProgressBackup();
     mockSaveBackup();
 
     // when
@@ -240,7 +240,7 @@ class BackupServiceImplTest {
   @Test
   void shouldFailBackupIfStoringFailed() {
     // given
-    final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
+    final var inProgressBackup = new ControllableInProgressBackup();
     when(backupStore.save(any()))
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Expected")));
 
@@ -515,7 +515,7 @@ class BackupServiceImplTest {
   @Test
   void shouldNotTakeNewBackupIfBackupAlreadyCompleted() {
     // given
-    final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
+    final var inProgressBackup = new ControllableInProgressBackup();
     final BackupStatus status = mock(BackupStatus.class);
     when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
     when(status.descriptor()).thenReturn(Optional.of(inProgressBackup.backupDescriptor()));
@@ -550,7 +550,7 @@ class BackupServiceImplTest {
       names = {"IN_PROGRESS", "FAILED"})
   void shouldNotTakeNewBackupIfBackupAlreadyExists(final BackupStatusCode statusCode) {
     // given
-    final ControllableInProgressBackup inProgressBackup = new ControllableInProgressBackup();
+    final var inProgressBackup = new ControllableInProgressBackup();
     final BackupStatus status = mock(BackupStatus.class);
     when(status.statusCode()).thenReturn(statusCode);
     when(backupStore.list(any())).thenReturn(CompletableFuture.completedFuture(List.of(status)));

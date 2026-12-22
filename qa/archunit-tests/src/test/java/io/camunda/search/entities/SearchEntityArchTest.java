@@ -452,11 +452,11 @@ public final class SearchEntityArchTest {
       final ConditionEvents events) {
     try {
       if (value instanceof final Map map) {
-        final Object key = new Object();
+        final var key = new Object();
         map.put(key, new Object());
         map.remove(key);
       } else if (value instanceof final Collection collection) {
-        final Object element = new Object();
+        final var element = new Object();
         collection.add(element);
         collection.remove(element);
       }

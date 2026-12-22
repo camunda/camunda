@@ -18,7 +18,7 @@ public class EnvironmentConfigurationLoaderTest {
   @Test
   public void shouldLoadConfiguration() {
     // given
-    final EnvironmentConfigurationLoader loader = new EnvironmentConfigurationLoader();
+    final var loader = new EnvironmentConfigurationLoader();
     System.setProperty("DOCUMENT_DEFAULT_STORE_ID", "MYGCP");
     System.setProperty(
         "DOCUMENT_STORE_MYGCP_CLASS", "io.camunda.document.store.gcp.GcpDocumentStoreProvider");
@@ -43,7 +43,7 @@ public class EnvironmentConfigurationLoaderTest {
   @Test
   public void shouldLoadConfigurationWithMultipleStores() {
     // given
-    final EnvironmentConfigurationLoader loader = new EnvironmentConfigurationLoader();
+    final var loader = new EnvironmentConfigurationLoader();
     System.setProperty("DOCUMENT_DEFAULT_STORE_ID", "MYGCP");
     System.setProperty(
         "DOCUMENT_STORE_MYGCP_CLASS", "io.camunda.document.store.gcp.GcpDocumentStoreProvider");
@@ -82,7 +82,7 @@ public class EnvironmentConfigurationLoaderTest {
   @Test
   public void shouldLoadWhenNoStores() {
     // given
-    final EnvironmentConfigurationLoader loader = new EnvironmentConfigurationLoader();
+    final var loader = new EnvironmentConfigurationLoader();
 
     // when
     final var configuration = loader.loadConfiguration();
@@ -95,7 +95,7 @@ public class EnvironmentConfigurationLoaderTest {
   @Test
   public void shouldLoadThreadPoolSize() {
     // given
-    final EnvironmentConfigurationLoader loader = new EnvironmentConfigurationLoader();
+    final var loader = new EnvironmentConfigurationLoader();
     System.setProperty("DOCUMENT_THREAD_POOL_SIZE", "10");
 
     // when

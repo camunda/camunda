@@ -72,7 +72,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
     when(jobRegistryReader.findLastByJobTypeAndEntityId(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID))
         .thenReturn(Optional.empty());
-    final JobRegistryEntryDto queuedJob =
+    final var queuedJob =
         new JobRegistryEntryDto(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
     queuedJob.setId("queued-job-id");
@@ -168,7 +168,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
   public void shouldRejectWhenBlockingQueuedEntryExists() {
     // given
     when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
-    final JobRegistryEntryDto existingEntry =
+    final var existingEntry =
         new JobRegistryEntryDto(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
     existingEntry.setStatus(JobStatus.QUEUED);
@@ -194,7 +194,7 @@ public class ProcessDefinitionDeletionRequestServiceTest {
       final JobStatus nonBlockingStatus) {
     // given
     when(processDefinitionReader.processDefinitionExists(PROCESS_DEFINITION_ID)).thenReturn(true);
-    final JobRegistryEntryDto existingEntry =
+    final var existingEntry =
         new JobRegistryEntryDto(
             JobType.DELETE, EntityType.PROCESS_DEFINITION, PROCESS_DEFINITION_ID);
     existingEntry.setStatus(nonBlockingStatus);

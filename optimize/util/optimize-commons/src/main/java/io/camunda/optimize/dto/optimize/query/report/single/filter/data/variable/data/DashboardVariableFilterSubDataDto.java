@@ -45,7 +45,7 @@ public class DashboardVariableFilterSubDataDto extends OperatorMultipleValuesFil
     if (!super.equals(o)) {
       return false;
     }
-    final DashboardVariableFilterSubDataDto that = (DashboardVariableFilterSubDataDto) o;
+    final var that = (DashboardVariableFilterSubDataDto) o;
     return allowCustomValues == that.allowCustomValues;
   }
 

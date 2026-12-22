@@ -105,7 +105,7 @@ public final class ConfigurationParser {
     Object newValue = value;
     if (value instanceof Map) {
       @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
-      final Map<String, Object> valueMap = (Map<String, Object>) value;
+      final var valueMap = (Map<String, Object>) value;
       newValue = resolveVariablePlaceholders(valueMap, yamlMapper);
     } else if (value instanceof List) {
       @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
@@ -117,10 +117,10 @@ public final class ConfigurationParser {
                 .collect(Collectors.toList());
       }
     } else if (value instanceof String) {
-      final String stringValue = (String) value;
+      final var stringValue = (String) value;
       newValue = resolveVariablePlaceholders(stringValue);
 
-      final String newStringValue = (String) newValue;
+      final var newStringValue = (String) newValue;
       if (newStringValue != null && LIST_PATTERN.matcher(newStringValue).matches()) {
         try {
           final List<Object> list = yamlMapper.readValue(newStringValue, LIST_TYPE_REFERENCE);
@@ -193,7 +193,7 @@ public final class ConfigurationParser {
   }
 
   private static YAMLMapper configureConfigMapper() {
-    final YAMLMapper yamlMapper = new YAMLMapper();
+    final var yamlMapper = new YAMLMapper();
     yamlMapper.configure(JsonParser.Feature.ALLOW_COMMENTS, true);
     // to parse dates
     yamlMapper.registerModule(new JavaTimeModule());

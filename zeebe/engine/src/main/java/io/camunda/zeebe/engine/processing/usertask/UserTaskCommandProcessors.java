@@ -41,7 +41,7 @@ public final class UserTaskCommandProcessors {
       final AsyncRequestBehavior asyncRequestBehavior,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck) {
-    final EventHandle eventHandle =
+    final var eventHandle =
         new EventHandle(
             keyGenerator,
             processingState.getEventScopeInstanceState(),

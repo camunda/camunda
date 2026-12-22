@@ -63,7 +63,7 @@ public final class StepActivateAndTimeoutJob extends AbstractExecutionStep {
       return false;
     }
 
-    final StepActivateAndTimeoutJob that = (StepActivateAndTimeoutJob) o;
+    final var that = (StepActivateAndTimeoutJob) o;
 
     return jobType.equals(that.jobType);
   }

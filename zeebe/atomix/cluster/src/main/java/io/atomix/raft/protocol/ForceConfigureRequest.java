@@ -89,7 +89,7 @@ public class ForceConfigureRequest extends AbstractRaftRequest {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ForceConfigureRequest that = (ForceConfigureRequest) o;
+    final var that = (ForceConfigureRequest) o;
     return term == that.term
         && index == that.index
         && timestamp == that.timestamp

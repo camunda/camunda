@@ -41,7 +41,7 @@ public final class LeaveRequest extends AbstractRaftRequest {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final LeaveRequest that = (LeaveRequest) o;
+    final var that = (LeaveRequest) o;
     return Objects.equals(leaving, that.leaving);
   }
 

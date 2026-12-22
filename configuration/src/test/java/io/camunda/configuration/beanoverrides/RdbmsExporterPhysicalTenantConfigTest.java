@@ -53,7 +53,7 @@ class RdbmsExporterPhysicalTenantConfigTest {
     configureTenant(TENANT_A, "100", "PT2S");
     configureTenant(TENANT_B, "500", "PT9S");
 
-    final PhysicalTenantResolver resolver = PhysicalTenantResolver.of(environment, new Camunda());
+    final var resolver = PhysicalTenantResolver.of(environment, new Camunda());
 
     // when the exporter configuration is resolved per physical tenant (as the factory bean does)
     final Map<String, ExporterConfiguration> configByPhysicalTenant =

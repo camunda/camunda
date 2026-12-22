@@ -64,14 +64,14 @@ public class ExternalVariableUpdateImportIndexHandler
 
   @Override
   public TimestampBasedImportPage getNextPage() {
-    final TimestampBasedImportPage page = new TimestampBasedImportPage();
+    final var page = new TimestampBasedImportPage();
     page.setTimestampOfLastEntity(timestampOfLastEntity);
     return page;
   }
 
   @Override
   public TimestampBasedImportIndexDto getIndexStateDto() {
-    final TimestampBasedImportIndexDto indexToStore = new TimestampBasedImportIndexDto();
+    final var indexToStore = new TimestampBasedImportIndexDto();
     indexToStore.setLastImportExecutionTimestamp(lastImportExecutionTimestamp);
     indexToStore.setTimestampOfLastEntity(persistedTimestampOfLastEntity);
     indexToStore.setDataSource(getDataSource());

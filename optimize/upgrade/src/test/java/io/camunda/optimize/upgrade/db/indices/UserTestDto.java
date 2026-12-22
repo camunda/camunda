@@ -49,7 +49,7 @@ public class UserTestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UserTestDto that = (UserTestDto) o;
+    final var that = (UserTestDto) o;
     return Objects.equals(username, that.username) && Objects.equals(password, that.password);
   }
 

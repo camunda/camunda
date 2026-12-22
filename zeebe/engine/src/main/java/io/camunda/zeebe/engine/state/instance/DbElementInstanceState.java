@@ -632,7 +632,7 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   public boolean hasActiveProcessInstances(
       final long processDefinitionKey, final List<Long> bannedInstances) {
     this.processDefinitionKey.wrapLong(processDefinitionKey);
-    final AtomicBoolean hasActiveInstances = new AtomicBoolean(false);
+    final var hasActiveInstances = new AtomicBoolean(false);
 
     processInstanceKeyByProcessDefinitionKeyColumnFamily.whileEqualPrefix(
         this.processDefinitionKey,

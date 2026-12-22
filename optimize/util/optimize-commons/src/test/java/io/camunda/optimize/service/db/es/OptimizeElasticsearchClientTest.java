@@ -118,7 +118,7 @@ public class OptimizeElasticsearchClientTest {
             new OptimizeElasticsearchClient(
                 restClient, objectMapper, elasticsearchClient, indexNameService));
     when(underTest.esWithTransportOptions()).thenReturn(elasticsearchClient);
-    final BulkResponseItem blocked =
+    final var blocked =
         BulkResponseItem.of(
             item ->
                 item.operationType(OperationType.Update)
@@ -131,7 +131,7 @@ public class OptimizeElasticsearchClientTest {
                                 .reason("index [optimize-process-instance-a_v8] blocked")));
     when(elasticsearchClient.bulk(any(BulkRequest.class)))
         .thenReturn(BulkResponse.of(b -> b.errors(true).took(1L).items(blocked)));
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b ->
                 b.operations(
@@ -164,7 +164,7 @@ public class OptimizeElasticsearchClientTest {
                     + "\"status\":404}",
                 ContentType.APPLICATION_JSON));
     when(restClient.performRequest(any())).thenReturn(notFound);
-    final SearchRequest searchRequest = SearchRequest.of(r -> r.index("missing-index"));
+    final var searchRequest = SearchRequest.of(r -> r.index("missing-index"));
 
     // when / then
     assertThatThrownBy(() -> underTest.search(searchRequest))

@@ -274,7 +274,7 @@ public class CallActivityBusinessIdIT {
   }
 
   private static long awaitIncidentKey(final long processInstanceKey) {
-    final AtomicLong incidentKey = new AtomicLong();
+    final var incidentKey = new AtomicLong();
     Awaitility.await("incident is exported to the search index")
         .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
         .ignoreExceptions()

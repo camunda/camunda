@@ -317,7 +317,7 @@ public final class StateControllerImplTest {
   @Test
   public void shouldRecoverFromLatestSnapshot() throws Exception {
     // given two snapshots
-    final RocksDBWrapper wrapper = new RocksDBWrapper();
+    final var wrapper = new RocksDBWrapper();
     wrapper.wrap(snapshotController.recover().join());
 
     wrapper.putInt("x", 1);
@@ -341,7 +341,7 @@ public final class StateControllerImplTest {
   @Test
   public void shouldFailToRecoverIfSnapshotIsCorrupted() throws Exception {
     // given two snapshots
-    final RocksDBWrapper wrapper = new RocksDBWrapper();
+    final var wrapper = new RocksDBWrapper();
 
     wrapper.wrap(snapshotController.recover().join());
     wrapper.putInt("x", 1);
@@ -358,7 +358,7 @@ public final class StateControllerImplTest {
   @Test
   public void shouldNotOpenDatabaseWhenRecoveryFails() throws Exception {
     // given
-    final RocksDBWrapper wrapper = new RocksDBWrapper();
+    final var wrapper = new RocksDBWrapper();
 
     wrapper.wrap(snapshotController.recover().join());
     wrapper.putInt("x", 1);
@@ -379,7 +379,7 @@ public final class StateControllerImplTest {
   @Test
   public void shouldRecoverFromLatestSnapshotAfterSnapshotForBootstrapIsDeleted() throws Exception {
     // given
-    final RocksDBWrapper wrapper = new RocksDBWrapper();
+    final var wrapper = new RocksDBWrapper();
     wrapper.wrap(snapshotController.recover().join());
     wrapper.putInt("x", 1);
     takeSnapshot(1);

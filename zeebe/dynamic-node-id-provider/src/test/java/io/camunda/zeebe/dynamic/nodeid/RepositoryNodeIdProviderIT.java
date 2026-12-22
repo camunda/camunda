@@ -309,8 +309,7 @@ class RepositoryNodeIdProviderIT {
     // then
     Awaitility.await("until lease is renewed")
         .untilAsserted(() -> assertThat(nodeIdProvider.getCurrentLease()).isNotEqualTo(firstLease));
-    final StoredLease.Initialized renewedLease =
-        (StoredLease.Initialized) repository.getLease(firstLease.node().id());
+    final var renewedLease = (StoredLease.Initialized) repository.getLease(firstLease.node().id());
     assertThat(renewedLease.lease().knownVersionMappings().mappingsByNodeId())
         .containsExactlyInAnyOrderEntriesOf(expectedMappings);
   }
@@ -338,8 +337,7 @@ class RepositoryNodeIdProviderIT {
     // then only the members of zone-a are known
     Awaitility.await("until lease is renewed")
         .untilAsserted(() -> assertThat(nodeIdProvider.getCurrentLease()).isNotEqualTo(firstLease));
-    final StoredLease.Initialized renewedLease =
-        (StoredLease.Initialized) repository.getLease(firstLease.node().id());
+    final var renewedLease = (StoredLease.Initialized) repository.getLease(firstLease.node().id());
     assertThat(renewedLease.lease().knownVersionMappings().mappingsByNodeId())
         .containsExactlyInAnyOrderEntriesOf(Map.of(0, Version.of(2), 1, Version.of(3)));
   }

@@ -53,7 +53,7 @@ public class TaskDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TaskDto taskDto = (TaskDto) o;
+    final var taskDto = (TaskDto) o;
     return Objects.equals(id, taskDto.id)
         && Objects.equals(created, taskDto.created)
         && Objects.equals(processInstanceId, taskDto.processInstanceId);

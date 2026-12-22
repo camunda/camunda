@@ -111,7 +111,7 @@ class ProcessStateHandlerTest {
     // given
     final Record<Process> record =
         factory.generateRecord(ValueType.PROCESS, r -> r.withIntent(intent));
-    final ProcessEntity entity = new ProcessEntity();
+    final var entity = new ProcessEntity();
 
     // when
     underTest.updateEntity(record, entity);

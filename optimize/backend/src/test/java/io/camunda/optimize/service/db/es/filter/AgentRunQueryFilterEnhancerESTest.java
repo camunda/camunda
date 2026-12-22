@@ -86,7 +86,7 @@ class AgentRunQueryFilterEnhancerESTest {
             .completedInstancesOnly()
             .add()
             .buildList();
-    final BoolQuery.Builder endDateQuery = new BoolQuery.Builder();
+    final var endDateQuery = new BoolQuery.Builder();
 
     // when
     final List<DateFilterDataDto<?>> endDateFilters =
@@ -110,7 +110,7 @@ class AgentRunQueryFilterEnhancerESTest {
   }
 
   private List<Query> filterQueries(final List<ProcessFilterDto<?>> filters) {
-    final BoolQuery.Builder query = new BoolQuery.Builder();
+    final var query = new BoolQuery.Builder();
     underTest.addFilterToQuery(query, filters, FILTER_CONTEXT);
     return query.build().filter();
   }

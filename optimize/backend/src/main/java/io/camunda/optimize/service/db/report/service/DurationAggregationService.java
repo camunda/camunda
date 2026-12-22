@@ -38,7 +38,7 @@ public class DurationAggregationService {
       interval = 1.0D;
     } else {
       // this is the minimal interval needed to ensure there are no more buckets than the limit
-      final int minimalInterval = (int) Math.ceil(distance / AUTOMATIC_BUCKET_LIMIT);
+      final var minimalInterval = (int) Math.ceil(distance / AUTOMATIC_BUCKET_LIMIT);
       // as base 10 intervals are easier to read
       interval = roundUpToNearestPowerOfTen((double) minimalInterval).intValue();
     }

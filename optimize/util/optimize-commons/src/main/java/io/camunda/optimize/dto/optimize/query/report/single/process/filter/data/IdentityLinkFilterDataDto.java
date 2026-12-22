@@ -50,7 +50,7 @@ public class IdentityLinkFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IdentityLinkFilterDataDto that = (IdentityLinkFilterDataDto) o;
+    final var that = (IdentityLinkFilterDataDto) o;
     return operator == that.operator && Objects.equals(values, that.values);
   }
 

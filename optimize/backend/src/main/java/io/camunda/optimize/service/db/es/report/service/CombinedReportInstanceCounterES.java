@@ -92,7 +92,7 @@ public class CombinedReportInstanceCounterES
 
   private BoolQuery.Builder createInstanceCountRequestQueries(
       final List<BoolQuery.Builder> baseQueriesBuilders) {
-    final BoolQuery.Builder baseQuery = new BoolQuery.Builder();
+    final var baseQuery = new BoolQuery.Builder();
     baseQueriesBuilders.forEach(q -> baseQuery.should(s -> s.bool(q.build())));
     return baseQuery;
   }

@@ -40,10 +40,10 @@ public class VariablesClient {
   }
 
   public VariableDto createJsonObjectVariableDto(final String value, final String objectTypeName) {
-    final VariableDto objectVariableDto = new VariableDto();
+    final var objectVariableDto = new VariableDto();
     objectVariableDto.setType(VARIABLE_TYPE_OBJECT);
     objectVariableDto.setValue(value);
-    final VariableDto.ValueInfo info = new VariableDto.ValueInfo();
+    final var info = new VariableDto.ValueInfo();
     info.setObjectTypeName(objectTypeName);
     info.setSerializationDataFormat(MediaType.APPLICATION_JSON_VALUE);
     objectVariableDto.setValueInfo(info);

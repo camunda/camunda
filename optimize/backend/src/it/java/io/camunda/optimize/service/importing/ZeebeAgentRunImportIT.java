@@ -262,7 +262,7 @@ class ZeebeAgentRunImportIT extends AbstractBrokerlessZeebeCCSMIT {
       final long inputTokens,
       final long outputTokens,
       final int modelCalls) {
-    final ZeebeAgentInstanceDataDto value = new ZeebeAgentInstanceDataDto();
+    final var value = new ZeebeAgentInstanceDataDto();
     value.setAgentInstanceKey(runKey);
     value.setElementId("agent");
     value.setElementInstanceKey(runKey + 1);
@@ -273,21 +273,21 @@ class ZeebeAgentRunImportIT extends AbstractBrokerlessZeebeCCSMIT {
     value.setProcessInstanceKey(processInstanceKey);
     value.setRootProcessInstanceKey(processInstanceKey);
     value.setStatus(status);
-    final AgentDefinitionValueDto definition = new AgentDefinitionValueDto();
+    final var definition = new AgentDefinitionValueDto();
     definition.setModel("claude");
     definition.setProvider("anthropic");
     value.setDefinition(definition);
-    final AgentLimitsValueDto limits = new AgentLimitsValueDto();
+    final var limits = new AgentLimitsValueDto();
     limits.setMaxModelCalls(3);
     value.setLimits(limits);
-    final AgentMetricsValueDto metrics = new AgentMetricsValueDto();
+    final var metrics = new AgentMetricsValueDto();
     metrics.setInputTokens(inputTokens);
     metrics.setOutputTokens(outputTokens);
     metrics.setModelCalls(modelCalls);
     value.setMetrics(metrics);
 
     final long position = positionCounter.getAndIncrement();
-    final ZeebeAgentInstanceRecordDto record = new ZeebeAgentInstanceRecordDto();
+    final var record = new ZeebeAgentInstanceRecordDto();
     record.setPosition(position);
     record.setKey(runKey);
     record.setPartitionId(1);

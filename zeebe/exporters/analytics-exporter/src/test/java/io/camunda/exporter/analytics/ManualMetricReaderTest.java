@@ -32,7 +32,7 @@ class ManualMetricReaderTest {
 
   @BeforeEach
   void setUp() {
-    final MetricExporter capturingExporter =
+    final var capturingExporter =
         new MetricExporter() {
           @Override
           public CompletableResultCode export(final Collection<MetricData> metrics) {

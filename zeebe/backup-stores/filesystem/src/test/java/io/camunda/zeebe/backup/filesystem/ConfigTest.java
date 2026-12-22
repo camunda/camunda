@@ -20,7 +20,7 @@ public class ConfigTest {
 
   @Test
   void shouldSuccessfullyValidateConfig() {
-    final FilesystemBackupConfig backupConfig =
+    final var backupConfig =
         new FilesystemBackupConfig.Builder().withBasePath(path.toString()).build();
 
     Assertions.assertThatCode(
@@ -30,7 +30,7 @@ public class ConfigTest {
 
   @Test
   void shouldFailDueToMissingBaseDir() {
-    final FilesystemBackupConfig backupConfig = new FilesystemBackupConfig.Builder().build();
+    final var backupConfig = new FilesystemBackupConfig.Builder().build();
 
     Assertions.assertThatCode(
             () -> new FilesystemBackupStore(backupConfig, Mockito.mock(ExecutorService.class)))
@@ -39,8 +39,7 @@ public class ConfigTest {
 
   @Test
   void shouldFailDueToEmptyBaseDir() {
-    final FilesystemBackupConfig backupConfig =
-        new FilesystemBackupConfig.Builder().withBasePath("").build();
+    final var backupConfig = new FilesystemBackupConfig.Builder().withBasePath("").build();
 
     Assertions.assertThatCode(
             () -> new FilesystemBackupStore(backupConfig, Mockito.mock(ExecutorService.class)))

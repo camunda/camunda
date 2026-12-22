@@ -56,7 +56,7 @@ public class BrokerDeleteHistoryRequest extends BrokerExecuteCommand<HistoryDele
 
   @Override
   protected HistoryDeletionRecord toResponseDto(final DirectBuffer buffer) {
-    final HistoryDeletionRecord responseDto = new HistoryDeletionRecord();
+    final var responseDto = new HistoryDeletionRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

@@ -196,8 +196,8 @@ final class JsonSerializableToJsonTest {
   private static final String STACK_TRACE;
 
   static {
-    final StringWriter stringWriter = new StringWriter();
-    final PrintWriter pw = new PrintWriter(stringWriter);
+    final var stringWriter = new StringWriter();
+    final var pw = new PrintWriter(stringWriter);
     RUNTIME_EXCEPTION.printStackTrace(pw);
 
     STACK_TRACE = stringWriter.toString();
@@ -229,11 +229,11 @@ final class JsonSerializableToJsonTest {
         "Record",
         (Supplier<JsonSerializable>)
             () -> {
-              final RecordMetadata recordMetadata = new RecordMetadata();
+              final var recordMetadata = new RecordMetadata();
 
               final DeploymentIntent intent = DeploymentIntent.CREATE;
               final int protocolVersion = 1;
-              final VersionInfo brokerVersion = new VersionInfo(1, 2, 3);
+              final var brokerVersion = new VersionInfo(1, 2, 3);
               final ValueType valueType = ValueType.DEPLOYMENT;
 
               final RecordType recordType = RecordType.COMMAND;
@@ -242,7 +242,7 @@ final class JsonSerializableToJsonTest {
               final int requestId = 23;
               final int requestStreamId = 1;
 
-              final AuthInfo authInfo = AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "foo"));
+              final var authInfo = AuthInfo.ofClaims(Map.of(AUTHORIZED_USERNAME, "foo"));
               final AgentInfo agentInfo = new AgentInfo().setElementId("agent-element");
               recordMetadata
                   .intent(intent)
@@ -271,7 +271,7 @@ final class JsonSerializableToJsonTest {
               final int processVersion = 12;
               final DirectBuffer checksum = wrapString("checksum");
 
-              final DeploymentRecord record = new DeploymentRecord();
+              final var record = new DeploymentRecord();
               record
                   .resources()
                   .add()
@@ -424,7 +424,7 @@ final class JsonSerializableToJsonTest {
               final long deploymentKey = 1234;
               final String versionTag = "v1.0";
               final String processName = "Test Process";
-              final DeploymentRecord record = new DeploymentRecord();
+              final var record = new DeploymentRecord();
               record
                   .setDeploymentKey(deploymentKey)
                   .resources()
@@ -608,7 +608,7 @@ final class JsonSerializableToJsonTest {
               final long deploymentKey = 1234;
               final String versionTag = "v1.0";
 
-              final ProcessRecord record = new ProcessRecord();
+              final var record = new ProcessRecord();
               record
                   .setResourceName(wrapString(resourceName))
                   .setResource(resource)
@@ -650,7 +650,7 @@ final class JsonSerializableToJsonTest {
               final int processVersion = 12;
               final DirectBuffer checksum = wrapString("checksum");
 
-              final ProcessRecord record = new ProcessRecord();
+              final var record = new ProcessRecord();
               record
                   .setResourceName(wrapString(resourceName))
                   .setResource(resource)
@@ -688,7 +688,7 @@ final class JsonSerializableToJsonTest {
         "ErrorRecord",
         (Supplier<UnifiedRecordValue>)
             () -> {
-              final ErrorRecord record = new ErrorRecord();
+              final var record = new ErrorRecord();
               record.initErrorRecord(RUNTIME_EXCEPTION, 123);
               record.setProcessInstanceKey(4321);
               record.setStorageOrdinal(1234);
@@ -705,7 +705,7 @@ final class JsonSerializableToJsonTest {
         "Empty ErrorRecord",
         (Supplier<UnifiedRecordValue>)
             () -> {
-              final ErrorRecord record = new ErrorRecord();
+              final var record = new ErrorRecord();
               record.initErrorRecord(RUNTIME_EXCEPTION, 123);
               return record;
             },
@@ -720,7 +720,7 @@ final class JsonSerializableToJsonTest {
         "ExpressionRecord",
         (Supplier<UnifiedRecordValue>)
             () -> {
-              final ExpressionRecord record = new ExpressionRecord();
+              final var record = new ExpressionRecord();
               record
                   .setExpression("=10 + 5")
                   .setResultValue(wrapString("15"))
@@ -871,7 +871,7 @@ final class JsonSerializableToJsonTest {
               final int storageOrdinal = 7;
               final String activityId = "activity";
               final int activityInstanceKey = 123;
-              final Set<String> changedAttributes = Set.of("bar", "foo");
+              final var changedAttributes = Set.of("bar", "foo");
               final JobResult result =
                   new JobResult()
                       .setType(JobResultType.USER_TASK)
@@ -1070,7 +1070,7 @@ final class JsonSerializableToJsonTest {
               final String elementId = "activity";
               final BpmnElementType elementType = BpmnElementType.SERVICE_TASK;
               final int activityInstanceKey = 123;
-              final Set<String> changedAttributes = Set.of("bar", "foo");
+              final var changedAttributes = Set.of("bar", "foo");
               final JobResult result =
                   new JobResult()
                       .setType(JobResultType.AD_HOC_SUB_PROCESS)
@@ -6122,7 +6122,7 @@ final class JsonSerializableToJsonTest {
         "ResourceRecord",
         (Supplier<UnifiedRecordValue>)
             () -> {
-              final ResourceRecord record = new ResourceRecord();
+              final var record = new ResourceRecord();
               record
                   .setResourceId("my-resource")
                   .setResourceName("my-resource.jpg")
@@ -6604,7 +6604,7 @@ final class JsonSerializableToJsonTest {
         "AgentHistoryRecord OBJECT content types",
         (Supplier<UnifiedRecordValue>)
             () -> {
-              final AgentHistoryRecord record = new AgentHistoryRecord();
+              final var record = new AgentHistoryRecord();
               record.addContent(
                   new AgentHistoryMessageContent()
                       .setContentType(AgentHistoryContentType.OBJECT)
@@ -6741,7 +6741,7 @@ final class JsonSerializableToJsonTest {
         "SecretReferenceRecord",
         (Supplier<UnifiedRecordValue>)
             () -> {
-              final SecretReferenceRecord record = new SecretReferenceRecord();
+              final var record = new SecretReferenceRecord();
               record.setStoreId("my-store");
               record.setSecretReference("my-secret");
               record.setResolutionState(ResolutionState.SUCCESS);
@@ -6863,7 +6863,7 @@ final class JsonSerializableToJsonTest {
               final long deploymentKey = 1234;
               final String versionTag = "v1.0";
 
-              final ProcessRecord record = new ProcessRecord();
+              final var record = new ProcessRecord();
               record
                   .setResourceName(wrapString(resourceName))
                   .setResource(resource)

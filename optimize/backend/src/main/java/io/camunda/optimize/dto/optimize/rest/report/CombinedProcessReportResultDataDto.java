@@ -57,7 +57,7 @@ public class CombinedProcessReportResultDataDto<T> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedProcessReportResultDataDto<?> that = (CombinedProcessReportResultDataDto<?>) o;
+    final var that = (CombinedProcessReportResultDataDto<?>) o;
     return instanceCount == that.instanceCount && Objects.equals(data, that.data);
   }
 

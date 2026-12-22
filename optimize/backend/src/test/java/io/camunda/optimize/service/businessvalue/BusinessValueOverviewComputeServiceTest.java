@@ -142,8 +142,7 @@ class BusinessValueOverviewComputeServiceTest {
             invocation -> {
               evaluationCount.incrementAndGet();
               final ReportEvaluationInfo info = invocation.getArgument(0);
-              final ProcessReportDataDto reportData =
-                  (ProcessReportDataDto) info.getReport().getData();
+              final var reportData = (ProcessReportDataDto) info.getReport().getData();
               return evaluationResultFor(reportData);
             });
   }
@@ -291,7 +290,7 @@ class BusinessValueOverviewComputeServiceTest {
   void shouldMeasureAKeyOnlyForTheTenantItIsTargetedOn() {
     // given one process key deployed on two tenants, targeted on one
     final String sharedKey = "shared-process";
-    final DefinitionWithTenantIdsDto definition =
+    final var definition =
         new DefinitionWithTenantIdsDto(
             sharedKey,
             sharedKey,
@@ -743,7 +742,7 @@ class BusinessValueOverviewComputeServiceTest {
   void shouldSkipDefinitionsWhoseTenantIsNotDefined() {
     // given a definition surfacing the "not defined" tenant bucket as a literal null alongside a
     // real tenant, as DefinitionReader does for legacy or malformed rows
-    final DefinitionWithTenantIdsDto definition =
+    final var definition =
         new DefinitionWithTenantIdsDto(
             "process-0",
             "process-0",
@@ -780,8 +779,7 @@ class BusinessValueOverviewComputeServiceTest {
     verify(reportEvaluationHandler, org.mockito.Mockito.atLeastOnce())
         .evaluateReport(captor.capture());
 
-    final ProcessReportDataDto reportData =
-        (ProcessReportDataDto) captor.getValue().getReport().getData();
+    final var reportData = (ProcessReportDataDto) captor.getValue().getReport().getData();
     assertThat(reportData.isBusinessValueReport()).isFalse();
     assertThat(reportData.getDefinitions())
         .hasSize(2)
@@ -838,8 +836,7 @@ class BusinessValueOverviewComputeServiceTest {
         ArgumentCaptor.forClass(ReportEvaluationInfo.class);
     verify(reportEvaluationHandler, org.mockito.Mockito.atLeastOnce())
         .evaluateReport(captor.capture());
-    final ProcessReportDataDto reportData =
-        (ProcessReportDataDto) captor.getValue().getReport().getData();
+    final var reportData = (ProcessReportDataDto) captor.getValue().getReport().getData();
     assertThat(reportData.getDefinitions())
         .extracting(ReportDataDefinitionDto::getKey)
         .containsExactly("process-0");
@@ -855,7 +852,7 @@ class BusinessValueOverviewComputeServiceTest {
   void shouldEvaluateDefinitionsWhoseKeyContainsUppercase() {
     // given a definition whose BPMN process id is mixed case, whose instance index is therefore
     // registered in lowercase
-    final DefinitionWithTenantIdsDto definition =
+    final var definition =
         new DefinitionWithTenantIdsDto(
             "Process_1",
             "Process_1",
@@ -1134,15 +1131,14 @@ class BusinessValueOverviewComputeServiceTest {
   }
 
   private static SingleProcessReportDefinitionRequestDto seededReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
             .groupBy(new ProcessDefinitionKeyGroupByDto())
             .build();
     reportData.setBusinessValueReport(true);
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto();
+    final var report = new SingleProcessReportDefinitionRequestDto();
     report.setId(BusinessValueDashboardService.DURATION_BY_PROCESS_REPORT_ID);
     report.setData(reportData);
     return report;
@@ -1164,12 +1160,10 @@ class BusinessValueOverviewComputeServiceTest {
             .filter(entry -> entry.getValue() != null)
             .collect(Collectors.toList());
 
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto();
+    final var report = new SingleProcessReportDefinitionRequestDto();
     report.setData(reportData);
 
-    final MapCommandResult commandResult =
-        new MapCommandResult(List.of(MeasureDto.of(entries)), reportData);
+    final var commandResult = new MapCommandResult(List.of(MeasureDto.of(entries)), reportData);
     return new AuthorizedReportEvaluationResult(
         new SingleReportEvaluationResult<>(report, commandResult), RoleType.VIEWER);
   }

@@ -168,15 +168,14 @@ public class CamundaClientPropertiesPostProcessorTest {
     @Test
     void shouldRejectNonMapTenantValue() {
       // given
-      final StandardEnvironment environment = new StandardEnvironment();
+      final var environment = new StandardEnvironment();
       environment
           .getPropertySources()
           .addFirst(
               new MapPropertySource(
                   "test",
                   Map.of("camunda.client.cluster-variables.tenant.my-tenant", "not-a-map")));
-      final CamundaClientPropertiesPostProcessor postProcessor =
-          new CamundaClientPropertiesPostProcessor(Supplier::get);
+      final var postProcessor = new CamundaClientPropertiesPostProcessor(Supplier::get);
 
       // when / then
       assertThatExceptionOfType(IllegalArgumentException.class)
@@ -187,15 +186,14 @@ public class CamundaClientPropertiesPostProcessorTest {
     @Test
     void shouldRejectBlankTenantId() {
       // given
-      final StandardEnvironment environment = new StandardEnvironment();
+      final var environment = new StandardEnvironment();
       environment
           .getPropertySources()
           .addFirst(
               new MapPropertySource(
                   "test",
                   Map.of("camunda.client.cluster-variables.tenant[ ].tenantVar", "tenantValue")));
-      final CamundaClientPropertiesPostProcessor postProcessor =
-          new CamundaClientPropertiesPostProcessor(Supplier::get);
+      final var postProcessor = new CamundaClientPropertiesPostProcessor(Supplier::get);
 
       // when / then
       assertThatExceptionOfType(IllegalArgumentException.class)
@@ -206,15 +204,14 @@ public class CamundaClientPropertiesPostProcessorTest {
     @Test
     void shouldBeIdempotentAcrossRepeatedPostProcessing() {
       // given
-      final StandardEnvironment environment = new StandardEnvironment();
+      final var environment = new StandardEnvironment();
       environment
           .getPropertySources()
           .addFirst(
               new MapPropertySource(
                   "test",
                   Map.of("camunda.client.cluster-variables.global.propVar1", "propValue1")));
-      final CamundaClientPropertiesPostProcessor postProcessor =
-          new CamundaClientPropertiesPostProcessor(Supplier::get);
+      final var postProcessor = new CamundaClientPropertiesPostProcessor(Supplier::get);
 
       // when
       postProcessor.postProcessEnvironment(environment, null);
@@ -230,7 +227,7 @@ public class CamundaClientPropertiesPostProcessorTest {
     @Test
     void shouldSkipLegacyMappingWhenDisabled() {
       // given
-      final StandardEnvironment environment = new StandardEnvironment();
+      final var environment = new StandardEnvironment();
       environment
           .getPropertySources()
           .addFirst(
@@ -239,8 +236,7 @@ public class CamundaClientPropertiesPostProcessorTest {
                   Map.of(
                       "camunda.client.cluster-variables.enabled", "false",
                       "camunda.client.cluster-variables.tenant.my-tenant", "not-a-map")));
-      final CamundaClientPropertiesPostProcessor postProcessor =
-          new CamundaClientPropertiesPostProcessor(Supplier::get);
+      final var postProcessor = new CamundaClientPropertiesPostProcessor(Supplier::get);
 
       // when / then
       assertThatNoException()
@@ -1451,7 +1447,7 @@ public class CamundaClientPropertiesPostProcessorTest {
     void shouldBindCrossSdkMtlsEnvironmentVariables() {
       // given - the cross-SDK CAMUNDA_MTLS_* environment names (no 'client' segment), exposed
       // through a system-environment property source exactly as the OS would
-      final StandardEnvironment environment = new StandardEnvironment();
+      final var environment = new StandardEnvironment();
       environment
           .getPropertySources()
           .addFirst(
@@ -1464,8 +1460,7 @@ public class CamundaClientPropertiesPostProcessorTest {
                       "CAMUNDA_MTLS_CA_PATH", "/certs/ca.crt",
                       "CAMUNDA_MTLS_KEYSTORE_PASSWORD", "store-secret",
                       "CAMUNDA_MTLS_TRUSTSTORE_PASSWORD", "trust-secret")));
-      final CamundaClientPropertiesPostProcessor postProcessor =
-          new CamundaClientPropertiesPostProcessor(Supplier::get);
+      final var postProcessor = new CamundaClientPropertiesPostProcessor(Supplier::get);
 
       // when
       postProcessor.postProcessEnvironment(environment, null);
@@ -1487,7 +1482,7 @@ public class CamundaClientPropertiesPostProcessorTest {
     @Test
     void shouldPreferExplicitSpringPropertyOverCrossSdkAlias() {
       // given
-      final StandardEnvironment environment = new StandardEnvironment();
+      final var environment = new StandardEnvironment();
       environment
           .getPropertySources()
           .addFirst(
@@ -1498,8 +1493,7 @@ public class CamundaClientPropertiesPostProcessorTest {
           .addFirst(
               new MapPropertySource(
                   "test-props", Map.of("camunda.client.mtls.cert-path", "/certs/explicit.crt")));
-      final CamundaClientPropertiesPostProcessor postProcessor =
-          new CamundaClientPropertiesPostProcessor(Supplier::get);
+      final var postProcessor = new CamundaClientPropertiesPostProcessor(Supplier::get);
 
       // when
       postProcessor.postProcessEnvironment(environment, null);

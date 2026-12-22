@@ -341,7 +341,7 @@ public final class ProbeBatchActivateTest {
 
   /** An input whose evaluated document is about this long, from a short expression. */
   private static String inputOfLength(final long length) {
-    final int chunks = (int) (length / 100);
+    final var chunks = (int) (length / 100);
     return "={blob: string join(for i in 1..%d return \"%s\")}".formatted(chunks, "x".repeat(100));
   }
 

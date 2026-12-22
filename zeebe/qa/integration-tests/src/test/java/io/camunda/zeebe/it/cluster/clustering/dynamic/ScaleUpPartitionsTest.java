@@ -508,7 +508,7 @@ public class ScaleUpPartitionsTest {
     // given
     final var desiredPartitionCount = PARTITIONS_COUNT + 1;
     cluster.awaitHealthyTopology();
-    final AtomicLong backupId = new AtomicLong();
+    final var backupId = new AtomicLong();
 
     // when
     scaleToPartitions(desiredPartitionCount);

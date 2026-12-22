@@ -51,12 +51,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentContext(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.CONTEXT, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(DocumentContext.class);
-      final DocumentContext documentContext = (DocumentContext) resolved;
+      final var documentContext = (DocumentContext) resolved;
       assertThat(documentContext.getDocuments()).hasSize(1);
       final DocumentEntry documentEntry = documentContext.getDocuments().get(0);
       assertThat(documentEntry.getDocumentReference()).isSameAs(mockDocumentReferences.get(0));
@@ -67,13 +67,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceList(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.LIST, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(List.class);
-      final List<DocumentReferenceResponse> documentReferences =
-          (List<DocumentReferenceResponse>) resolved;
+      final var documentReferences = (List<DocumentReferenceResponse>) resolved;
       assertThat(documentReferences).hasSize(1);
       final DocumentReferenceResponse documentReference = documentReferences.get(0);
       assertThat(documentReference).isEqualTo(mockDocumentReferences.get(0));
@@ -84,12 +83,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReference(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.SINGLE, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(DocumentReferenceResponse.class);
-      final DocumentReferenceResponse documentReference = (DocumentReferenceResponse) resolved;
+      final var documentReference = (DocumentReferenceResponse) resolved;
       assertThat(documentReference).isEqualTo(mockDocumentReferences.get(0));
     }
   }
@@ -109,12 +108,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentContext(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.CONTEXT, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(DocumentContext.class);
-      final DocumentContext documentContext = (DocumentContext) resolved;
+      final var documentContext = (DocumentContext) resolved;
       assertThat(documentContext.getDocuments()).hasSize(2);
       final DocumentEntry firstDocumentEntry = documentContext.getDocuments().get(0);
       assertThat(firstDocumentEntry.getDocumentReference()).isSameAs(mockDocumentReferences.get(0));
@@ -128,13 +127,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceList(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.LIST, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(List.class);
-      final List<DocumentReferenceResponse> documentReferences =
-          (List<DocumentReferenceResponse>) resolved;
+      final var documentReferences = (List<DocumentReferenceResponse>) resolved;
       assertThat(documentReferences).hasSize(2);
       assertThat(documentReferences.get(0)).isEqualTo(mockDocumentReferences.get(0));
       assertThat(documentReferences.get(1)).isEqualTo(mockDocumentReferences.get(1));
@@ -145,12 +143,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReference(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.SINGLE, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(DocumentReferenceResponse.class);
-      final DocumentReferenceResponse documentReference = (DocumentReferenceResponse) resolved;
+      final var documentReference = (DocumentReferenceResponse) resolved;
       assertThat(documentReference).isEqualTo(mockDocumentReferences.get(0));
     }
   }
@@ -169,12 +167,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentContext(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.CONTEXT, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(DocumentContext.class);
-      final DocumentContext documentContext = (DocumentContext) resolved;
+      final var documentContext = (DocumentContext) resolved;
       assertThat(documentContext.getDocuments()).isEmpty();
     }
 
@@ -183,13 +181,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceList(final boolean optional) {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", optional, ParameterType.LIST, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(List.class);
-      final List<DocumentReferenceResponse> documentReferences =
-          (List<DocumentReferenceResponse>) resolved;
+      final var documentReferences = (List<DocumentReferenceResponse>) resolved;
       assertThat(documentReferences).isEmpty();
     }
 
@@ -197,7 +194,7 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", true, ParameterType.SINGLE, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
@@ -208,7 +205,7 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceNotOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(mockDocumentReferences);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", false, ParameterType.SINGLE, mock(CamundaClient.class));
       assertThatThrownBy(() -> documentParameterResolver.resolve(mock(JobClient.class), job))
@@ -225,12 +222,12 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentContextOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(null);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", true, ParameterType.CONTEXT, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(DocumentContext.class);
-      final DocumentContext documentContext = (DocumentContext) resolved;
+      final var documentContext = (DocumentContext) resolved;
       assertThat(documentContext.getDocuments()).isEmpty();
     }
 
@@ -238,12 +235,11 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceListOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(null);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver("foo", true, ParameterType.LIST, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
       assertThat(resolved).isInstanceOf(List.class);
-      final List<DocumentReferenceResponse> documentReferences =
-          (List<DocumentReferenceResponse>) resolved;
+      final var documentReferences = (List<DocumentReferenceResponse>) resolved;
       assertThat(documentReferences).isEmpty();
     }
 
@@ -251,7 +247,7 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(null);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", true, ParameterType.SINGLE, mock(CamundaClient.class));
       final Object resolved = documentParameterResolver.resolve(mock(JobClient.class), job);
@@ -262,7 +258,7 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceNotOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(null);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", false, ParameterType.SINGLE, mock(CamundaClient.class));
       assertThatThrownBy(() -> documentParameterResolver.resolve(mock(JobClient.class), job))
@@ -274,7 +270,7 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentContextNotOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(null);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", false, ParameterType.CONTEXT, mock(CamundaClient.class));
       assertThatThrownBy(() -> documentParameterResolver.resolve(mock(JobClient.class), job))
@@ -286,7 +282,7 @@ public class DocumentParameterResolverTest {
     void shouldResolveDocumentReferenceListNotOptional() {
       final ActivatedJob job = mock(ActivatedJob.class);
       when(job.getDocumentReferences(anyString())).thenReturn(null);
-      final DocumentParameterResolver documentParameterResolver =
+      final var documentParameterResolver =
           new DocumentParameterResolver(
               "foo", false, ParameterType.LIST, mock(CamundaClient.class));
       assertThatThrownBy(() -> documentParameterResolver.resolve(mock(JobClient.class), job))

@@ -68,7 +68,7 @@ public class JobHandlerInvokingBeansTest {
       value = Response.class,
       names = {"VOID", "RESPONSE"})
   void shouldAutoComplete(final Response response) throws Exception {
-    final TestDimension testDimension = new TestDimension(AutoComplete.YES, response, List.of());
+    final var testDimension = new TestDimension(AutoComplete.YES, response, List.of());
     final JobWorkerValue jobWorkerValue = jobWorkerValue(testDimension);
     final JobHandler jobHandler =
         new BeanJobHandlerFactory(
@@ -98,8 +98,7 @@ public class JobHandlerInvokingBeansTest {
 
   @Test
   void shouldNotAutoComplete() throws Exception {
-    final TestDimension testDimension =
-        new TestDimension(AutoComplete.NO, Response.VOID, List.of());
+    final var testDimension = new TestDimension(AutoComplete.NO, Response.VOID, List.of());
     final JobWorkerValue jobWorkerValue = jobWorkerValue(testDimension);
     final JobHandler jobHandler =
         new BeanJobHandlerFactory(
@@ -121,7 +120,7 @@ public class JobHandlerInvokingBeansTest {
   @ParameterizedTest
   @MethodSource("shouldFailJobSource")
   void shouldFailJob(final AutoComplete autoComplete, final Response response) throws Exception {
-    final TestDimension testDimension = new TestDimension(autoComplete, response, List.of());
+    final var testDimension = new TestDimension(autoComplete, response, List.of());
     final JobWorkerValue jobWorkerValue = jobWorkerValue(testDimension);
     final JobHandler jobHandler =
         new BeanJobHandlerFactory(
@@ -144,7 +143,7 @@ public class JobHandlerInvokingBeansTest {
   @MethodSource("shouldThrowBpmnErrorSource")
   void shouldThrowBpmnError(final AutoComplete autoComplete, final Response response)
       throws Exception {
-    final TestDimension testDimension = new TestDimension(autoComplete, response, List.of());
+    final var testDimension = new TestDimension(autoComplete, response, List.of());
     final JobWorkerValue jobWorkerValue = jobWorkerValue(testDimension);
     final JobHandler jobHandler =
         new BeanJobHandlerFactory(
@@ -169,7 +168,7 @@ public class JobHandlerInvokingBeansTest {
       value = Response.class,
       names = {"VOID", "RESPONSE"})
   void shouldCarryJobLeaseTokenOnComplete(final Response response) throws Exception {
-    final TestDimension testDimension = new TestDimension(AutoComplete.YES, response, List.of());
+    final var testDimension = new TestDimension(AutoComplete.YES, response, List.of());
     final JobWorkerValue jobWorkerValue = jobWorkerValue(testDimension);
     final JobHandler jobHandler =
         new BeanJobHandlerFactory(

@@ -49,7 +49,7 @@ public class ProcessUpdateDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessUpdateDto that = (ProcessUpdateDto) o;
+    final var that = (ProcessUpdateDto) o;
     return Objects.equals(ownerId, that.ownerId)
         && Objects.equals(processDigest, that.processDigest);
   }

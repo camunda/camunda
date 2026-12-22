@@ -177,7 +177,7 @@ public class DurationAggregationServiceES extends DurationAggregationService {
     final double intervalInMillis =
         getIntervalInMillis(minValueInMillis, maxValueInMillis, customBucketDto);
 
-    final Query limitingFilter =
+    final var limitingFilter =
         Query.of(
             q ->
                 q.bool(

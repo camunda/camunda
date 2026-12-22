@@ -155,7 +155,7 @@ public class BpmnJobActivationBehavior {
    */
   public boolean publishWork(
       final long jobKey, final JobRecord jobRecord, final Set<String> notifiedJobTypes) {
-    final JobRecord wrappedJobRecord = new JobRecord();
+    final var wrappedJobRecord = new JobRecord();
     wrappedJobRecord.wrapWithoutVariables(jobRecord);
 
     final String jobType = wrappedJobRecord.getType();
@@ -359,7 +359,7 @@ public class BpmnJobActivationBehavior {
   private JobBatchRecord createJobBatchRecord(
       final JobRecord jobRecord, final JobActivationProperties properties) {
     // reuse the existing JobBatch activation mechanism
-    final JobBatchRecord jobBatchRecord = new JobBatchRecord();
+    final var jobBatchRecord = new JobBatchRecord();
     jobBatchRecord
         .setType(jobRecord.getType())
         .setTimeout(properties.timeout())

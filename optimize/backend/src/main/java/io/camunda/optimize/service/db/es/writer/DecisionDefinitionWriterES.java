@@ -99,13 +99,13 @@ public class DecisionDefinitionWriterES implements DecisionDefinitionWriter {
   @Override
   public boolean markRedeployedDefinitionsAsDeleted(
       final List<DecisionDefinitionOptimizeDto> importedDefinitions) {
-    final AtomicBoolean definitionsUpdated = new AtomicBoolean(false);
+    final var definitionsUpdated = new AtomicBoolean(false);
     // We must partition this into batches to avoid the maximum ES boolQuery clause limit being
     // reached
     Lists.partition(importedDefinitions, 1000)
         .forEach(
             partition -> {
-              final BoolQuery.Builder definitionsToDeleteQueryBuilder = new BoolQuery.Builder();
+              final var definitionsToDeleteQueryBuilder = new BoolQuery.Builder();
               final Set<String> decisionDefIds = new HashSet<>();
               partition.forEach(
                   definition -> {

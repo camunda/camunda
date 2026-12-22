@@ -86,7 +86,7 @@ public class CheckpointSchedulerAcceptanceIT {
         .forEach(broker -> configureBroker(broker, backupCfg -> backupCfg.setSchedule("PT5S")));
     cluster.start().awaitCompleteTopology();
 
-    final AtomicLong backupId = new AtomicLong(-1);
+    final var backupId = new AtomicLong(-1);
     final var actuator = BackupActuator.of(cluster.availableGateway());
 
     for (int i = 0; i < 2; i++) {
@@ -137,7 +137,7 @@ public class CheckpointSchedulerAcceptanceIT {
                     broker, backupCfg -> backupCfg.setCheckpointInterval(Duration.ofSeconds(5))));
     cluster.start().awaitCompleteTopology();
 
-    final AtomicLong checkpointId = new AtomicLong(-1);
+    final var checkpointId = new AtomicLong(-1);
     final var actuator = BackupActuator.of(cluster.availableGateway());
 
     for (int i = 0; i < 2; i++) {
@@ -175,7 +175,7 @@ public class CheckpointSchedulerAcceptanceIT {
     cluster.start().awaitCompleteTopology();
     try (final var client =
         cluster.newClientBuilder().defaultRequestTimeout(Duration.ofSeconds(2)).build()) {
-      final AtomicLong checkpointId = new AtomicLong(-1);
+      final var checkpointId = new AtomicLong(-1);
 
       Awaitility.await("initial checkpoint is created from broker 0")
           .atMost(Duration.ofSeconds(5))

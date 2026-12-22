@@ -52,13 +52,13 @@ class StaticConfigurationGeneratorTest {
             6,
             Set.of(5, 0, 1));
 
-    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    final var partitioningCfg = new PartitioningCfg();
     partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
-    final ClusterCfg clusterCfg = new ClusterCfg();
+    final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(6);
     clusterCfg.setPartitionsCount(6);
     clusterCfg.setReplicationFactor(3);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
     brokerCfg.setExporters(Map.of());
@@ -129,7 +129,7 @@ fixed:
     clusterCfg.setClusterSize(3);
     clusterCfg.setPartitionsCount(3);
     clusterCfg.setReplicationFactor(3);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
 
@@ -150,22 +150,22 @@ fixed:
   @Test
   void shouldGeneratePartitionsAcrossMultiplePhysicalTenants() {
     // given -- two physical tenants, each with their own partition count
-    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    final var partitioningCfg = new PartitioningCfg();
     partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
-    final ClusterCfg clusterCfg = new ClusterCfg();
+    final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(3);
     clusterCfg.setPartitionsCount(2);
     clusterCfg.setReplicationFactor(3);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
     brokerCfg.setExporters(Map.of());
 
-    final ClusterCfg tenantBClusterCfg = new ClusterCfg();
+    final var tenantBClusterCfg = new ClusterCfg();
     tenantBClusterCfg.setClusterSize(3);
     tenantBClusterCfg.setPartitionsCount(3);
     tenantBClusterCfg.setReplicationFactor(3);
-    final BrokerCfg tenantBBrokerCfg = new BrokerCfg();
+    final var tenantBBrokerCfg = new BrokerCfg();
     tenantBBrokerCfg.setCluster(tenantBClusterCfg);
     tenantBBrokerCfg.getExperimental().setPartitioning(partitioningCfg);
     tenantBBrokerCfg.setExporters(Map.of());
@@ -221,7 +221,7 @@ fixed:
     final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(2);
     clusterCfg.setReplicationFactor(1);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
     brokerCfg.setExporters(Map.of());
@@ -249,12 +249,12 @@ fixed:
   void shouldReturnExpectedPartitionCountsPerPhysicalTenant() {
     // given -- RF 1, so each partition is assigned to exactly one member; member 0 gets every
     // other partition in the round robin order (tenantA-1, tenantA-3, tenantB-1)
-    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    final var partitioningCfg = new PartitioningCfg();
     partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
-    final ClusterCfg clusterCfg = new ClusterCfg();
+    final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(2);
     clusterCfg.setReplicationFactor(1);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
     brokerCfg.setExporters(Map.of());
@@ -275,12 +275,12 @@ fixed:
   @Test
   void shouldReturnNoPartitionCountsForMemberWithoutPartitions() {
     // given -- a single partition assigned only to member 0, so member 1 holds no partitions
-    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    final var partitioningCfg = new PartitioningCfg();
     partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
-    final ClusterCfg clusterCfg = new ClusterCfg();
+    final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(2);
     clusterCfg.setReplicationFactor(1);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
     brokerCfg.setExporters(Map.of());
@@ -300,12 +300,12 @@ fixed:
   void shouldReturnExportersInGeneratedPartitionConfig() {
     // given -- a broker with a configured exporter; the physical tenant configs are passed
     // separately, and exporter ids are keys in the map
-    final PartitioningCfg partitioningCfg = new PartitioningCfg();
+    final var partitioningCfg = new PartitioningCfg();
     partitioningCfg.setScheme(Scheme.ROUND_ROBIN);
-    final ClusterCfg clusterCfg = new ClusterCfg();
+    final var clusterCfg = new ClusterCfg();
     clusterCfg.setClusterSize(1);
     clusterCfg.setReplicationFactor(1);
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setCluster(clusterCfg);
     brokerCfg.getExperimental().setPartitioning(partitioningCfg);
     brokerCfg.setExporters(Map.of("exporter1", new ExporterCfg()));

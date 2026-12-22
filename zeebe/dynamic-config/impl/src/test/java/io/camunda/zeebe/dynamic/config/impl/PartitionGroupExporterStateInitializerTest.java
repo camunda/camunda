@@ -745,7 +745,7 @@ final class PartitionGroupExporterStateInitializerTest {
     }
 
     private static PartitionState withTwoEnabledExporters() {
-      final DynamicPartitionConfig config =
+      final var config =
           new DynamicPartitionConfig(
               new ExportingConfig(
                   ExportingState.EXPORTING,

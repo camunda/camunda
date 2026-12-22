@@ -111,7 +111,7 @@ class MappingRuleAdminRestServiceTest {
   }
 
   private static OptimizeExceptionMapper conflictMapper() {
-    final OptimizeExceptionMapper mapper = new OptimizeExceptionMapper();
+    final var mapper = new OptimizeExceptionMapper();
     ReflectionTestUtils.setField(mapper, "localizationService", mock(LocalizationService.class));
     return mapper;
   }

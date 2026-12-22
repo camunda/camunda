@@ -55,7 +55,7 @@ class DefaultResultProcessorTest {
     // Given
     final String inputValue = "input";
     final ActivatedJob job = mock(ActivatedJob.class);
-    final ResultProcessorContext context = new ResultProcessorContext(inputValue, job);
+    final var context = new ResultProcessorContext(inputValue, job);
     // When
     final Object resultValue = defaultResultProcessor.process(context);
     // Then
@@ -64,13 +64,13 @@ class DefaultResultProcessorTest {
 
   @Test
   void shouldProcessDocumentContext() {
-    final ResultContainingDocument inputValue =
+    final var inputValue =
         new ResultContainingDocument(
             DocumentContext.result()
                 .addDocument("someDoc.txt", b -> b.content("Hello World!"))
                 .build());
     final ActivatedJob job = mock(ActivatedJob.class);
-    final ResultProcessorContext context = new ResultProcessorContext(inputValue, job);
+    final var context = new ResultProcessorContext(inputValue, job);
     final CreateDocumentBatchCommandStep1 step1 = mock(CreateDocumentBatchCommandStep1.class);
     when(camundaClient.newCreateDocumentBatchCommand()).thenReturn(step1);
     final CreateDocumentBatchCommandStep2 step2 = mock(CreateDocumentBatchCommandStep2.class);
@@ -85,10 +85,9 @@ class DefaultResultProcessorTest {
 
     final Object result = defaultResultProcessor.process(context);
     assertThat(result).isInstanceOf(ResultContainingDocument.class);
-    final ResultContainingDocument resultContainingDocument = (ResultContainingDocument) result;
+    final var resultContainingDocument = (ResultContainingDocument) result;
     assertThat(resultContainingDocument.context()).isInstanceOf(ResultDocumentContext.class);
-    final ResultDocumentContext responseDocumentContext =
-        (ResultDocumentContext) resultContainingDocument.context();
+    final var responseDocumentContext = (ResultDocumentContext) resultContainingDocument.context();
     assertThat(responseDocumentContext.getResponse().getCreatedDocuments()).hasSize(1);
     assertThat(responseDocumentContext.getResponse().getCreatedDocuments().get(0))
         .isEqualTo(documentReference);

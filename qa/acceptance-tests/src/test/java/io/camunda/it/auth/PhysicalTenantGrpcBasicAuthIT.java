@@ -170,7 +170,7 @@ final class PhysicalTenantGrpcBasicAuthIT {
   private static CamundaClient grpcClient(
       final String targetTenantId, final String username, final String password) {
     final String base = BROKER.restAddress().toString().replaceAll("/+$", "");
-    final URI restAddress = URI.create(base + "/physical-tenants/" + targetTenantId);
+    final var restAddress = URI.create(base + "/physical-tenants/" + targetTenantId);
     return BROKER
         .newClientBuilder()
         .physicalTenantId(targetTenantId)

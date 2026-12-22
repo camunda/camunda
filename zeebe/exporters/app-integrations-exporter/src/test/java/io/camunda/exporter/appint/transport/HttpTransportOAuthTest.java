@@ -62,7 +62,7 @@ class HttpTransportOAuthTest {
     // given
     final String url = "http://localhost:" + wireMock.getPort();
     wireMock.stubFor(post("/").willReturn(ok()));
-    final AtomicInteger calls = new AtomicInteger();
+    final var calls = new AtomicInteger();
     final OAuthCredentialsProvider flakyProvider =
         headerConsumer -> {
           if (calls.getAndIncrement() == 0) {

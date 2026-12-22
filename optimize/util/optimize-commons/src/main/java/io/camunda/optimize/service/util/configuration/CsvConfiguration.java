@@ -68,7 +68,7 @@ public class CsvConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CsvConfiguration that = (CsvConfiguration) o;
+    final var that = (CsvConfiguration) o;
     return Objects.equals(exportCsvDelimiter, that.exportCsvDelimiter)
         && Objects.equals(exportCsvLimit, that.exportCsvLimit)
         && Objects.equals(authorizedUserType, that.authorizedUserType);

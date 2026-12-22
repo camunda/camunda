@@ -119,7 +119,7 @@ public class OpensearchClient implements AutoCloseable {
    *     the batch because only one copy of the record is allowed in the batch
    */
   public boolean index(final Record<?> record, final RecordSequence recordSequence) {
-    final BulkIndexAction action =
+    final var action =
         new BulkIndexAction(
             indexRouter.indexFor(record),
             indexRouter.idFor(record),
@@ -213,7 +213,7 @@ public class OpensearchClient implements AutoCloseable {
         bulkIndexRequest.bulkOperations().stream().map(this::toBulkOperation).toList();
     final BulkResponse response;
     try {
-      final BulkRequest bulkRequest = BulkRequest.of(b -> b.operations(bulkOperations));
+      final var bulkRequest = BulkRequest.of(b -> b.operations(bulkOperations));
       response = openSearchClient.bulk(bulkRequest);
     } catch (final OpenSearchException | IOException e) {
       throw new OpensearchExporterException("Failed to flush bulk", e);
@@ -262,7 +262,7 @@ public class OpensearchClient implements AutoCloseable {
 
   Optional<GetIndexStateManagementPolicyResponse> maybeGetIndexStateManagementPolicy() {
     try {
-      final GetPolicyRequest request =
+      final var request =
           GetPolicyRequest.builder().policyId(configuration.retention.getPolicyName()).build();
       final GetIndexStateManagementPolicyResponse response =
           OpensearchIsmPolicyClientWrapper.getIsmPolicyResponse(openSearchClient.ism(), request);
@@ -274,7 +274,7 @@ public class OpensearchClient implements AutoCloseable {
 
   Optional<GetComponentTemplateResponse> maybeGetComponentTemplate() {
     try {
-      final GetComponentTemplateRequest request =
+      final var request =
           GetComponentTemplateRequest.builder()
               .name(
                   String.format(
@@ -298,7 +298,7 @@ public class OpensearchClient implements AutoCloseable {
 
   public boolean deleteIndexStateManagementPolicy() {
     try {
-      final DeletePolicyRequest request =
+      final var request =
           DeletePolicyRequest.builder().policyId(configuration.retention.getPolicyName()).build();
 
       final DeletePolicyResponse response = openSearchClient.ism().deletePolicy(request);
@@ -310,7 +310,7 @@ public class OpensearchClient implements AutoCloseable {
 
   public boolean bulkAddISMPolicyToAllZeebeIndices() {
     try {
-      final AddPolicyRequest addPolicyRequest =
+      final var addPolicyRequest =
           AddPolicyRequest.builder()
               .policyId(configuration.retention.getPolicyName())
               .index(configuration.index.prefix + RecordIndexRouter.INDEX_DELIMITER + "*")
@@ -325,7 +325,7 @@ public class OpensearchClient implements AutoCloseable {
   public boolean bulkRemoveISMPolicyFromAllZeebeIndices() {
     try {
 
-      final RemovePolicyRequest removePolicyRequest =
+      final var removePolicyRequest =
           RemovePolicyRequest.builder()
               .index(configuration.index.prefix + RecordIndexRouter.INDEX_DELIMITER + "*")
               .build();
@@ -339,7 +339,7 @@ public class OpensearchClient implements AutoCloseable {
 
   private boolean putIndexStateManagementPolicy(final Integer seqNo, final Integer primaryTerm) {
     try {
-      final PutPolicyRequest request =
+      final var request =
           PutPolicyRequest.of(
               req -> {
                 req.policyId(configuration.retention.getPolicyName());
@@ -371,7 +371,7 @@ public class OpensearchClient implements AutoCloseable {
   }
 
   private Policy getIsmPolicy() {
-    final States initialState =
+    final var initialState =
         States.builder()
             .name(ISM_INITIAL_STATE)
             .transitions(
@@ -381,13 +381,13 @@ public class OpensearchClient implements AutoCloseable {
                         "min_index_age", JsonData.of(configuration.retention.getMinimumAge()))
                     .build())
             .build();
-    final States deleteState =
+    final var deleteState =
         States.builder()
             .name(ISM_DELETE_STATE)
             .actions(Action.builder().delete(ActionDelete._INSTANCE).build())
             .build();
 
-    final IsmTemplate ismTemplate =
+    final var ismTemplate =
         IsmTemplate.builder()
             .indexPatterns(configuration.index.prefix + RecordIndexRouter.INDEX_DELIMITER + "*")
             .priority(1)

@@ -57,8 +57,7 @@ public class CredentialsProviderClientAssertionTest {
   @Test
   void shouldBuildCredentialsProviderWithClientAssertion() {
     assertThat(credentialsProvider).isInstanceOf(OAuthCredentialsProvider.class);
-    final OAuthCredentialsProvider oAuthCredentialsProvider =
-        (OAuthCredentialsProvider) credentialsProvider;
+    final var oAuthCredentialsProvider = (OAuthCredentialsProvider) credentialsProvider;
     assertThat(oAuthCredentialsProvider.isClientAssertionEnabled()).isTrue();
   }
 }

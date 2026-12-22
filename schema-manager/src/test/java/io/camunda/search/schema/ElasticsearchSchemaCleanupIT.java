@@ -74,7 +74,7 @@ public class ElasticsearchSchemaCleanupIT {
 
     /* Trigger the cleanup */
 
-    final SchemaCleanup schemaCleanup = new SchemaCleanup(true, esEngineClient);
+    final var schemaCleanup = new SchemaCleanup(true, esEngineClient);
     schemaCleanup.performCleanup();
 
     /* Wait and verify that the legacy indexes are gone */
@@ -91,12 +91,12 @@ public class ElasticsearchSchemaCleanupIT {
   }
 
   private void createIndex(final String indexName) throws IOException {
-    final CreateIndexRequest request = new CreateIndexRequest.Builder().index(indexName).build();
+    final var request = new CreateIndexRequest.Builder().index(indexName).build();
     esClient.indices().create(request);
   }
 
   private Set<String> fetchAllIndexes() throws IOException {
-    final GetIndexRequest request = new GetIndexRequest.Builder().index("*").build();
+    final var request = new GetIndexRequest.Builder().index("*").build();
     final GetIndexResponse response = esClient.indices().get(request);
     return response.indices().keySet();
   }

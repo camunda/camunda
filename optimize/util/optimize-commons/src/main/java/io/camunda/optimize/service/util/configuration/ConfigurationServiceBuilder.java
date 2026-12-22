@@ -39,7 +39,7 @@ public class ConfigurationServiceBuilder {
   @Bean
   @Qualifier("configurationService")
   public static ConfigurationService createConfigurationService(final Environment environment) {
-    final ConfigurationServiceBuilder builder = createConfiguration();
+    final var builder = createConfiguration();
     ConfigEnvironment.resolveConfigLocations(environment)
         .forEach(builder::addConfigurationLocations);
     return builder.build();
@@ -188,8 +188,7 @@ public class ConfigurationServiceBuilder {
     private static List<String> getListProperty(
         final Environment environment, final String propertyName) {
       @SuppressWarnings("unchecked")
-      final List<String> directMatch =
-          (List<String>) environment.getProperty(propertyName, List.class);
+      final var directMatch = (List<String>) environment.getProperty(propertyName, List.class);
       if (directMatch != null) {
         return directMatch;
       }

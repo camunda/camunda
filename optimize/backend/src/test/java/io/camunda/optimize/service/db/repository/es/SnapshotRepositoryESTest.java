@@ -41,7 +41,7 @@ class SnapshotRepositoryESTest {
   @Test
   void shouldCompleteReturnedFutureNormallyOnSuccessfulSnapshot() {
     // given
-    final CreateSnapshotResponse response =
+    final var response =
         CreateSnapshotResponse.of(
             b ->
                 b.snapshot(
@@ -79,7 +79,7 @@ class SnapshotRepositoryESTest {
   @Test
   void shouldCompleteReturnedFutureNormallyOnConcurrentSnapshotExecutionException() {
     // given
-    final ElasticsearchException exception =
+    final var exception =
         new ElasticsearchException(
             "concurrent_snapshot_execution_exception",
             ErrorResponse.of(

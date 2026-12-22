@@ -120,7 +120,7 @@ public abstract class AbstractExecutionPlanInterpreterES<
       final ExecutionContext<DATA, PLAN> executionContext, final String... indexes) {
     final Supplier<BoolQuery.Builder> baseQueryBuilderSupplier =
         () -> getBaseQueryBuilder(executionContext);
-    final OptimizeSearchRequestBuilderES searchBuilder = new OptimizeSearchRequestBuilderES();
+    final var searchBuilder = new OptimizeSearchRequestBuilderES();
     // The null checks below are essential to prevent NPEs in integration tests
     executionContext
         .getPagination()

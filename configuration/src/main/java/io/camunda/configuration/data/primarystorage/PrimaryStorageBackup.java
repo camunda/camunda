@@ -219,7 +219,7 @@ public class PrimaryStorageBackup implements Cloneable {
   @Override
   public PrimaryStorageBackup clone() {
     try {
-      final PrimaryStorageBackup clone = (PrimaryStorageBackup) super.clone();
+      final var clone = (PrimaryStorageBackup) super.clone();
       // TODO: copy mutable state here, so the clone can't change the internals of the original
       return clone;
     } catch (final CloneNotSupportedException e) {

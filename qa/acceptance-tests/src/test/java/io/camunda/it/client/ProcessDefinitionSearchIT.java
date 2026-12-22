@@ -69,7 +69,7 @@ public class ProcessDefinitionSearchIT {
 
   @BeforeAll
   public static void beforeAll() throws InterruptedException {
-    final List<String> forms = List.of("form.form", "form_v2.form");
+    final var forms = List.of("form.form", "form_v2.form");
     forms.forEach(form -> deployResource(camundaClient, "form/" + form));
 
     PROCESSES_IN_DEFAULT_TENANT.forEach(

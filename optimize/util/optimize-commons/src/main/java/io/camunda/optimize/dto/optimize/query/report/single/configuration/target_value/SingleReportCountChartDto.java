@@ -19,7 +19,7 @@ public class SingleReportCountChartDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SingleReportCountChartDto that = (SingleReportCountChartDto) o;
+    final var that = (SingleReportCountChartDto) o;
     return Objects.equals(isBelow, that.isBelow) && Objects.equals(value, that.value);
   }
 

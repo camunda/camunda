@@ -41,7 +41,7 @@ public class M2mAuth0ClientConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final M2mAuth0ClientConfiguration that = (M2mAuth0ClientConfiguration) o;
+    final var that = (M2mAuth0ClientConfiguration) o;
     return Objects.equals(m2mClientId, that.m2mClientId)
         && Objects.equals(m2mClientSecret, that.m2mClientSecret);
   }

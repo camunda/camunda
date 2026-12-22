@@ -28,7 +28,6 @@ import io.camunda.search.entities.UsageMetricStatisticsEntity;
 import io.camunda.search.entities.UsageMetricStatisticsEntity.UsageMetricStatisticsEntityTenant;
 import io.camunda.search.entities.UsageMetricTUStatisticsEntity;
 import io.camunda.search.entities.UsageMetricTUStatisticsEntity.UsageMetricTUStatisticsEntityTenant;
-import io.camunda.search.filter.UsageMetricsFilter;
 import io.camunda.search.filter.UsageMetricsFilter.Builder;
 import io.camunda.search.filter.UsageMetricsTUFilter;
 import io.camunda.search.query.UsageMetricsQuery;
@@ -227,7 +226,7 @@ public class UsageMetricIT {
     rdbmsWriters.flush();
 
     // when
-    final UsageMetricsFilter filter =
+    final var filter =
         new Builder().startTime(NOW.minusMinutes(6)).endTime(NOW.plusMinutes(6)).build();
     final var actual =
         usageMetricReader.usageMetricStatistics(
@@ -247,7 +246,7 @@ public class UsageMetricIT {
     rdbmsWriters.flush();
 
     // when
-    final UsageMetricsTUFilter filter =
+    final var filter =
         new UsageMetricsTUFilter.Builder()
             .startTime(NOW.minusMinutes(6))
             .endTime(NOW.plusMinutes(6))
@@ -270,7 +269,7 @@ public class UsageMetricIT {
     rdbmsWriters.flush();
 
     // when
-    final UsageMetricsFilter filter =
+    final var filter =
         new Builder()
             .startTime(NOW.minusMinutes(6))
             .endTime(NOW.plusMinutes(6))
@@ -300,7 +299,7 @@ public class UsageMetricIT {
     rdbmsWriters.flush();
 
     // when
-    final UsageMetricsTUFilter filter =
+    final var filter =
         new UsageMetricsTUFilter.Builder()
             .startTime(NOW.minusMinutes(6))
             .endTime(NOW.plusMinutes(6))
@@ -325,7 +324,7 @@ public class UsageMetricIT {
     rdbmsWriters.flush();
 
     // when
-    final UsageMetricsFilter filter = new Builder().tenantId(TENANT1).withTenants(true).build();
+    final var filter = new Builder().tenantId(TENANT1).withTenants(true).build();
     final var actual =
         usageMetricReader.usageMetricStatistics(
             UsageMetricsQuery.of(q -> q.filter(filter)), ResourceAccessChecks.disabled());
@@ -346,7 +345,7 @@ public class UsageMetricIT {
     rdbmsWriters.flush();
 
     // when
-    final UsageMetricsTUFilter filter =
+    final var filter =
         new UsageMetricsTUFilter.Builder().tenantId(TENANT1).withTenants(true).build();
     final var actualTU =
         usageMetricTUDbReader.usageMetricTUStatistics(

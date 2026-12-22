@@ -47,7 +47,7 @@ public class JobRegistryWriterES implements JobRegistryWriter {
       final EntityType entityType,
       final String entityId,
       final String requestedBy) {
-    final JobRegistryEntryDto entry = new JobRegistryEntryDto(jobType, entityType, entityId);
+    final var entry = new JobRegistryEntryDto(jobType, entityType, entityId);
     entry.setRequestedBy(requestedBy);
     LOG.debug(
         "Creating job registry entry with id [{}] for [{}] entity [{}].",
@@ -76,7 +76,7 @@ public class JobRegistryWriterES implements JobRegistryWriter {
   @Override
   public void updateJobStatus(final String id, final JobStatus status, final String errorMessage) {
     LOG.debug("Updating job registry entry [{}] to status [{}].", id, status);
-    final JobRegistryEntryUpdateDto update =
+    final var update =
         new JobRegistryEntryUpdateDto(status, errorMessage, LocalDateUtil.getCurrentDateTime());
 
     final UpdateResponse<JobRegistryEntryUpdateDto> updateResponse;

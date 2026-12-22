@@ -215,8 +215,8 @@ public class ElasticsearchBatchRequest implements BatchRequest {
 
   private void addIndexOp(
       final TargetIndex index, final String id, final String routing, final ExporterEntity entity) {
-    final BinaryData binaryDoc = BinaryData.of(entity, jsonpMapper);
-    final IndexOperation<Object> indexOp =
+    final var binaryDoc = BinaryData.of(entity, jsonpMapper);
+    final var indexOp =
         IndexOperation.of(i -> i.index(index.name()).id(id).routing(routing).document(binaryDoc));
     addOperation(BulkOperation.of(b -> b.index(indexOp)), binaryDoc.size());
   }
@@ -226,14 +226,14 @@ public class ElasticsearchBatchRequest implements BatchRequest {
       final String id,
       final String routing,
       final Consumer<Builder<Object, Object>> actionBuilder) {
-    final UpdateAction<Object, Object> action =
+    final var action =
         UpdateAction.of(
             b -> {
               actionBuilder.accept(b);
               return b;
             });
-    final BinaryData binaryAction = BinaryData.of(action, jsonpMapper);
-    final BulkOperation op =
+    final var binaryAction = BinaryData.of(action, jsonpMapper);
+    final var op =
         BulkOperation.of(
             b ->
                 b.update(
@@ -247,7 +247,7 @@ public class ElasticsearchBatchRequest implements BatchRequest {
   }
 
   private void addDeleteOp(final TargetIndex index, final String id, final String routing) {
-    final BulkOperation op =
+    final var op =
         BulkOperation.of(b -> b.delete(d -> d.index(index.name()).id(id).routing(routing)));
     addOperation(op, 0L);
   }
@@ -363,7 +363,7 @@ public class ElasticsearchBatchRequest implements BatchRequest {
             metrics.recordFlushFailureType(item.error().type());
           }
           if (customErrorHandlers != null) {
-            final Error error = new Error(message, item.error().type(), item.status());
+            final var error = new Error(message, item.error().type(), item.status());
             customErrorHandlers.accept(item.index(), error);
           } else {
             throw new PersistenceException(message);

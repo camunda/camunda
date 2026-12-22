@@ -54,7 +54,7 @@ class BusinessValueOverviewRestServiceTest {
   void shouldDelegateToReadServiceForEveryValidRangePreset(
       final String rangeParam, final MetricRange expected) {
     // given
-    final BusinessValueOverviewResponseDto expectedResponse =
+    final var expectedResponse =
         new BusinessValueOverviewResponseDto(
             false, new CoverageDto(0, 0), new AttainmentDto(0, 0), List.of(), List.of());
     when(readService.getOverview(USER, expected)).thenReturn(expectedResponse);

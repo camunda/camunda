@@ -149,7 +149,7 @@ public class MigratedVariableHandlerTest {
             r -> r.withIntent(VariableIntent.MIGRATED).withValue(variableRecordValue));
 
     // when
-    final VariableEntity variableEntity = new VariableEntity();
+    final var variableEntity = new VariableEntity();
     underTest.updateEntity(variableRecord, variableEntity);
 
     // then

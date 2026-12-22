@@ -63,7 +63,7 @@ public final class BrokerCorrelateMessageRequest
 
   @Override
   protected MessageCorrelationRecord toResponseDto(final DirectBuffer buffer) {
-    final MessageCorrelationRecord responseDto = new MessageCorrelationRecord();
+    final var responseDto = new MessageCorrelationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

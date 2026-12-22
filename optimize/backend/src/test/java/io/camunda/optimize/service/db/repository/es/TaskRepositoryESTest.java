@@ -88,7 +88,7 @@ class TaskRepositoryESTest {
   @Test
   void shouldThrowWhenAbortedDeleteReportsAVersionConflictFailure() throws IOException {
     // given -- with conflicts=abort, ES surfaces a version conflict via the failures list
-    final BulkByPaginatedSearchFailure conflictFailure =
+    final var conflictFailure =
         BulkByPaginatedSearchFailure.of(
             f ->
                 f.bulk(
@@ -184,7 +184,7 @@ class TaskRepositoryESTest {
   @Test
   void shouldThrowWhenAbortedUpdateReportsAVersionConflictFailure() throws IOException {
     // given
-    final BulkByPaginatedSearchFailure conflictFailure =
+    final var conflictFailure =
         BulkByPaginatedSearchFailure.of(
             f ->
                 f.bulk(

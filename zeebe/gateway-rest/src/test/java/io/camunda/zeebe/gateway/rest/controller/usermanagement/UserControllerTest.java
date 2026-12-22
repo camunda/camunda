@@ -391,7 +391,7 @@ public class UserControllerTest {
     void updateUserShouldReturnOk() {
       // given
       final String username = "alice-test";
-      final UserDTO user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
+      final var user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
       when(userServices.updateUser(any(), any()))
           .thenReturn(
               CompletableFuture.completedFuture(
@@ -509,7 +509,7 @@ public class UserControllerTest {
     void shouldReturnErrorOnUpdate() {
       // given
       final String username = "alice-test";
-      final UserDTO user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
+      final var user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
       final var uri = USER_BASE_URL + "/" + username;
 
       // when/then

@@ -72,7 +72,7 @@ class DecisionInstanceDbModelTest {
 
   @Test
   void shouldNotFailOnTruncateErrorMessageIfNoMessageIsSet() {
-    final DecisionInstanceDbModel decisionInstanceDbModel =
+    final var decisionInstanceDbModel =
         new DecisionInstanceDbModel.Builder()
             .decisionInstanceId("decisionInstanceId")
             .decisionInstanceKey(1L)

@@ -64,7 +64,7 @@ public class AtomicSerializersTest {
   @Test
   public void shouldSerializeDeserializeLong() {
     // given
-    final AtomicLong original = new AtomicLong(1);
+    final var original = new AtomicLong(1);
 
     // when
     original.set(32L);
@@ -80,7 +80,7 @@ public class AtomicSerializersTest {
   @Test
   public void shouldSerializeDeserializeInteger() {
     // given
-    final AtomicInteger original = new AtomicInteger(1);
+    final var original = new AtomicInteger(1);
 
     // when
     original.set(1000);
@@ -95,7 +95,7 @@ public class AtomicSerializersTest {
   @Test
   public void shouldSerializeDeserializeBoolean() {
     // given
-    final AtomicBoolean original = new AtomicBoolean(false);
+    final var original = new AtomicBoolean(false);
 
     // when
     original.set(true);

@@ -76,7 +76,7 @@ public final class AwaitProcessInstanceResultMetadata extends UnpackedObject imp
     if (!super.equals(o)) {
       return false;
     }
-    final AwaitProcessInstanceResultMetadata that = (AwaitProcessInstanceResultMetadata) o;
+    final var that = (AwaitProcessInstanceResultMetadata) o;
     return requestIdProperty.equals(that.requestIdProperty)
         && requestStreamIdProperty.equals(that.requestStreamIdProperty)
         && fetchVariablesProperty.equals(that.fetchVariablesProperty);

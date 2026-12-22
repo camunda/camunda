@@ -228,7 +228,7 @@ abstract class AbstractMessageDecoder extends ByteToMessageDecoder {
       buffer.skipBytes(length);
       return result;
     } else if (buffer.hasArray()) {
-      final String result =
+      final var result =
           new String(
               buffer.array(),
               buffer.arrayOffset() + buffer.readerIndex(),

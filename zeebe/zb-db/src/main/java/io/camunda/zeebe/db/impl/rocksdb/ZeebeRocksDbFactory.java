@@ -178,8 +178,7 @@ public final class ZeebeRocksDbFactory<
 
     // limit I/O writes
     if (rocksDbConfiguration.getIoRateBytesPerSecond() > 0) {
-      final RateLimiter rateLimiter =
-          new RateLimiter(rocksDbConfiguration.getIoRateBytesPerSecond());
+      final var rateLimiter = new RateLimiter(rocksDbConfiguration.getIoRateBytesPerSecond());
       dbOptions.setRateLimiter(rateLimiter);
     }
 

@@ -136,7 +136,7 @@ public final class ExporterMetadata {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExporterMetadata that = (ExporterMetadata) o;
+    final var that = (ExporterMetadata) o;
     return lastIncidentUpdatePosition == that.lastIncidentUpdatePosition
         && firstUserTaskKeys == that.firstUserTaskKeys
         && firstProcessMessageSubscriptionKey == that.firstProcessMessageSubscriptionKey;

@@ -627,7 +627,7 @@ public class ReportService implements CollectionReferencingService {
       final Supplier<RD> defaultDataProvider,
       final CreateReportMethod<RD> createReportMethod) {
 
-    final Optional<T> optionalProvidedDefinition = Optional.ofNullable(reportDefinition);
+    final var optionalProvidedDefinition = Optional.ofNullable(reportDefinition);
     final String collectionId =
         optionalProvidedDefinition.map(ReportDefinitionDto::getCollectionId).orElse(null);
     validateEntityEditorAuthorization(collectionId);
@@ -756,7 +756,7 @@ public class ReportService implements CollectionReferencingService {
     if (!originalReportDefinition.isCombined()) {
       switch (originalReportDefinition.getReportType()) {
         case PROCESS:
-          final SingleProcessReportDefinitionRequestDto singleProcessReportDefinitionDto =
+          final var singleProcessReportDefinitionDto =
               (SingleProcessReportDefinitionRequestDto) originalReportDefinition;
           ensureCompliesWithCollectionScope(
               userId, newCollectionId, singleProcessReportDefinitionDto);
@@ -767,7 +767,7 @@ public class ReportService implements CollectionReferencingService {
               originalReportDefinition.getDescription(),
               newCollectionId);
         case DECISION:
-          final SingleDecisionReportDefinitionRequestDto singleDecisionReportDefinitionDto =
+          final var singleDecisionReportDefinitionDto =
               (SingleDecisionReportDefinitionRequestDto) originalReportDefinition;
           ensureCompliesWithCollectionScope(
               userId, newCollectionId, singleDecisionReportDefinitionDto);
@@ -782,7 +782,7 @@ public class ReportService implements CollectionReferencingService {
               "Unsupported reportType: " + originalReportDefinition.getReportType());
       }
     } else {
-      final CombinedReportDefinitionRequestDto combinedReportDefinition =
+      final var combinedReportDefinition =
           (CombinedReportDefinitionRequestDto) originalReportDefinition;
       return copyAndMoveCombinedReport(
           userId,
@@ -804,7 +804,7 @@ public class ReportService implements CollectionReferencingService {
       final Map<String, String> existingReportCopies,
       final boolean keepSubReportNames) {
     final CombinedReportDataDto oldCombinedReportData = oldCombinedReportDef.getData();
-    final CombinedReportDataDto newCombinedReportData =
+    final var newCombinedReportData =
         new CombinedReportDataDto(
             oldCombinedReportData.getConfiguration(),
             oldCombinedReportData.getVisualization(),
@@ -887,8 +887,7 @@ public class ReportService implements CollectionReferencingService {
                             + "from the database. Report does not exist."));
 
     if (!reportDefinition.isCombined()) {
-      final SingleReportDefinitionDto<?> singleProcessReportDefinitionDto =
-          (SingleReportDefinitionDto<?>) reportDefinition;
+      final var singleProcessReportDefinitionDto = (SingleReportDefinitionDto<?>) reportDefinition;
       ensureCompliesWithCollectionScope(userId, collectionId, singleProcessReportDefinitionDto);
     }
   }
@@ -946,12 +945,12 @@ public class ReportService implements CollectionReferencingService {
     final ScopeComplianceType complianceLevel =
         getScopeComplianceForReport(definitionKey, tenantIds, definitionType, collection);
     if (NON_TENANT_COMPLIANT.equals(complianceLevel)) {
-      final ConflictedItemDto conflictedItemDto =
+      final var conflictedItemDto =
           new ConflictedItemDto(
               collection.getId(), ConflictedItemType.COLLECTION, collection.getName());
       throw new OptimizeNonTenantScopeCompliantException(Set.of(conflictedItemDto));
     } else if (NON_DEFINITION_COMPLIANT.equals(complianceLevel)) {
-      final ConflictedItemDto conflictedItemDto =
+      final var conflictedItemDto =
           new ConflictedItemDto(
               collection.getId(), ConflictedItemType.COLLECTION, collection.getName());
       throw new OptimizeNonDefinitionScopeCompliantException(Set.of(conflictedItemDto));
@@ -1040,8 +1039,7 @@ public class ReportService implements CollectionReferencingService {
 
   private SingleProcessReportDefinitionUpdateDto convertToSingleProcessReportUpdate(
       final SingleProcessReportDefinitionRequestDto updatedReport, final String userId) {
-    final SingleProcessReportDefinitionUpdateDto reportUpdate =
-        new SingleProcessReportDefinitionUpdateDto();
+    final var reportUpdate = new SingleProcessReportDefinitionUpdateDto();
     copyDefinitionMetaDataToUpdate(updatedReport, reportUpdate, userId);
     reportUpdate.setData(updatedReport.getData());
     final String xml = reportUpdate.getData().getConfiguration().getXml();
@@ -1058,8 +1056,7 @@ public class ReportService implements CollectionReferencingService {
   private SingleDecisionReportDefinitionUpdateDto convertToSingleDecisionReportUpdate(
       final SingleDecisionReportDefinitionRequestDto updatedReport, final String userId) {
 
-    final SingleDecisionReportDefinitionUpdateDto reportUpdate =
-        new SingleDecisionReportDefinitionUpdateDto();
+    final var reportUpdate = new SingleDecisionReportDefinitionUpdateDto();
     copyDefinitionMetaDataToUpdate(updatedReport, reportUpdate, userId);
     reportUpdate.setData(updatedReport.getData());
     final String xml = reportUpdate.getData().getConfiguration().getXml();
@@ -1075,8 +1072,7 @@ public class ReportService implements CollectionReferencingService {
 
   private CombinedProcessReportDefinitionUpdateDto convertToCombinedProcessReportUpdate(
       final CombinedReportDefinitionRequestDto updatedReport, final String userId) {
-    final CombinedProcessReportDefinitionUpdateDto reportUpdate =
-        new CombinedProcessReportDefinitionUpdateDto();
+    final var reportUpdate = new CombinedProcessReportDefinitionUpdateDto();
     copyDefinitionMetaDataToUpdate(updatedReport, reportUpdate, userId);
     reportUpdate.setData(updatedReport.getData());
     return reportUpdate;

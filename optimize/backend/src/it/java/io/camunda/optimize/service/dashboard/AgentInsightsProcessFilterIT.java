@@ -242,7 +242,7 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
       final String processKey, final List<String> versions) {
     final AdditionalProcessReportEvaluationFilterDto filters =
         rollingEndDateFilter(30L, DateUnit.DAYS);
-    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(processKey);
+    final var definition = new ReportDataDefinitionDto(processKey);
     definition.setVersions(versions);
     filters.setDefinitions(List.of(definition));
     return filters;
@@ -328,7 +328,7 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
                         .bpmn20Xml("<definitions/>")
                         .build())
             .toList());
-    final AgentDefinitionDto agentDefinition = new AgentDefinitionDto();
+    final var agentDefinition = new AgentDefinitionDto();
     agentDefinition.setAgentId(key + ":agent");
     agentDefinition.setTenantId(tenantId);
     agentDefinition.setProcessDefinitionKey(key);
@@ -362,7 +362,7 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
   /** A run of the agent {@code <key>:agent} with {@code 10 * unit} total tokens. */
   private static AgentRunDto completedRun(
       final String processKey, final String version, final long unit) {
-    final AgentRunDto run = new AgentRunDto();
+    final var run = new AgentRunDto();
     run.setAgentInstanceId(UUID.randomUUID().toString());
     run.setAgentId(processKey + ":agent");
     run.setProcessDefinitionKey(processKey);

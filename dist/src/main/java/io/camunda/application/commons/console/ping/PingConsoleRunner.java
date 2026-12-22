@@ -217,8 +217,8 @@ public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListe
   }
 
   private void buildLicensePayload(final String clusterId) {
-    final ObjectMapper objectMapper = new ObjectMapper();
-    final LicensePayload.License license =
+    final var objectMapper = new ObjectMapper();
+    final var license =
         new LicensePayload.License(
             managementServices.isCamundaLicenseValid(),
             managementServices.getCamundaLicenseType().toString(),
@@ -227,7 +227,7 @@ public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListe
                 ? null
                 : DATE_TIME_FORMATTER.format(managementServices.getCamundaLicenseExpiresAt()));
     final List<String> activeProfiles = getActiveProfiles();
-    final LicensePayload payload =
+    final var payload =
         new LicensePayload(
             license,
             clusterId,

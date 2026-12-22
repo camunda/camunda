@@ -69,7 +69,7 @@ public class SingleProcessReportDefinitionExportDto extends ReportDefinitionExpo
     if (!super.equals(o)) {
       return false;
     }
-    final SingleProcessReportDefinitionExportDto that = (SingleProcessReportDefinitionExportDto) o;
+    final var that = (SingleProcessReportDefinitionExportDto) o;
     return Objects.equals(data, that.data);
   }
 

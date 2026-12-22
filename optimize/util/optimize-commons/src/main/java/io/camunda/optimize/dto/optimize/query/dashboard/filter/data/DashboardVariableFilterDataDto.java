@@ -107,7 +107,7 @@ public abstract class DashboardVariableFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardVariableFilterDataDto that = (DashboardVariableFilterDataDto) o;
+    final var that = (DashboardVariableFilterDataDto) o;
     return type == that.type && Objects.equals(name, that.name) && Objects.equals(data, that.data);
   }
 

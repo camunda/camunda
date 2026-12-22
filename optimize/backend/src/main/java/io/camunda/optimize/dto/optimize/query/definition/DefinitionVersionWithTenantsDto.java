@@ -87,7 +87,7 @@ public class DefinitionVersionWithTenantsDto extends SimpleDefinitionDto {
     if (!super.equals(o)) {
       return false;
     }
-    final DefinitionVersionWithTenantsDto that = (DefinitionVersionWithTenantsDto) o;
+    final var that = (DefinitionVersionWithTenantsDto) o;
     return Objects.equals(version, that.version)
         && Objects.equals(versionTag, that.versionTag)
         && Objects.equals(tenants, that.tenants);

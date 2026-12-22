@@ -114,7 +114,7 @@ class PhysicalTenantDocumentAssignedValidationTest {
     // explicitly declared default is validated like any other tenant
     final Map<String, Camunda> resolved =
         tenants(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, camundaWithStore("store-a"));
-    final Set<String> explicitlyDeclared = Set.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    final var explicitlyDeclared = Set.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
     assertThatExceptionOfType(UnifiedConfigurationException.class)
         .isThrownBy(() -> validate(resolved, explicitlyDeclared))
         .withMessageContaining(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
@@ -130,7 +130,7 @@ class PhysicalTenantDocumentAssignedValidationTest {
         "store-a");
     final Map<String, Camunda> resolved =
         tenants(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, camundaWithStore("store-a"));
-    final Set<String> explicitlyDeclared = Set.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    final var explicitlyDeclared = Set.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
     assertThatCode(() -> validate(resolved, explicitlyDeclared)).doesNotThrowAnyException();
   }
 
@@ -141,9 +141,9 @@ class PhysicalTenantDocumentAssignedValidationTest {
   }
 
   private static Camunda camundaWithStore(final String storeId) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final Document doc = camunda.getDocument();
-    final AwsStore store = new AwsStore();
+    final var store = new AwsStore();
     store.setBucketName("bucket-" + storeId);
     store.setBucketPath("path/" + storeId);
     final Map<String, AwsStore> aws = new LinkedHashMap<>();

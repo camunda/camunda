@@ -49,7 +49,7 @@ class OpenSearchDocumentOperationsTest {
     // given
     when(openSearchClient.updateByQuery(any(UpdateByQueryRequest.class)))
         .thenReturn(UpdateByQueryResponse.of(b -> b.updated(0L).timedOut(false)));
-    final Query query = Query.of(q -> q.matchAll(m -> m));
+    final var query = Query.of(q -> q.matchAll(m -> m));
     final Script script = mock(Script.class);
 
     // when / then
@@ -59,7 +59,7 @@ class OpenSearchDocumentOperationsTest {
   @Test
   void shouldThrowWhenAbortedUpdateReportsAVersionConflictFailure() throws IOException {
     // given
-    final BulkByScrollFailure conflictFailure =
+    final var conflictFailure =
         BulkByScrollFailure.of(
             f ->
                 f.id("report-1")
@@ -69,7 +69,7 @@ class OpenSearchDocumentOperationsTest {
     when(openSearchClient.updateByQuery(any(UpdateByQueryRequest.class)))
         .thenReturn(
             UpdateByQueryResponse.of(b -> b.updated(0L).timedOut(false).failures(conflictFailure)));
-    final Query query = Query.of(q -> q.matchAll(m -> m));
+    final var query = Query.of(q -> q.matchAll(m -> m));
     final Script script = mock(Script.class);
 
     // when / then
@@ -84,7 +84,7 @@ class OpenSearchDocumentOperationsTest {
         ArgumentCaptor.forClass(UpdateByQueryRequest.class);
     when(openSearchClient.updateByQuery(requestCaptor.capture()))
         .thenReturn(UpdateByQueryResponse.of(b -> b.updated(0L).timedOut(false)));
-    final Query query = Query.of(q -> q.matchAll(m -> m));
+    final var query = Query.of(q -> q.matchAll(m -> m));
     final Script script = mock(Script.class);
 
     // when
@@ -101,7 +101,7 @@ class OpenSearchDocumentOperationsTest {
         ArgumentCaptor.forClass(UpdateByQueryRequest.class);
     when(openSearchClient.updateByQuery(requestCaptor.capture()))
         .thenReturn(UpdateByQueryResponse.of(b -> b.updated(0L).timedOut(false)));
-    final Query query = Query.of(q -> q.matchAll(m -> m));
+    final var query = Query.of(q -> q.matchAll(m -> m));
     final Script script = mock(Script.class);
 
     // when

@@ -58,7 +58,7 @@ public class DatabaseSecurity {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseSecurity that = (DatabaseSecurity) o;
+    final var that = (DatabaseSecurity) o;
     return Objects.equals(username, that.username)
         && Objects.equals(password, that.password)
         && Objects.equals(ssl, that.ssl);

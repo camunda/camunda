@@ -127,7 +127,7 @@ public class UserDto extends IdentityWithMetadataResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final UserDto userDto = (UserDto) o;
+    final var userDto = (UserDto) o;
     return Objects.equals(firstName, userDto.firstName)
         && Objects.equals(lastName, userDto.lastName)
         && Objects.equals(email, userDto.email)

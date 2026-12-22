@@ -46,7 +46,7 @@ public class InstantDashboardMetadataReaderES implements InstantDashboardMetadat
         "Fetching Instant preview dashboard ID for [{}] with template [{}] ",
         processDefinitionKey,
         template);
-    final InstantDashboardDataDto dashboardDataDto = new InstantDashboardDataDto();
+    final var dashboardDataDto = new InstantDashboardDataDto();
     dashboardDataDto.setTemplateName(template);
     dashboardDataDto.setProcessDefinitionKey(processDefinitionKey);
 

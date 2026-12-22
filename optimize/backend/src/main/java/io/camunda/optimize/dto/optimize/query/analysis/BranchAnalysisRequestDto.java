@@ -99,7 +99,7 @@ public class BranchAnalysisRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BranchAnalysisRequestDto that = (BranchAnalysisRequestDto) o;
+    final var that = (BranchAnalysisRequestDto) o;
     return Objects.equals(end, that.end)
         && Objects.equals(gateway, that.gateway)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

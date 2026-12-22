@@ -75,7 +75,7 @@ class PhysicalTenantSecurityConfigurationTest {
   @Test
   void shouldUnifyClusterAuthWithDefaultTenantWhenPhysicalTenantsConfigured() {
     // given an OIDC cluster, a configured physical tenant (PT mode active), and a default selection
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     env.setProperty("camunda.security.authentication.method", "oidc");
     env.setProperty("camunda.security.authentication.oidc.client-id", "root-client");
     env.setProperty("camunda.security.authentication.oidc.issuer-uri", "http://idp/root");
@@ -85,7 +85,7 @@ class PhysicalTenantSecurityConfigurationTest {
         "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[0]", "a");
     env.setProperty(
         "camunda.physical-tenants.default.security.authentication.providers.assigned[0]", "a");
-    final CamundaSecurityLibraryProperties props = new CamundaSecurityLibraryProperties();
+    final var props = new CamundaSecurityLibraryProperties();
 
     // when the BPP post-processes the CSL properties bean
     final Object result =
@@ -101,10 +101,10 @@ class PhysicalTenantSecurityConfigurationTest {
   @Test
   void shouldLeaveClusterAuthUntouchedWhenNoPhysicalTenantsConfigured() {
     // given no physical tenants configured
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     env.setProperty("camunda.security.authentication.method", "oidc");
     env.setProperty("camunda.security.authentication.oidc.client-id", "root-client");
-    final CamundaSecurityLibraryProperties props = new CamundaSecurityLibraryProperties();
+    final var props = new CamundaSecurityLibraryProperties();
     final var original = props.getAuthentication();
 
     // when
@@ -116,10 +116,10 @@ class PhysicalTenantSecurityConfigurationTest {
 
   @Test
   void shouldIgnoreBeansThatAreNotSecurityProperties() {
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     env.setProperty(
         "camunda.physical-tenants.tenanta.security.authentication.providers.assigned[0]", "a");
-    final Object other = new Object();
+    final var other = new Object();
 
     assertThat(bpp(env).postProcessAfterInitialization(other, "someOtherBean")).isSameAs(other);
   }

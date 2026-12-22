@@ -234,7 +234,7 @@ public class EmbeddedOptimizeExtension
     for (final Map.Entry<String, ?> entry : refreshableServices.entrySet()) {
       final Object beanRef = entry.getValue();
       if (beanRef instanceof ConfigurationReloadable) {
-        final ConfigurationReloadable reloadable = (ConfigurationReloadable) beanRef;
+        final var reloadable = (ConfigurationReloadable) beanRef;
         reloadable.reloadConfiguration(getApplicationContext());
       }
     }

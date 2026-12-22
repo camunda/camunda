@@ -28,8 +28,8 @@ public final class CallableExecutionTest {
   public void shouldCompleteFutureExceptionallyWhenSubmittedDuringActorClosedJob()
       throws InterruptedException, BrokenBarrierException {
     // given
-    final CyclicBarrier barrier = new CyclicBarrier(2);
-    final CloseableActor actor =
+    final var barrier = new CyclicBarrier(2);
+    final var actor =
         new CloseableActor() {
           @Override
           protected void onActorClosed() {

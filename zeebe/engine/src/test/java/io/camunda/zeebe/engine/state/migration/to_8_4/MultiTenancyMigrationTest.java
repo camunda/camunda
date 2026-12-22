@@ -74,7 +74,7 @@ public class MultiTenancyMigrationTest {
       sut.runMigration(new MigrationTaskContextImpl(new ClusterContextImpl(1), processingState));
 
       // then
-      final AtomicInteger subscriptionCounter = new AtomicInteger(0);
+      final var subscriptionCounter = new AtomicInteger(0);
       signalSubscriptionState.visitBySignalName(
           BufferUtil.wrapString(signalName),
           tenantId,
@@ -115,7 +115,7 @@ public class MultiTenancyMigrationTest {
       sut.runMigration(new MigrationTaskContextImpl(new ClusterContextImpl(1), processingState));
 
       // then
-      final AtomicInteger subscriptionCounter = new AtomicInteger(0);
+      final var subscriptionCounter = new AtomicInteger(0);
       signalSubscriptionState.visitStartEventSubscriptionsByProcessDefinitionKey(
           processDefinitionKey,
           subscription -> {
@@ -155,7 +155,7 @@ public class MultiTenancyMigrationTest {
       sut.runMigration(new MigrationTaskContextImpl(new ClusterContextImpl(1), processingState));
 
       // then
-      final AtomicInteger subscriptionCounter = new AtomicInteger(0);
+      final var subscriptionCounter = new AtomicInteger(0);
       signalSubscriptionState.visitStartEventSubscriptionsByProcessDefinitionKey(
           catchEventInstanceKey,
           subscription -> {

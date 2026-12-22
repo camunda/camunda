@@ -62,7 +62,7 @@ public class ReindexStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final ReindexStep that = (ReindexStep) o;
+    final var that = (ReindexStep) o;
     return Objects.equals(sourceIndex, that.sourceIndex)
         && Objects.equals(targetIndex, that.targetIndex)
         && Objects.equals(queryWrapper, that.queryWrapper)

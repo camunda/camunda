@@ -236,8 +236,7 @@ class VersionCompatibilityMatrixTest {
                 IntStream.rangeClosed(0, 3).mapToObj(patch -> "8.6." + patch))
             .collect(Collectors.toSet());
 
-    final VersionCompatibilityMatrix matrix =
-        new VersionCompatibilityMatrix(() -> versions.stream().map(VersionInfo::of));
+    final var matrix = new VersionCompatibilityMatrix(() -> versions.stream().map(VersionInfo::of));
 
     // when
     final var upgradePairs =

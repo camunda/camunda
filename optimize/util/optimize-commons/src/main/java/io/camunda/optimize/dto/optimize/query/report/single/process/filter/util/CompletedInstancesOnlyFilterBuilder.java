@@ -42,7 +42,7 @@ public final class CompletedInstancesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final CompletedInstancesOnlyFilterDto filter = new CompletedInstancesOnlyFilterDto();
+    final var filter = new CompletedInstancesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     Optional.ofNullable(appliedTo).ifPresent(value -> filter.setAppliedTo(appliedTo));
     filterBuilder.addFilter(filter);

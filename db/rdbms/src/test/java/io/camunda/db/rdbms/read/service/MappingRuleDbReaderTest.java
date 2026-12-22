@@ -30,8 +30,8 @@ class MappingRuleDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final MappingRuleQuery query = MappingRuleQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = MappingRuleQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.mappingRule().read())),
             TenantCheck.disabled());
@@ -42,8 +42,8 @@ class MappingRuleDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final MappingRuleQuery query = MappingRuleQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = MappingRuleQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = mappingRuleDbReader.search(query, resourceAccessChecks).items();
@@ -54,8 +54,8 @@ class MappingRuleDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(mappingRuleMapper.count(any())).thenReturn(21L);
 
-    final MappingRuleQuery query = MappingRuleQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = MappingRuleQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = mappingRuleDbReader.search(query, resourceAccessChecks);

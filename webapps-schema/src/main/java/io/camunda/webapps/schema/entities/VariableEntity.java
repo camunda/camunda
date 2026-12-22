@@ -211,7 +211,7 @@ public class VariableEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableEntity that = (VariableEntity) o;
+    final var that = (VariableEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && partitionId == that.partitionId

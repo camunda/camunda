@@ -77,7 +77,7 @@ public class OptimizeApiConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OptimizeApiConfiguration that = (OptimizeApiConfiguration) o;
+    final var that = (OptimizeApiConfiguration) o;
     return jwtAuthForApiEnabled == that.jwtAuthForApiEnabled
         && Objects.equals(accessToken, that.accessToken)
         && Objects.equals(jwtSetUri, that.jwtSetUri)

@@ -56,7 +56,7 @@ public class MapResultEntryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MapResultEntryDto that = (MapResultEntryDto) o;
+    final var that = (MapResultEntryDto) o;
     return Objects.equals(key, that.key)
         && Objects.equals(value, that.value)
         && Objects.equals(label, that.label);

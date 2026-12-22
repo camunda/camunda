@@ -347,7 +347,7 @@ public final class MessageStartProcessInstanceCrossPartitionHandshakeTest {
     // exactly once across retries.
     deployAndAwaitStartEventSubscriptionsOnAllPartitions(MESSAGE_START_PROCESS);
 
-    final AtomicBoolean droppedOnce = new AtomicBoolean(false);
+    final var droppedOnce = new AtomicBoolean(false);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.START
@@ -418,7 +418,7 @@ public final class MessageStartProcessInstanceCrossPartitionHandshakeTest {
 
     // drop the first STARTED reply so the pending-ask on P_K survives and is retryable; let
     // every subsequent inter-partition command through (including the re-replied STARTED)
-    final AtomicBoolean droppedOnce = new AtomicBoolean(false);
+    final var droppedOnce = new AtomicBoolean(false);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.START
@@ -469,7 +469,7 @@ public final class MessageStartProcessInstanceCrossPartitionHandshakeTest {
     deployAndAwaitStartEventSubscriptionsOnAllPartitions(
         AUTO_COMPLETE_MESSAGE_START_PROCESS, AUTO_MESSAGE_NAME);
 
-    final AtomicBoolean droppedOnce = new AtomicBoolean(false);
+    final var droppedOnce = new AtomicBoolean(false);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.START
@@ -561,7 +561,7 @@ public final class MessageStartProcessInstanceCrossPartitionHandshakeTest {
     // drop every forward REQUEST to P_B until we cross the deadline, so P_B never sees the request
     // while it is still live; the pending ask on P_K survives and the scheduler keeps
     // re-dispatching
-    final AtomicBoolean blockRequest = new AtomicBoolean(true);
+    final var blockRequest = new AtomicBoolean(true);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.REQUEST && blockRequest.get()));
@@ -615,7 +615,7 @@ public final class MessageStartProcessInstanceCrossPartitionHandshakeTest {
     // rather than a dedicated ban-cleanup hook.
     deployAndAwaitStartEventSubscriptionsOnAllPartitions(MESSAGE_START_PROCESS);
 
-    final AtomicBoolean droppedOnce = new AtomicBoolean(false);
+    final var droppedOnce = new AtomicBoolean(false);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.START

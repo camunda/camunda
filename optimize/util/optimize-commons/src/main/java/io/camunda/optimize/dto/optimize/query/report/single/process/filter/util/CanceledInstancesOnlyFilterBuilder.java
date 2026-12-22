@@ -29,7 +29,7 @@ public final class CanceledInstancesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final CanceledInstancesOnlyFilterDto filter = new CanceledInstancesOnlyFilterDto();
+    final var filter = new CanceledInstancesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

@@ -130,7 +130,7 @@ public class FlowNodeInstanceFromProcessInstanceHandler
       setTreePath(record, entity);
     }
 
-    final OffsetDateTime recordTime =
+    final var recordTime =
         OffsetDateTime.ofInstant(Instant.ofEpochMilli(record.getTimestamp()), ZoneOffset.UTC);
     if (AI_FINISH_STATES.contains(intent)) {
       if (intent.equals(ELEMENT_TERMINATED)) {

@@ -108,7 +108,7 @@ class ProcessFullyDeletedHandlerTest {
     // given
     final Record<Process> record =
         factory.generateRecord(ValueType.PROCESS, r -> r.withIntent(ProcessIntent.FULLY_DELETED));
-    final ProcessEntity entity = new ProcessEntity();
+    final var entity = new ProcessEntity();
 
     // when
     underTest.updateEntity(record, entity);

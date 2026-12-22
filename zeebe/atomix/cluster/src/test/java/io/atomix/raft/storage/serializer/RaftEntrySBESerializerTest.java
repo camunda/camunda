@@ -48,8 +48,7 @@ public class RaftEntrySBESerializerTest {
   public void shouldCalculateActualApplicationEntrySize() {
     // given
     final byte[] data = "Test".getBytes();
-    final SerializedApplicationEntry applicationEntry =
-        new SerializedApplicationEntry(1, 2, new UnsafeBuffer(data));
+    final var applicationEntry = new SerializedApplicationEntry(1, 2, new UnsafeBuffer(data));
 
     // when
     final int writtenBytes = serializer.writeApplicationEntry(5, applicationEntry, buffer, 0);
@@ -63,9 +62,9 @@ public class RaftEntrySBESerializerTest {
   public void shouldWriteApplicationEntry() {
     // given
     final byte[] data = "Test".getBytes();
-    final SerializedApplicationEntry applicationEntryWritten =
+    final var applicationEntryWritten =
         new SerializedApplicationEntry(1, 2, new UnsafeBuffer(data));
-    final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, applicationEntryWritten);
+    final var raftLogEntryExpected = new RaftLogEntry(5, applicationEntryWritten);
 
     // when
     final int length = serializer.writeApplicationEntry(5, applicationEntryWritten, buffer, 0);
@@ -86,9 +85,9 @@ public class RaftEntrySBESerializerTest {
     // given
     final int offset = 10;
     final byte[] data = "Test".getBytes();
-    final SerializedApplicationEntry applicationEntryWritten =
+    final var applicationEntryWritten =
         new SerializedApplicationEntry(1, 2, new UnsafeBuffer(data));
-    final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, applicationEntryWritten);
+    final var raftLogEntryExpected = new RaftLogEntry(5, applicationEntryWritten);
 
     // when
     final var length = serializer.writeApplicationEntry(5, applicationEntryWritten, buffer, offset);
@@ -107,7 +106,7 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldCalculateActualInitialEntrySize() {
     // given
-    final InitialEntry initialEntry = new InitialEntry();
+    final var initialEntry = new InitialEntry();
 
     // when
     final int writtenBytes = serializer.writeInitialEntry(5, initialEntry, buffer, 0);
@@ -119,8 +118,8 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldWriteInitialEntry() {
     // given
-    final InitialEntry initialEntryWritten = new InitialEntry();
-    final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, initialEntryWritten);
+    final var initialEntryWritten = new InitialEntry();
+    final var raftLogEntryExpected = new RaftLogEntry(5, initialEntryWritten);
 
     // when
     final int length = serializer.writeInitialEntry(5, initialEntryWritten, buffer, 0);
@@ -135,8 +134,8 @@ public class RaftEntrySBESerializerTest {
   public void shouldWriteInitialEntryAtAnyOffset() {
     // given
     final int offset = 10;
-    final InitialEntry initialEntryWritten = new InitialEntry();
-    final RaftLogEntry raftLogEntryExpected = new RaftLogEntry(5, initialEntryWritten);
+    final var initialEntryWritten = new InitialEntry();
+    final var raftLogEntryExpected = new RaftLogEntry(5, initialEntryWritten);
 
     // when
     final var length = serializer.writeInitialEntry(5, initialEntryWritten, buffer, offset);
@@ -150,15 +149,15 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldCalculateActualConfigurationEntrySize() {
     // given
-    final Set<RaftMember> members =
-        Set.of(
+    final var members =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(
                 MemberId.from("222"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from(""), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(
                 MemberId.from("hello1"), Type.PROMOTABLE, Instant.ofEpochMilli(123458L)));
-    final ConfigurationEntry configurationEntry = new ConfigurationEntry(1234L, members);
+    final var configurationEntry = new ConfigurationEntry(1234L, members);
 
     // when
     final int writtenBytes = serializer.writeConfigurationEntry(5, configurationEntry, buffer, 0);
@@ -171,7 +170,7 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldCalculateTheSizeOfAConfigurationEntryWithIdsOutsideAscii() {
     // given member ids that take more bytes in UTF-8 than they have characters
-    final ConfigurationEntry configurationEntry =
+    final var configurationEntry =
         new ConfigurationEntry(
             1234L,
             Set.of(
@@ -206,7 +205,7 @@ public class RaftEntrySBESerializerTest {
         IntStream.range(0, 300)
             .mapToObj(i -> new FencedMember(MemberId.from("fenced-" + i), i))
             .toList();
-    final ConfigurationEntry configurationEntry =
+    final var configurationEntry =
         new ConfigurationEntry(
             1234L,
             Set.of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, Instant.EPOCH)),
@@ -230,13 +229,13 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldWriteConfigurationEntry() {
     // given
-    final Set<RaftMember> members =
-        Set.of(
+    final var members =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(
                 MemberId.from("3"), Type.PROMOTABLE, Instant.ofEpochMilli(123458L)));
-    final ConfigurationEntry configurationEntryWritten = new ConfigurationEntry(1234L, members);
+    final var configurationEntryWritten = new ConfigurationEntry(1234L, members);
 
     // when
     final int length = serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
@@ -254,13 +253,13 @@ public class RaftEntrySBESerializerTest {
   public void shouldWriteConfigurationEntryAtAnyOffset() {
     // given
     final int offset = 10;
-    final Set<RaftMember> members =
-        Set.of(
+    final var members =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(
                 MemberId.from("3"), Type.PROMOTABLE, Instant.ofEpochMilli(123458L)));
-    final ConfigurationEntry configurationEntryWritten = new ConfigurationEntry(1234L, members);
+    final var configurationEntryWritten = new ConfigurationEntry(1234L, members);
 
     // when
     final var length =
@@ -278,20 +277,19 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldWriteConfigurationEntryWithChangedMembers() {
     // given
-    final Set<RaftMember> oldMembers =
-        Set.of(
+    final var oldMembers =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.ofEpochMilli(123458L)));
-    final Set<RaftMember> newMembers =
-        Set.of(
+    final var newMembers =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.ofEpochMilli(123458L)),
             new DefaultRaftMember(MemberId.from("4"), Type.ACTIVE, Instant.ofEpochMilli(123459L)));
 
-    final ConfigurationEntry configurationEntryWritten =
-        new ConfigurationEntry(1234L, oldMembers, newMembers);
+    final var configurationEntryWritten = new ConfigurationEntry(1234L, oldMembers, newMembers);
 
     // when
     final int length = serializer.writeConfigurationEntry(5, configurationEntryWritten, buffer, 0);
@@ -308,21 +306,20 @@ public class RaftEntrySBESerializerTest {
   @Test
   public void shouldCalculateActualConfigurationEntrySizeWithOldAndNewMembers() {
     // given
-    final Set<RaftMember> oldMembers =
-        Set.of(
+    final var oldMembers =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.ofEpochMilli(123456L)),
             new DefaultRaftMember(MemberId.from("2"), Type.PASSIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.PASSIVE, Instant.ofEpochMilli(123457L)));
 
-    final Set<RaftMember> newMembers =
-        Set.of(
+    final var newMembers =
+        Set.<RaftMember>of(
             new DefaultRaftMember(MemberId.from("2"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("3"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("4"), Type.ACTIVE, Instant.ofEpochMilli(123457L)),
             new DefaultRaftMember(MemberId.from("5"), Type.ACTIVE, Instant.ofEpochMilli(123457L)));
 
-    final ConfigurationEntry configurationEntry =
-        new ConfigurationEntry(1234L, newMembers, oldMembers);
+    final var configurationEntry = new ConfigurationEntry(1234L, newMembers, oldMembers);
 
     // when
     final int writtenBytes = serializer.writeConfigurationEntry(5, configurationEntry, buffer, 0);

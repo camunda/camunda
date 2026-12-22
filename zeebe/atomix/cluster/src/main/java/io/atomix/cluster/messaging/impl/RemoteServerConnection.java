@@ -33,8 +33,7 @@ final class RemoteServerConnection extends AbstractServerConnection {
 
   @Override
   public void reply(final long messageId, final Status status, final Optional<byte[]> payload) {
-    final ProtocolReply response =
-        new ProtocolReply(messageId, payload.orElse(EMPTY_PAYLOAD), status);
+    final var response = new ProtocolReply(messageId, payload.orElse(EMPTY_PAYLOAD), status);
     channel.writeAndFlush(response, channel.voidPromise());
   }
 }

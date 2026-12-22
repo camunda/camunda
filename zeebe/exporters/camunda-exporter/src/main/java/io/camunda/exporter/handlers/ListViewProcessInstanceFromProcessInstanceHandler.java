@@ -121,7 +121,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandler
       piEntity.setTags(recordValue.getTags());
     }
 
-    final OffsetDateTime timestamp =
+    final var timestamp =
         OffsetDateTime.ofInstant(Instant.ofEpochMilli(record.getTimestamp()), ZoneOffset.UTC);
     final boolean isRootProcessInstance =
         recordValue.getParentProcessInstanceKey() == EMPTY_PARENT_PROCESS_INSTANCE_ID;
@@ -265,7 +265,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandler
     // <pre>
     // PI_<parentProcessInstanceKey>/FN_<parentCallActivityId>/FNI_<parentCallActivityInstanceKey>/PI_<secondLevelProcessInstanceKey>/FN_<secondLevelCallActivityId>/FNI_<secondLevelCallActivityInstanceKey>/PI_<currentProcessInstanceKey>
     // </pre>
-    final TreePath treePath = new TreePath();
+    final var treePath = new TreePath();
     for (int i = 0; i < elementInstancePath.size(); i++) {
       final List<Long> keysWithinOnePI = elementInstancePath.get(i);
       treePath.appendProcessInstance(keysWithinOnePI.getFirst());

@@ -29,7 +29,7 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given
     final String mappingRuleId = uniqueId();
     mappingRuleRepository.upsert(new MappingRuleDto(mappingRuleId, "groups", "analysts", "A"));
-    final MappingRuleDto changed =
+    final var changed =
         new MappingRuleDto(mappingRuleId, "$.department", "finance", "Finance department");
 
     // when
@@ -66,7 +66,7 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldInsertOnlyWhenNoMappingRuleWithTheIdExists() {
     // given
     final String mappingRuleId = uniqueId();
-    final MappingRuleDto first = new MappingRuleDto(mappingRuleId, "groups", "analysts", "A");
+    final var first = new MappingRuleDto(mappingRuleId, "groups", "analysts", "A");
 
     // when
     final boolean firstInserted = mappingRuleRepository.insertIfAbsent(first);
@@ -83,8 +83,8 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @Test
   void shouldDeleteOnlyTheGivenMappingRule() {
     // given
-    final MappingRuleDto deleted = new MappingRuleDto(uniqueId(), "groups", "analysts", "A");
-    final MappingRuleDto kept = new MappingRuleDto(uniqueId(), "groups", "admins", "B");
+    final var deleted = new MappingRuleDto(uniqueId(), "groups", "analysts", "A");
+    final var kept = new MappingRuleDto(uniqueId(), "groups", "admins", "B");
     mappingRuleRepository.upsert(deleted);
     mappingRuleRepository.upsert(kept);
 
@@ -101,7 +101,7 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldFindTheMappingRuleMatchingBothClaimNameAndValue() {
     // given
     final String claimValue = uniqueId();
-    final MappingRuleDto matching = new MappingRuleDto(uniqueId(), "groups", claimValue, "A");
+    final var matching = new MappingRuleDto(uniqueId(), "groups", claimValue, "A");
     mappingRuleRepository.upsert(matching);
     mappingRuleRepository.upsert(new MappingRuleDto(uniqueId(), "roles", claimValue, "B"));
 

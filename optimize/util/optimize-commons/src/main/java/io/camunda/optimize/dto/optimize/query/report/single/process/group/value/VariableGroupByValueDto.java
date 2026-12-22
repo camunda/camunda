@@ -25,7 +25,7 @@ public class VariableGroupByValueDto implements ProcessGroupByValueDto {
     if (!(o instanceof VariableGroupByValueDto)) {
       return false;
     }
-    final VariableGroupByValueDto that = (VariableGroupByValueDto) o;
+    final var that = (VariableGroupByValueDto) o;
     return Objects.equals(name, that.name) && Objects.equals(type, that.type);
   }
 
@@ -54,7 +54,7 @@ public class VariableGroupByValueDto implements ProcessGroupByValueDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableGroupByValueDto that = (VariableGroupByValueDto) o;
+    final var that = (VariableGroupByValueDto) o;
     return Objects.equals(name, that.name) && type == that.type;
   }
 

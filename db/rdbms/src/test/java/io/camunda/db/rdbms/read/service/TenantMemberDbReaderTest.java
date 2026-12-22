@@ -31,8 +31,8 @@ class TenantMemberDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(tenantMapper.countMembers(any())).thenReturn(21L);
 
-    final TenantMemberQuery query = TenantMemberQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = TenantMemberQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = tenantMemberDbReader.search(query, resourceAccessChecks);

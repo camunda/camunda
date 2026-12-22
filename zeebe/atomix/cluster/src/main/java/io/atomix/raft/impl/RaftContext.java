@@ -899,7 +899,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       if (this.role.role() == Role.LEADER) {
         // It is safe to assume that transition to leader is only complete after the initial entries
         // are committed.
-        final LeaderRole leaderRole = (LeaderRole) this.role;
+        final var leaderRole = (LeaderRole) this.role;
         leaderRole.onInitialEntriesCommitted(
             () -> {
               if (this.role == leaderRole) { // ensure no other role change happened in between

@@ -54,7 +54,7 @@ public final class BrokerCompleteJobRequest extends BrokerExecuteCommand<JobReco
 
   @Override
   protected JobRecord toResponseDto(final DirectBuffer buffer) {
-    final JobRecord responseDto = new JobRecord();
+    final var responseDto = new JobRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

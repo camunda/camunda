@@ -35,7 +35,7 @@ final class AgentInterpreterTestSupport {
    */
   static ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> contextWith(
       final AggregationType... aggregationTypes) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     final AggregationDto[] aggregations =
         Arrays.stream(aggregationTypes).map(AggregationDto::new).toArray(AggregationDto[]::new);
     reportData.getConfiguration().setAggregationTypes(aggregations);

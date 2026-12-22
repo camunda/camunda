@@ -20,8 +20,7 @@ final class MessageStartProcessInstanceRequestRecordTest {
   @Test
   void shouldExposeIdentityDefaults() {
     // given
-    final MessageStartProcessInstanceRequestRecord record =
-        new MessageStartProcessInstanceRequestRecord();
+    final var record = new MessageStartProcessInstanceRequestRecord();
 
     // then — defaults must let the SBE-decoded record represent an "absent field" state safely
     assertThat(record.getMessageKey()).isEqualTo(-1L);
@@ -62,8 +61,7 @@ final class MessageStartProcessInstanceRequestRecordTest {
             .setTenantId("acme");
 
     // when
-    final MessageStartProcessInstanceRequestRecord copy =
-        new MessageStartProcessInstanceRequestRecord();
+    final var copy = new MessageStartProcessInstanceRequestRecord();
     copy.copyFrom(original);
 
     // then
@@ -100,8 +98,7 @@ final class MessageStartProcessInstanceRequestRecordTest {
             .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
 
     // when
-    final MessageStartProcessInstanceRequestRecord copy =
-        new MessageStartProcessInstanceRequestRecord();
+    final var copy = new MessageStartProcessInstanceRequestRecord();
     copy.copyFrom(original);
 
     // then — defaults survive the round-trip; this pins forward-compat between request and reply

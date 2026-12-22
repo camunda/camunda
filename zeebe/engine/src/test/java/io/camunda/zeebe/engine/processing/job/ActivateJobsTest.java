@@ -127,7 +127,7 @@ public final class ActivateJobsTest {
         .withXmlResource(PROCESS_ID + ".bpmn", MODEL_SUPPLIER.apply(taskType))
         .deploy();
 
-    final Duration timeout = Duration.ofMinutes(12);
+    final var timeout = Duration.ofMinutes(12);
 
     // when
     final Record<JobBatchRecordValue> batchRecord =
@@ -159,7 +159,7 @@ public final class ActivateJobsTest {
             .getKey();
 
     final String worker = "myTestWorker";
-    final Duration timeout = Duration.ofMinutes(12);
+    final var timeout = Duration.ofMinutes(12);
 
     // when
     final Record<JobBatchRecordValue> batchRecord =
@@ -339,7 +339,7 @@ public final class ActivateJobsTest {
     clock.pinCurrentTime();
 
     final String worker = "testWorker";
-    final Duration timeout = Duration.ofMinutes(4);
+    final var timeout = Duration.ofMinutes(4);
 
     ENGINE
         .deployment()

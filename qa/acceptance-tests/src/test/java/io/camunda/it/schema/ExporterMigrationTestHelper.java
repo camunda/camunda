@@ -586,7 +586,7 @@ public class ExporterMigrationTestHelper {
 
   private static List<String> fetchAllPatchesFromPreviousMinorOnce()
       throws IOException, InterruptedException {
-    final ObjectMapper mapper = new ObjectMapper();
+    final var mapper = new ObjectMapper();
 
     final List<String> allTags = new ArrayList<>();
     String url = API_URL;
@@ -594,7 +594,7 @@ public class ExporterMigrationTestHelper {
     try (final HttpClient client =
         HttpClient.newBuilder().connectTimeout(TAG_FETCH_CONNECT_TIMEOUT).build()) {
       while (true) {
-        final HttpRequest request =
+        final var request =
             HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(TAG_FETCH_REQUEST_TIMEOUT)

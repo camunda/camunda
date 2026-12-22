@@ -33,7 +33,7 @@ class UsageMetricTUDbReaderTest {
     final var tuStatistics = new UsageMetricTUStatisticsDbModel(100L);
     when(usageMetricTUMapper.usageMetricTUStatistics(any())).thenReturn(tuStatistics);
 
-    final UsageMetricsTUQuery query = UsageMetricsTUQuery.of(b -> b.filter(f -> f));
+    final var query = UsageMetricsTUQuery.of(b -> b.filter(f -> f));
     final ResourceAccessChecks resourceAccessChecks = ResourceAccessChecks.disabled();
 
     final var result = reader.usageMetricTUStatistics(query, resourceAccessChecks);

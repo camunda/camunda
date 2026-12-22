@@ -33,7 +33,7 @@ class OptimizeRequestContextBindingFilterTest {
   @Test
   void shouldBindTheChainRequestForTheRestOfTheChain() throws Exception {
     // given
-    final MockHttpServletRequest chainRequest = new MockHttpServletRequest("GET", "/");
+    final var chainRequest = new MockHttpServletRequest("GET", "/");
     final AtomicReference<HttpServletRequest> bound = new AtomicReference<>();
     final FilterChain downstream =
         (request, response) ->
@@ -51,7 +51,7 @@ class OptimizeRequestContextBindingFilterTest {
   @Test
   void shouldRestoreThePreviousBindingAfterTheChain() throws Exception {
     // given
-    final MockHttpServletRequest outerRequest = new MockHttpServletRequest("GET", "/outer");
+    final var outerRequest = new MockHttpServletRequest("GET", "/outer");
     RequestContextHolder.setRequestAttributes(
         new ServletRequestAttributes(outerRequest, new MockHttpServletResponse()));
 

@@ -66,7 +66,7 @@ public class IncidentType {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IncidentType that = (IncidentType) o;
+    final var that = (IncidentType) o;
     return Objects.equals(id, that.id);
   }
 

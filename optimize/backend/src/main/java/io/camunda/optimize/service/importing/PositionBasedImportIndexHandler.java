@@ -62,7 +62,7 @@ public abstract class PositionBasedImportIndexHandler
 
   @Override
   public PositionBasedImportPage getNextPage() {
-    final PositionBasedImportPage page = new PositionBasedImportPage();
+    final var page = new PositionBasedImportPage();
     page.setPosition(pendingPositionOfLastEntity);
     page.setSequence(pendingSequenceOfLastEntity);
     page.setHasSeenSequenceField(hasSeenSequenceField);
@@ -71,7 +71,7 @@ public abstract class PositionBasedImportIndexHandler
 
   @Override
   public PositionBasedImportIndexDto getIndexStateDto() {
-    final PositionBasedImportIndexDto indexToStore = new PositionBasedImportIndexDto();
+    final var indexToStore = new PositionBasedImportIndexDto();
     indexToStore.setDataSource(dataSource);
     indexToStore.setLastImportExecutionTimestamp(lastImportExecutionTimestamp);
     indexToStore.setPositionOfLastEntity(persistedPositionOfLastEntity);

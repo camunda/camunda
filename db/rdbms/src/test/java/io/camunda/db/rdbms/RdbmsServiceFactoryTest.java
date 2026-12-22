@@ -23,8 +23,8 @@ class RdbmsServiceFactoryTest {
   @ValueSource(strings = {"a", "b"})
   void shouldRejectUnknownPhysicalTenant(final String physicalTenantId) {
     // given
-    final Map<String, RdbmsMapperBundle> mapperBundle = Map.of("a", mock(RdbmsMapperBundle.class));
-    final Map<String, RdbmsTenantReaders> readers = Map.of("b", mock(RdbmsTenantReaders.class));
+    final var mapperBundle = Map.of("a", mock(RdbmsMapperBundle.class));
+    final var readers = Map.of("b", mock(RdbmsTenantReaders.class));
     final var factory = new RdbmsServiceFactory(mapperBundle, readers);
 
     // when / then

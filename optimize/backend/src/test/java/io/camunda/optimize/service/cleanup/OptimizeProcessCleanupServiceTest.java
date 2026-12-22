@@ -211,7 +211,7 @@ public class OptimizeProcessCleanupServiceTest {
             processDefinitionSpecificConfiguration.put(
                 processDefinitionKey, new ProcessDefinitionCleanupConfiguration(customTtl)));
     final List<String> processDefinitionKeysWithDefaultTtl = generateRandomDefinitionsKeys(3);
-    final List<String> allProcessDefinitionKeys =
+    final var allProcessDefinitionKeys =
         (List<String>)
             ListUtils.union(
                 processDefinitionKeysWithSpecificTtl, processDefinitionKeysWithDefaultTtl);
@@ -413,7 +413,7 @@ public class OptimizeProcessCleanupServiceTest {
   }
 
   private ProcessDefinitionOptimizeDto createProcessDefinitionDto(final String key) {
-    final ProcessDefinitionOptimizeDto processDefinitionOptimizeDto =
+    final var processDefinitionOptimizeDto =
         ProcessDefinitionOptimizeDto.builder().key(key).build();
     return processDefinitionOptimizeDto;
   }

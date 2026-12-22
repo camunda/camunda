@@ -176,8 +176,7 @@ public class ProcessViewRawDataInterpreterOS extends AbstractProcessViewRawDataI
                     instanceIdsToUserTaskCount,
                     context))
             .toList();
-    final RawProcessDataResultDtoMapper rawDataSingleReportResultDtoMapper =
-        new RawProcessDataResultDtoMapper();
+    final var rawDataSingleReportResultDtoMapper = new RawProcessDataResultDtoMapper();
     final Map<String, String> flowNodeIdsToFlowNodeNames =
         definitionService.fetchDefinitionFlowNodeNamesAndIdsForProcessInstances(
             rawDataProcessInstanceDtos);

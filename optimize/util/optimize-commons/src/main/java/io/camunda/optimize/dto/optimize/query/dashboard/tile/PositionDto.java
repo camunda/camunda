@@ -46,7 +46,7 @@ public class PositionDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PositionDto that = (PositionDto) o;
+    final var that = (PositionDto) o;
     return x == that.x && y == that.y;
   }
 

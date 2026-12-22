@@ -280,7 +280,7 @@ class PhysicalTenantOidcClientSecretValidationTest {
   private static MockEnvironment environmentWith(final Map<String, Object> properties) {
     final Map<String, Object> withMethod = new HashMap<>(properties);
     withMethod.putIfAbsent(ROOT + "method", "oidc");
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.getPropertySources().addFirst(new MapPropertySource("test", withMethod));
     return environment;
   }

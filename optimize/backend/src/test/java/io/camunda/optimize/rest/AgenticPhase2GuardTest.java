@@ -20,7 +20,7 @@ class AgenticPhase2GuardTest {
   @Test
   void shouldHideEndpointsWhenDisabledByDefault() {
     // given the shipped configuration
-    final AgenticPhase2Guard guard =
+    final var guard =
         new AgenticPhase2Guard(ConfigurationServiceBuilder.createDefaultConfiguration());
 
     // when / then the endpoint answers 404

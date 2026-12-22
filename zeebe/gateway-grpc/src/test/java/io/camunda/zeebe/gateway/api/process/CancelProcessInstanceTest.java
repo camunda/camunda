@@ -26,10 +26,10 @@ public final class CancelProcessInstanceTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final CancelProcessInstanceStub stub = new CancelProcessInstanceStub();
+    final var stub = new CancelProcessInstanceStub();
     stub.registerWith(brokerClient);
 
-    final CancelProcessInstanceRequest request =
+    final var request =
         CancelProcessInstanceRequest.newBuilder().setProcessInstanceKey(123).build();
 
     // when
@@ -53,7 +53,7 @@ public final class CancelProcessInstanceTest extends GatewayTest {
           throw new TimeoutException("request timeout");
         });
 
-    final CancelProcessInstanceRequest request =
+    final var request =
         CancelProcessInstanceRequest.newBuilder().setProcessInstanceKey(123).build();
 
     // when / then

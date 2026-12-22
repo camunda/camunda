@@ -99,8 +99,8 @@ class ProcessGroupByInstanceDateSiblingAggregationTest {
   private Map<String, Aggregation> dateSubAggregations(
       final AbstractProcessGroupByProcessInstanceDateInterpreterES underTest,
       final ProcessReportDistributedByDto<?> distributedBy) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    final var reportData = new ProcessReportDataDto();
+    final var groupBy = new EndDateGroupByDto();
     groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
     reportData.setGroupBy(groupBy);
     reportData.setDistributedBy(distributedBy);

@@ -75,8 +75,7 @@ class BatchOperationLifecycleManagementSuspendProcessorTest {
     // given
     final long pauseKey = 123L;
     final long batchOperationKey = 456L;
-    final BatchOperationLifecycleManagementRecord recordValue =
-        new BatchOperationLifecycleManagementRecord();
+    final var recordValue = new BatchOperationLifecycleManagementRecord();
     recordValue.setBatchOperationKey(batchOperationKey);
 
     final PersistedBatchOperation batchOperation = mock(PersistedBatchOperation.class);

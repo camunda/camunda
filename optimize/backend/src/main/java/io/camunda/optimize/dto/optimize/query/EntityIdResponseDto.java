@@ -55,7 +55,7 @@ public class EntityIdResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntityIdResponseDto that = (EntityIdResponseDto) o;
+    final var that = (EntityIdResponseDto) o;
     return Objects.equals(id, that.id) && Objects.equals(entityType, that.entityType);
   }
 

@@ -105,7 +105,7 @@ public abstract class AbstractZeebeRecordFetcherES<T> extends AbstractZeebeRecor
     if (getConsecutiveEmptyPages() < getZeebeImportConfig().getMaxEmptyPagesToImport()) {
       return false;
     }
-    final CountRequest countRequest =
+    final var countRequest =
         CountRequest.of(
             c ->
                 c.index(getIndexAlias())

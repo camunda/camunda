@@ -74,7 +74,7 @@ public class ZeebeTestNode {
         nodes.stream().map(ZeebeTestNode::getMember).map(Member::id).collect(Collectors.toSet());
     members.add(member.id());
 
-    final PartitionId partitionId = new PartitionId("test", 1);
+    final var partitionId = new PartitionId("test", 1);
     final var priorityMap =
         members.stream()
             .collect(

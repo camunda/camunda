@@ -190,7 +190,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
     if (cancelledKeys.isEmpty()) {
       return;
     }
-    final TermsQueryContainer terminalQuery = new TermsQueryContainer();
+    final var terminalQuery = new TermsQueryContainer();
     terminalQuery.addTermQuery(
         ZeebeRecordDto.Fields.intent,
         List.of(
@@ -269,7 +269,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   private TermsQueryContainer getQueryForProcessableIncidentEvents() {
-    final TermsQueryContainer container = new TermsQueryContainer();
+    final var container = new TermsQueryContainer();
     container.addTermQuery(
         ZeebeRecordDto.Fields.intent,
         List.of(IncidentIntent.CREATED.name(), IncidentIntent.RESOLVED.name()));
@@ -277,7 +277,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   private TermsQueryContainer getQueryForProcessableProcessDefinitionEvents() {
-    final TermsQueryContainer container = new TermsQueryContainer();
+    final var container = new TermsQueryContainer();
     container.addTermQuery(
         ZeebeProcessDefinitionRecordDto.Fields.intent, List.of(ProcessIntent.CREATED.name()));
     return container;
@@ -317,7 +317,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   protected TermsQueryContainer getQueryForProcessableProcessInstanceEvents() {
-    final TermsQueryContainer termsQueryContainer = new TermsQueryContainer();
+    final var termsQueryContainer = new TermsQueryContainer();
     termsQueryContainer.addTermQuery(
         ZeebeProcessInstanceRecordDto.Fields.intent,
         ZeebeProcessInstanceImportService.INTENTS_TO_IMPORT.stream()
@@ -327,7 +327,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   private TermsQueryContainer getQueryForProcessableVariableEvents() {
-    final TermsQueryContainer termsQueryContainer = new TermsQueryContainer();
+    final var termsQueryContainer = new TermsQueryContainer();
     termsQueryContainer.addTermQuery(
         ZeebeVariableRecordDto.Fields.intent,
         List.of(VariableIntent.CREATED.name(), VariableIntent.UPDATED.name()));
@@ -347,7 +347,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   protected void waitUntilNumberOfDefinitionsExported(final int expectedDefinitionsCount) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeProcessDefinitionRecordDto.Fields.intent, List.of(ProcessIntent.CREATED.name()));
     waitUntilMinimumDataExportedCount(
@@ -365,7 +365,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   protected void waitUntilInstanceRecordWithElementIdExported(final String instanceElementId) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeProcessInstanceRecordDto.Fields.value
             + "."
@@ -376,7 +376,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   protected void waitUntilUserTaskRecordWithElementIdExported(final String instanceElementId) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeUserTaskRecordDto.Fields.value + "." + ZeebeUserTaskDataDto.Fields.elementId,
         instanceElementId);
@@ -389,7 +389,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
 
   protected void waitUntilUserTaskRecordWithIntentExported(
       final long minRecordCount, final UserTaskIntent intent) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeUserTaskRecordDto.Fields.value + "." + ZeebeUserTaskDataDto.Fields.elementId,
         USER_TASK);
@@ -399,7 +399,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   protected void waitUntilDefinitionWithIdExported(final String processDefinitionId) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(ZeebeProcessDefinitionRecordDto.Fields.intent, ProcessIntent.CREATED.name());
     query.addTermQuery(
         ZeebeProcessDefinitionRecordDto.Fields.value
@@ -596,7 +596,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
   }
 
   private TermsQueryContainer getQueryForProcessableUserTaskEvents() {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeUserTaskRecordDto.Fields.intent,
         ZeebeUserTaskImportService.INTENTS_TO_IMPORT.stream().map(UserTaskIntent::name).toList());
@@ -623,7 +623,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
 
   protected void waitUntilMinimumVariableDocumentsWithIntentForInstanceExportedCount(
       final int minExportedEventCount, final VariableIntent intent, final long processInstanceKey) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(ZeebeVariableRecordDto.Fields.intent, intent.name());
     query.addTermQuery(
         ZeebeVariableRecordDto.Fields.value + ".processInstanceKey",
@@ -634,7 +634,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
 
   protected void waitUntilInstanceRecordWithElementIdForInstanceExported(
       final String elementId, final long processInstanceKey) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeProcessInstanceRecordDto.Fields.value
             + "."
@@ -651,7 +651,7 @@ public abstract class AbstractCCSMIT extends AbstractIT {
 
   protected void waitUntilInstanceRecordWithElementTypeAndIntentExported(
       final BpmnElementType elementType, final Intent intent) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeProcessInstanceRecordDto.Fields.value
             + "."

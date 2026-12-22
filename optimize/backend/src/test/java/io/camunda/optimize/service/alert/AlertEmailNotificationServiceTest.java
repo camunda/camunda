@@ -58,7 +58,7 @@ public class AlertEmailNotificationServiceTest {
     configurationService.setNotificationEmailAddress("from@localhost.com");
     configurationService.setNotificationEmailHostname("127.0.0.1");
     configurationService.setNotificationEmailPort(4444);
-    final EmailService emailService = new EmailService(configurationService, freemarkerConfigurer);
+    final var emailService = new EmailService(configurationService, freemarkerConfigurer);
     this.notificationService =
         new AlertEmailNotificationService(configurationService, emailService);
   }
@@ -226,7 +226,7 @@ public class AlertEmailNotificationServiceTest {
 
   private AlertNotificationDto createEmailNotification(
       final String text, final List<String> recipients) {
-    final AlertDefinitionDto alertDefinitionDto = new AlertDefinitionDto();
+    final var alertDefinitionDto = new AlertDefinitionDto();
     alertDefinitionDto.setEmails(recipients);
     return new AlertNotificationDto(
         alertDefinitionDto, 0., AlertNotificationType.NEW, text, "linkToReport");

@@ -59,7 +59,7 @@ public final class StubRequestHandler implements RequestHandler {
 
     boolean requestHandled = false;
     if (ExecuteCommandRequestDecoder.TEMPLATE_ID == headerDecoder.templateId()) {
-      final ExecuteCommandRequest request = new ExecuteCommandRequest(msgPackHelper);
+      final var request = new ExecuteCommandRequest(msgPackHelper);
 
       request.wrap(copy, 0, length);
       commandRequests.add(request);

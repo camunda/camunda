@@ -45,7 +45,7 @@ public class SearchEngineIndexPropertiesOverride {
   @Bean
   @Primary
   public SearchEngineIndexProperties searchEngineIndexProperties() {
-    final SearchEngineIndexProperties override = new SearchEngineIndexProperties();
+    final var override = new SearchEngineIndexProperties();
     BeanUtils.copyProperties(legacySearchEngineIndexProperties, override);
     applyTo(unifiedConfiguration.getCamunda(), override);
     return override;

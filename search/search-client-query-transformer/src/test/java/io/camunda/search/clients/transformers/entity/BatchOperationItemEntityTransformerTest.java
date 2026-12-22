@@ -27,7 +27,7 @@ class BatchOperationItemEntityTransformerTest {
   @Test
   void shouldTransformEntityToSearchEntity() {
     // given
-    final OperationEntity entity = new OperationEntity();
+    final var entity = new OperationEntity();
     entity.setBatchOperationId("1");
     entity.setType(OperationType.CANCEL_PROCESS_INSTANCE);
     entity.setState(OperationState.SCHEDULED);
@@ -51,7 +51,7 @@ class BatchOperationItemEntityTransformerTest {
   void shouldTransformLegacyEntityToSearchEntity() {
     final var uuid = UUID.randomUUID().toString();
 
-    final OperationEntity entity = new OperationEntity();
+    final var entity = new OperationEntity();
     entity.setBatchOperationId(uuid);
     entity.setType(OperationType.CANCEL_PROCESS_INSTANCE);
     entity.setState(OperationState.SCHEDULED);
@@ -74,7 +74,7 @@ class BatchOperationItemEntityTransformerTest {
   @Test
   void shouldUseProcessDefinitionKeyAsItemKeyOfLegacyDeleteProcessDefinitionItem() {
     // given - legacy definition deletions set neither incidentKey nor processInstanceKey
-    final OperationEntity entity = new OperationEntity();
+    final var entity = new OperationEntity();
     entity.setBatchOperationId(UUID.randomUUID().toString());
     entity.setType(OperationType.DELETE_PROCESS_DEFINITION);
     entity.setState(OperationState.COMPLETED);
@@ -91,7 +91,7 @@ class BatchOperationItemEntityTransformerTest {
   @Test
   void shouldUseDecisionDefinitionKeyAsItemKeyOfLegacyDeleteDecisionDefinitionItem() {
     // given - legacy definition deletions set neither incidentKey nor processInstanceKey
-    final OperationEntity entity = new OperationEntity();
+    final var entity = new OperationEntity();
     entity.setBatchOperationId(UUID.randomUUID().toString());
     entity.setType(OperationType.DELETE_DECISION_DEFINITION);
     entity.setState(OperationState.COMPLETED);

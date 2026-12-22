@@ -30,7 +30,7 @@ public class InputVariableEntry extends VariableEntry {
     if (!super.equals(o)) {
       return false;
     }
-    final InputVariableEntry that = (InputVariableEntry) o;
+    final var that = (InputVariableEntry) o;
     return Objects.equals(value, that.value);
   }
 

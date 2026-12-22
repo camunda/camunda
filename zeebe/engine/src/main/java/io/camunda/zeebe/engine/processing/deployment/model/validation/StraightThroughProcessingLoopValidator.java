@@ -111,7 +111,7 @@ public final class StraightThroughProcessingLoopValidator {
     if (failures.isEmpty()) {
       return Either.right(null);
     } else {
-      final StringWriter writer = new StringWriter();
+      final var writer = new StringWriter();
       failures.forEach(failure -> writer.write(failure.getMessage()));
       return Either.left(new Failure(writer.toString()));
     }
@@ -374,7 +374,7 @@ public final class StraightThroughProcessingLoopValidator {
       final DeploymentResource resource,
       final ExecutableProcess executableProcess,
       final String message) {
-    final StringWriter writer = new StringWriter();
+    final var writer = new StringWriter();
     writer.write(
         String.format(
             "`%s`: - Process: %s",

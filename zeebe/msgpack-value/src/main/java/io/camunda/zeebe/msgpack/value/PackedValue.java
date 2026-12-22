@@ -88,7 +88,7 @@ public class PackedValue extends BaseValue {
       return false;
     }
 
-    final PackedValue that = (PackedValue) o;
+    final var that = (PackedValue) o;
     return length == that.length && Objects.equals(buffer, that.buffer);
   }
 }

@@ -456,7 +456,7 @@ public class CompositeCommandResult {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CompositeCommandResult that = (CompositeCommandResult) o;
+    final var that = (CompositeCommandResult) o;
     return isGroupByKeyOfNumericType == that.isGroupByKeyOfNumericType
         && isDistributedByKeyOfNumericType == that.isDistributedByKeyOfNumericType
         && Objects.equals(reportDataDto, that.reportDataDto)
@@ -566,7 +566,7 @@ public class CompositeCommandResult {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final GroupByResult that = (GroupByResult) o;
+      final var that = (GroupByResult) o;
       return Objects.equals(key, that.key)
           && Objects.equals(label, that.label)
           && Objects.equals(distributions, that.distributions);
@@ -656,7 +656,7 @@ public class CompositeCommandResult {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final DistributedByResult that = (DistributedByResult) o;
+      final var that = (DistributedByResult) o;
       return Objects.equals(key, that.key)
           && Objects.equals(label, that.label)
           && Objects.equals(viewResult, that.viewResult);
@@ -719,7 +719,7 @@ public class CompositeCommandResult {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ViewResult that = (ViewResult) o;
+      final var that = (ViewResult) o;
       return Objects.equals(viewMeasures, that.viewMeasures)
           && Objects.equals(rawData, that.rawData);
     }
@@ -860,7 +860,7 @@ public class CompositeCommandResult {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ViewMeasure that = (ViewMeasure) o;
+      final var that = (ViewMeasure) o;
       return Objects.equals(aggregationType, that.aggregationType)
           && userTaskDurationTime == that.userTaskDurationTime
           && Objects.equals(value, that.value);
@@ -965,7 +965,7 @@ public class CompositeCommandResult {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ViewMeasureIdentifier that = (ViewMeasureIdentifier) o;
+      final var that = (ViewMeasureIdentifier) o;
       return Objects.equals(aggregationType, that.aggregationType)
           && userTaskDurationTime == that.userTaskDurationTime;
     }

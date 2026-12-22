@@ -22,7 +22,7 @@ public abstract class BaseValue implements Recyclable {
 
   @Override
   public String toString() {
-    final StringBuilder stringBuilder = new StringBuilder();
+    final var stringBuilder = new StringBuilder();
     writeJSON(stringBuilder);
     return stringBuilder.toString();
   }

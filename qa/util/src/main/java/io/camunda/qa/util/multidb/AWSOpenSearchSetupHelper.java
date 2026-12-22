@@ -20,7 +20,6 @@ import org.opensearch.client.json.JsonData;
 import org.opensearch.client.json.jackson.JacksonJsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch.cluster.DeleteComponentTemplateRequest;
-import org.opensearch.client.opensearch.cluster.PutClusterSettingsRequest;
 import org.opensearch.client.opensearch.cluster.PutClusterSettingsRequest.Builder;
 import org.opensearch.client.opensearch.cluster.PutClusterSettingsResponse;
 import org.opensearch.client.opensearch.core.InfoResponse;
@@ -45,7 +44,7 @@ public class AWSOpenSearchSetupHelper extends OpenSearchSetupHelper {
   public AWSOpenSearchSetupHelper(
       final String endpoint, final Collection<IndexDescriptor> expectedDescriptors) {
     super(endpoint, expectedDescriptors);
-    final URI uri = URI.create(endpoint);
+    final var uri = URI.create(endpoint);
     final var region = new DefaultAwsRegionProviderChain().getRegion();
     client =
         new OpenSearchClient(
@@ -139,7 +138,7 @@ public class AWSOpenSearchSetupHelper extends OpenSearchSetupHelper {
                   .map(s -> new SimpleEntry<>(s.getKey(), JsonData.of(s.getValue())))
                   .collect(Collectors.toMap(Entry::getKey, Entry::getValue));
 
-          final PutClusterSettingsRequest build = new Builder().persistent(mappedSettings).build();
+          final var build = new Builder().persistent(mappedSettings).build();
 
           final PutClusterSettingsResponse putSettingsResponse =
               client.cluster().putSettings(build);

@@ -61,8 +61,7 @@ final class HistoryDeletionJobTest {
   @BeforeEach
   void setUp() {
     repository = mock(HistoryDeletionRepository.class);
-    final TestExporterResourceProvider resourceProvider =
-        new TestExporterResourceProvider("", true);
+    final var resourceProvider = new TestExporterResourceProvider("", true);
     dependants =
         resourceProvider.getIndexTemplateDescriptors().stream()
             .filter(ProcessInstanceDependant.class::isInstance)

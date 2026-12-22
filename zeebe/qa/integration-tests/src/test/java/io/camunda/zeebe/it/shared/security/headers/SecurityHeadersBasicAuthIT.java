@@ -81,7 +81,7 @@ public class SecurityHeadersBasicAuthIT extends SecurityHeadersBaseIT {
 
   @Override
   protected HttpResponse<String> makeAuthenticatedRequest(final String path) throws Exception {
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(camundaClient, path))
             .header(HttpHeaders.AUTHORIZATION, basicAuthentication())

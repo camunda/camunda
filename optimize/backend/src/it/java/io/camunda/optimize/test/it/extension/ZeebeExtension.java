@@ -300,7 +300,7 @@ public class ZeebeExtension implements BeforeAllCallback, AfterAllCallback {
   }
 
   public void setClock(final Instant pinAt) throws IOException, InterruptedException {
-    final ClockActuatorClient clockClient =
+    final var clockClient =
         new ClockActuatorClient(standaloneBroker.address(TestZeebePort.MONITORING));
     clockClient.pinZeebeTime(pinAt);
   }
@@ -391,7 +391,7 @@ public class ZeebeExtension implements BeforeAllCallback, AfterAllCallback {
   }
 
   private void handleSingleJob(final String jobType, final JobHandler jobHandler) {
-    final AtomicBoolean jobCompleted = new AtomicBoolean(false);
+    final var jobCompleted = new AtomicBoolean(false);
     final JobWorker jobWorker =
         camundaClient
             .newWorker()

@@ -76,7 +76,7 @@ public class DecisionInstanceOutputEntity {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionInstanceOutputEntity that = (DecisionInstanceOutputEntity) o;
+    final var that = (DecisionInstanceOutputEntity) o;
     return ruleIndex == that.ruleIndex
         && Objects.equals(id, that.id)
         && Objects.equals(name, that.name)

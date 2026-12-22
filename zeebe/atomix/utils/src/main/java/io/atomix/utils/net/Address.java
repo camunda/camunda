@@ -197,7 +197,7 @@ public final class Address {
     if (getClass() != obj.getClass()) {
       return false;
     }
-    final Address that = (Address) obj;
+    final var that = (Address) obj;
     return host.equals(that.host) && port == that.port;
   }
 

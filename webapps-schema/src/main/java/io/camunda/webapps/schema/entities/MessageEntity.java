@@ -140,7 +140,7 @@ public class MessageEntity implements ExporterEntity<MessageEntity>, TenantOwned
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MessageEntity that = (MessageEntity) o;
+    final var that = (MessageEntity) o;
     return Objects.equals(id, that.id)
         && Objects.equals(messageName, that.messageName)
         && Objects.equals(correlationKey, that.correlationKey)

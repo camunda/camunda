@@ -75,7 +75,7 @@ class RdbmsExporterPhysicalTenantIT {
   @Test
   void shouldApplyExporterConfigurationAndIsolateWritesPerPhysicalTenant() {
     // given the per-physical-tenant exporter config resolved exactly as the factory bean does
-    final RdbmsExporterFactory factory =
+    final var factory =
         new RdbmsExporterFactory(
             rdbmsServiceFactory,
             rdbmsSchemaManagerRegistry,
@@ -111,7 +111,7 @@ class RdbmsExporterPhysicalTenantIT {
 
   private RdbmsExporterWrapper configuredExporter(
       final RdbmsExporterFactory factory, final String physicalTenantId) {
-    final RdbmsExporterWrapper wrapper = (RdbmsExporterWrapper) factory.newInstance();
+    final var wrapper = (RdbmsExporterWrapper) factory.newInstance();
     wrapper.configure(
         new ExporterContext(
             null,

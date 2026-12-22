@@ -351,7 +351,7 @@ public class UserIdMigrationIT extends AbstractCCSMIT {
         databaseIntegrationTestExtension
             .getDatabaseEntryById(COLLECTION_INDEX_NAME, collectionId, Map.class)
             .orElseThrow();
-    final List<?> roles = (List<?>) ((Map<?, ?>) document.get("data")).get("roles");
+    final var roles = (List<?>) ((Map<?, ?>) document.get("data")).get("roles");
     assertThat(roles)
         .map(Map.class::cast)
         .extracting(
@@ -428,7 +428,7 @@ public class UserIdMigrationIT extends AbstractCCSMIT {
     databaseIntegrationTestExtension.refreshAllOptimizeIndices();
     assertThat(repository.hasDocumentsWithUserId(OLD_USER_ID)).isTrue();
 
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
 
     given()
@@ -466,8 +466,8 @@ public class UserIdMigrationIT extends AbstractCCSMIT {
             .getId();
     databaseIntegrationTestExtension.refreshAllOptimizeIndices();
 
-    final AtomicInteger migrateInvocations = new AtomicInteger();
-    final UserIdMigrationRepository countingRepository =
+    final var migrateInvocations = new AtomicInteger();
+    final var countingRepository =
         new UserIdMigrationRepository() {
           @Override
           public boolean hasDocumentsWithUserId(final String userId) {
@@ -481,7 +481,7 @@ public class UserIdMigrationIT extends AbstractCCSMIT {
           }
         };
 
-    final UserIdMigrationService service = new UserIdMigrationService(countingRepository);
+    final var service = new UserIdMigrationService(countingRepository);
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
 

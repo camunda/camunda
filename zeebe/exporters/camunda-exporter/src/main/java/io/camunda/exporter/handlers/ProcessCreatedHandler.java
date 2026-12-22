@@ -85,7 +85,7 @@ public class ProcessCreatedHandler implements MainIndexExporterHandler<ProcessEn
         .setTenantId(ExporterUtil.tenantOrDefault(process.getTenantId()));
     final byte[] byteArray = process.getResource();
 
-    final String bpmn = new String(byteArray, StandardCharsets.UTF_8);
+    final var bpmn = new String(byteArray, StandardCharsets.UTF_8);
     entity.setBpmnXml(bpmn);
 
     final String resourceName = process.getResourceName();

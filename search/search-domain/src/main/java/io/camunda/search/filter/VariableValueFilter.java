@@ -62,7 +62,7 @@ public record VariableValueFilter(String name, List<UntypedOperation> valueOpera
     public List<VariableValueFilter> buildList() {
       final List<VariableValueFilter> variableValueFilters = new ArrayList<>();
       for (UntypedOperation untypedOperation : valueOperations) {
-        final VariableValueFilter variableValueFilter =
+        final var variableValueFilter =
             new VariableValueFilter.Builder().name(name).valueOperation(untypedOperation).build();
         variableValueFilters.add(variableValueFilter);
       }

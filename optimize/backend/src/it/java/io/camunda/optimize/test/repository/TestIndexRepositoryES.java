@@ -27,7 +27,7 @@ public class TestIndexRepositoryES implements TestIndexRepository {
 
   @Override
   public Set<String> getAllIndexNames() {
-    final GetIndexRequest request = GetIndexRequest.of(i -> i.index("*"));
+    final var request = GetIndexRequest.of(i -> i.index("*"));
     try {
       return esClient.elasticsearchClient().indices().get(request).indices().keySet();
     } catch (final IOException e) {

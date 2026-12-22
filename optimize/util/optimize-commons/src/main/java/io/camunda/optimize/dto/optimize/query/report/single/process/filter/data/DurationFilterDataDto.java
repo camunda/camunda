@@ -73,7 +73,7 @@ public class DurationFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DurationFilterDataDto that = (DurationFilterDataDto) o;
+    final var that = (DurationFilterDataDto) o;
     return includeNull == that.includeNull
         && Objects.equals(value, that.value)
         && unit == that.unit

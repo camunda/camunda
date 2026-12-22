@@ -107,7 +107,7 @@ final class TemplateReader {
         throw new OpensearchExporterException(
             "Template resource not found on classpath " + filename);
       }
-      final JsonbJsonpMapper mapper = new JsonbJsonpMapper();
+      final var mapper = new JsonbJsonpMapper();
       final JsonParser parser = mapper.jsonProvider().createParser(inputStream);
       return Template.DESERIALIZER.deserialize(parser, mapper);
     } catch (final IOException e) {

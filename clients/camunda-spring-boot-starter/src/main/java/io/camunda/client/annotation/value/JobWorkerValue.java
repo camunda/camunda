@@ -273,7 +273,7 @@ public class JobWorkerValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final JobWorkerValue that = (JobWorkerValue) o;
+    final var that = (JobWorkerValue) o;
     return Objects.equals(type, that.type)
         && Objects.equals(name, that.name)
         && Objects.equals(timeout, that.timeout)

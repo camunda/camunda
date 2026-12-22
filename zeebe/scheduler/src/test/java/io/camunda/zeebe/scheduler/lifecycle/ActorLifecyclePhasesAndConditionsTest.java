@@ -26,7 +26,7 @@ public final class ActorLifecyclePhasesAndConditionsTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -54,7 +54,7 @@ public final class ActorLifecyclePhasesAndConditionsTest {
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -80,7 +80,7 @@ public final class ActorLifecyclePhasesAndConditionsTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -107,7 +107,7 @@ public final class ActorLifecyclePhasesAndConditionsTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -134,7 +134,7 @@ public final class ActorLifecyclePhasesAndConditionsTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -161,7 +161,7 @@ public final class ActorLifecyclePhasesAndConditionsTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<ActorCondition> conditionFuture = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {

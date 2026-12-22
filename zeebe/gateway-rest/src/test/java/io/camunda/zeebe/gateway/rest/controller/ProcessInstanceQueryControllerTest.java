@@ -979,7 +979,7 @@ public class ProcessInstanceQueryControllerTest extends RestControllerTest {
             }"""
             .formatted(state);
     System.out.println("request = " + request);
-    final ProcessInstanceFilter filter =
+    final var filter =
         new ProcessInstanceFilter.Builder()
             .states(ProcessInstanceStateConverter.toInternalStateAsString(state))
             .build();

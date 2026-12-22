@@ -48,7 +48,7 @@ public class BasicAuthenticationIT {
   void basicAuthWithValidCredentials(@Authenticated(USERNAME) final CamundaClient userClient)
       throws Exception {
     // when
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(camundaClient, PATH_V2_AUTHENTICATION_ME))
             .header("Authorization", basicAuthentication(USERNAME))
@@ -63,7 +63,7 @@ public class BasicAuthenticationIT {
   @Test
   void basicAuthWithNoCredentials() throws Exception {
     // when
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder().uri(createUri(camundaClient, PATH_V2_AUTHENTICATION_ME)).build();
 
     final HttpResponse<String> response =
@@ -76,7 +76,7 @@ public class BasicAuthenticationIT {
   @Test
   void basicAuthWithBadCredentials() throws Exception {
     // when
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(camundaClient, PATH_V2_AUTHENTICATION_ME))
             .header("Authorization", basicAuthentication("bad"))

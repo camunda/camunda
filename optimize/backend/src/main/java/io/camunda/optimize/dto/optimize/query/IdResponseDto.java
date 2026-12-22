@@ -44,7 +44,7 @@ public class IdResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IdResponseDto that = (IdResponseDto) o;
+    final var that = (IdResponseDto) o;
     return Objects.equals(id, that.id);
   }
 

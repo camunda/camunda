@@ -84,7 +84,7 @@ public class DashboardDefinitionRestDto extends BaseDashboardDefinitionDto
     if (!super.equals(o)) {
       return false;
     }
-    final DashboardDefinitionRestDto that = (DashboardDefinitionRestDto) o;
+    final var that = (DashboardDefinitionRestDto) o;
     return Objects.equals(tiles, that.tiles);
   }
 

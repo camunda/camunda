@@ -35,11 +35,11 @@ public class RawDataHelper {
   public static List<RawDataProcessInstanceDto> getRawDataProcessInstanceDtos() {
     final List<RawDataProcessInstanceDto> toMap = new ArrayList<>();
 
-    final RawDataCountDto rawDataCountDto1 = new RawDataCountDto();
+    final var rawDataCountDto1 = new RawDataCountDto();
     rawDataCountDto1.setUserTasks(1);
     rawDataCountDto1.setIncidents(1);
     rawDataCountDto1.setOpenIncidents(1);
-    final RawDataProcessInstanceDto instance1 = new RawDataProcessInstanceDto();
+    final var instance1 = new RawDataProcessInstanceDto();
     instance1.setProcessDefinitionId("test_id");
     instance1.setProcessDefinitionKey("test_key");
     instance1.setStartDate(OffsetDateTime.parse(FIXED_TIME));
@@ -56,14 +56,14 @@ public class RawDataHelper {
     instance1.setVariables(variables1);
     toMap.add(instance1);
 
-    final RawDataProcessInstanceDto instance2 = new RawDataProcessInstanceDto();
+    final var instance2 = new RawDataProcessInstanceDto();
     instance2.setCounts(new RawDataCountDto(0, 0, 0));
     final Map<String, Object> variables2 = new HashMap<>();
     variables2.put("2", OffsetDateTime.parse(FIXED_TIME_VARIABLE));
     instance2.setVariables(variables2);
     toMap.add(instance2);
 
-    final RawDataProcessInstanceDto instance3 = new RawDataProcessInstanceDto();
+    final var instance3 = new RawDataProcessInstanceDto();
     instance3.setCounts(new RawDataCountDto(0, 1, 0));
     toMap.add(instance3);
 
@@ -74,7 +74,7 @@ public class RawDataHelper {
       final Map<String, Object> variables) {
     final List<RawDataProcessInstanceDto> toMap = new ArrayList<>();
 
-    final RawDataProcessInstanceDto instance = new RawDataProcessInstanceDto();
+    final var instance = new RawDataProcessInstanceDto();
     instance.setProcessDefinitionId("test_id");
     instance.setProcessDefinitionKey("test_key");
     instance.setStartDate(OffsetDateTime.parse(FIXED_TIME));
@@ -94,7 +94,7 @@ public class RawDataHelper {
   public static List<RawDataDecisionInstanceDto> getRawDataDecisionInstanceDtos() {
     final List<RawDataDecisionInstanceDto> toMap = new ArrayList<>();
 
-    final RawDataDecisionInstanceDto instance1 = new RawDataDecisionInstanceDto();
+    final var instance1 = new RawDataDecisionInstanceDto();
     toMap.add(instance1);
     instance1.setDecisionDefinitionId("test_id");
     instance1.setDecisionDefinitionKey("test_key");
@@ -132,12 +132,12 @@ public class RawDataHelper {
     outputs.put("14", new OutputVariableEntry("14", "14", VariableType.STRING, "hello1", "hello2"));
     instance1.setOutputVariables(outputs);
 
-    final RawDataDecisionInstanceDto instance2 = new RawDataDecisionInstanceDto();
+    final var instance2 = new RawDataDecisionInstanceDto();
     instance2.setInputVariables(inputs);
     instance2.setOutputVariables(outputs);
     toMap.add(instance2);
 
-    final RawDataDecisionInstanceDto instance3 = new RawDataDecisionInstanceDto();
+    final var instance3 = new RawDataDecisionInstanceDto();
     toMap.add(instance3);
 
     return toMap;

@@ -45,11 +45,11 @@ public final class RandomProcessGenerator {
    */
   public RandomProcessGenerator(
       final long seed, final Integer maxBlocks, final Integer maxDepth, final Integer maxBranches) {
-    final Random random = new Random(seed);
+    final var random = new Random(seed);
 
-    final IDGenerator idGenerator = new IDGenerator(0);
+    final var idGenerator = new IDGenerator(0);
 
-    final ConstructionContext context =
+    final var context =
         new ConstructionContext(
             random,
             idGenerator,
@@ -75,13 +75,13 @@ public final class RandomProcessGenerator {
 
   // main method to test and debug this class
   public static void main(final String[] args) {
-    final Random random = new Random();
+    final var random = new Random();
 
     for (int i = 0; i < 10; i++) {
       final int index = i;
       System.out.println("Generating process " + index);
 
-      final RandomProcessGenerator builder = new RandomProcessGenerator(random.nextLong(), 5, 3, 3);
+      final var builder = new RandomProcessGenerator(random.nextLong(), 5, 3, 3);
 
       final var bpmnModelInstances = builder.buildProcesses();
 

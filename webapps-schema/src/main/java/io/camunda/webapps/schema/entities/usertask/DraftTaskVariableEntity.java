@@ -103,7 +103,7 @@ public class DraftTaskVariableEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DraftTaskVariableEntity that = (DraftTaskVariableEntity) o;
+    final var that = (DraftTaskVariableEntity) o;
     return Objects.equals(id, that.id)
         && isPreview == that.isPreview
         && Objects.equals(taskId, that.taskId)

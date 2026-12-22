@@ -143,10 +143,10 @@ public class BackupServiceImpl implements BackupService {
     for (int index = 0; index < indexPatternsOrdered.size(); index++) {
       final SnapshotIndexCollection indexCollection = indexPatternsOrdered.get(index);
       final var partNum = index + 1;
-      final Metadata metadata = new Metadata(request.getBackupId(), version, partNum, count);
+      final var metadata = new Metadata(request.getBackupId(), version, partNum, count);
       final String snapshotName = repository.snapshotNameProvider().getSnapshotName(metadata);
 
-      final SnapshotRequest snapshotRequest =
+      final var snapshotRequest =
           new SnapshotRequest(repositoryName, snapshotName, indexCollection, metadata);
 
       LOGGER.debug(

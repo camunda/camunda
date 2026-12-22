@@ -54,7 +54,7 @@ public abstract class DecisionGroupByDto<VALUE extends DecisionGroupByValueDto>
     if (!(o instanceof DecisionGroupByDto)) {
       return false;
     }
-    final DecisionGroupByDto<?> that = (DecisionGroupByDto<?>) o;
+    final var that = (DecisionGroupByDto<?>) o;
     return Objects.equals(type, that.type) && Combinable.isCombinable(value, that.value);
   }
 
@@ -89,7 +89,7 @@ public abstract class DecisionGroupByDto<VALUE extends DecisionGroupByValueDto>
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionGroupByDto<?> that = (DecisionGroupByDto<?>) o;
+    final var that = (DecisionGroupByDto<?>) o;
     return type == that.type && Objects.equals(value, that.value);
   }
 

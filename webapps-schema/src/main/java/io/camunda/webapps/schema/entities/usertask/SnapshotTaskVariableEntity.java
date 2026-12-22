@@ -155,7 +155,7 @@ public class SnapshotTaskVariableEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SnapshotTaskVariableEntity that = (SnapshotTaskVariableEntity) o;
+    final var that = (SnapshotTaskVariableEntity) o;
     return Objects.equals(id, that.id)
         && Objects.equals(tenantId, that.tenantId)
         && isPreview == that.isPreview

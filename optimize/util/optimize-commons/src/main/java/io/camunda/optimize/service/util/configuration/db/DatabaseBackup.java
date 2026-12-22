@@ -43,7 +43,7 @@ public class DatabaseBackup {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseBackup that = (DatabaseBackup) o;
+    final var that = (DatabaseBackup) o;
     return Objects.equals(snapshotRepositoryName, that.snapshotRepositoryName);
   }
 

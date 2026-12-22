@@ -26,7 +26,7 @@ class BusinessValueOverviewSchedulerServiceTest {
   void setUp() {
     computeService = mock(BusinessValueOverviewComputeService.class);
     final ConfigurationService configurationService = mock(ConfigurationService.class);
-    final BusinessValueConfiguration businessValueConfiguration = new BusinessValueConfiguration();
+    final var businessValueConfiguration = new BusinessValueConfiguration();
     businessValueConfiguration.setOverviewRefreshInterval(86_400L);
     when(configurationService.getBusinessValueConfiguration())
         .thenReturn(businessValueConfiguration);

@@ -192,7 +192,7 @@ public class SchemaUpgradeClientOSReindexTest {
     mockListInfoResponseContainingSourceAndTarget(taskId, node, index1, index2);
 
     // the task status response contains an error when checking for status
-    final GetTasksResponse taskResponseWithError =
+    final var taskResponseWithError =
         GetTasksResponse.of(
             r ->
                 r.completed(true)
@@ -275,7 +275,7 @@ public class SchemaUpgradeClientOSReindexTest {
 
   private void mockReindexStatus(final String taskId, final Status inProgressStatus) {
 
-    final GetTasksResponse completedResponse =
+    final var completedResponse =
         GetTasksResponse.of(r -> r.completed(true).task(createInfo(taskId, 20L, 6L, 6L, 8L)));
     GetTasksResponse progressResponse = null;
     if (inProgressStatus != null) {

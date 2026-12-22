@@ -35,7 +35,7 @@ class DefinitionQueryUtilESTest {
   void shouldScopeTheVersionsOfTheProcessInstanceIndex(
       final List<String> versions, final String expectedVersionClause) {
     // given
-    final ProcessInstanceIndexES index = new ProcessInstanceIndexES(KEY);
+    final var index = new ProcessInstanceIndexES(KEY);
 
     // when
     final String query =
@@ -106,7 +106,7 @@ class DefinitionQueryUtilESTest {
 
   private static String toJson(final BoolQuery query) {
     final JsonpMapper mapper = new JacksonJsonpMapper();
-    final StringWriter writer = new StringWriter();
+    final var writer = new StringWriter();
     try (final JsonGenerator generator = mapper.jsonProvider().createGenerator(writer)) {
       query.serialize(generator, mapper);
     }

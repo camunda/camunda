@@ -233,7 +233,7 @@ public class OpensearchDeletionRepository extends OpensearchRepository
                                         .ifPrimaryTerm(d.primaryTerm()))))
             .toList();
 
-    final BulkRequest request = BulkRequest.of(b -> b.operations(operations));
+    final var request = BulkRequest.of(b -> b.operations(operations));
 
     final var timer = Timer.start();
     try {

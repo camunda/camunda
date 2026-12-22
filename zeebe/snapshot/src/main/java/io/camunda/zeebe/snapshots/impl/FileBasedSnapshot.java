@@ -219,7 +219,7 @@ public final class FileBasedSnapshot implements PersistedSnapshot {
       return false;
     }
 
-    final FileBasedSnapshot that = (FileBasedSnapshot) o;
+    final var that = (FileBasedSnapshot) o;
 
     if (!getChecksums().sameChecksums(that.getChecksums())) {
       return false;

@@ -124,7 +124,7 @@ public final class BoundedArrayQueue<P> implements Iterable<P>, Queue<P> {
     final int remainingSpace = capacity - size();
 
     if (remainingSpace > 0) {
-      final int index = (int) (tail & mask);
+      final var index = (int) (tail & mask);
 
       array[index] = object;
 
@@ -155,7 +155,7 @@ public final class BoundedArrayQueue<P> implements Iterable<P>, Queue<P> {
     Object object = null;
 
     if (size > 0) {
-      final int index = (int) (head & mask);
+      final var index = (int) (head & mask);
 
       object = array[index];
       array[index] = null;
@@ -185,7 +185,7 @@ public final class BoundedArrayQueue<P> implements Iterable<P>, Queue<P> {
     Object object = null;
 
     if (size > 0) {
-      final int index = (int) (head & mask);
+      final var index = (int) (head & mask);
 
       object = array[index];
     }

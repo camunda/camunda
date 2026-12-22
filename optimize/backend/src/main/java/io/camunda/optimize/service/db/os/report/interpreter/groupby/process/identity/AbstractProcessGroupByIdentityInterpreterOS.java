@@ -64,7 +64,7 @@ public abstract class AbstractProcessGroupByIdentityInterpreterOS
   public Map<String, Aggregation> createAggregation(
       final Query query,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    final TermsAggregation termsAggregation =
+    final var termsAggregation =
         new TermsAggregation.Builder()
             .size(
                 getConfigurationService().getOpenSearchConfiguration().getAggregationBucketLimit())
@@ -74,12 +74,12 @@ public abstract class AbstractProcessGroupByIdentityInterpreterOS
                     AGGREGATION_FIELD_KEY, org.opensearch.client.opensearch._types.SortOrder.Asc))
             .missing(FieldValue.of(GROUP_BY_IDENTITY_MISSING_KEY))
             .build();
-    final Aggregation groupByIdentityTermsAggregation =
+    final var groupByIdentityTermsAggregation =
         new Aggregation.Builder()
             .terms(termsAggregation)
             .aggregations(getDistributedByInterpreter().createAggregations(context, query))
             .build();
-    final Aggregation filteredUserTasksAggregation =
+    final var filteredUserTasksAggregation =
         new Aggregation.Builder()
             .filter(
                 ModelElementFilterQueryUtilOS.createInclusiveFlowNodeIdFilterQuery(
@@ -89,7 +89,7 @@ public abstract class AbstractProcessGroupByIdentityInterpreterOS
                     getDefinitionService()))
             .aggregations(GROUP_BY_IDENTITY_TERMS_AGGREGATION, groupByIdentityTermsAggregation)
             .build();
-    final Aggregation userTasksAggregation =
+    final var userTasksAggregation =
         new Aggregation.Builder()
             .filter(createUserTaskFlowNodeTypeFilter().build().toQuery())
             // it's possible to do report evaluations over several definitions versions. However,
@@ -101,7 +101,7 @@ public abstract class AbstractProcessGroupByIdentityInterpreterOS
             // userTasks that only occur in the latest version.
             .aggregations(FILTERED_USER_TASKS_AGGREGATION, filteredUserTasksAggregation)
             .build();
-    final Aggregation flowNodesAggregation =
+    final var flowNodesAggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(FLOW_NODE_INSTANCES))
             .aggregations(USER_TASKS_AGGREGATION, userTasksAggregation)

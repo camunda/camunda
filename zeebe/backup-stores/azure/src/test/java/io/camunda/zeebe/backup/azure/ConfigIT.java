@@ -21,7 +21,7 @@ public class ConfigIT {
 
   @Test
   void shouldSuccessfullyValidateCredentialsConfig() {
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withEndpoint("http://127.0.0.1:10000/devstoreaccount1")
             .withAccountName("devstoreaccount1")
@@ -39,7 +39,7 @@ public class ConfigIT {
   @Test
   void shouldValidateConnectionStringConfig() {
 
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withConnectionString(VALID_CONNECTION_STRING)
             .withContainerName(UUID.randomUUID().toString())
@@ -54,7 +54,7 @@ public class ConfigIT {
   @Test
   void shouldFailDueToMissingEndpointOnAutoAuthConfig() {
 
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder().withContainerName(UUID.randomUUID().toString()).build();
 
     Assertions.assertThatCode(() -> new AzureBackupStore(azureBackupConfig))
@@ -66,7 +66,7 @@ public class ConfigIT {
   @Test
   void shouldValidateAutoAuthConfig() {
 
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withEndpoint(VALID_ENDPOINT)
             .withContainerName(UUID.randomUUID().toString())
@@ -81,7 +81,7 @@ public class ConfigIT {
   @Test
   void shouldFailValidationBecauseOfMissingConnectionString() {
 
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withConnectionString(null)
             .withContainerName(UUID.randomUUID().toString())
@@ -117,7 +117,7 @@ public class ConfigIT {
   @Test
   void containerNameCannotBeMissing() {
     // given
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
             .withConnectionString(VALID_CONNECTION_STRING)
             .withContainerName(null)

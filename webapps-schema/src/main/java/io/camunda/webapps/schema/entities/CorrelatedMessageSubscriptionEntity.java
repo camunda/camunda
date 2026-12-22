@@ -232,7 +232,7 @@ public class CorrelatedMessageSubscriptionEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CorrelatedMessageSubscriptionEntity that = (CorrelatedMessageSubscriptionEntity) o;
+    final var that = (CorrelatedMessageSubscriptionEntity) o;
     return messageKey == that.messageKey
         && partitionId == that.partitionId
         && subscriptionKey == that.subscriptionKey

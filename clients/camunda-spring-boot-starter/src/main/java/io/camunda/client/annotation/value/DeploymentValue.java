@@ -65,7 +65,7 @@ public final class DeploymentValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DeploymentValue that = (DeploymentValue) o;
+    final var that = (DeploymentValue) o;
     return Objects.equals(resources, that.resources)
         && Objects.equals(tenantId, that.tenantId)
         && Objects.equals(ownJarOnly, that.ownJarOnly)

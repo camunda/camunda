@@ -172,7 +172,7 @@ final class SegmentLoader {
       final SegmentDescriptorSerializer descriptorSerializer,
       final long lastWrittenAsqn,
       final JournalIndex journalIndex) {
-    final SegmentFile segmentFile = new SegmentFile(file);
+    final var segmentFile = new SegmentFile(file);
     return new Segment(
         segmentFile,
         descriptor,

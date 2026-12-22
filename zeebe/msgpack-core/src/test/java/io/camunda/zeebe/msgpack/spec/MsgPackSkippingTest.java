@@ -65,12 +65,12 @@ final class MsgPackSkippingTest {
   void skipValue(
       @SuppressWarnings("unused") final String testName, final Consumer<ByteArrayBuilder> given) {
     // given
-    final ByteArrayBuilder builder = new ByteArrayBuilder();
+    final var builder = new ByteArrayBuilder();
     given.accept(builder);
 
     final DirectBuffer buffer = new UnsafeBuffer(builder.value);
 
-    final MsgPackReader reader = new MsgPackReader();
+    final var reader = new MsgPackReader();
     reader.wrap(buffer, 0, buffer.capacity());
 
     // when
@@ -87,12 +87,12 @@ final class MsgPackSkippingTest {
       final Consumer<ByteArrayBuilder> given,
       final int expectedOffset) {
     // given
-    final ByteArrayBuilder builder = new ByteArrayBuilder();
+    final var builder = new ByteArrayBuilder();
     given.accept(builder);
 
     final DirectBuffer buffer = new UnsafeBuffer(builder.value);
 
-    final MsgPackReader reader = new MsgPackReader();
+    final var reader = new MsgPackReader();
     reader.wrap(buffer, 0, buffer.capacity());
 
     // when - then
@@ -107,7 +107,7 @@ final class MsgPackSkippingTest {
   void shouldRejectTruncatedBytes() {
     // given
     final DirectBuffer buffer = new UnsafeBuffer(new byte[] {0x00});
-    final MsgPackReader reader = new MsgPackReader();
+    final var reader = new MsgPackReader();
     reader.wrap(buffer, 0, buffer.capacity());
 
     // when - then

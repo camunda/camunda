@@ -45,7 +45,7 @@ public class BrokerCreateBatchOperationRequest
 
   @Override
   protected BatchOperationCreationRecord toResponseDto(final DirectBuffer buffer) {
-    final BatchOperationCreationRecord responseDto = new BatchOperationCreationRecord();
+    final var responseDto = new BatchOperationCreationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

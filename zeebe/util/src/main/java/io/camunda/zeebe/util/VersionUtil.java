@@ -141,7 +141,7 @@ public final class VersionUtil {
       if (lastVersionFileStream == null) {
         return null;
       }
-      final Properties props = new Properties();
+      final var props = new Properties();
       props.load(lastVersionFileStream);
 
       return props.getProperty(property);

@@ -132,7 +132,7 @@ public class BrokerCreateProcessInstanceRequest
 
   @Override
   protected ProcessInstanceCreationRecord toResponseDto(final DirectBuffer buffer) {
-    final ProcessInstanceCreationRecord responseDto = new ProcessInstanceCreationRecord();
+    final var responseDto = new ProcessInstanceCreationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

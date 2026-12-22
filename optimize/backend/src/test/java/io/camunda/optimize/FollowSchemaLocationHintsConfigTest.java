@@ -51,7 +51,7 @@ class FollowSchemaLocationHintsConfigTest {
   @Test
   void shouldFollowSchemaLocationHintsWhenConfiguredWithLegacyKey() {
     // given
-    final ConfigurationService configurationService = ConfigurationService.createDefault();
+    final var configurationService = ConfigurationService.createDefault();
     configurationService.getConfiguredZeebe().setFollowSchemaLocationHints(true);
 
     // when

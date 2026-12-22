@@ -47,7 +47,7 @@ public class Leader {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final Leader leader = (Leader) o;
+    final var leader = (Leader) o;
     return nodeId == leader.nodeId && term == leader.term;
   }
 }

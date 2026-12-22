@@ -90,7 +90,7 @@ public class SearchEngineClientUtils {
       }
     }
     final List<String> batches = new ArrayList<>();
-    final StringBuilder current = new StringBuilder();
+    final var current = new StringBuilder();
     for (final String pattern : patterns) {
       if (current.length() > 0
           && current.length() + 1 + pattern.length() > MAX_INDEX_PATTERN_REQUEST_LENGTH) {

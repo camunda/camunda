@@ -18,8 +18,8 @@ public final class StreamWrapperTest {
   @Test
   public void shouldSkipElementsBasedOnPredicate() {
     // given
-    final Stream<Integer> stream = Stream.of(1, 2, 3, 4, 5);
-    final IntegerStream wrapper = new IntegerStream(stream);
+    final var stream = Stream.of(1, 2, 3, 4, 5);
+    final var wrapper = new IntegerStream(stream);
 
     // when
     final List<Integer> result = wrapper.skipUntil(i -> i == 3).asList();

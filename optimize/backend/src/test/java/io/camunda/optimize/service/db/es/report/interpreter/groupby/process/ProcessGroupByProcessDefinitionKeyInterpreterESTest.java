@@ -102,7 +102,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any())).thenReturn(List.of());
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     givenReportIsNotBusinessValueReport();
     underTest.addQueryResult(result, response, context);
@@ -120,7 +120,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
         .thenReturn(Map.of(PROCESS_DEFINITION_KEY_AGGREGATION, stringTermsAggregate()));
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     givenReportIsNotBusinessValueReport();
     underTest.addQueryResult(result, response, context);
@@ -138,7 +138,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any())).thenReturn(List.of());
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     givenReportIsNotBusinessValueReport();
     underTest.addQueryResult(result, response, context);
@@ -164,7 +164,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
         definition("invoice-process", "Invoice approval"));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -191,7 +191,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
     givenReportIsBusinessValueReport(definition("other-process", "Other process"));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -213,7 +213,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
     givenReportIsNotBusinessValueReport(definition("order-fulfilment-v2", "Order fulfilment"));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -223,7 +223,7 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
 
   @SuppressWarnings("unchecked")
   private void givenReportIsBusinessValueReport(final ReportDataDefinitionDto... definitions) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setBusinessValueReport(true);
     reportData.setDefinitions(List.of(definitions));
     when(context.getReportData()).thenReturn(reportData);
@@ -231,13 +231,13 @@ class ProcessGroupByProcessDefinitionKeyInterpreterESTest {
 
   @SuppressWarnings("unchecked")
   private void givenReportIsNotBusinessValueReport(final ReportDataDefinitionDto... definitions) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setDefinitions(List.of(definitions));
     when(context.getReportData()).thenReturn(reportData);
   }
 
   private static ReportDataDefinitionDto definition(final String key, final String displayName) {
-    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(key);
+    final var definition = new ReportDataDefinitionDto(key);
     definition.setName(key);
     definition.setDisplayName(displayName);
     return definition;

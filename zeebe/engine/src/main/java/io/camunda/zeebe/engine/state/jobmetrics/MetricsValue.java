@@ -101,7 +101,7 @@ public final class MetricsValue implements DbValue {
    * @return a new MetricsValue with copied data
    */
   public MetricsValue copy() {
-    final MetricsValue copy = new MetricsValue();
+    final var copy = new MetricsValue();
     for (int i = 0; i < metrics.length; i++) {
       copy.metrics[i].setCount(metrics[i].getCount());
       copy.metrics[i].setLastUpdatedAt(metrics[i].getLastUpdatedAt());
@@ -111,7 +111,7 @@ public final class MetricsValue implements DbValue {
 
   @Override
   public String toString() {
-    final StringBuilder sb = new StringBuilder("MetricsValue{");
+    final var sb = new StringBuilder("MetricsValue{");
     for (int i = 0; i < metrics.length; i++) {
       if (i > 0) {
         sb.append(", ");

@@ -304,7 +304,7 @@ public class UIConfigurationResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UIConfigurationResponseDto that = (UIConfigurationResponseDto) o;
+    final var that = (UIConfigurationResponseDto) o;
     return logoutHidden == that.logoutHidden
         && cslEnabled == that.cslEnabled
         && maxNumDataSourcesForReport == that.maxNumDataSourcesForReport

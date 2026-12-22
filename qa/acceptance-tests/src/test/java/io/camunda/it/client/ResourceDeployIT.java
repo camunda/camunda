@@ -170,7 +170,7 @@ class ResourceDeployIT {
     // path, which would discard any /physical-tenants/<id> prefix and bypass the tenant-scoped
     // client
     final var restAddress = camundaClient.getConfiguration().getRestAddress().toString();
-    final URI restUri =
+    final var restUri =
         URI.create(
             restAddress.replaceAll("/+$", "")
                 + "/v2/resources/"

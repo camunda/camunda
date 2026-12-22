@@ -223,7 +223,7 @@ class BranchAnalysisReaderTest {
   }
 
   private void givenProcessXml(final String bpmn20Xml) {
-    final ProcessDefinitionOptimizeDto definition =
+    final var definition =
         ProcessDefinitionOptimizeDto.builder().key(PROCESS_KEY).bpmn20Xml(bpmn20Xml).build();
     when(definitionService.<ProcessDefinitionOptimizeDto>getDefinitionWithXmlAsService(
             eq(DefinitionType.PROCESS), eq(PROCESS_KEY), any(), any()))
@@ -231,7 +231,7 @@ class BranchAnalysisReaderTest {
   }
 
   private BranchAnalysisResponseDto analyse(final String gateway, final String end) {
-    final BranchAnalysisRequestDto request = new BranchAnalysisRequestDto();
+    final var request = new BranchAnalysisRequestDto();
     request.setProcessDefinitionKey(PROCESS_KEY);
     request.setProcessDefinitionVersion("1");
     request.setGateway(gateway);

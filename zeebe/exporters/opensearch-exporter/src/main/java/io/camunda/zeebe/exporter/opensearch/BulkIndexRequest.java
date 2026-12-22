@@ -128,7 +128,7 @@ final class BulkIndexRequest {
           String.format("Failed to serialize record to JSON for indexing action %s", action), e);
     }
 
-    final IndexOperation command = new IndexOperation(action, source);
+    final var command = new IndexOperation(action, source);
     memoryUsageBytes += command.source().length;
     lastIndexedMetadata = action;
     operations.add(command);

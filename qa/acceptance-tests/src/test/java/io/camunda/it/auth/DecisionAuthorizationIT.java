@@ -69,7 +69,7 @@ class DecisionAuthorizationIT {
 
   @BeforeAll
   static void setUp(@Authenticated(ADMIN) final CamundaClient adminClient) {
-    final List<String> decisions = List.of("decision_model.dmn", "decision_model_1.dmn");
+    final var decisions = List.of("decision_model.dmn", "decision_model_1.dmn");
     decisions.forEach(
         decision -> deployResource(adminClient, String.format("decisions/%s", decision)));
     waitForDecisionDefinitionsToBeDeployed(adminClient, decisions.size());

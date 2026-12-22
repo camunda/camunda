@@ -181,7 +181,7 @@ public class ZeebeProcessInstanceImportService
       final ZeebeProcessInstanceRecordDto zeebeProcessInstanceRecordDto) {
     final ZeebeProcessInstanceDataDto zeebeInstanceRecord =
         zeebeProcessInstanceRecordDto.getValue();
-    final FlowNodeInstanceDto flowNodeInstanceDto =
+    final var flowNodeInstanceDto =
         new FlowNodeInstanceDto(
             String.valueOf(zeebeInstanceRecord.getBpmnProcessId()),
             String.valueOf(zeebeInstanceRecord.getVersion()),

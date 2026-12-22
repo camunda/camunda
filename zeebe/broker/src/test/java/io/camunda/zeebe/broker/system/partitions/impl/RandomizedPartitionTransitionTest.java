@@ -315,7 +315,7 @@ public class RandomizedPartitionTransitionTest {
         return false;
       }
 
-      final RequestTransition that = (RequestTransition) o;
+      final var that = (RequestTransition) o;
 
       if (pause != that.pause) {
         return false;

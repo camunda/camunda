@@ -146,7 +146,7 @@ public class ExpressionLanguageTest {
   @Test
   public void shouldParseStrings() {
     // given
-    final StaticExpression sutStaticExpression = new StaticExpression("lorem ipsum");
+    final var sutStaticExpression = new StaticExpression("lorem ipsum");
 
     // then
     assertThat(sutStaticExpression.isValid()).isTrue();

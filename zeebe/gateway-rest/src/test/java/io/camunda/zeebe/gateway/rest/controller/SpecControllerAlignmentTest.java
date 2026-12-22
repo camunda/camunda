@@ -143,7 +143,7 @@ final class SpecControllerAlignmentTest {
 
   /** Maps every normalized spec endpoint to the operationId of its operation. */
   private static Map<Endpoint, String> specEndpoints() {
-    final OpenAPI openApi = new OpenAPI();
+    final var openApi = new OpenAPI();
     OpenApiYamlLoader.customizeOpenApiFromYaml(openApi, locateSpec().toString());
 
     final Map<Endpoint, String> endpoints = new LinkedHashMap<>();

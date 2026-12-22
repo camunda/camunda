@@ -324,7 +324,7 @@ final class MicrometerMeterProvider implements MeterProvider {
       // On each Prometheus scrape, the Gauge supplier fires the OTel callback to refresh all
       // values. One Gauge is registered per distinct attribute set seen; new ones are added lazily.
       final ConcurrentHashMap<Tags, AtomicLong> backings = new ConcurrentHashMap<>();
-      final AtomicLong defaultBacking = new AtomicLong();
+      final var defaultBacking = new AtomicLong();
       backings.put(ORIGIN_ONLY_TAGS, defaultBacking);
       Gauge.builder(
               name,
@@ -346,7 +346,7 @@ final class MicrometerMeterProvider implements MeterProvider {
                               .computeIfAbsent(
                                   tags,
                                   t -> {
-                                    final AtomicLong b = new AtomicLong();
+                                    final var b = new AtomicLong();
                                     Gauge.builder(name, b, a -> (double) a.get())
                                         .description(description)
                                         .tags(t)

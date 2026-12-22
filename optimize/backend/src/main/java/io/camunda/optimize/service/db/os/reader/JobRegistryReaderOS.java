@@ -45,7 +45,7 @@ public class JobRegistryReaderOS implements JobRegistryReader {
   @Override
   public List<JobRegistryEntryDto> findOldestQueuedJobs(final int limit) {
     LOG.debug("Fetching up to [{}] oldest QUEUED job registry entries.", limit);
-    final BoolQuery boolQuery =
+    final var boolQuery =
         new BoolQuery.Builder()
             .must(QueryDSL.term(JobRegistryIndex.STATUS, JobStatus.QUEUED.name()))
             .build();

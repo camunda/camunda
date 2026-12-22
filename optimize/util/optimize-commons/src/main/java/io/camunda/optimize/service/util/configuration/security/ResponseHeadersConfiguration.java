@@ -108,7 +108,7 @@ public class ResponseHeadersConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ResponseHeadersConfiguration that = (ResponseHeadersConfiguration) o;
+    final var that = (ResponseHeadersConfiguration) o;
     return Objects.equals(httpStrictTransportSecurityMaxAge, that.httpStrictTransportSecurityMaxAge)
         && Objects.equals(
             httpStrictTransportSecurityIncludeSubdomains,

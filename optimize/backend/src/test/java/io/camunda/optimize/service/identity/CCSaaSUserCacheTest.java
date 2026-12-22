@@ -141,7 +141,7 @@ public class CCSaaSUserCacheTest {
   }
 
   private CloudUserDto createCloudUserWithId(final String userId) {
-    final CloudUserDto cloudUserDto = new CloudUserDto();
+    final var cloudUserDto = new CloudUserDto();
     cloudUserDto.setUserId(userId);
     cloudUserDto.setName("User Name");
     cloudUserDto.setEmail("some_email@camunda.com");

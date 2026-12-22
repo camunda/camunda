@@ -150,7 +150,7 @@ public class DecisionDefinitionEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionDefinitionEntity that = (DecisionDefinitionEntity) o;
+    final var that = (DecisionDefinitionEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && version == that.version

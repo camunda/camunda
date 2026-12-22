@@ -189,7 +189,7 @@ public final class VariableFilterBuilder {
   }
 
   private ProcessFilterBuilder createBooleanVariableFilter() {
-    final BooleanVariableFilterDataDto dataDto =
+    final var dataDto =
         new BooleanVariableFilterDataDto(
             name,
             Optional.ofNullable(values)
@@ -199,7 +199,7 @@ public final class VariableFilterBuilder {
                             .map(value -> value != null ? Boolean.valueOf(value) : null)
                             .collect(Collectors.toList()))
                 .orElse(null));
-    final VariableFilterDto filter = new VariableFilterDto();
+    final var filter = new VariableFilterDto();
     filter.setData(dataDto);
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
@@ -207,11 +207,11 @@ public final class VariableFilterBuilder {
   }
 
   private ProcessFilterBuilder createVariableDateFilter() {
-    final DateVariableFilterDataDto dateVariableFilterDataDto =
+    final var dateVariableFilterDataDto =
         new DateVariableFilterDataDto(
             name,
             dateFilterDataDto != null ? dateFilterDataDto : new FixedDateFilterDataDto(null, null));
-    final VariableFilterDto filter = new VariableFilterDto();
+    final var filter = new VariableFilterDto();
     filter.setData(dateVariableFilterDataDto);
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
@@ -219,7 +219,7 @@ public final class VariableFilterBuilder {
   }
 
   private ProcessFilterBuilder createOperatorMultipleValuesFilter() {
-    final VariableFilterDto filter = new VariableFilterDto();
+    final var filter = new VariableFilterDto();
     switch (type) {
       case INTEGER:
         filter.setData(new IntegerVariableFilterDataDto(name, operator, values));

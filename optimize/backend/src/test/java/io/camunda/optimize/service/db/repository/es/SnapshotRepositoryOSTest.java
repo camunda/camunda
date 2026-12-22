@@ -41,7 +41,7 @@ class SnapshotRepositoryOSTest {
     snapshotAsyncClient = mock(OpenSearchSnapshotAsyncClient.class);
     when(openSearchAsyncClient.snapshot()).thenReturn(snapshotAsyncClient);
 
-    final RichOpenSearchClient richOpenSearchClient =
+    final var richOpenSearchClient =
         new RichOpenSearchClient(
             mock(OpenSearchClient.class),
             openSearchAsyncClient,
@@ -57,7 +57,7 @@ class SnapshotRepositoryOSTest {
   @Test
   void shouldCompleteReturnedFutureNormallyOnSuccessfulSnapshot() throws IOException {
     // given
-    final CreateSnapshotResponse response =
+    final var response =
         CreateSnapshotResponse.of(
             b ->
                 b.snapshot(
@@ -95,7 +95,7 @@ class SnapshotRepositoryOSTest {
   void shouldCompleteReturnedFutureNormallyOnConcurrentSnapshotExecutionException()
       throws IOException {
     // given
-    final OpenSearchException exception =
+    final var exception =
         new OpenSearchException(
             new ErrorResponse.Builder()
                 .status(503)

@@ -57,8 +57,7 @@ public class MultiCamundaLifecycleEventProducerTest {
   @Test
   void shouldPublishCreatedEventPerClientOnStart() {
     // given
-    final MultiCamundaLifecycleEventProducer producer =
-        new MultiCamundaLifecycleEventProducer(registry, publisher);
+    final var producer = new MultiCamundaLifecycleEventProducer(registry, publisher);
 
     // when
     producer.start();
@@ -77,8 +76,7 @@ public class MultiCamundaLifecycleEventProducerTest {
   @Test
   void shouldPublishClosingEventPerClientOnStop() {
     // given
-    final MultiCamundaLifecycleEventProducer producer =
-        new MultiCamundaLifecycleEventProducer(registry, publisher);
+    final var producer = new MultiCamundaLifecycleEventProducer(registry, publisher);
     producer.start();
     published.clear();
 

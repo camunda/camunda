@@ -121,7 +121,7 @@ class OptimizeCcsmComponentAccessPolicyIdentitySdkTest {
   }
 
   private static OptimizeCcsmComponentAccessPolicy policyFor(final String token) {
-    final Identity identity =
+    final var identity =
         new Identity(
             new IdentityConfiguration.Builder()
                 .withType(IdentityConfiguration.Type.KEYCLOAK.name())

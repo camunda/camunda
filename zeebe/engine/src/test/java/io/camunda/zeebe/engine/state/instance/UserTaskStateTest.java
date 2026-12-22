@@ -99,7 +99,7 @@ public class UserTaskStateTest {
   @Test
   public void shouldFailOnUpdatingNonExistingUserTask() {
     // given
-    final UserTaskRecord expectedRecord = new UserTaskRecord();
+    final var expectedRecord = new UserTaskRecord();
 
     // when
     assertThatThrownBy(() -> userTaskState.update(expectedRecord))

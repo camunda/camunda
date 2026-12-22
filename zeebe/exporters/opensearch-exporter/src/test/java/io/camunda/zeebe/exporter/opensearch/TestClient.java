@@ -95,7 +95,7 @@ final class TestClient implements CloseableSilently {
   Optional<IndexTemplateItem> maybeGetIndexTemplate(
       final ValueType valueType, final String version) {
     try {
-      final GetIndexTemplateRequest request =
+      final var request =
           GetIndexTemplateRequest.builder()
               .name(indexRouter.indexPrefixForValueType(valueType, version))
               .build();
@@ -116,7 +116,7 @@ final class TestClient implements CloseableSilently {
 
   void putIndexStateManagementPolicy(final String minimumAge) {
     try {
-      final PutPolicyRequest request =
+      final var request =
           PutPolicyRequest.of(
               req -> {
                 req.policyId(config.retention.getPolicyName());
@@ -239,7 +239,7 @@ final class TestClient implements CloseableSilently {
   }
 
   private Policy getIsmPolicy(final String minimumAge) {
-    final States initialState =
+    final var initialState =
         States.builder()
             .name(ISM_INITIAL_STATE)
             .transitions(
@@ -248,13 +248,13 @@ final class TestClient implements CloseableSilently {
                     .conditions("min_index_age", JsonData.of(minimumAge))
                     .build())
             .build();
-    final States deleteState =
+    final var deleteState =
         States.builder()
             .name(ISM_DELETE_STATE)
             .actions(Action.builder().delete(ActionDelete._INSTANCE).build())
             .build();
 
-    final IsmTemplate ismTemplate =
+    final var ismTemplate =
         IsmTemplate.builder().indexPatterns(config.index.prefix + "*").priority(1).build();
 
     return Policy.builder()

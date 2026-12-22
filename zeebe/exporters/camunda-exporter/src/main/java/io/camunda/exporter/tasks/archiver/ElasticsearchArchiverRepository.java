@@ -662,7 +662,7 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
 
     if (partitionId == START_PARTITION_ID) {
       // Include -1 for migrated documents without partitionId
-      final List<FieldValue> partitionIds = List.of(FieldValue.of(-1), FieldValue.of(partitionId));
+      final var partitionIds = List.of(FieldValue.of(-1), FieldValue.of(partitionId));
       final var termsQ =
           QueryBuilders.terms(q -> q.field(partitionIdField).terms(t -> t.value(partitionIds)));
       boolBuilder.must(termsQ);

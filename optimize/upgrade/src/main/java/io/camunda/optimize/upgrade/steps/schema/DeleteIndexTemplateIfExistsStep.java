@@ -70,7 +70,7 @@ public class DeleteIndexTemplateIfExistsStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final DeleteIndexTemplateIfExistsStep that = (DeleteIndexTemplateIfExistsStep) o;
+    final var that = (DeleteIndexTemplateIfExistsStep) o;
     return templateVersion == that.templateVersion
         && Objects.equals(templateName, that.templateName);
   }

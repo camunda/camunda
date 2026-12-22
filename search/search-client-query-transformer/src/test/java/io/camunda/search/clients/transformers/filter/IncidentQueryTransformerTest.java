@@ -299,7 +299,7 @@ public final class IncidentQueryTransformerTest extends AbstractTransformerTest 
 
   @Test
   public void shouldQueryByCreationTime() {
-    final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+    final var formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
     final var date = OffsetDateTime.ofInstant(Instant.now(), ZoneId.systemDefault());
     final var filter = FilterBuilders.incident(f -> f.creationTime(date));
 

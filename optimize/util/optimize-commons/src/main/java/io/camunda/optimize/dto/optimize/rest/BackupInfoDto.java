@@ -80,7 +80,7 @@ public class BackupInfoDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BackupInfoDto that = (BackupInfoDto) o;
+    final var that = (BackupInfoDto) o;
     return backupId == that.backupId
         && Objects.equals(failureReason, that.failureReason)
         && Objects.equals(state, that.state)

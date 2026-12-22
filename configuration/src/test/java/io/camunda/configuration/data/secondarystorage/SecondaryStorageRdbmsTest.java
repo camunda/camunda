@@ -302,10 +302,10 @@ public class SecondaryStorageRdbmsTest {
     void shouldIgnoreRdbmsExporterConfiguredPerPhysicalTenant() {
       // the per-tenant path goes through BrokerBasedPropertiesOverride.convert (invoked per tenant
       // by SystemContextLoader), which runs the same reserved-exporter handling
-      final MockEnvironment environment = new MockEnvironment();
+      final var environment = new MockEnvironment();
       environment.setProperty("camunda.data.secondary-storage.type", "rdbms");
       environment.setProperty("camunda.data.exporters.rdbms.args.queue-size", "0");
-      final Camunda perTenant = new Camunda();
+      final var perTenant = new Camunda();
       Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(perTenant));
 
       final BrokerBasedProperties props;

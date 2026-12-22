@@ -30,8 +30,8 @@ class FlowNodeInstanceDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedResourceIdsIsNull() {
-    final FlowNodeInstanceQuery query = FlowNodeInstanceQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = FlowNodeInstanceQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -43,8 +43,8 @@ class FlowNodeInstanceDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedTenantIdsIsNull() {
-    final FlowNodeInstanceQuery query = FlowNodeInstanceQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = FlowNodeInstanceQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = flowNodeInstanceDbReader.search(query, resourceAccessChecks).items();
@@ -55,8 +55,8 @@ class FlowNodeInstanceDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(flowNodeInstanceMapper.count(any())).thenReturn(21L);
 
-    final FlowNodeInstanceQuery query = FlowNodeInstanceQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = FlowNodeInstanceQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = flowNodeInstanceDbReader.search(query, resourceAccessChecks);

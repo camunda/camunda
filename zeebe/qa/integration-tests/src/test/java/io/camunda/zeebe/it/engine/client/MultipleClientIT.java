@@ -42,8 +42,8 @@ final class MultipleClientIT {
   @Test
   void shouldOpenJobWorkerForDifferentTypes() {
     // given
-    final RecordingJobHandler handler1 = new RecordingJobHandler();
-    final RecordingJobHandler handler2 = new RecordingJobHandler();
+    final var handler1 = new RecordingJobHandler();
+    final var handler2 = new RecordingJobHandler();
     client1.newWorker().jobType("foo").handler(handler1).open();
     client2.newWorker().jobType("bar").handler(handler2).open();
 

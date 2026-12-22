@@ -60,7 +60,7 @@ final class RetryStrategyTest {
   @ValueSource(strings = {"endless", "recoverable", "abortable", "backoff", "abortable-backoff"})
   void shouldStopWhenAbortConditionReturnsTrue(final TestCase<?> test) {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
+    final var count = new AtomicInteger(0);
     schedulerRule.submitActor(test.actor);
 
     // when
@@ -84,7 +84,7 @@ final class RetryStrategyTest {
   @ValueSource(strings = {"recoverable", "abortable", "abortable-backoff"})
   void shouldAbortOnOtherException(final TestCase<?> test) {
     // given
-    final RuntimeException failure = new RuntimeException("expected");
+    final var failure = new RuntimeException("expected");
     schedulerRule.submitActor(test.actor);
 
     // when
@@ -115,9 +115,9 @@ final class RetryStrategyTest {
     // given
     final AtomicReference<ActorFuture<Boolean>> firstFuture = new AtomicReference<>();
     final AtomicReference<ActorFuture<Boolean>> secondFuture = new AtomicReference<>();
-    final AtomicInteger executionAttempt = new AtomicInteger(0);
-    final AtomicInteger firstResult = new AtomicInteger();
-    final AtomicInteger secondResult = new AtomicInteger();
+    final var executionAttempt = new AtomicInteger(0);
+    final var firstResult = new AtomicInteger();
+    final var secondResult = new AtomicInteger();
     schedulerRule.submitActor(test.actor);
 
     // when

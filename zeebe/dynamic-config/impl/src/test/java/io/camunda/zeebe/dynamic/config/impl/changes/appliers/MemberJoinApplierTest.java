@@ -118,7 +118,7 @@ final class MemberJoinApplierTest {
   @Test
   void shouldReturnExceptionWhenJoinFailed() {
     // given
-    final ClusterMembershipChangeExecutor failingExecutor =
+    final var failingExecutor =
         new ClusterMembershipChangeExecutor() {
           @Override
           public ActorFuture<Void> addBroker(final MemberId memberId) {

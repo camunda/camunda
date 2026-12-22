@@ -108,7 +108,7 @@ public class ExternalProcessVariableDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExternalProcessVariableDto that = (ExternalProcessVariableDto) o;
+    final var that = (ExternalProcessVariableDto) o;
     return Objects.equals(variableId, that.variableId)
         && Objects.equals(variableName, that.variableName)
         && Objects.equals(variableValue, that.variableValue)

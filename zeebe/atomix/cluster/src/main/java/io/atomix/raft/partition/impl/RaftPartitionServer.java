@@ -137,8 +137,7 @@ public class RaftPartitionServer implements HealthMonitorable {
    * RaftServer#bootstrap(Map)}.
    */
   public CompletableFuture<RaftPartitionServer> bootstrap(final Map<MemberId, Type> members) {
-    final RaftStartupMetrics raftStartupMetrics =
-        new RaftStartupMetrics(partition.name(), meterRegistry);
+    final var raftStartupMetrics = new RaftStartupMetrics(partition.name(), meterRegistry);
     LOGGER.info("Server bootstrapping partition {}", partition.id());
     final long bootstrapStartTime = System.currentTimeMillis();
     return server

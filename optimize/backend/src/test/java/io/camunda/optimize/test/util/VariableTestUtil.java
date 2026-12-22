@@ -37,7 +37,7 @@ public final class VariableTestUtil {
     final Map<String, Object> variables = new HashMap<>();
     for (final VariableType type : ALL_PRIMITIVE_PROCESS_VARIABLE_TYPES) {
       final String varName = String.format("%sVar", type.getId().toLowerCase(Locale.ENGLISH));
-      final VariableDto variableDto = new VariableDto();
+      final var variableDto = new VariableDto();
       variableDto.setType(type.getId());
       variableDto.setValue(null);
       variables.put(varName, variableDto);

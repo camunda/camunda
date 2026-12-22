@@ -94,7 +94,7 @@ public class BusinessValueOverviewResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BusinessValueOverviewResponseDto that = (BusinessValueOverviewResponseDto) o;
+    final var that = (BusinessValueOverviewResponseDto) o;
     return hasAnyTarget == that.hasAnyTarget
         && Objects.equals(coverage, that.coverage)
         && Objects.equals(attainment, that.attainment)
@@ -155,7 +155,7 @@ public class BusinessValueOverviewResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final CoverageDto that = (CoverageDto) o;
+      final var that = (CoverageDto) o;
       return processesWithTarget == that.processesWithTarget
           && totalProcesses == that.totalProcesses;
     }
@@ -208,7 +208,7 @@ public class BusinessValueOverviewResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AttainmentDto that = (AttainmentDto) o;
+      final var that = (AttainmentDto) o;
       return targetsSet == that.targetsSet && targetsMet == that.targetsMet;
     }
 
@@ -289,7 +289,7 @@ public class BusinessValueOverviewResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final CategoryDto that = (CategoryDto) o;
+      final var that = (CategoryDto) o;
       return processesWithTarget == that.processesWithTarget
           && totalApplicable == that.totalApplicable
           && targetsMet == that.targetsMet
@@ -504,7 +504,7 @@ public class BusinessValueOverviewResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final OffTargetEntryDto that = (OffTargetEntryDto) o;
+      final var that = (OffTargetEntryDto) o;
       return Double.compare(target, that.target) == 0
           && Objects.equals(value, that.value)
           && Objects.equals(gapPct, that.gapPct)

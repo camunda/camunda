@@ -523,7 +523,7 @@ class ProcessDefinitionDeletionJobHandlerTest {
   }
 
   private ProcessDefinitionOptimizeDto definition() {
-    final ProcessDefinitionOptimizeDto definition = new ProcessDefinitionOptimizeDto();
+    final var definition = new ProcessDefinitionOptimizeDto();
     definition.setId(DEFINITION_ID);
     definition.setKey(BPMN_PROCESS_ID);
     definition.setVersion("1");

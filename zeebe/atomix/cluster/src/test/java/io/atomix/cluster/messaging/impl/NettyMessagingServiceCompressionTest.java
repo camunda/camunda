@@ -61,7 +61,7 @@ class NettyMessagingServiceCompressionTest {
     receiverNetty.registerHandler(
         subject,
         (m, payload) -> {
-          final String message = new String(payload);
+          final var message = new String(payload);
           assertThat(message).isEqualTo(requestString);
           return CompletableFuture.completedFuture(responseString.getBytes());
         });

@@ -155,8 +155,8 @@ class SearchClientBasedQueryExecutorTest {
     final var searchAllQuery = ProcessInstanceQuery.of(AbstractQueryBuilder::unlimited);
 
     // And our search client returns stuff
-    final SearchQueryResponse<ProcessInstanceForListViewEntity> processInstanceEntityResponse =
-        SearchQueryResponse.of(
+    final var processInstanceEntityResponse =
+        SearchQueryResponse.<ProcessInstanceForListViewEntity>of(
             b ->
                 b.hits(
                     List.of(
@@ -248,7 +248,7 @@ class SearchClientBasedQueryExecutorTest {
       final ProcessInstanceForListViewEntity demoProcessInstance,
       final long totalHits,
       final boolean hasMoreFields) {
-    final SearchQueryHit<ProcessInstanceForListViewEntity> hit =
+    final var hit =
         new SearchQueryHit.Builder<ProcessInstanceForListViewEntity>()
             .id("1000")
             .source(demoProcessInstance)

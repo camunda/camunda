@@ -180,7 +180,7 @@ public class ZeebeIT {
                 Collectors.toMap(
                     Function.identity(),
                     node -> {
-                      final CommitListener listener = new CommitListener();
+                      final var listener = new CommitListener();
                       node.getPartitionServer(partitionId).addCommitListener(listener);
                       return listener;
                     }));

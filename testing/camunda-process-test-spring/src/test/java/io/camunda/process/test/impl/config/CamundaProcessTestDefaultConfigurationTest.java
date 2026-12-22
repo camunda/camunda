@@ -468,7 +468,7 @@ public class CamundaProcessTestDefaultConfigurationTest {
       final CamundaClientConfiguration config = buildConfiguration();
       final LocalDateTime createdDate = LocalDateTime.now();
       final LocalDateTime modifiedDate = createdDate.plusMinutes(1);
-      final Map<String, Object> variables =
+      final var variables =
           Map.of("bpt2", new BlueprintTest(1L, createdDate, modifiedDate, "testBusinessKey"));
 
       final Map<String, Object> deserializedVariables =

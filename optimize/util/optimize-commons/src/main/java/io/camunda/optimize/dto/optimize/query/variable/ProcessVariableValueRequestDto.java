@@ -134,7 +134,7 @@ public class ProcessVariableValueRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableValueRequestDto that = (ProcessVariableValueRequestDto) o;
+    final var that = (ProcessVariableValueRequestDto) o;
     return Objects.equals(processInstanceId, that.processInstanceId)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersions, that.processDefinitionVersions)

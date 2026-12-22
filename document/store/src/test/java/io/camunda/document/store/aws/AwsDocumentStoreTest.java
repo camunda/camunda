@@ -428,7 +428,7 @@ class AwsDocumentStoreTest {
     final var metadata =
         Map.of("expires-at", OffsetDateTime.now().minusDays(1).toString()); // yesterday
 
-    final HeadObjectResponse documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
+    final var documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
     when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(documentInfo);
 
     // when
@@ -446,7 +446,7 @@ class AwsDocumentStoreTest {
     final var durationInMillis = 10000L; // Valid duration
     final var metadata = Map.of("expires-at", OffsetDateTime.now().plusDays(1).toString());
 
-    final HeadObjectResponse documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
+    final var documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
     when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(documentInfo);
 
     final PresignedGetObjectRequest preSignedRequest = mock(PresignedGetObjectRequest.class);
@@ -465,8 +465,7 @@ class AwsDocumentStoreTest {
     assertThat(documentLink.link()).isEqualTo("https://example.com");
 
     // Assert expiration time is within 1 second of the expected expiration time
-    final OffsetDateTime expectedExpiration =
-        OffsetDateTime.ofInstant(expiration, ZoneId.systemDefault());
+    final var expectedExpiration = OffsetDateTime.ofInstant(expiration, ZoneId.systemDefault());
     final OffsetDateTime actualExpiration = documentLink.expiresAt();
     final Duration durationBetween = Duration.between(expectedExpiration, actualExpiration);
 

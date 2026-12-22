@@ -69,7 +69,7 @@ public final class BooleanValue extends BaseValue {
       return false;
     }
 
-    final BooleanValue that = (BooleanValue) o;
+    final var that = (BooleanValue) o;
     return val == that.val;
   }
 }

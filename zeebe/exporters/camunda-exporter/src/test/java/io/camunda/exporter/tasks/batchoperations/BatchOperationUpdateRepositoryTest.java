@@ -18,7 +18,7 @@ public class BatchOperationUpdateRepositoryTest {
   @Test
   void shouldReturnCorrectOperationCounts() {
     // given
-    final OperationsAggData data =
+    final var data =
         new OperationsAggData(
             "1",
             Map.of("SCHEDULED", 3L, "COMPLETED", 3L, "SKIPPED", 1L, "FAILED", 2L, "LOCKED", 1L));

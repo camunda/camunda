@@ -138,7 +138,7 @@ public abstract class ConfigurationResponse extends AbstractRaftResponse {
       return false;
     }
 
-    final ConfigurationResponse response = (ConfigurationResponse) object;
+    final var response = (ConfigurationResponse) object;
     return response.status == status
         && response.index == index
         && response.term == term

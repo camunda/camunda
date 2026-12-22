@@ -26,10 +26,9 @@ public class OptimizeExceptionMapperTest {
   @Test
   public void exceptionContainsListOfInvalidEmails() {
     // given
-    final Set<String> invalidEmails = Set.of("invalid@email.com", "another@bademail.com");
-    final OptimizeAlertEmailValidationException emailValidationException =
-        new OptimizeAlertEmailValidationException(invalidEmails);
-    final OptimizeExceptionMapper underTest = new OptimizeExceptionMapper();
+    final var invalidEmails = Set.of("invalid@email.com", "another@bademail.com");
+    final var emailValidationException = new OptimizeAlertEmailValidationException(invalidEmails);
+    final var underTest = new OptimizeExceptionMapper();
 
     // when
     final ResponseEntity<AlertEmailValidationResponseDto> response =

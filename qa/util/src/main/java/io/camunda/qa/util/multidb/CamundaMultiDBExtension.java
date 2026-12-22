@@ -413,7 +413,7 @@ public class CamundaMultiDBExtension
    * config).
    */
   private static List<String> validatedPhysicalTenantIds(final String[] values) {
-    final List<String> ids = List.of(values);
+    final var ids = List.of(values);
     if (ids.isEmpty()) {
       throw new IllegalStateException(
           "@MultiDbPhysicalTenants must declare at least one tenant id");
@@ -702,7 +702,7 @@ public class CamundaMultiDBExtension
       final String adminUsername = physicalTenantAdminUsername(tenantId);
       final String base =
           applicationUnderTest.application.restAddress().toString().replaceAll("/+$", "");
-      final URI restAddress = URI.create(base + "/physical-tenants/" + tenantId);
+      final var restAddress = URI.create(base + "/physical-tenants/" + tenantId);
       final CamundaClient client =
           applicationUnderTest
               .application
@@ -1097,8 +1097,7 @@ public class CamundaMultiDBExtension
       injectStaticMultiPtClientsField(testClass, multiPhysicalTenantClients);
     }
 
-    final EntityManager entityManager =
-        new EntityManager(authenticatedClientFactory.getAdminCamundaClient());
+    final var entityManager = new EntityManager(authenticatedClientFactory.getAdminCamundaClient());
 
     entityManager.await(configuredEntities);
 

@@ -166,7 +166,7 @@ public class MemberConfig extends NodeConfig {
    * @return the member configuration
    */
   public MemberConfig setProperties(final Map<String, String> map) {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     properties.putAll(map);
     return setProperties(properties);
   }

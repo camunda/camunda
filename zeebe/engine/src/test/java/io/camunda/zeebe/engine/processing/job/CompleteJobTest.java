@@ -277,7 +277,7 @@ public final class CompleteJobTest {
 
     // Variables must still be propagated to the follow-up ProcessEvent.TRIGGERING record so
     // the process instance receives the job output.
-    final ProcessEventRecordValue triggeringEvent =
+    final var triggeringEvent =
         (ProcessEventRecordValue)
             RecordingExporter.records()
                 .limitToProcessInstance(processInstanceKey)
@@ -420,7 +420,7 @@ public final class CompleteJobTest {
     final Record<JobBatchRecordValue> batchRecord =
         ENGINE.jobs().withType(jobType).activate(username);
 
-    final JobResultCorrections corrections = new JobResultCorrections();
+    final var corrections = new JobResultCorrections();
     corrections.setAssignee("TestAssignee");
     corrections.setDueDate("2025-05-23T01:02:03+01:00");
     corrections.setFollowUpDate("2025-06-23T01:02:03+01:00");
@@ -428,7 +428,7 @@ public final class CompleteJobTest {
     corrections.setCandidateGroupsList(List.of("groupA", "groupB"));
     corrections.setPriority(20);
 
-    final List<String> correctedAttributes =
+    final var correctedAttributes =
         List.of(
             "assignee", "dueDate", "followUpDate", "candidateUsers", "candidateGroups", "priority");
 
@@ -458,14 +458,13 @@ public final class CompleteJobTest {
     final Record<JobBatchRecordValue> batchRecord =
         ENGINE.jobs().withType(jobType).activate(username);
 
-    final JobResultCorrections corrections = new JobResultCorrections();
+    final var corrections = new JobResultCorrections();
     corrections.setAssignee("TestAssignee");
     corrections.setDueDate("2025-05-23T01:02:03+01:00");
     corrections.setFollowUpDate("2025-06-23T01:02:03+01:00");
     corrections.setPriority(20);
 
-    final List<String> correctedAttributes =
-        List.of("assignee", "dueDate", "followUpDate", "priority");
+    final var correctedAttributes = List.of("assignee", "dueDate", "followUpDate", "priority");
 
     final JobResult result =
         new JobResult().setCorrections(corrections).setCorrectedAttributes(correctedAttributes);

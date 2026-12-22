@@ -126,7 +126,7 @@ public class OidcWebSecurityConfigTest extends AbstractWebSecurityConfigTest {
   @Test
   public void shouldNotRequireCsrfTokenWithGetEndpoint() {
     // given
-    final MockHttpSession mockHttpSession = new MockHttpSession();
+    final var mockHttpSession = new MockHttpSession();
 
     // when
     final MvcTestResult result =
@@ -144,7 +144,7 @@ public class OidcWebSecurityConfigTest extends AbstractWebSecurityConfigTest {
   @Test
   public void shouldSucceedWithCsrfTokenAndSessionAuthentication() {
     // given
-    final MockHttpSession mockHttpSession = new MockHttpSession();
+    final var mockHttpSession = new MockHttpSession();
 
     // when
     final MvcTestResult result =

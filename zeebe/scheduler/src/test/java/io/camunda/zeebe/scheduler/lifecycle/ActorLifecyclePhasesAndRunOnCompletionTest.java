@@ -28,7 +28,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
   @Test
   public void shouldWaitForFutureInStarting() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -51,7 +51,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -78,7 +78,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     // given
     final BiConsumer<Void, Throwable> callback = mock(BiConsumer.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -104,7 +104,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     // given
     final BiConsumer<Void, Throwable> callback = mock(BiConsumer.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -130,7 +130,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     // given
     final BiConsumer<Void, Throwable> callback = mock(BiConsumer.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {
@@ -157,7 +157,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     final BiConsumer<Void, Throwable> callback = mock(BiConsumer.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -190,7 +190,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -222,7 +222,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     final CompletableActorFuture<Void> futureInStartedCompleted = new CompletableActorFuture<>();
     final CompletableActorFuture<Void> futureInClosing = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
 
           @Override
@@ -277,7 +277,7 @@ public final class ActorLifecyclePhasesAndRunOnCompletionTest {
     final CompletableActorFuture<Void> future3 = new CompletableActorFuture<>();
 
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {

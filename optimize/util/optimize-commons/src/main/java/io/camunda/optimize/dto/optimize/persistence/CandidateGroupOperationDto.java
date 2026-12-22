@@ -81,7 +81,7 @@ public class CandidateGroupOperationDto implements OptimizeDto, Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CandidateGroupOperationDto that = (CandidateGroupOperationDto) o;
+    final var that = (CandidateGroupOperationDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(groupId, that.groupId)
         && Objects.equals(operationType, that.operationType)

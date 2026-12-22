@@ -140,7 +140,7 @@ public final class ErrorResponse implements StreamResponse {
       return false;
     }
 
-    final ErrorResponse that = (ErrorResponse) o;
+    final var that = (ErrorResponse) o;
     return Objects.equals(message, that.message) && code == that.code;
   }
 

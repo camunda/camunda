@@ -82,8 +82,7 @@ public class ReportServiceConflictTest {
   @Test
   public void testUpdateSingleProcessReport() {
     // given
-    final SingleProcessReportDefinitionRequestDto updateDto =
-        new SingleProcessReportDefinitionRequestDto();
+    final var updateDto = new SingleProcessReportDefinitionRequestDto();
     updateDto.setId("test1");
     when(reportReader.getSingleProcessReportOmitXml("test1")).thenReturn(Optional.of(updateDto));
     when(authorizationService.getAuthorizedRole(any(), any()))
@@ -102,8 +101,7 @@ public class ReportServiceConflictTest {
   @Test
   public void testUpdateSingleProcessReportWithConflicts() {
     // given
-    final SingleProcessReportDefinitionRequestDto updateDto =
-        new SingleProcessReportDefinitionRequestDto();
+    final var updateDto = new SingleProcessReportDefinitionRequestDto();
     updateDto.setId("test1");
     when(reportReader.getSingleProcessReportOmitXml("test1")).thenReturn(Optional.of(updateDto));
     when(authorizationService.getAuthorizedRole(any(), any()))
@@ -125,8 +123,7 @@ public class ReportServiceConflictTest {
   @Test
   public void testUpdateSingleDecisionReport() throws OptimizeConflictException {
     // given
-    final SingleDecisionReportDefinitionRequestDto updateDto =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var updateDto = new SingleDecisionReportDefinitionRequestDto();
     updateDto.setId("test1");
     when(reportReader.getSingleDecisionReportOmitXml("test1")).thenReturn(Optional.of(updateDto));
     when(authorizationService.isAuthorizedToReport(any(), any())).thenReturn(true);
@@ -144,8 +141,7 @@ public class ReportServiceConflictTest {
   @Test
   public void testUpdateSingleDecisionReportWithConflicts() {
     // given
-    final SingleDecisionReportDefinitionRequestDto updateDto =
-        new SingleDecisionReportDefinitionRequestDto();
+    final var updateDto = new SingleDecisionReportDefinitionRequestDto();
     updateDto.setId("test1");
     when(reportReader.getSingleDecisionReportOmitXml("test1")).thenReturn(Optional.of(updateDto));
     when(authorizationService.getAuthorizedRole(any(), any()))
@@ -167,8 +163,7 @@ public class ReportServiceConflictTest {
   @Test
   public void testDeleteReport() {
     // given
-    final SingleProcessReportDefinitionRequestDto testDefinition =
-        new SingleProcessReportDefinitionRequestDto();
+    final var testDefinition = new SingleProcessReportDefinitionRequestDto();
     when(reportReader.getReport("test1")).thenReturn(Optional.of(testDefinition));
     when(authorizationService.getAuthorizedRole(any(), any()))
         .thenReturn(Optional.of(RoleType.EDITOR));

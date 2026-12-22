@@ -67,7 +67,7 @@ public class ClusterAdminOidcChainIsolationTest extends AbstractWebSecurityConfi
             List.of(
                 new SimpleGrantedAuthority(
                     ClusterAdminBasicSecurityConfiguration.CLUSTER_ADMIN_AUTHORITY))));
-    final MockHttpSession session = new MockHttpSession();
+    final var session = new MockHttpSession();
     session.setAttribute(
         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, securityContext);
 

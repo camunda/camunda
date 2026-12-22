@@ -37,7 +37,7 @@ public class BooleanVariableFilterSubDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BooleanVariableFilterSubDataDto that = (BooleanVariableFilterSubDataDto) o;
+    final var that = (BooleanVariableFilterSubDataDto) o;
     return Objects.equals(values, that.values);
   }
 

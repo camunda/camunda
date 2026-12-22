@@ -618,7 +618,7 @@ public class ZeebePartitionTest {
   @Test
   public void shouldStepDownAfterFailedLeaderTransition() throws InterruptedException {
     // given
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     when(transition.toLeader(anyLong()))
         .thenReturn(CompletableActorFuture.completedExceptionally(new Exception("expected")));
@@ -684,7 +684,7 @@ public class ZeebePartitionTest {
   @Test
   public void shouldGoInactiveAfterFailedFollowerTransition() throws InterruptedException {
     // given
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     when(transition.toFollower(anyLong()))
         .thenReturn(CompletableActorFuture.completedExceptionally(new Exception("expected")));

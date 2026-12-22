@@ -78,7 +78,7 @@ public class AuditLog {
 
   /** Converts this configuration to an {@link AuditLogConfiguration} for the exporter. */
   public AuditLogConfiguration toConfiguration() {
-    final AuditLogConfiguration auditLogConfiguration = new AuditLogConfiguration();
+    final var auditLogConfiguration = new AuditLogConfiguration();
     auditLogConfiguration.setEnabled(isEnabled());
     auditLogConfiguration
         .getClient()

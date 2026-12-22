@@ -88,10 +88,9 @@ public class AlertJob implements Job {
                           "Was not able to retrieve report with id "
                               + alert.getReportId()
                               + "] from Elasticsearch. Report does not exist."));
-      final ReportEvaluationInfo reportEvaluationInfo =
-          ReportEvaluationInfo.builder(reportDefinition).build();
+      final var reportEvaluationInfo = ReportEvaluationInfo.builder(reportDefinition).build();
       @SuppressWarnings(SuppressionConstants.UNCHECKED_CAST)
-      final SingleReportEvaluationResult<Double> evaluationResult =
+      final var evaluationResult =
           (SingleReportEvaluationResult<Double>)
               reportEvaluator.evaluateReport(reportEvaluationInfo).getEvaluationResult();
       final Double reportResult = evaluationResult.getFirstCommandResult().getFirstMeasureData();
@@ -124,7 +123,7 @@ public class AlertJob implements Job {
     final boolean haveToNotify = haveToSendReminder || !alert.isTriggered();
     alert.setTriggered(true);
 
-    final AlertJobResult alertJobResult = new AlertJobResult(alert);
+    final var alertJobResult = new AlertJobResult(alert);
     if (haveToNotify) {
       alertWriter.writeAlertTriggeredStatus(true, alert.getId());
       fanoutNotification(
@@ -263,7 +262,7 @@ public class AlertJob implements Job {
 
   private boolean isDurationReport(final ReportDefinitionDto<?> reportDefinition) {
     if (reportDefinition.getData() instanceof ProcessReportDataDto) {
-      final ProcessReportDataDto data = (ProcessReportDataDto) reportDefinition.getData();
+      final var data = (ProcessReportDataDto) reportDefinition.getData();
       return data.getView().getFirstProperty().equals(ViewProperty.DURATION);
     }
     return false;

@@ -77,7 +77,7 @@ public class ProcessVariableNameRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableNameRequestDto that = (ProcessVariableNameRequestDto) o;
+    final var that = (ProcessVariableNameRequestDto) o;
     return Objects.equals(processesToQuery, that.processesToQuery)
         && Objects.equals(filter, that.filter)
         && Objects.equals(timezone, that.timezone);

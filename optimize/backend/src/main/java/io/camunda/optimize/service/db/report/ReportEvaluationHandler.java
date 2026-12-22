@@ -375,7 +375,7 @@ public abstract class ReportEvaluationHandler {
 
   private CombinedReportEvaluationResult evaluateCombinedReport(
       final ReportEvaluationInfo evaluationInfo, final RoleType currentUserRole) {
-    final CombinedReportDefinitionRequestDto combinedReportDefinitionDto =
+    final var combinedReportDefinitionDto =
         (CombinedReportDefinitionRequestDto) evaluationInfo.getReport();
     ValidationHelper.validateCombinedReportDefinition(combinedReportDefinitionDto, currentUserRole);
     evaluationInfo
@@ -417,7 +417,7 @@ public abstract class ReportEvaluationHandler {
 
   private List<SingleProcessReportDefinitionRequestDto> getAuthorizedSingleReportDefinitions(
       final ReportEvaluationInfo evaluationInfo) {
-    final CombinedReportDefinitionRequestDto combinedReportDefinitionDto =
+    final var combinedReportDefinitionDto =
         (CombinedReportDefinitionRequestDto) evaluationInfo.getReport();
     final String userId = evaluationInfo.getUserId();
     final List<String> singleReportIds = combinedReportDefinitionDto.getData().getReportIds();
@@ -449,12 +449,12 @@ public abstract class ReportEvaluationHandler {
           ReportEvaluationContext.fromReportEvaluation(evaluationInfo);
       return singleReportEvaluator.evaluate(context);
     } catch (final OptimizeException | OptimizeValidationException e) {
-      final AuthorizedReportDefinitionResponseDto authorizedReportDefinitionDto =
+      final var authorizedReportDefinitionDto =
           new AuthorizedReportDefinitionResponseDto(evaluationInfo.getReport(), currentUserRole);
       throw new ReportEvaluationException(authorizedReportDefinitionDto, e);
     } catch (final RuntimeException e) {
       if (isTooManyBucketsException(e)) {
-        final AuthorizedReportDefinitionResponseDto authorizedReportDefinitionDto =
+        final var authorizedReportDefinitionDto =
             new AuthorizedReportDefinitionResponseDto(evaluationInfo.getReport(), currentUserRole);
         OptimizeMetrics.recordError(TOO_MANY_BUCKETS);
         throw new TooManyBucketsException(authorizedReportDefinitionDto, e);

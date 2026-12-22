@@ -23,7 +23,7 @@ public final class DecisionVariableHelperES {
   public static BoolQuery.Builder getVariableUndefinedOrNullQuery(
       final String clauseId, final String variablePath, final VariableType variableType) {
     final String variableTypeId = variableType.getId();
-    final BoolQuery.Builder builder = new BoolQuery.Builder();
+    final var builder = new BoolQuery.Builder();
     builder
         .should(
             s ->

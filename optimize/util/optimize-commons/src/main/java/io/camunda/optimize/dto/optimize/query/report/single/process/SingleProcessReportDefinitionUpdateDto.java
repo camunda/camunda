@@ -39,7 +39,7 @@ public class SingleProcessReportDefinitionUpdateDto extends ReportDefinitionUpda
     if (!super.equals(o)) {
       return false;
     }
-    final SingleProcessReportDefinitionUpdateDto that = (SingleProcessReportDefinitionUpdateDto) o;
+    final var that = (SingleProcessReportDefinitionUpdateDto) o;
     return Objects.equals(data, that.data);
   }
 

@@ -142,7 +142,7 @@ public class AuthorizationQueryControllerTest extends RestControllerTest {
   @Test
   void getAuthorizationShouldReturnOk() {
     // given
-    final AuthorizationEntity authorizationEntity =
+    final var authorizationEntity =
         new AuthorizationEntity(
             100L,
             "ownerId",

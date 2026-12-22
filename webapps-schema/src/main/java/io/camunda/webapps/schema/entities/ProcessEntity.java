@@ -93,7 +93,7 @@ public class ProcessEntity implements ExporterEntity<ProcessEntity>, TenantOwned
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessEntity that = (ProcessEntity) o;
+    final var that = (ProcessEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && version == that.version

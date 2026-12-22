@@ -711,7 +711,7 @@ public final class ElementInstanceStateTest {
   }
 
   private ProcessInstanceRecord createProcessInstanceRecord() {
-    final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+    final var processInstanceRecord = new ProcessInstanceRecord();
     processInstanceRecord.setElementId("startEvent");
     processInstanceRecord.setBpmnProcessId(wrapString("process1"));
     processInstanceRecord.setProcessInstanceKey(1000L);

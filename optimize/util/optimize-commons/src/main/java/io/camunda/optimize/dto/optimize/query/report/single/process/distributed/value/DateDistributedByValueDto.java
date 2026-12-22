@@ -33,7 +33,7 @@ public class DateDistributedByValueDto implements ProcessReportDistributedByValu
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DateDistributedByValueDto that = (DateDistributedByValueDto) o;
+    final var that = (DateDistributedByValueDto) o;
     return unit == that.unit;
   }
 

@@ -78,7 +78,7 @@ public final class DefinitionQueryUtilES {
       final List<String> tenantIds,
       final AbstractInstanceIndex<?> type,
       final UnaryOperator<String> getLatestVersionToKey) {
-    final BoolQuery.Builder bb = new BoolQuery.Builder();
+    final var bb = new BoolQuery.Builder();
     bb.must(
             m ->
                 m.term(
@@ -116,7 +116,7 @@ public final class DefinitionQueryUtilES {
   }
 
   public static Query createTenantIdQuery(final String tenantField, final List<String> tenantIds) {
-    final AtomicBoolean includeNotDefinedTenant = new AtomicBoolean(false);
+    final var includeNotDefinedTenant = new AtomicBoolean(false);
     final List<String> tenantIdTerms =
         tenantIds.stream()
             .peek(
@@ -128,7 +128,7 @@ public final class DefinitionQueryUtilES {
             .filter(Objects::nonNull)
             .toList();
 
-    final BoolQuery tenantQueryBuilder =
+    final var tenantQueryBuilder =
         BoolQuery.of(
             b -> {
               b.minimumShouldMatch("1");

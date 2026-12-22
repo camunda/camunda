@@ -50,7 +50,7 @@ public class ValidationErrorResponseDto extends ErrorResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final ValidationErrorResponseDto that = (ValidationErrorResponseDto) o;
+    final var that = (ValidationErrorResponseDto) o;
     return Objects.equals(validationErrors, that.validationErrors);
   }
 
@@ -104,7 +104,7 @@ public class ValidationErrorResponseDto extends ErrorResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ValidationError that = (ValidationError) o;
+      final var that = (ValidationError) o;
       return Objects.equals(property, that.property)
           && Objects.equals(errorMessage, that.errorMessage);
     }

@@ -28,12 +28,12 @@ public class EvaluateDecisionTest extends GatewayTest {
   public void shouldMapToBrokerRequest() {
     // given
     final DecisionEvaluationRecord evaluationRecord = EvaluateDecisionStub.createDecisionRecord();
-    final EvaluateDecisionStub stub = new EvaluateDecisionStub();
+    final var stub = new EvaluateDecisionStub();
     stub.registerWith(brokerClient);
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("key", "value"));
 
-    final EvaluateDecisionRequest request =
+    final var request =
         EvaluateDecisionRequest.newBuilder()
             .setDecisionId(evaluationRecord.getDecisionId())
             .setDecisionKey(evaluationRecord.getDecisionKey())
@@ -59,12 +59,12 @@ public class EvaluateDecisionTest extends GatewayTest {
   public void shouldMapRequestAndResponse() {
     // given
     final DecisionEvaluationRecord evaluationRecord = EvaluateDecisionStub.createDecisionRecord();
-    final EvaluateDecisionStub stub = new EvaluateDecisionStub();
+    final var stub = new EvaluateDecisionStub();
     stub.registerWith(brokerClient);
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("key", "value"));
 
-    final EvaluateDecisionRequest request =
+    final var request =
         EvaluateDecisionRequest.newBuilder()
             .setDecisionId(evaluationRecord.getDecisionId())
             .setDecisionKey(evaluationRecord.getDecisionKey())

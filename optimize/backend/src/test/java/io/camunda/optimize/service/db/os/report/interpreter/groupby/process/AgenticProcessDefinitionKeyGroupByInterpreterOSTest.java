@@ -66,7 +66,7 @@ class AgenticProcessDefinitionKeyGroupByInterpreterOSTest {
         definition("support-agent", "Support Agent"));
 
     // when
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -93,14 +93,14 @@ class AgenticProcessDefinitionKeyGroupByInterpreterOSTest {
 
   @SuppressWarnings("unchecked")
   private void givenAgenticReport(final ReportDataDefinitionDto... definitions) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setAgenticControlReport(true);
     reportData.setDefinitions(List.of(definitions));
     when(context.getReportData()).thenReturn(reportData);
   }
 
   private static ReportDataDefinitionDto definition(final String key, final String displayName) {
-    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(key);
+    final var definition = new ReportDataDefinitionDto(key);
     definition.setName(key);
     definition.setDisplayName(displayName);
     return definition;

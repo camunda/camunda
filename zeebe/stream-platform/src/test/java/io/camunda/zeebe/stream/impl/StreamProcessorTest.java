@@ -788,7 +788,7 @@ public final class StreamProcessorTest {
   public void shouldBeAbleToSchedulingTaskAsync() throws InterruptedException {
     // given
     final var mockProcessorLifecycleAware = streamPlatform.getMockProcessorLifecycleAware();
-    final CountDownLatch asyncServiceLatch = new CountDownLatch(1);
+    final var asyncServiceLatch = new CountDownLatch(1);
     doAnswer(
             (invocationOnMock) -> {
               final var context = (ReadonlyStreamProcessorContext) invocationOnMock.getArgument(0);
@@ -845,8 +845,8 @@ public final class StreamProcessorTest {
   public void shouldProcessEvenIfAsyncSchedulingBlocks() throws InterruptedException {
     // given
     final var mockProcessorLifecycleAware = streamPlatform.getMockProcessorLifecycleAware();
-    final CountDownLatch asyncServiceLatch = new CountDownLatch(1);
-    final CountDownLatch countDownLatch = new CountDownLatch(1);
+    final var asyncServiceLatch = new CountDownLatch(1);
+    final var countDownLatch = new CountDownLatch(1);
     doAnswer(
             (invocationOnMock) -> {
               final var context = (ReadonlyStreamProcessorContext) invocationOnMock.getArgument(0);
@@ -893,9 +893,9 @@ public final class StreamProcessorTest {
   public void shouldRunAsyncSchedulingEvenIfProcessingIsBlocked() throws InterruptedException {
     // given
     final var mockProcessorLifecycleAware = streamPlatform.getMockProcessorLifecycleAware();
-    final CountDownLatch asyncServiceLatch = new CountDownLatch(1);
-    final CountDownLatch processorLatch = new CountDownLatch(1);
-    final CountDownLatch waitLatch = new CountDownLatch(1);
+    final var asyncServiceLatch = new CountDownLatch(1);
+    final var processorLatch = new CountDownLatch(1);
+    final var waitLatch = new CountDownLatch(1);
     doAnswer(
             (invocationOnMock) -> {
               final var context = (ReadonlyStreamProcessorContext) invocationOnMock.getArgument(0);
@@ -1816,7 +1816,7 @@ public final class StreamProcessorTest {
     Assertions.assertThat(loggedEventArgumentCaptor.getAllValues())
         .extracting(
             loggedEvent -> {
-              final RecordMetadata recordMetadata = new RecordMetadata();
+              final var recordMetadata = new RecordMetadata();
               loggedEvent.readMetadata(recordMetadata);
               return recordMetadata.getRecordType();
             })

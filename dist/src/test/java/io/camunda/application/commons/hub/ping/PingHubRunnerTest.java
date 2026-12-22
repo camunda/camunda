@@ -78,8 +78,8 @@ public class PingHubRunnerTest {
   void shouldSendCorrectPayload() throws Exception {
     // given
     final String baseUrl = "http://localhost:" + wireMockServer.port();
-    final Duration pingPeriod = Duration.ofMillis(200);
-    final RetryConfiguration retryConfig = new RetryConfiguration();
+    final var pingPeriod = Duration.ofMillis(200);
+    final var retryConfig = new RetryConfiguration();
     final String expectedBody =
         """
       {
@@ -106,10 +106,10 @@ public class PingHubRunnerTest {
     when(environment.getActiveProfiles())
         .thenReturn(new String[] {"gateway", "broker", "identity"});
 
-    final M2MCredentials credentials =
+    final var credentials =
         new M2MCredentials(
             URI.create(baseUrl + "/token"), "test-client-id", "test-client-secret", null);
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create(baseUrl + "/ping"),
@@ -119,7 +119,7 @@ public class PingHubRunnerTest {
             null,
             credentials);
 
-    final PingHubRunner pingHubRunner =
+    final var pingHubRunner =
         new PingHubRunner(config, managementServices, applicationContext, BROKER_TOPOLOGY_MANAGER);
 
     // when
@@ -133,7 +133,7 @@ public class PingHubRunnerTest {
     assertThat(pingEvents).isNotEmpty();
 
     final String actualBody = pingEvents.get(0).getRequest().getBodyAsString();
-    final ObjectMapper mapper = new ObjectMapper();
+    final var mapper = new ObjectMapper();
     final JsonNode expected = mapper.readTree(expectedBody);
     final JsonNode actual = mapper.readTree(actualBody);
     assertThat(actual).as("JSON payload did not match expected structure").isEqualTo(expected);
@@ -143,7 +143,7 @@ public class PingHubRunnerTest {
   void shouldSendM2MTokenInAuthorizationHeader() throws Exception {
     // given
     final String baseUrl = "http://localhost:" + wireMockServer.port();
-    final Duration pingPeriod = Duration.ofMillis(200);
+    final var pingPeriod = Duration.ofMillis(200);
 
     applicationContext = mock(ApplicationContext.class);
     final Environment environment = mock(Environment.class);
@@ -154,10 +154,10 @@ public class PingHubRunnerTest {
     when(applicationContext.getEnvironment()).thenReturn(environment);
     when(environment.getActiveProfiles()).thenReturn(new String[] {"broker"});
 
-    final M2MCredentials credentials =
+    final var credentials =
         new M2MCredentials(
             URI.create(baseUrl + "/token"), "test-client-id", "test-client-secret", null);
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create(baseUrl + "/ping"),
@@ -167,7 +167,7 @@ public class PingHubRunnerTest {
             null,
             credentials);
 
-    final PingHubRunner pingHubRunner =
+    final var pingHubRunner =
         new PingHubRunner(config, managementServices, applicationContext, BROKER_TOPOLOGY_MANAGER);
 
     // when
@@ -186,7 +186,7 @@ public class PingHubRunnerTest {
   void shouldSendConfiguredTokenRequestTargetParameters() throws Exception {
     // given
     final String baseUrl = "http://localhost:" + wireMockServer.port();
-    final M2MCredentials credentials =
+    final var credentials =
         new M2MCredentials(
             URI.create(baseUrl + "/token"),
             "test-client-id",
@@ -195,7 +195,7 @@ public class PingHubRunnerTest {
                 "audience", "https://hub.example/api",
                 "scope", "api://hub/.default",
                 "resource indicator", "hub resource"));
-    final M2MTokenProvider tokenProvider = new M2MTokenProvider(credentials);
+    final var tokenProvider = new M2MTokenProvider(credentials);
 
     // when
     tokenProvider.getToken();
@@ -212,10 +212,10 @@ public class PingHubRunnerTest {
   void shouldOmitUnconfiguredTokenRequestTargetParameters() throws Exception {
     // given
     final String baseUrl = "http://localhost:" + wireMockServer.port();
-    final M2MCredentials credentials =
+    final var credentials =
         new M2MCredentials(
             URI.create(baseUrl + "/token"), "test-client-id", "test-client-secret", null);
-    final M2MTokenProvider tokenProvider = new M2MTokenProvider(credentials);
+    final var tokenProvider = new M2MTokenProvider(credentials);
 
     // when
     tokenProvider.getToken();

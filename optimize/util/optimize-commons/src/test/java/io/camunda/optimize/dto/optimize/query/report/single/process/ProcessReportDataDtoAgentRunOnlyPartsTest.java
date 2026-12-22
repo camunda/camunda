@@ -35,7 +35,7 @@ class ProcessReportDataDtoAgentRunOnlyPartsTest {
   @Test
   void shouldReturnNoPartsWhenViewGroupByAndSplitAreMissing() {
     // given
-    final ProcessReportDataDto data = new ProcessReportDataDto();
+    final var data = new ProcessReportDataDto();
     data.setView(null);
     data.setGroupBy(null);
     data.setDistributedBy(null);
@@ -88,7 +88,7 @@ class ProcessReportDataDtoAgentRunOnlyPartsTest {
   }
 
   private static ProcessReportDataDto processInstanceReport() {
-    final ProcessReportDataDto data = new ProcessReportDataDto();
+    final var data = new ProcessReportDataDto();
     data.setView(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, FREQUENCY));
     data.setGroupBy(new NoneGroupByDto());
     return data;

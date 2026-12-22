@@ -57,8 +57,7 @@ class BatchOperationLifecycleManagementResumeProcessorTest {
     // given
     final long resumeKey = 123L;
     final long batchOperationKey = 456L;
-    final BatchOperationLifecycleManagementRecord recordValue =
-        new BatchOperationLifecycleManagementRecord();
+    final var recordValue = new BatchOperationLifecycleManagementRecord();
     recordValue.setBatchOperationKey(batchOperationKey);
 
     final PersistedBatchOperation batchOperation = mock(PersistedBatchOperation.class);
@@ -83,8 +82,7 @@ class BatchOperationLifecycleManagementResumeProcessorTest {
     // given
     final long resumeKey = 123L;
     final long batchOperationKey = 456L;
-    final BatchOperationLifecycleManagementRecord recordValue =
-        new BatchOperationLifecycleManagementRecord();
+    final var recordValue = new BatchOperationLifecycleManagementRecord();
     recordValue.setBatchOperationKey(batchOperationKey);
 
     final PersistedBatchOperation batchOperation = mock(PersistedBatchOperation.class);
@@ -121,8 +119,7 @@ class BatchOperationLifecycleManagementResumeProcessorTest {
     final long resumeKey = 123L;
     final long batchOperationKey = 456L;
     final int storageOrdinal = 1234;
-    final BatchOperationLifecycleManagementRecord recordValue =
-        new BatchOperationLifecycleManagementRecord();
+    final var recordValue = new BatchOperationLifecycleManagementRecord();
     recordValue.setBatchOperationKey(batchOperationKey);
 
     final PersistedBatchOperation batchOperation = mock(PersistedBatchOperation.class);

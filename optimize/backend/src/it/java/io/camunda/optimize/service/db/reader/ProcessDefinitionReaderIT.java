@@ -39,7 +39,7 @@ public class ProcessDefinitionReaderIT extends AbstractBrokerlessZeebeCCSMIT {
   @Test
   void shouldFindProcessDefinition() {
     final var key = KEY_GENERATOR.generate(8);
-    final List<ProcessDefinitionOptimizeDto> definitions =
+    final var definitions =
         List.of(
             ProcessDefinitionOptimizeDto.builder()
                 .id(key)

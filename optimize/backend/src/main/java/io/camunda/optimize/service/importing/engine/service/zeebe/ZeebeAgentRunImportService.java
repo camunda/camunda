@@ -91,7 +91,7 @@ public class ZeebeAgentRunImportService implements ImportService<ZeebeAgentInsta
               zeebeRecord -> String.valueOf(zeebeRecord.getValue().getProcessDefinitionKey()));
       final List<AgentRunDto> agentRuns =
           filterAndMapZeebeRecordsToOptimizeEntities(recordsOfKeptDefinitions);
-      final AgentRunDatabaseImportJob databaseImportJob =
+      final var databaseImportJob =
           new AgentRunDatabaseImportJob(
               agentRunWriter,
               configurationService,
@@ -154,7 +154,7 @@ public class ZeebeAgentRunImportService implements ImportService<ZeebeAgentInsta
     final ZeebeAgentInstanceRecordDto newest = records.getLast();
     final ZeebeAgentInstanceDataDto value = newest.getValue();
 
-    final AgentRunDto run = new AgentRunDto();
+    final var run = new AgentRunDto();
     run.setAgentInstanceId(String.valueOf(newest.getKey()));
     run.setAgentId(AgentIds.agentId(value.getBpmnProcessId(), value.getElementId()));
     run.setFlowNodeId(value.getElementId());

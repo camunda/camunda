@@ -22,7 +22,7 @@ class AccessStoreDocumentTest {
   @Test
   void shouldIdentifyRolesAndMembersLikeTheOrchestrationCluster() {
     // given
-    final RoleMemberDto member = new RoleMemberDto(EntityType.MAPPING_RULE, "finance");
+    final var member = new RoleMemberDto(EntityType.MAPPING_RULE, "finance");
 
     // when / then
     assertThat(RoleDto.documentId("analysts")).isEqualTo("role-analysts");
@@ -59,7 +59,7 @@ class AccessStoreDocumentTest {
   @Test
   void shouldIdentifyGroupsAndMembersLikeTheOrchestrationCluster() {
     // given
-    final GroupMemberDto member = new GroupMemberDto(EntityType.MAPPING_RULE, "finance");
+    final var member = new GroupMemberDto(EntityType.MAPPING_RULE, "finance");
 
     // when / then
     assertThat(GroupDto.documentId("finance-team")).isEqualTo("group-finance-team");
@@ -84,7 +84,7 @@ class AccessStoreDocumentTest {
   @Test
   void shouldReadBackTheAuthorizationItStores() {
     // given
-    final AuthorizationDto authorization =
+    final var authorization =
         new AuthorizationDto(
             "1",
             AuthorizationOwnerType.ROLE,

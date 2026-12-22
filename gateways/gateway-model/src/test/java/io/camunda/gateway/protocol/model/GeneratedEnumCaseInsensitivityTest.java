@@ -61,7 +61,7 @@ class GeneratedEnumCaseInsensitivityTest {
     }
     final Method getValue = type.getMethod("getValue");
     final Method fromValue = type.getMethod("fromValue", String.class);
-    final String canonical = (String) getValue.invoke(constants[0]);
+    final var canonical = (String) getValue.invoke(constants[0]);
     // skip if the canonical form has no letters to permute (e.g. "*", "<default>") — the
     // case-insensitivity contract is trivially satisfied
     if (canonical == null || canonical.chars().noneMatch(Character::isLetter)) {
@@ -131,7 +131,7 @@ class GeneratedEnumCaseInsensitivityTest {
           final Class<?> type = Class.forName(MODEL_PACKAGE + "." + simpleName);
           if (type.isEnum()) {
             @SuppressWarnings("unchecked")
-            final Class<? extends Enum<?>> asEnum = (Class<? extends Enum<?>>) type;
+            final var asEnum = (Class<? extends Enum<?>>) type;
             found.add(asEnum);
           }
         }

@@ -167,7 +167,7 @@ public class BusinessValueTargetRepositoryES implements BusinessValueTargetRepos
       return;
     }
     final String index = esClient.addPrefixesToIndices(BUSINESS_VALUE_TARGET_INDEX_NAME).get(0);
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b ->
                 b.operations(

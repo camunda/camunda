@@ -45,8 +45,7 @@ public class DateHistogramFilterUtil {
                 .filter(RollingDateFilterDataDto.class::isInstance)
                 .map(
                     filter -> {
-                      final RollingDateFilterStartDto startDto =
-                          (RollingDateFilterStartDto) filter.getStart();
+                      final var startDto = (RollingDateFilterStartDto) filter.getStart();
                       final ChronoUnit filterUnit = ChronoUnit.valueOf(startDto.getUnit().name());
                       return now.minus(startDto.getValue(), filterUnit);
                     }),

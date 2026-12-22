@@ -129,7 +129,7 @@ public final class ProcessInstanceResumeUserTasksProcessor
    * or {@code -1} if none was found.
    */
   private long resumeNextUserTask(final long processInstanceKey, final long startAtUserTaskKey) {
-    final AtomicLong nextUserTaskKey = new AtomicLong(-1L);
+    final var nextUserTaskKey = new AtomicLong(-1L);
     final AtomicReference<@Nullable UserTaskRecord> nextUserTask = new AtomicReference<>();
     userTaskState.forEachSuspendedUserTask(
         processInstanceKey,

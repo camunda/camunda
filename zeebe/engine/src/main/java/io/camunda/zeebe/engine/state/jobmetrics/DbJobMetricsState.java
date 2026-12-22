@@ -240,7 +240,7 @@ public class DbJobMetricsState implements MutableJobMetricsState {
 
     // Build the key
     metricsKey.set(jobTypeIdx, tenantIdx, workerIdx);
-    final MetricsCacheKey cacheKey = new MetricsCacheKey(jobTypeIdx, tenantIdx, workerIdx);
+    final var cacheKey = new MetricsCacheKey(jobTypeIdx, tenantIdx, workerIdx);
 
     // Check if key exists in cache
     final MetricsValue cachedValue = metricsCache.get(cacheKey);
@@ -294,7 +294,7 @@ public class DbJobMetricsState implements MutableJobMetricsState {
     }
 
     // Create new index
-    final int newIndex = (int) getNextCounter();
+    final var newIndex = (int) getNextCounter();
     stringEncodingValue.wrapInt(newIndex);
     stringEncodingColumnFamily.insert(stringEncodingKey, stringEncodingValue);
     // Add to cache

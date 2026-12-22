@@ -214,7 +214,7 @@ public class EntityResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntityResponseDto that = (EntityResponseDto) o;
+    final var that = (EntityResponseDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(description, that.description)

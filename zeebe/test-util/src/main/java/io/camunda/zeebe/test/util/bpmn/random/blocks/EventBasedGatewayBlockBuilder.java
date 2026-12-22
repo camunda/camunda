@@ -68,7 +68,7 @@ public class EventBasedGatewayBlockBuilder extends AbstractBlockBuilder {
 
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
 
     final int branchNumber = context.getRandom().nextInt(branches.size());
     final var branch = branches.get(branchNumber);

@@ -38,7 +38,7 @@ public class DashboardStateFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardStateFilterDataDto that = (DashboardStateFilterDataDto) o;
+    final var that = (DashboardStateFilterDataDto) o;
     return Objects.equals(defaultValues, that.defaultValues);
   }
 

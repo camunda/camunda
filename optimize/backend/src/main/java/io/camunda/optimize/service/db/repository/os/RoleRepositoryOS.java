@@ -155,7 +155,7 @@ public class RoleRepositoryOS implements RoleRepository {
 
   @Override
   public List<RoleMemberDto> getMembersIfExists(final String roleId) {
-    final Query query =
+    final var query =
         Query.of(q -> q.hasParent(h -> h.parentType(JOIN_PARENT).query(term(ROLE_ID, roleId))));
     return searchAll(query).stream().map(RoleMemberDto::fromDocument).toList();
   }
@@ -212,7 +212,7 @@ public class RoleRepositoryOS implements RoleRepository {
     }
     final Query membersQuery =
         and(term(MEMBER_TYPE, memberType.name()), stringTerms(MEMBER_ID, memberIds));
-    final Query query = Query.of(q -> q.hasChild(h -> h.type(JOIN_CHILD).query(membersQuery)));
+    final var query = Query.of(q -> q.hasChild(h -> h.type(JOIN_CHILD).query(membersQuery)));
     return searchAll(query).stream()
         .map(RoleDto::fromDocument)
         .map(RoleDto::roleId)

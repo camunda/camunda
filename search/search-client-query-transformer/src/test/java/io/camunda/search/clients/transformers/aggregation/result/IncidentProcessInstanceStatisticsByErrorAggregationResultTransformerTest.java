@@ -30,7 +30,7 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldReturnEmptyResultWhenByErrorAggregationMissing() {
     // given
-    final Map<String, AggregationResult> input = Map.of();
+    final var input = Map.<String, AggregationResult>of();
 
     // when
     final IncidentProcessInstanceStatisticsByErrorAggregationResult result =
@@ -49,8 +49,7 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
             Map.of(
                 "Something failed", errorBucket("123", 5L), "Other error", errorBucket("456", 0L)));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when
     final var result = transformer.apply(input);
@@ -66,13 +65,12 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldHandleNullErrorMessageBucketKey() {
     // given
-    final Map<String, AggregationResult> perErrorBuckets =
+    final var perErrorBuckets =
         Map.of(
             IncidentProcessInstanceStatisticsByErrorAggregationResultTransformer.NULL,
             errorBucket("999", 2L));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when
     final var result = transformer.apply(input);
@@ -86,11 +84,10 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldDefaultAffectedInstancesToZeroWhenMissing() {
     // given
-    final Map<String, AggregationResult> perErrorBuckets =
+    final var perErrorBuckets =
         Map.of("Missing affected instances", errorBucketWithOnlyHash("101"));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when
     final var result = transformer.apply(input);
@@ -105,9 +102,9 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldUseTotalEstimateWhenProvided() {
     // given
-    final Map<String, AggregationResult> perErrorBuckets = Map.of("Error", errorBucket("1", 1L));
+    final var perErrorBuckets = Map.of("Error", errorBucket("1", 1L));
 
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_NAME_BY_ERROR,
             agg(0L, perErrorBuckets),
@@ -125,14 +122,12 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldThrowWhenErrorHashAggregationMissing() {
     // given
-    final Map<String, AggregationResult> bucketSubAggs =
+    final var bucketSubAggs =
         Map.of(AGGREGATION_NAME_AFFECTED_INSTANCES, new AggregationResult(1L, Map.of()));
 
-    final Map<String, AggregationResult> perErrorBuckets =
-        Map.of("Error", new AggregationResult(0L, bucketSubAggs));
+    final var perErrorBuckets = Map.of("Error", new AggregationResult(0L, bucketSubAggs));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when + then
     assertThatThrownBy(() -> transformer.apply(input))
@@ -143,16 +138,14 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldThrowWhenErrorHashAggregationIsEmpty() {
     // given
-    final Map<String, AggregationResult> bucketSubAggs =
+    final var bucketSubAggs =
         Map.of(
             AGGREGATION_NAME_ERROR_HASH, new AggregationResult(0L, Map.of()),
             AGGREGATION_NAME_AFFECTED_INSTANCES, new AggregationResult(1L, Map.of()));
 
-    final Map<String, AggregationResult> perErrorBuckets =
-        Map.of("Error", new AggregationResult(0L, bucketSubAggs));
+    final var perErrorBuckets = Map.of("Error", new AggregationResult(0L, bucketSubAggs));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when + then
     assertThatThrownBy(() -> transformer.apply(input))
@@ -163,21 +156,18 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   @Test
   public void shouldThrowWhenHashBucketKeyIsNotAnInteger() {
     // given
-    final Map<String, AggregationResult> hashBuckets =
-        Map.of("not-an-int", AggregationResult.EMPTY);
+    final var hashBuckets = Map.of("not-an-int", AggregationResult.EMPTY);
 
-    final Map<String, AggregationResult> bucketSubAggs =
+    final var bucketSubAggs =
         Map.of(
             AGGREGATION_NAME_ERROR_HASH,
             agg(0L, hashBuckets),
             AGGREGATION_NAME_AFFECTED_INSTANCES,
             new AggregationResult(1L, Map.of()));
 
-    final Map<String, AggregationResult> perErrorBuckets =
-        Map.of("Error", new AggregationResult(0L, bucketSubAggs));
+    final var perErrorBuckets = Map.of("Error", new AggregationResult(0L, bucketSubAggs));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when + then
     assertThatThrownBy(() -> transformer.apply(input))
@@ -193,18 +183,16 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
     final Map<String, AggregationResult> hashBuckets = new HashMap<>();
     hashBuckets.put(null, AggregationResult.EMPTY);
 
-    final Map<String, AggregationResult> bucketSubAggs =
+    final var bucketSubAggs =
         Map.of(
             AGGREGATION_NAME_ERROR_HASH,
             agg(0L, hashBuckets),
             AGGREGATION_NAME_AFFECTED_INSTANCES,
             new AggregationResult(3L, Map.of()));
 
-    final Map<String, AggregationResult> perErrorBuckets =
-        Map.of(errorMessage, new AggregationResult(0L, bucketSubAggs));
+    final var perErrorBuckets = Map.of(errorMessage, new AggregationResult(0L, bucketSubAggs));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when
     final var result = transformer.apply(input);
@@ -222,20 +210,19 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
     final Map<String, AggregationResult> hashBuckets = new HashMap<>();
     hashBuckets.put(null, AggregationResult.EMPTY);
 
-    final Map<String, AggregationResult> bucketSubAggs =
+    final var bucketSubAggs =
         Map.of(
             AGGREGATION_NAME_ERROR_HASH,
             agg(0L, hashBuckets),
             AGGREGATION_NAME_AFFECTED_INSTANCES,
             new AggregationResult(1L, Map.of()));
 
-    final Map<String, AggregationResult> perErrorBuckets =
+    final var perErrorBuckets =
         Map.of(
             IncidentProcessInstanceStatisticsByErrorAggregationResultTransformer.NULL,
             new AggregationResult(0L, bucketSubAggs));
 
-    final Map<String, AggregationResult> input =
-        Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
+    final var input = Map.of(AGGREGATION_NAME_BY_ERROR, agg(0L, perErrorBuckets));
 
     // when + then
     assertThatThrownBy(() -> transformer.apply(input))
@@ -245,7 +232,7 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
 
   private static AggregationResult errorBucket(
       final String errorHashBucketKey, final long affected) {
-    final Map<String, AggregationResult> subAggs =
+    final var subAggs =
         Map.of(
             AGGREGATION_NAME_ERROR_HASH,
             errorHashAgg(errorHashBucketKey),
@@ -256,14 +243,12 @@ public class IncidentProcessInstanceStatisticsByErrorAggregationResultTransforme
   }
 
   private static AggregationResult errorBucketWithOnlyHash(final String errorHashBucketKey) {
-    final Map<String, AggregationResult> subAggs =
-        Map.of(AGGREGATION_NAME_ERROR_HASH, errorHashAgg(errorHashBucketKey));
+    final var subAggs = Map.of(AGGREGATION_NAME_ERROR_HASH, errorHashAgg(errorHashBucketKey));
     return new AggregationResult(0L, subAggs);
   }
 
   private static AggregationResult errorHashAgg(final String errorHashBucketKey) {
-    final Map<String, AggregationResult> hashBuckets =
-        Map.of(errorHashBucketKey, AggregationResult.EMPTY);
+    final var hashBuckets = Map.of(errorHashBucketKey, AggregationResult.EMPTY);
     return agg(0L, hashBuckets);
   }
 

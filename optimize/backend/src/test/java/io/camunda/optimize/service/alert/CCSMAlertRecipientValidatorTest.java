@@ -38,7 +38,7 @@ public class CCSMAlertRecipientValidatorTest {
   @Test
   public void alertValidationSucceedsWhenAllEmailsKnown() {
     // given
-    final Set<String> emailsToValidate = Set.of(TEST_EMAIL_1, TEST_EMAIL_2);
+    final var emailsToValidate = Set.of(TEST_EMAIL_1, TEST_EMAIL_2);
     when(identityService.getUsersByEmail(emailsToValidate))
         .thenReturn(List.of(TEST_USER_1, TEST_USER_2));
 
@@ -67,7 +67,7 @@ public class CCSMAlertRecipientValidatorTest {
   @Test
   public void alertValidationFailsForUnknownEmails() {
     // given
-    final Set<String> emailsToValidate = Set.of(TEST_EMAIL_1, TEST_EMAIL_2);
+    final var emailsToValidate = Set.of(TEST_EMAIL_1, TEST_EMAIL_2);
     when(identityService.getUsersByEmail(emailsToValidate)).thenReturn(List.of(TEST_USER_1));
 
     // when/then

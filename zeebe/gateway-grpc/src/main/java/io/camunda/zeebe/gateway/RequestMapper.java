@@ -110,7 +110,7 @@ public final class RequestMapper extends RequestUtil {
   public static BrokerDeployResourceRequest toDeployProcessRequest(
       final DeployProcessRequest grpcRequest) {
     ensureTenantIdSet("DeployProcess", TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-    final BrokerDeployResourceRequest brokerRequest = new BrokerDeployResourceRequest();
+    final var brokerRequest = new BrokerDeployResourceRequest();
 
     for (final ProcessRequestObject process : grpcRequest.getProcessesList()) {
       brokerRequest.addResource(process.getName(), process.getDefinition().toByteArray());
@@ -122,7 +122,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerDeployResourceRequest toDeployResourceRequest(
       final DeployResourceRequest grpcRequest) {
-    final BrokerDeployResourceRequest brokerRequest = new BrokerDeployResourceRequest();
+    final var brokerRequest = new BrokerDeployResourceRequest();
 
     final String tenantId = grpcRequest.getTenantId();
     brokerRequest.setTenantId(ensureTenantIdSet("DeployResource", tenantId));
@@ -140,7 +140,7 @@ public final class RequestMapper extends RequestUtil {
       throw new IllegalArgumentException(
           "Expected to publish message with a non-empty name, but no name was provided");
     }
-    final BrokerPublishMessageRequest brokerRequest =
+    final var brokerRequest =
         new BrokerPublishMessageRequest(grpcRequest.getName(), grpcRequest.getCorrelationKey());
 
     brokerRequest
@@ -257,7 +257,7 @@ public final class RequestMapper extends RequestUtil {
           .setDeniedReason(result.getDeniedReason());
     }
 
-    final JobResultCorrections corrections = new JobResultCorrections();
+    final var corrections = new JobResultCorrections();
     final List<String> correctedAttributes = new ArrayList<>();
 
     final GatewayOuterClass.JobResultCorrections requestCorrections = result.getCorrections();
@@ -296,7 +296,7 @@ public final class RequestMapper extends RequestUtil {
   }
 
   private static JobResult getAdHocSubProcessJobResult(final GatewayOuterClass.JobResult result) {
-    final JobResult jobResult = new JobResult();
+    final var jobResult = new JobResult();
     jobResult
         .setType(JobResultType.from(result.getType()))
         .setCompletionConditionFulfilled(result.getIsCompletionConditionFulfilled())
@@ -375,7 +375,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerEvaluateDecisionRequest toEvaluateDecisionRequest(
       final EvaluateDecisionRequest grpcRequest) {
-    final BrokerEvaluateDecisionRequest brokerRequest = new BrokerEvaluateDecisionRequest();
+    final var brokerRequest = new BrokerEvaluateDecisionRequest();
 
     brokerRequest
         .setDecisionId(grpcRequest.getDecisionId())
@@ -597,7 +597,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerEvaluateConditionalRequest toEvaluateConditionalRequest(
       final EvaluateConditionalRequest grpcRequest) {
-    final BrokerEvaluateConditionalRequest brokerRequest = new BrokerEvaluateConditionalRequest();
+    final var brokerRequest = new BrokerEvaluateConditionalRequest();
 
     if (grpcRequest.hasProcessDefinitionKey()) {
       brokerRequest.setProcessDefinitionKey(grpcRequest.getProcessDefinitionKey());
@@ -624,7 +624,7 @@ public final class RequestMapper extends RequestUtil {
           }
         };
 
-    final JobActivationPropertiesImpl jobActivationProperties = new JobActivationPropertiesImpl();
+    final var jobActivationProperties = new JobActivationPropertiesImpl();
     final DirectBuffer worker = wrapString(request.getWorker());
     jobActivationProperties
         .setWorker(worker, 0, worker.capacity())

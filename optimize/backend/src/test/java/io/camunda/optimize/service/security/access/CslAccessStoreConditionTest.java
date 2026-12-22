@@ -56,7 +56,7 @@ class CslAccessStoreConditionTest {
   }
 
   private static MockEnvironment environment(final String profile) {
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setActiveProfiles(profile);
     return environment;
   }

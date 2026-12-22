@@ -400,7 +400,7 @@ public class JobEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final JobEntity jobEntity = (JobEntity) o;
+    final var jobEntity = (JobEntity) o;
     return Objects.equals(id, jobEntity.id)
         && key == jobEntity.key
         && partitionId == jobEntity.partitionId

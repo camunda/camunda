@@ -29,7 +29,7 @@ public final class SignalTransformer implements ModelElementTransformer<Signal> 
     final String id = element.getId();
     final ExpressionLanguage expressionLanguage = context.getExpressionLanguage();
 
-    final ExecutableSignal executableElement = new ExecutableSignal(id);
+    final var executableElement = new ExecutableSignal(id);
 
     if (element.getName() != null) {
       final Expression signalNameExpression = expressionLanguage.parseExpression(element.getName());

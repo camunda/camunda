@@ -105,7 +105,7 @@ public final class StubbedGateway {
     final var clientStreamAdapter = new StreamJobsHandler(jobStreamer);
     actorScheduler.submitActor(clientStreamAdapter).join();
 
-    final EndpointManager endpointManager =
+    final var endpointManager =
         new EndpointManager(
             brokerClient,
             activateJobsHandler,
@@ -113,7 +113,7 @@ public final class StubbedGateway {
             physicalTenantIds.known().stream()
                 .collect(Collectors.toMap(tenantId -> tenantId, tenantId -> securityConfiguration)),
             VariableNameLimits.DEFAULT);
-    final GatewayGrpcService gatewayGrpcService = new GatewayGrpcService(endpointManager);
+    final var gatewayGrpcService = new GatewayGrpcService(endpointManager);
     final var handlersByTenant =
         physicalTenantIds.known().stream()
             .collect(
@@ -226,8 +226,8 @@ public final class StubbedGateway {
         return CompletableActorFuture.completedExceptionally(failure);
       }
 
-      final StubbedClientStreamId streamId = new StubbedClientStreamId(UUID.randomUUID());
-      final StreamTypeConsumer consumer =
+      final var streamId = new StubbedClientStreamId(UUID.randomUUID());
+      final var consumer =
           new StreamTypeConsumer(streamType, metadata, clientStreamConsumer, physicalTenantId);
       registeredStreams.put(streamType, consumer);
       streamIdToConsumer.put(streamId, consumer);
@@ -251,7 +251,7 @@ public final class StubbedGateway {
           registeredStreams.get(activatedJob.jobRecord().getTypeBuffer());
 
       if (streamTypeConsumer != null) {
-        final UnsafeBuffer serializedJob = new UnsafeBuffer(new byte[activatedJob.getLength()]);
+        final var serializedJob = new UnsafeBuffer(new byte[activatedJob.getLength()]);
         activatedJob.write(serializedJob, 0);
         return streamTypeConsumer.clientStreamConsumer.push(serializedJob);
       }
@@ -299,8 +299,8 @@ public final class StubbedGateway {
     @Override
     public void applyRequestMetadata(
         final RequestInfo requestInfo, final Executor appExecutor, final MetadataApplier applier) {
-      final Metadata headers = new Metadata();
-      final Key<String> key = Key.of("Authorization", Metadata.ASCII_STRING_MARSHALLER);
+      final var headers = new Metadata();
+      final var key = Key.of("Authorization", Metadata.ASCII_STRING_MARSHALLER);
       headers.put(key, Oidc.BEARER_PREFIX + generateToken());
       applier.apply(headers);
     }

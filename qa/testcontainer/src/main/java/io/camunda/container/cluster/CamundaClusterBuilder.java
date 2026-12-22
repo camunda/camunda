@@ -445,7 +445,7 @@ public class CamundaClusterBuilder {
       final BrokerNode<?> broker;
 
       if (useEmbeddedGateway) {
-        final BrokerContainer container = new BrokerContainer(brokerImageName);
+        final var container = new BrokerContainer(brokerImageName);
         container.withEmbeddedGateway();
         configureGateway(container);
 
@@ -486,7 +486,7 @@ public class CamundaClusterBuilder {
   }
 
   private GatewayContainer createStandaloneGateway(final String memberId) {
-    final GatewayContainer gateway = new GatewayContainer(gatewayImageName);
+    final var gateway = new GatewayContainer(gatewayImageName);
 
     gateway
         .withNetwork(network)

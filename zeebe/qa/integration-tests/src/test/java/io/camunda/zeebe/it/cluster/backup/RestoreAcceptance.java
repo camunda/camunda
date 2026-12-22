@@ -225,7 +225,7 @@ public interface RestoreAcceptance {
         client.newPublishMessageCommand().messageName("name").correlationKey("key").send().join();
       }
 
-      final PartitionsActuator partitions = PartitionsActuator.of(zeebe);
+      final var partitions = PartitionsActuator.of(zeebe);
       partitions.takeSnapshot();
 
       Awaitility.await("Snapshot is taken")

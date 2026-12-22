@@ -33,7 +33,7 @@ public final class UserRecord extends UnifiedRecordValue implements UserRecordVa
   }
 
   public UserRecord copy() {
-    final UserRecord copy = new UserRecord();
+    final var copy = new UserRecord();
     copy.copyFrom(this);
     return copy;
   }

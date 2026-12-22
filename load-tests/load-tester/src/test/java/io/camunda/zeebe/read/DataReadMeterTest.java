@@ -67,7 +67,7 @@ final class DataReadMeterTest {
     // given
     final var commandStep = mock(FinalCommandStep.class);
     when(commandStep.send()).thenReturn(TestCamundaFuture.completed(null));
-    final ReadQuery query =
+    final var query =
         new ReadQuery("readSuccess", Duration.ofMillis(5), (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
@@ -86,9 +86,8 @@ final class DataReadMeterTest {
     // given
     final var commandStep = mock(FinalCommandStep.class);
     when(commandStep.send()).thenReturn(TestCamundaFuture.completed(null));
-    final ReadQuery first =
-        new ReadQuery("first", Duration.ofHours(1), (client, context) -> commandStep);
-    final ReadQuery second =
+    final var first = new ReadQuery("first", Duration.ofHours(1), (client, context) -> commandStep);
+    final var second =
         new ReadQuery("second", Duration.ofHours(1), (client, context) -> commandStep);
     meter =
         new DataReadMeter(
@@ -110,8 +109,7 @@ final class DataReadMeterTest {
     final var commandStep = mock(FinalCommandStep.class);
     final var future = new TestCamundaFuture<Void>();
     when(commandStep.send()).thenReturn(future);
-    final ReadQuery query =
-        new ReadQuery("late", Duration.ofMillis(5), (client, context) -> commandStep);
+    final var query = new ReadQuery("late", Duration.ofMillis(5), (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
     executor.runTasks(1);
@@ -131,7 +129,7 @@ final class DataReadMeterTest {
     when(commandStep.send())
         .thenReturn(TestCamundaFuture.failed(new IllegalStateException("boom")))
         .thenReturn(TestCamundaFuture.completed(null));
-    final ReadQuery query =
+    final var query =
         new ReadQuery("readFailing", Duration.ofMillis(5), (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
@@ -147,7 +145,7 @@ final class DataReadMeterTest {
   @Test
   void shouldRecordFailureWhenQueryCannotBeSent() {
     // given
-    final ReadQuery query =
+    final var query =
         new ReadQuery(
             "readThrowing",
             Duration.ofMillis(5),
@@ -172,7 +170,7 @@ final class DataReadMeterTest {
     final var commandStep = mock(FinalCommandStep.class);
     when(commandStep.send())
         .thenReturn(TestCamundaFuture.failed(new ClientHttpException(503, "unavailable")));
-    final ReadQuery query =
+    final var query =
         new ReadQuery("readHttp", Duration.ofMillis(5), (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
@@ -197,10 +195,8 @@ final class DataReadMeterTest {
             });
     final var fastStep = mock(FinalCommandStep.class);
     when(fastStep.send()).thenAnswer(invocation -> TestCamundaFuture.completed(null));
-    final ReadQuery slow =
-        new ReadQuery("slow", Duration.ofMillis(5), (client, context) -> slowStep);
-    final ReadQuery fast =
-        new ReadQuery("fast", Duration.ofMillis(5), (client, context) -> fastStep);
+    final var slow = new ReadQuery("slow", Duration.ofMillis(5), (client, context) -> slowStep);
+    final var fast = new ReadQuery("fast", Duration.ofMillis(5), (client, context) -> fastStep);
     meter =
         new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(slow, fast));
     meter.start();
@@ -224,7 +220,7 @@ final class DataReadMeterTest {
         .thenAnswer(
             invocation ->
                 calls.incrementAndGet() == 1 ? firstFuture : new TestCamundaFuture<Void>());
-    final ReadQuery query =
+    final var query =
         new ReadQuery("readOnce", Duration.ofMillis(5), (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
@@ -263,8 +259,7 @@ final class DataReadMeterTest {
     // given a query that is answered before the callback is registered
     final var commandStep = mock(FinalCommandStep.class);
     when(commandStep.send()).thenAnswer(invocation -> TestCamundaFuture.completed(null));
-    final ReadQuery query =
-        new ReadQuery("readOften", Duration.ZERO, (client, context) -> commandStep);
+    final var query = new ReadQuery("readOften", Duration.ZERO, (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
 
@@ -289,7 +284,7 @@ final class DataReadMeterTest {
     final var commandStep = mock(FinalCommandStep.class);
     final var future = new TestCamundaFuture<Void>();
     when(commandStep.send()).thenReturn(future);
-    final ReadQuery query =
+    final var query =
         new ReadQuery("queued", Duration.ofMillis(5), (client, context) -> commandStep);
     meter = new DataReadMeter(meterRegistry, executor, mock(CamundaClient.class), List.of(query));
     meter.start();
@@ -363,7 +358,7 @@ final class DataReadMeterTest {
     final var commandStep = mock(FinalCommandStep.class);
     when(commandStep.send()).thenAnswer(invocation -> TestCamundaFuture.completed(null));
     final var observed = new AtomicReference<ReadQueryContext>();
-    final ReadQuery query =
+    final var query =
         new ReadQuery(
             "context",
             Duration.ofMillis(5),

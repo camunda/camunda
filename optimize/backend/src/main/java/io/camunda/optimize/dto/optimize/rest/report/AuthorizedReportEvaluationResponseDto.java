@@ -56,8 +56,7 @@ public class AuthorizedReportEvaluationResponseDto<D extends ReportDefinitionDto
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedReportEvaluationResponseDto<?> that =
-        (AuthorizedReportEvaluationResponseDto<?>) o;
+    final var that = (AuthorizedReportEvaluationResponseDto<?>) o;
     return Objects.equals(reportDefinition, that.reportDefinition);
   }
 

@@ -40,7 +40,7 @@ public class JobEngineDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final JobEngineDto that = (JobEngineDto) o;
+    final var that = (JobEngineDto) o;
     return Objects.equals(id, that.id);
   }
 

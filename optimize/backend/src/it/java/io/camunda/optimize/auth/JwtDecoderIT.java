@@ -202,7 +202,7 @@ public class JwtDecoderIT extends AbstractCCSMIT {
     // Create RSA-signer with the private key
     final JWSSigner rsaSigner = new RSASSASigner(rsaKey);
 
-    final SignedJWT rsaSignedJWT =
+    final var rsaSignedJWT =
         new SignedJWT(
             new JWSHeader.Builder(alg).type(JOSEObjectType.JWT).keyID(rsaKey.getKeyID()).build(),
             claimsSet);

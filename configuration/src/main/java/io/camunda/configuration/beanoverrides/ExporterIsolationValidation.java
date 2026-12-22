@@ -68,7 +68,7 @@ public final class ExporterIsolationValidation {
       final Map<String, ExporterCfg> exporters,
       final Camunda camunda,
       final List<ExporterConfigMerger> mergers) {
-    final ExporterCollisionTracker tracker = new ExporterCollisionTracker();
+    final var tracker = new ExporterCollisionTracker();
     exporters.forEach(
         (exporterId, exporter) -> {
           for (final var claim : claimsOf(mergers, exporterId, exporter)) {

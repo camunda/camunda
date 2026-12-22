@@ -76,7 +76,7 @@ final class TableRowCountMetricsMultiPhysicalTenantIT {
     // given - deploy exactly one process, only into tenanta
     deploySingleProcess(ptClients.admin(TENANT_A));
 
-    final PrometheusActuator prometheus = PrometheusActuator.of(BROKER);
+    final var prometheus = PrometheusActuator.of(BROKER);
 
     // then - both tenants expose the PROCESS_DEFINITION gauge, but only tenanta's reaches 1;
     // tenantb, backed by its own isolated database, stays at 0

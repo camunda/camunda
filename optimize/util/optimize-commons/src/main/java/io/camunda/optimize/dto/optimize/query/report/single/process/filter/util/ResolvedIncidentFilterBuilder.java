@@ -41,7 +41,7 @@ public final class ResolvedIncidentFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final ResolvedIncidentFilterDto filter = new ResolvedIncidentFilterDto();
+    final var filter = new ResolvedIncidentFilterDto();
     filter.setFilterLevel(filterLevel);
     Optional.ofNullable(appliedTo).ifPresent(value -> filter.setAppliedTo(appliedTo));
     filterBuilder.addFilter(filter);

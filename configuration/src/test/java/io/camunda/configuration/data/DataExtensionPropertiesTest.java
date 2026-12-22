@@ -25,7 +25,7 @@ class DataExtensionPropertiesTest {
 
   @Test
   void shouldHaveDefaults() {
-    final ExtensionProperties extensionProperties = new ExtensionProperties();
+    final var extensionProperties = new ExtensionProperties();
 
     assertThat(extensionProperties.getToolNameProperty())
         .isEqualTo(ExtensionProperties.DEFAULT_TOOL_NAME_PROPERTY);

@@ -51,7 +51,7 @@ class ProcessDefinitionSuspensionBatchSizeTest {
   void shouldSuspendAllVersionsOrRejectWithoutChange(final int versionCount) throws Throwable {
     final TestContext ctx = TestEngine.createTestContext();
     try {
-      final TestEngine engine = TestEngine.createSinglePartitionEngine(ctx);
+      final var engine = TestEngine.createSinglePartitionEngine(ctx);
       final ProcessInstanceClient piClient = engine.createProcessInstanceClient();
       resetExporter();
 
@@ -89,7 +89,7 @@ class ProcessDefinitionSuspensionBatchSizeTest {
   void shouldResumeAllVersionsOrRejectWithoutChange(final int versionCount) throws Throwable {
     final TestContext ctx = TestEngine.createTestContext();
     try {
-      final TestEngine engine = TestEngine.createSinglePartitionEngine(ctx);
+      final var engine = TestEngine.createSinglePartitionEngine(ctx);
       final ProcessInstanceClient piClient = engine.createProcessInstanceClient();
       resetExporter();
 

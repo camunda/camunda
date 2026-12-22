@@ -86,7 +86,7 @@ public class ErrorResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ErrorResponseDto that = (ErrorResponseDto) o;
+    final var that = (ErrorResponseDto) o;
     return Objects.equals(errorCode, that.errorCode)
         && Objects.equals(errorMessage, that.errorMessage)
         && Objects.equals(detailedMessage, that.detailedMessage)

@@ -142,7 +142,7 @@ public class MixpanelEventProperties {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MixpanelEventProperties that = (MixpanelEventProperties) o;
+    final var that = (MixpanelEventProperties) o;
     return time == that.time
         && Objects.equals(distinctId, that.distinctId)
         && Objects.equals(insertId, that.insertId)

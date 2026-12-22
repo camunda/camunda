@@ -71,7 +71,7 @@ public class DynamicMappingRestrictionIT {
 
   private JsonNode getIndexMappings(final String storageUrl) {
     try (final HttpClient client = HttpClient.newHttpClient()) {
-      final HttpRequest request =
+      final var request =
           HttpRequest.newBuilder()
               .uri(URI.create(HttpHost.create(storageUrl) + "/_mapping"))
               .GET()

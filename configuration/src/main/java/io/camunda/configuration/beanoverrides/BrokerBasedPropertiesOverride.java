@@ -124,7 +124,7 @@ public class BrokerBasedPropertiesOverride {
   @Bean
   @Primary
   public BrokerBasedProperties brokerBasedProperties() {
-    final BrokerBasedProperties override = new BrokerBasedProperties();
+    final var override = new BrokerBasedProperties();
     BeanUtils.copyProperties(legacyBrokerBasedProperties, override);
 
     populateFromCamunda(override, unifiedConfiguration.getCamunda());
@@ -150,7 +150,7 @@ public class BrokerBasedPropertiesOverride {
    * root bean.
    */
   public static BrokerBasedProperties convert(final Camunda perTenant) {
-    final BrokerBasedProperties props = new BrokerBasedProperties();
+    final var props = new BrokerBasedProperties();
     populateFromCamunda(props, perTenant);
     return props;
   }
@@ -1202,7 +1202,7 @@ public class BrokerBasedPropertiesOverride {
       warnReservedRdbmsExporter("zeebe.broker.exporters.rdbms.*");
     }
 
-    final ExporterCfg exporter = new ExporterCfg();
+    final var exporter = new ExporterCfg();
     exporter.setClassName(RDBMS_EXPORTER_CLASS_NAME);
     exporter.setArgs(new LinkedHashMap<>());
     override.getExporters().put(RDBMS_EXPORTER_NAME, exporter);

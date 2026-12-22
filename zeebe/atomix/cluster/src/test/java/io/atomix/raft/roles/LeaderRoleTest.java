@@ -128,8 +128,8 @@ public class LeaderRoleTest {
   public void shouldAppendEntry() throws InterruptedException {
     // given
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(1);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWrite(final IndexedRaftLogEntry indexed) {
@@ -158,8 +158,8 @@ public class LeaderRoleTest {
             });
 
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(1);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWrite(final IndexedRaftLogEntry indexed) {
@@ -182,8 +182,8 @@ public class LeaderRoleTest {
 
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(1);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWriteError(final Throwable error) {
@@ -216,8 +216,8 @@ public class LeaderRoleTest {
     when(context.getLogCompactor().compactIgnoringReplicationThreshold()).thenReturn(true);
 
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(1);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWrite(final IndexedRaftLogEntry indexed) {
@@ -248,8 +248,8 @@ public class LeaderRoleTest {
 
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(1);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWriteError(final Throwable error) {
@@ -276,8 +276,8 @@ public class LeaderRoleTest {
 
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(1);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWriteError(final Throwable error) {
@@ -302,13 +302,13 @@ public class LeaderRoleTest {
     // given
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
-    final CountDownLatch writeLatch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
+    final var writeLatch = new CountDownLatch(1);
     // because RETURN_DEEP_STUBS is set on the context, it returns a default value
     // each of these methods must be stubbed
     when(context.getCommitIndex()).thenReturn(0L);
     when(context.getCluster().getReplicationTargets()).thenReturn(Set.of());
-    final AppendListener listener =
+    final var listener =
         new AppendListener() {
           @Override
           public void onWrite(final IndexedRaftLogEntry indexed) {
@@ -342,11 +342,11 @@ public class LeaderRoleTest {
     recorder.start();
     logger.addAppender(recorder);
     try {
-      final CountDownLatch latch = new CountDownLatch(1);
-      final CountDownLatch writeLatch = new CountDownLatch(1);
+      final var latch = new CountDownLatch(1);
+      final var writeLatch = new CountDownLatch(1);
       when(context.getCommitIndex()).thenReturn(0L);
       when(context.getCluster().getReplicationTargets()).thenReturn(Set.of());
-      final AppendListener listener =
+      final var listener =
           new AppendListener() {
             @Override
             public void onWrite(final IndexedRaftLogEntry indexed) {
@@ -386,7 +386,7 @@ public class LeaderRoleTest {
 
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     // when
     leaderRole.appendEntry(0, 1, data, new AppendListener() {});
@@ -426,8 +426,8 @@ public class LeaderRoleTest {
 
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
     final List<ApplicationEntry> entries = new CopyOnWriteArrayList<>();
-    final CountDownLatch latch = new CountDownLatch(2);
-    final AppendListener listener =
+    final var latch = new CountDownLatch(2);
+    final var listener =
         new AppendListener() {
           @Override
           public void onWrite(final IndexedRaftLogEntry indexed) {
@@ -460,7 +460,7 @@ public class LeaderRoleTest {
             });
 
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
-    final CountDownLatch latch = new CountDownLatch(2);
+    final var latch = new CountDownLatch(2);
     when(context.getEntryValidator())
         .thenReturn(
             (lastEntry, entry) -> {
@@ -475,7 +475,7 @@ public class LeaderRoleTest {
             });
     leaderRole = new LeaderRole(context);
 
-    final AppendListener listener =
+    final var listener =
         new AppendListener() {
           @Override
           public void onWriteError(final Throwable error) {

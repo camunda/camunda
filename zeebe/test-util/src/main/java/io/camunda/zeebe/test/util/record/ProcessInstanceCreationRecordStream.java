@@ -63,7 +63,7 @@ public final class ProcessInstanceCreationRecordStream
   }
 
   public ProcessInstanceCreationRecordStream withTags(final String... tags) {
-    final Set<String> tagsSet = Set.of(tags);
+    final var tagsSet = Set.of(tags);
     return valueFilter(v -> v.getTags().containsAll(tagsSet));
   }
 

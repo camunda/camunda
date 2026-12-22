@@ -48,7 +48,7 @@ public class ListParameterUpsertMerger<M extends Copyable<M>> implements QueueIt
       return false;
     }
 
-    final BatchInsertDto<M> dto = (BatchInsertDto<M>) queueItem.parameter();
+    final var dto = (BatchInsertDto<M>) queueItem.parameter();
     final List<M> items = dto.dbModels();
 
     return items.stream().anyMatch(item -> keyExtractor.apply(item).equals(id));
@@ -56,7 +56,7 @@ public class ListParameterUpsertMerger<M extends Copyable<M>> implements QueueIt
 
   @Override
   public QueueItem merge(final QueueItem originalItem) {
-    final BatchInsertDto<M> originalDto = (BatchInsertDto<M>) originalItem.parameter();
+    final var originalDto = (BatchInsertDto<M>) originalItem.parameter();
     final List<M> originalItems = originalDto.dbModels();
 
     // Create a new list with the updated item

@@ -71,7 +71,7 @@ class OpensearchConnectorTest {
         List.of(
             new PluginConfiguration(
                 "my-plg", TestDatabaseCustomHeaderSupplierImpl.class.getName(), null)));
-    final PluginRepository pluginRepository = new PluginRepository();
+    final var pluginRepository = new PluginRepository();
     final var connector =
         Mockito.spy(
             new OpensearchConnector(configuration, new ObjectMapper(), null, pluginRepository));
@@ -136,7 +136,7 @@ class OpensearchConnectorTest {
         List.of(
             new PluginConfiguration(
                 "my-plg", TestDatabaseCustomHeaderSupplierImpl.class.getName(), null)));
-    final PluginRepository pluginRepository = new PluginRepository();
+    final var pluginRepository = new PluginRepository();
     final var connector =
         Mockito.spy(
             new OpensearchConnector(configuration, new ObjectMapper(), null, pluginRepository));

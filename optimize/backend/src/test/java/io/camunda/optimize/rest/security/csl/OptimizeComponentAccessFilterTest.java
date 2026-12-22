@@ -37,7 +37,7 @@ class OptimizeComponentAccessFilterTest {
   @Test
   void shouldPassThroughWithoutAnAuthentication() throws Exception {
     // given
-    final MockFilterChain downstream = new MockFilterChain();
+    final var downstream = new MockFilterChain();
 
     // when
     filter(
@@ -55,7 +55,7 @@ class OptimizeComponentAccessFilterTest {
   @Test
   void shouldPassThroughForAnAnonymousAuthentication() throws Exception {
     // given
-    final MockFilterChain downstream = new MockFilterChain();
+    final var downstream = new MockFilterChain();
 
     // when
     filter(CamundaAuthentication::anonymous, deny())
@@ -69,7 +69,7 @@ class OptimizeComponentAccessFilterTest {
   @Test
   void shouldPassThroughWhenNoComponentIsClaimed() throws Exception {
     // given
-    final MockFilterChain downstream = new MockFilterChain();
+    final var downstream = new MockFilterChain();
     final var filter =
         new OptimizeComponentAccessFilter(
             request -> Optional.empty(), deny(), deniedHandler, () -> KERMIT);
@@ -85,7 +85,7 @@ class OptimizeComponentAccessFilterTest {
   @Test
   void shouldServeTheRequestWhenTheCheckGrants() throws Exception {
     // given
-    final MockFilterChain downstream = new MockFilterChain();
+    final var downstream = new MockFilterChain();
 
     // when
     filter(() -> KERMIT, grant()).doFilter(request("/"), new MockHttpServletResponse(), downstream);
@@ -106,7 +106,7 @@ class OptimizeComponentAccessFilterTest {
   void shouldCheckEveryRequestRegardlessOfItsUri(final String uri) throws Exception {
     // A caller picks the last path segment of an export, so no URI may be exempt by its shape.
     // given
-    final MockFilterChain downstream = new MockFilterChain();
+    final var downstream = new MockFilterChain();
 
     // when
     filter(() -> KERMIT, deny()).doFilter(request(uri), new MockHttpServletResponse(), downstream);

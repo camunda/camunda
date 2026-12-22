@@ -52,7 +52,7 @@ public class TaskRepositoryES extends TaskRepository {
 
   @Override
   public List<TaskRepository.TaskProgressInfo> tasksProgress(final String action) {
-    final ListRequest request = ListRequest.of(b -> b.actions(action).detailed(true));
+    final var request = ListRequest.of(b -> b.actions(action).detailed(true));
     return safe(
         () ->
             Optional.ofNullable(esClient.getTaskList(request).tasks())
@@ -75,7 +75,7 @@ public class TaskRepositoryES extends TaskRepository {
 
   @Override
   public TaskResponse getTaskResponse(final String taskId) throws IOException {
-    final Request request = new Request(HttpGet.METHOD_NAME, "/" + TASKS_ENDPOINT + "/" + taskId);
+    final var request = new Request(HttpGet.METHOD_NAME, "/" + TASKS_ENDPOINT + "/" + taskId);
     final Response response = esClient.performRequest(request);
     return OPTIMIZE_MAPPER.readValue(response.getEntity().getContent(), TaskResponse.class);
   }
@@ -112,7 +112,7 @@ public class TaskRepositoryES extends TaskRepository {
             .getConnection()
             .isClusterTaskCheckingEnabled();
 
-    final UpdateByQueryRequest updateByQueryRequest =
+    final var updateByQueryRequest =
         UpdateByQueryRequest.of(
             b -> {
               b.index(esClient.addPrefixesToIndices(indices))
@@ -160,7 +160,7 @@ public class TaskRepositoryES extends TaskRepository {
             .getConnection()
             .isClusterTaskCheckingEnabled();
 
-    final DeleteByQueryRequest request =
+    final var request =
         DeleteByQueryRequest.of(
             b ->
                 b.index(esClient.addPrefixesToIndices(indices))

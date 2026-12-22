@@ -251,7 +251,7 @@ public final class BpmnResourceTransformer implements DeploymentResourceTransfor
       final DeploymentResource deploymentResource) {
     try {
       final DirectBuffer resource = deploymentResource.getResourceBuffer();
-      final DirectBufferInputStream resourceStream = new DirectBufferInputStream(resource);
+      final var resourceStream = new DirectBufferInputStream(resource);
       return Either.right(Bpmn.readModelFromStream(resourceStream));
     } catch (final ModelParseException e) {
       final var improvedMessage = elementOrderErrorTransformer.transform(e);

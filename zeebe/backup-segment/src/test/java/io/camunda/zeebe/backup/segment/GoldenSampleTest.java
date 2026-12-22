@@ -306,7 +306,7 @@ final class GoldenSampleTest {
    * bytes are verified directly independent of zstd compression ratio changes.
    */
   private static byte[] normalizeMetadataBytes(final byte[] object, final BackupSegment segment) {
-    final int start = (int) segment.footer().bodyLength();
+    final var start = (int) segment.footer().bodyLength();
     final int end = object.length - BackupSegmentFooter.LENGTH;
     final var rawMeta = Arrays.copyOfRange(object, start, end);
     final var buf = ByteBuffer.wrap(rawMeta).order(ByteOrder.LITTLE_ENDIAN);

@@ -406,8 +406,9 @@ final class ClusterRestoreTest {
       final var eastRestore = new ClusterRestore(eastCfg, eastTargets, new SimpleMeterRegistry());
       final var westRestore = new ClusterRestore(westCfg, westTargets, new SimpleMeterRegistry());
 
-      final Map<String, Map<Integer, PartitionRestore>> emptyBackupSelection =
-          Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, Map.of());
+      final var emptyBackupSelection =
+          Map.<String, Map<Integer, PartitionRestore>>of(
+              PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, Map.of());
 
       // when — whole-cluster restore with REQUIRE_EMPTY triggers recreateTopology on both nodes
       eastRestore.restore(emptyBackupSelection, REQUIRE_EMPTY, false, List.of());

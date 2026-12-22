@@ -131,7 +131,7 @@ public class ZeebeUserTaskImportService
 
   private FlowNodeInstanceDto createSkeletonUserTaskInstance(
       final ZeebeUserTaskDataDto userTaskData) {
-    final FlowNodeInstanceDto flowNodeInstanceDto = new FlowNodeInstanceDto();
+    final var flowNodeInstanceDto = new FlowNodeInstanceDto();
     flowNodeInstanceDto.setFlowNodeInstanceId(String.valueOf(userTaskData.getElementInstanceKey()));
     flowNodeInstanceDto.setFlowNodeId(userTaskData.getElementId());
     flowNodeInstanceDto.setFlowNodeType(FLOW_NODE_TYPE_USER_TASK);
@@ -297,7 +297,7 @@ public class ZeebeUserTaskImportService
 
   private AssigneeOperationDto createAssigneeOperationDto(
       final ZeebeUserTaskRecordDto zeebeUserTaskRecord) {
-    final AssigneeOperationDto assigneeOperationDto = new AssigneeOperationDto();
+    final var assigneeOperationDto = new AssigneeOperationDto();
     assigneeOperationDto.setId(String.valueOf(zeebeUserTaskRecord.getKey()));
     assigneeOperationDto.setUserId(parseAssignee(zeebeUserTaskRecord.getValue()));
     assigneeOperationDto.setOperationType(

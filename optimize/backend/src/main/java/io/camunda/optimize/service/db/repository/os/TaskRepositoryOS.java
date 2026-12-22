@@ -12,7 +12,6 @@ import io.camunda.optimize.service.db.repository.TaskRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
 import io.camunda.optimize.upgrade.es.TaskResponse;
 import io.camunda.optimize.upgrade.es.TaskResponse.Error;
-import io.camunda.optimize.upgrade.es.TaskResponse.Task;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -85,7 +84,7 @@ public class TaskRepositoryOS extends TaskRepository {
               taskInfo.status().deleted());
     }
 
-    final Task task = new TaskResponse.Task(String.valueOf(taskInfo.id()), status);
+    final var task = new TaskResponse.Task(String.valueOf(taskInfo.id()), status);
     TaskResponse.Error error = null;
     if (getTasksResponse.error() != null) {
       final List<String> stackTrace =

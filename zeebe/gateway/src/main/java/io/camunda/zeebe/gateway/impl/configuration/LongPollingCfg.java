@@ -74,7 +74,7 @@ public final class LongPollingCfg {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final LongPollingCfg that = (LongPollingCfg) o;
+    final var that = (LongPollingCfg) o;
     return enabled == that.enabled
         && timeout == that.timeout
         && probeTimeout == that.probeTimeout

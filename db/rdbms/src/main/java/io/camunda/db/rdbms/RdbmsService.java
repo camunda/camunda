@@ -281,7 +281,7 @@ public class RdbmsService {
   }
 
   public RdbmsWriters createWriter(final Consumer<Builder> configBuilder) {
-    final RdbmsWriterConfig.Builder builder = new RdbmsWriterConfig.Builder();
+    final var builder = new RdbmsWriterConfig.Builder();
     configBuilder.accept(builder);
     return rdbmsWriterFactory.createWriter(builder.build());
   }

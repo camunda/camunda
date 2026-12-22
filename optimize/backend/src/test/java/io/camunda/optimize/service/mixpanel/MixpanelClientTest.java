@@ -88,7 +88,7 @@ public class MixpanelClientTest {
     final String stage = "unit-test";
     final String organizationId = "orgId";
     final String clusterId = "clusterId";
-    final MixpanelEventProperties mixpanelEventProperties =
+    final var mixpanelEventProperties =
         new MixpanelEventProperties(stage, organizationId, clusterId);
 
     // when
@@ -113,7 +113,7 @@ public class MixpanelClientTest {
         .satisfies(
             authHeaderValue -> {
               assertThat(authHeaderValue).contains("Basic ");
-              final String plainCredentials =
+              final var plainCredentials =
                   new String(
                       Base64.getDecoder().decode(authHeaderValue.split("\\s")[1]),
                       StandardCharsets.UTF_8);
@@ -142,7 +142,7 @@ public class MixpanelClientTest {
     }
 
     // when
-    final MixpanelEvent event =
+    final var event =
         new MixpanelEvent(EventReportingEvent.HEARTBEAT, new MixpanelEventProperties());
     assertThatThrownBy(() -> mixpanelClient.importEvent(event))
         // then
@@ -168,7 +168,7 @@ public class MixpanelClientTest {
     }
 
     // when
-    final MixpanelEvent event =
+    final var event =
         new MixpanelEvent(EventReportingEvent.HEARTBEAT, new MixpanelEventProperties());
     assertThatThrownBy(() -> mixpanelClient.importEvent(event))
         // then

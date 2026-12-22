@@ -270,7 +270,7 @@ public class RecordFixtures {
 
   public ImmutableRecord<RecordValue> getDecisionEvaluationEvaluatedRecord(
       final List<EvaluatedDecisionValue> evaluationDecisions) {
-    final ImmutableDecisionEvaluationRecordValue value =
+    final var value =
         ImmutableDecisionEvaluationRecordValue.builder()
             .from(FACTORY.generateObject(ImmutableDecisionEvaluationRecordValue.class))
             .withEvaluatedDecisions(evaluationDecisions)

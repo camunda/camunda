@@ -72,7 +72,7 @@ public class LeadershipTransferInitiateResponse extends AbstractRaftResponse {
     if (object == null || !getClass().isAssignableFrom(object.getClass())) {
       return false;
     }
-    final LeadershipTransferInitiateResponse other = (LeadershipTransferInitiateResponse) object;
+    final var other = (LeadershipTransferInitiateResponse) object;
     return status == other.status
         && rejectionReason == other.rejectionReason
         && Objects.equals(error, other.error);

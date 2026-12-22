@@ -16,7 +16,7 @@ final class UserRecordTest {
   @RegressionTest("https://github.com/camunda/camunda/issues/35177")
   void shouldSanitizePasswordOnToString() {
     // given
-    final UserRecord userRecord = new UserRecord();
+    final var userRecord = new UserRecord();
     userRecord.setUsername("myUser");
     userRecord.setPassword("mySecretPassword");
 

@@ -49,10 +49,9 @@ class WebappIndexControllerTest {
   void shouldReturnWebappIndexView() {
     // given
     when(servletContext.getContextPath()).thenReturn("/camunda");
-    final WebappConfiguration config = new WebappConfiguration();
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, config, null, environment);
-    final ExtendedModelMap model = new ExtendedModelMap();
+    final var config = new WebappConfiguration();
+    final var controller = new WebappIndexController(servletContext, config, null, environment);
+    final var model = new ExtendedModelMap();
 
     // when
     final String viewName = controller.tasklist(model);
@@ -70,9 +69,9 @@ class WebappIndexControllerTest {
   void shouldReturnWebappIndexViewForAdmin() {
     environment.setActiveProfiles("admin");
     when(servletContext.getContextPath()).thenReturn("/camunda");
-    final WebappIndexController controller =
+    final var controller =
         new WebappIndexController(servletContext, new WebappConfiguration(), null, environment);
-    final ExtendedModelMap model = new ExtendedModelMap();
+    final var model = new ExtendedModelMap();
 
     final String viewName = controller.admin(model);
 
@@ -83,7 +82,7 @@ class WebappIndexControllerTest {
   @Test
   void shouldForwardToAdminShell() {
     environment.setActiveProfiles("admin");
-    final WebappIndexController controller =
+    final var controller =
         new WebappIndexController(servletContext, new WebappConfiguration(), null, environment);
 
     final String result = controller.forwardToAdmin(request);
@@ -94,9 +93,8 @@ class WebappIndexControllerTest {
   @Test
   void shouldForwardToWebappWhenLoginNotDelegated() {
     // given
-    final WebappConfiguration config = new WebappConfiguration();
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, config, null, environment);
+    final var config = new WebappConfiguration();
+    final var controller = new WebappIndexController(servletContext, config, null, environment);
 
     // when
     final String result = controller.forwardToTasklist(request);
@@ -108,10 +106,9 @@ class WebappIndexControllerTest {
   @Test
   void shouldForwardToWebappWhenLoginDelegatedAndUserAuthenticated() {
     // given
-    final WebappConfiguration config = new WebappConfiguration();
+    final var config = new WebappConfiguration();
     config.setLoginDelegated(true);
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, config, null, environment);
+    final var controller = new WebappIndexController(servletContext, config, null, environment);
     final Authentication authentication = mock(Authentication.class);
     when(authentication.isAuthenticated()).thenReturn(true);
 
@@ -132,10 +129,9 @@ class WebappIndexControllerTest {
   @Test
   void shouldForwardToLoginAndStashUrlWhenLoginDelegatedAndUserUnauthenticated() {
     // given
-    final WebappConfiguration config = new WebappConfiguration();
+    final var config = new WebappConfiguration();
     config.setLoginDelegated(true);
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, config, null, environment);
+    final var controller = new WebappIndexController(servletContext, config, null, environment);
     final HttpSession session = mock(HttpSession.class);
     final AnonymousAuthenticationToken anonymous = mock(AnonymousAuthenticationToken.class);
 
@@ -161,10 +157,9 @@ class WebappIndexControllerTest {
   @Test
   void shouldForwardToLoginAndStashUrlWhenAuthenticationIsMissing() {
     // given
-    final WebappConfiguration config = new WebappConfiguration();
+    final var config = new WebappConfiguration();
     config.setLoginDelegated(true);
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, config, null, environment);
+    final var controller = new WebappIndexController(servletContext, config, null, environment);
     final HttpSession session = mock(HttpSession.class);
 
     when(request.getRequestURI()).thenReturn("/tasklist/foo/bar");
@@ -190,11 +185,10 @@ class WebappIndexControllerTest {
   void shouldExposeEnterpriseFlagWhenEnabled() {
     // given
     when(servletContext.getContextPath()).thenReturn("");
-    final WebappConfiguration config = new WebappConfiguration();
+    final var config = new WebappConfiguration();
     config.setEnterprise(true);
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, config, null, environment);
-    final ExtendedModelMap model = new ExtendedModelMap();
+    final var controller = new WebappIndexController(servletContext, config, null, environment);
+    final var model = new ExtendedModelMap();
 
     // when
     controller.tasklist(model);
@@ -209,9 +203,8 @@ class WebappIndexControllerTest {
   void shouldUseDefaultConfigWhenWebappConfigurationIsNull() {
     // given
     when(servletContext.getContextPath()).thenReturn("");
-    final WebappIndexController controller =
-        new WebappIndexController(servletContext, null, null, environment);
-    final ExtendedModelMap model = new ExtendedModelMap();
+    final var controller = new WebappIndexController(servletContext, null, null, environment);
+    final var model = new ExtendedModelMap();
 
     // when
     final String viewName = controller.tasklist(model);
@@ -227,15 +220,15 @@ class WebappIndexControllerTest {
   void shouldExposeCloudIdentifiers() {
     // given
     when(servletContext.getContextPath()).thenReturn("");
-    final WebappConfiguration config = new WebappConfiguration();
-    final CamundaSecurityLibraryProperties securityProps = new CamundaSecurityLibraryProperties();
-    final SaasConfiguration saasConfig = new SaasConfiguration();
+    final var config = new WebappConfiguration();
+    final var securityProps = new CamundaSecurityLibraryProperties();
+    final var saasConfig = new SaasConfiguration();
     saasConfig.setOrganizationId("org-123");
     saasConfig.setClusterId("cluster-456");
     securityProps.setSaas(saasConfig);
-    final WebappIndexController controller =
+    final var controller =
         new WebappIndexController(servletContext, config, securityProps, environment);
-    final ExtendedModelMap model = new ExtendedModelMap();
+    final var model = new ExtendedModelMap();
 
     // when
     controller.tasklist(model);

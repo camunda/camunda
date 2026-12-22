@@ -60,7 +60,7 @@ class VirtualThreadsPropertyTest {
   private static void assertJobHandlingRunsOnVirtualThread(final CamundaClient client)
       throws InterruptedException {
     final AtomicReference<Thread> capturedThread = new AtomicReference<>();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     client
         .getConfiguration()
@@ -80,7 +80,7 @@ class VirtualThreadsPropertyTest {
   private static void assertJobHandlingRunsOnPlatformThreads(
       final CamundaClient client, final int expectedPoolSize) throws InterruptedException {
     final AtomicReference<Thread> capturedThread = new AtomicReference<>();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     client
         .getConfiguration()
@@ -391,9 +391,9 @@ class VirtualThreadsPropertyTest {
       final ExecutorService sharedJobHandling =
           Executors.newThreadPerTaskExecutor(Thread.ofPlatform().factory());
       try {
-        final CamundaClientExecutorService platformPerTaskShared =
+        final var platformPerTaskShared =
             new CamundaClientExecutorService(sharedScheduled, true, sharedJobHandling, true);
-        final CamundaClientFactory factory =
+        final var factory =
             new CamundaClientFactory(
                 new CredentialsProviderConfiguration(),
                 emptyProvider(),
@@ -401,7 +401,7 @@ class VirtualThreadsPropertyTest {
                 List.of(),
                 providerOf(platformPerTaskShared),
                 emptyProvider());
-        final CamundaClientProperties properties = new CamundaClientProperties();
+        final var properties = new CamundaClientProperties();
         properties.setExecutionThreads(2);
 
         // when the factory builds an owned executor for a named client (the client is built

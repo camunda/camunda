@@ -110,7 +110,7 @@ public abstract class OptimizeEntityExportDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OptimizeEntityExportDto that = (OptimizeEntityExportDto) o;
+    final var that = (OptimizeEntityExportDto) o;
     return sourceIndexVersion == that.sourceIndexVersion
         && Objects.equals(id, that.id)
         && exportEntityType == that.exportEntityType

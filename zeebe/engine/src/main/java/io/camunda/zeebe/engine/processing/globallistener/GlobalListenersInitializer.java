@@ -72,7 +72,7 @@ public final class GlobalListenersInitializer implements StreamProcessorLifecycl
 
   private GlobalListenerBatchRecord convertListenersConfig(
       final GlobalListenersConfiguration listeners) {
-    final GlobalListenerBatchRecord record = new GlobalListenerBatchRecord();
+    final var record = new GlobalListenerBatchRecord();
     listeners.userTask().stream()
         .map(GlobalListenerConfiguration::toRecord)
         .forEach(record::addListener);

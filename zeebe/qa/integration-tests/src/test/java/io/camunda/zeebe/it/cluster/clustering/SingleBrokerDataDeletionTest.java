@@ -245,7 +245,7 @@ public class SingleBrokerDataDeletionTest {
     data.setLogIndexDensity(5);
     brokerCfg.getNetwork().setMaxMessageSize(MAX_MESSAGE_SIZE);
 
-    final ExporterCfg exporterCfg = new ExporterCfg();
+    final var exporterCfg = new ExporterCfg();
     exporterCfg.setClassName(ControllableExporter.class.getName());
     brokerCfg.setExporters(Collections.singletonMap("snapshot-test-exporter", exporterCfg));
   }

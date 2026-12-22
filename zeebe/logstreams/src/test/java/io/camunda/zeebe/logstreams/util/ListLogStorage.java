@@ -59,14 +59,14 @@ public class ListLogStorage implements LogStorage {
 
   @Override
   public LogStorageReader newReader() {
-    final ListLogStorageReader listLogStorageReader = new ListLogStorageReader(true);
+    final var listLogStorageReader = new ListLogStorageReader(true);
     listLogStorageReaders.add(listLogStorageReader);
     return listLogStorageReader;
   }
 
   @Override
   public LogStorageReader newUncommittedReader() {
-    final ListLogStorageReader listLogStorageReader = new ListLogStorageReader(false);
+    final var listLogStorageReader = new ListLogStorageReader(false);
     listLogStorageReaders.add(listLogStorageReader);
     return listLogStorageReader;
   }

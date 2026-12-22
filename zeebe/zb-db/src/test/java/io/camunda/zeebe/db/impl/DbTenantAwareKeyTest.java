@@ -68,7 +68,7 @@ public class DbTenantAwareKeyTest {
     final var tenantAwareKey = new DbTenantAwareKey<>(TENANT_KEY, wrappedKey, PlacementType.PREFIX);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = tenantAwareKey.getLength();
     tenantAwareKey.write(buffer, 0);
     tenantAwareKey.wrap(buffer, 0, length);
@@ -128,7 +128,7 @@ public class DbTenantAwareKeyTest {
     final var tenantAwareKey = new DbTenantAwareKey<>(TENANT_KEY, wrappedKey, PlacementType.SUFFIX);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = tenantAwareKey.getLength();
     tenantAwareKey.write(buffer, 0);
     tenantAwareKey.wrap(buffer, 0, length);
@@ -176,7 +176,7 @@ public class DbTenantAwareKeyTest {
     final var tenantAwareKey = new DbTenantAwareKey<>(TENANT_KEY, wrappedKey, PlacementType.PREFIX);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = tenantAwareKey.getLength();
     tenantAwareKey.write(buffer, 0);
     tenantAwareKey.wrap(buffer, 0, length);
@@ -223,7 +223,7 @@ public class DbTenantAwareKeyTest {
     final var tenantAwareKey = new DbTenantAwareKey<>(TENANT_KEY, wrappedKey, PlacementType.SUFFIX);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = tenantAwareKey.getLength();
     tenantAwareKey.write(buffer, 0);
     tenantAwareKey.wrap(buffer, 0, length);
@@ -409,7 +409,7 @@ public class DbTenantAwareKeyTest {
     longKey.wrapLong(longValue);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = tenantAwareKey.getLength();
     tenantAwareKey.write(buffer, 0);
     tenantAwareKey.wrap(buffer, 0, length);
@@ -458,7 +458,7 @@ public class DbTenantAwareKeyTest {
     longKey.wrapLong(longValue);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = tenantAwareKey.getLength();
     tenantAwareKey.write(buffer, 0);
     tenantAwareKey.wrap(buffer, 0, length);

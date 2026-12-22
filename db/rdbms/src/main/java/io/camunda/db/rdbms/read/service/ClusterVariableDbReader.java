@@ -49,7 +49,7 @@ public class ClusterVariableDbReader extends AbstractEntityReader<ClusterVariabl
       return buildSearchQueryResult(0, List.of(), dbSort);
     }
 
-    final ClusterVariableDbQuery.Builder dbQueryBuilder = new ClusterVariableDbQuery.Builder();
+    final var dbQueryBuilder = new ClusterVariableDbQuery.Builder();
 
     final var authorizedResourceIds =
         resourceAccessChecks

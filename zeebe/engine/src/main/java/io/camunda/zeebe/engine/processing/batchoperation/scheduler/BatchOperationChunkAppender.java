@@ -115,7 +115,7 @@ public class BatchOperationChunkAppender {
       final List<Item> items) {
 
     final var chunkRecords = createChunks(batchOperationKey, storageOrdinal, items);
-    final FollowUpCommandMetadata metadata =
+    final var metadata =
         FollowUpCommandMetadata.of(b -> b.batchOperationReference(batchOperationKey));
 
     if (canAppendChunks(taskResultBuilder, chunkRecords, metadata)) {

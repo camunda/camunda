@@ -395,7 +395,7 @@ public final class EngineRule extends ExternalResource {
               partitionId,
               (recordProcessorContext) -> {
                 if (initializeRoutingState) {
-                  final DbMigratorImpl migrator =
+                  final var migrator =
                       new DbMigratorImpl(
                           false,
                           new ClusterContextImpl(partitionCount),

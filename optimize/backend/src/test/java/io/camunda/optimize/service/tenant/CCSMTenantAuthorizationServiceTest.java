@@ -52,10 +52,10 @@ public class CCSMTenantAuthorizationServiceTest {
   @BeforeEach
   public void beforeEach() {
     when(configurationService.isMultiTenancyEnabled()).thenReturn(true);
-    final CacheConfiguration tenantCacheConfig = new CacheConfiguration();
+    final var tenantCacheConfig = new CacheConfiguration();
     tenantCacheConfig.setMaxSize(10);
     tenantCacheConfig.setDefaultTtlMillis(10000);
-    final GlobalCacheConfiguration cacheConfig = new GlobalCacheConfiguration();
+    final var cacheConfig = new GlobalCacheConfiguration();
     cacheConfig.setCloudTenantAuthorizations(tenantCacheConfig);
     when(configurationService.getCaches()).thenReturn(cacheConfig);
     when(ccsmTokenService.getCurrentUserIdFromAuthToken()).thenReturn(Optional.of(TEST_USER_ID));
@@ -130,7 +130,7 @@ public class CCSMTenantAuthorizationServiceTest {
   @Test
   public void usersAuthorizedToTenantsRetrievedFromIdentity() {
     // given
-    final List<TenantDto> authorizedTenants =
+    final var authorizedTenants =
         List.of(
             new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE),
             new TenantDto("tenant2Id", "tenant2", ZEEBE_DATA_SOURCE));
@@ -152,7 +152,7 @@ public class CCSMTenantAuthorizationServiceTest {
   @Test
   public void tenantAuthorizationCacheIsUsed() {
     // given
-    final List<TenantDto> authorizedTenants =
+    final var authorizedTenants =
         List.of(
             new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE),
             new TenantDto("tenant2Id", "tenant2", ZEEBE_DATA_SOURCE));
@@ -178,8 +178,7 @@ public class CCSMTenantAuthorizationServiceTest {
   public void shouldNotCacheFailedTenantLookupAndRetry() {
     // given — Identity fails on the first attempt (e.g. a transient outage), then resolves the real
     // tenants once it recovers
-    final List<TenantDto> authorizedTenants =
-        List.of(new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE));
+    final var authorizedTenants = List.of(new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE));
     when(ccsmTokenService.getAuthorizedTenantsFromToken(TEST_TOKEN))
         .thenThrow(new RuntimeException("identity unavailable"))
         .thenReturn(authorizedTenants);

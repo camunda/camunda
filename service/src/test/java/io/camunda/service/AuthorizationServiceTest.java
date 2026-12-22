@@ -51,7 +51,7 @@ public class AuthorizationServiceTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchAuthorizations(any())).thenReturn(result);
 
-    final AuthorizationFilter filter = new AuthorizationFilter.Builder().build();
+    final var filter = new AuthorizationFilter.Builder().build();
     final var searchQuery = SearchQueryBuilders.authorizationSearchQuery((b) -> b.filter(filter));
 
     // when

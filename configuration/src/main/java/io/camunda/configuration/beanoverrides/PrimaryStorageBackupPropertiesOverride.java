@@ -29,7 +29,7 @@ public class PrimaryStorageBackupPropertiesOverride {
   @Bean
   @Primary
   public BackupCfg backupCfg() {
-    final BackupCfg backupCfg = new BackupCfg();
+    final var backupCfg = new BackupCfg();
 
     final var backupConfig =
         unifiedConfiguration.getCamunda().getData().getPrimaryStorage().getBackup();

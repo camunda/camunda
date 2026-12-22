@@ -38,7 +38,7 @@ public class MultipleVariableFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MultipleVariableFilterDataDto that = (MultipleVariableFilterDataDto) o;
+    final var that = (MultipleVariableFilterDataDto) o;
     return Objects.equals(data, that.data);
   }
 

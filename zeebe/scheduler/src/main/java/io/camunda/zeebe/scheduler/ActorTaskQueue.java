@@ -77,7 +77,7 @@ public final class ActorTaskQueue extends ActorTaskQueueHead {
   /** appends a task at the end (tail) of the list */
   public void append(final ActorTask task) {
     // TODO: make garbage free again
-    final ActorTaskQueueNode tail = new ActorTaskQueueNode();
+    final var tail = new ActorTaskQueueNode();
     tail.task = task;
     tail.stateCount = task.getStateCount();
     final ActorTaskQueueNode previousTail = swapTail(tail);

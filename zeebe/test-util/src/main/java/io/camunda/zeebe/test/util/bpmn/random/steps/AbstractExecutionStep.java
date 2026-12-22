@@ -75,7 +75,7 @@ public abstract class AbstractExecutionStep {
       return false;
     }
 
-    final AbstractExecutionStep that = (AbstractExecutionStep) o;
+    final var that = (AbstractExecutionStep) o;
 
     return variables.equals(that.variables);
   }

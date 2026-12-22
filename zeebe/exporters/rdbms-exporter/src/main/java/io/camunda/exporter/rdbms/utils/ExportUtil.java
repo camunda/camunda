@@ -40,7 +40,7 @@ public class ExportUtil {
 
       // Apply truncation for extremely deep nesting scenarios
       if (treePath.length() > columnSize) {
-        final TreePath treePathObj = new TreePath(columnSize);
+        final var treePathObj = new TreePath(columnSize);
         treePathObj.startTreePath(treePathEntries.get(0));
         for (int i = 1; i < treePathEntries.size(); i++) {
           treePathObj.appendFlowNodeInstance(treePathEntries.get(i));

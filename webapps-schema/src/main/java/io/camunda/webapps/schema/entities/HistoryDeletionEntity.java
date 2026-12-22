@@ -100,7 +100,7 @@ public class HistoryDeletionEntity implements ExporterEntity<HistoryDeletionEnti
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final HistoryDeletionEntity that = (HistoryDeletionEntity) o;
+    final var that = (HistoryDeletionEntity) o;
     return resourceKey == that.resourceKey
         && batchOperationKey == that.batchOperationKey
         && Objects.equals(id, that.id)

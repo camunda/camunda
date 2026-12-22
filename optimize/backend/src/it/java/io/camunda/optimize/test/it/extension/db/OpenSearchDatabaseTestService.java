@@ -186,7 +186,7 @@ public class OpenSearchDatabaseTestService extends DatabaseTestService {
   @Override
   public void refreshAllOptimizeIndices() {
     try {
-      final RefreshRequest refreshAllIndicesRequest =
+      final var refreshAllIndicesRequest =
           new RefreshRequest.Builder().index(getIndexNameService().getIndexPrefix() + "*").build();
 
       getOptimizeOpenSearchClient()
@@ -513,7 +513,7 @@ public class OpenSearchDatabaseTestService extends DatabaseTestService {
   @Override
   public void createSnapshot(
       final String snapshotRepositoryName, final String snapshotName, final String[] indexNames) {
-    final CreateSnapshotRequest createSnapshotRequest =
+    final var createSnapshotRequest =
         CreateSnapshotRequest.of(
             b ->
                 b.repository(snapshotRepositoryName)
@@ -654,7 +654,7 @@ public class OpenSearchDatabaseTestService extends DatabaseTestService {
       throws IOException {
     final HashMap<String, Alias> aliasData = new HashMap<>();
     aliasData.put(optimizeIndexAliasForIndex, new Alias.Builder().isWriteIndex(true).build());
-    final CreateIndexRequest request =
+    final var request =
         new CreateIndexRequest.Builder()
             .index(optimizeIndexNameWithVersion)
             .aliases(aliasData)
@@ -727,8 +727,7 @@ public class OpenSearchDatabaseTestService extends DatabaseTestService {
         AggregationDSL.valueCountAggregation(
                 String.join(".", FLOW_NODE_INSTANCES, ProcessInstanceIndex.FLOW_NODE_INSTANCE_ID))
             .toAggregation();
-    final NestedAggregation termsAgg =
-        new NestedAggregation.Builder().path(FLOW_NODE_INSTANCES).build();
+    final var termsAgg = new NestedAggregation.Builder().path(FLOW_NODE_INSTANCES).build();
     final Aggregation agg =
         AggregationDSL.withSubaggregations(
             termsAgg, Map.of(FLOW_NODE_INSTANCES + FREQUENCY_AGGREGATION, subAggregation));

@@ -141,7 +141,7 @@ class ToolsSchemaRegressionTest extends OperationalToolsTest {
                 + ". Create it at src/test/resources/"
                 + SNAPSHOT_PATH);
       }
-      final ObjectNode snapshotNode = (ObjectNode) OBJECT_MAPPER.readTree(is);
+      final var snapshotNode = (ObjectNode) OBJECT_MAPPER.readTree(is);
       return StreamSupport.stream(snapshotNode.get("tools").spliterator(), false)
           .map(ObjectNode.class::cast)
           .collect(Collectors.toMap(n -> n.get("name").asText(), n -> n));

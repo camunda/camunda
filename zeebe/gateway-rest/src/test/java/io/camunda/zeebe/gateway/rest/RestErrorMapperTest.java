@@ -27,7 +27,7 @@ public class RestErrorMapperTest {
     final Optional<ResponseEntity<Object>> response = RestErrorMapper.getResponse(error);
     assertThat(response.isPresent()).isTrue();
 
-    final ProblemDetail pd = (ProblemDetail) response.get().getBody();
+    final var pd = (ProblemDetail) response.get().getBody();
     assertThat(pd).isNotNull();
     assertThat(pd.getTitle()).isEqualTo("NOT_FOUND");
     assertThat(pd.getDetail()).isEqualTo("Something went wrong");

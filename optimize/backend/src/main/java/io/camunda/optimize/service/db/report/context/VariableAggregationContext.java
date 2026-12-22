@@ -111,7 +111,7 @@ public class VariableAggregationContext {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableAggregationContext that = (VariableAggregationContext) o;
+    final var that = (VariableAggregationContext) o;
     return Objects.equals(variableName, that.variableName)
         && variableType == that.variableType
         && Objects.equals(variablePath, that.variablePath)

@@ -52,7 +52,7 @@ public class Node {
   }
 
   public NodeCfg toNodeCfg() {
-    final NodeCfg nodeCfg = new NodeCfg();
+    final var nodeCfg = new NodeCfg();
     nodeCfg.setNodeId(nodeId);
     nodeCfg.setPriority(priority);
     return nodeCfg;

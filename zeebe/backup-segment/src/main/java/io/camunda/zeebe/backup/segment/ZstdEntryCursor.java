@@ -54,7 +54,7 @@ final class ZstdEntryCursor extends CursorLifecycle<BackupSegmentEntryView>
   ZstdEntryCursor(final InputStream object, final long bodyLength) throws IOException {
     this.bodyLength = bodyLength;
     bounded = new BoundedInputStream(object, bodyLength);
-    final ZstdDecompressCtx opened = new ZstdDecompressCtx();
+    final var opened = new ZstdDecompressCtx();
     try {
       opened.setLongMax(ActiveFrame.WINDOW_LOG);
     } catch (final RuntimeException e) {

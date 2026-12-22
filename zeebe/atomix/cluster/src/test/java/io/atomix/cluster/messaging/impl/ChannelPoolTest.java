@@ -32,13 +32,11 @@ class ChannelPoolTest {
   @Test
   void shouldNotUseOldChannelWhenIPChanged() throws UnknownHostException {
     // given
-    final Address addressWithOldIP =
-        new Address("foo.bar", 1234, InetAddress.getByName("10.1.1.1"));
+    final var addressWithOldIP = new Address("foo.bar", 1234, InetAddress.getByName("10.1.1.1"));
     final var channelForOldIP = channelPool.getChannel(addressWithOldIP, MESSAGE_TYPE).join();
 
     // when
-    final Address addressWithNewIP =
-        new Address("foo.bar", 1234, InetAddress.getByName("10.1.1.2"));
+    final var addressWithNewIP = new Address("foo.bar", 1234, InetAddress.getByName("10.1.1.2"));
     final var channelForNewIP = channelPool.getChannel(addressWithNewIP, "test").join();
 
     // then
@@ -48,12 +46,11 @@ class ChannelPoolTest {
   @Test
   void shouldNotUseIncorrectChannelWhenIPReused() throws UnknownHostException {
     // given
-    final Address nodeWithSameIP = new Address("foo.bar", 1234, InetAddress.getByName("10.1.1.1"));
+    final var nodeWithSameIP = new Address("foo.bar", 1234, InetAddress.getByName("10.1.1.1"));
     final var channelForOldNode = channelPool.getChannel(nodeWithSameIP, MESSAGE_TYPE).join();
 
     // when
-    final Address newNodeWithSameIP =
-        new Address("foo.foo", 1234, InetAddress.getByName("10.1.1.1"));
+    final var newNodeWithSameIP = new Address("foo.foo", 1234, InetAddress.getByName("10.1.1.1"));
     final var channelForNewNode = channelPool.getChannel(newNodeWithSameIP, MESSAGE_TYPE).join();
 
     // then

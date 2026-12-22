@@ -546,7 +546,7 @@ final class LongPollingActivateJobsTest {
   @Test
   void shouldUseRequestSpecificTimeout() {
     final int requestTimeout = 1000;
-    final ActivateJobsRequest request =
+    final var request =
         ActivateJobsRequest.newBuilder()
             .setType(TYPE)
             .setMaxJobsToActivate(1)
@@ -730,7 +730,7 @@ final class LongPollingActivateJobsTest {
     verify(request.getResponseObserver(), never()).onCompleted();
 
     assertThat(throwableCaptor.getValue()).isInstanceOf(StatusException.class);
-    final StatusException exception = (StatusException) throwableCaptor.getValue();
+    final var exception = (StatusException) throwableCaptor.getValue();
     assertThat(exception.getStatus().getCode()).isEqualTo(Code.RESOURCE_EXHAUSTED);
   }
 

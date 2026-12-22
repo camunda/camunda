@@ -320,7 +320,7 @@ final class RollingUpdateTest {
 
   private void assertBrokerHasAtLeastOneSnapshot(final int index) {
     final BrokerNode<?> broker = cluster.getBrokers().get(index);
-    final PartitionsActuator partitionsActuator = PartitionsActuator.of(broker);
+    final var partitionsActuator = PartitionsActuator.of(broker);
     assertThat(partitionsActuator.query())
         .hasEntrySatisfying(
             1,

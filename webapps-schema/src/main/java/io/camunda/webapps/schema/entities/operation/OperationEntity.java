@@ -277,7 +277,7 @@ public class OperationEntity extends AbstractExporterEntity<OperationEntity> {
     if (!super.equals(o)) {
       return false;
     }
-    final OperationEntity that = (OperationEntity) o;
+    final var that = (OperationEntity) o;
     return Objects.equals(itemKey, that.itemKey)
         && Objects.equals(processInstanceKey, that.processInstanceKey)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

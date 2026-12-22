@@ -637,7 +637,7 @@ final class BackupEndpointTest {
              ]
            }
           """;
-      final ObjectMapper mapper = new ObjectMapper();
+      final var mapper = new ObjectMapper();
       mapper.registerModule(new JavaTimeModule());
       final BackupInfo expectedResponse = mapper.readValue(expectedJson, BackupInfo.class);
 
@@ -719,7 +719,7 @@ final class BackupEndpointTest {
              ]
            }
           """;
-      final ObjectMapper mapper = new ObjectMapper();
+      final var mapper = new ObjectMapper();
       mapper.registerModule(new JavaTimeModule());
       final BackupInfo expectedResponse = mapper.readValue(expectedJson, BackupInfo.class);
 
@@ -913,7 +913,7 @@ final class BackupEndpointTest {
              }
            ]
           """;
-      final ObjectMapper mapper = new ObjectMapper();
+      final var mapper = new ObjectMapper();
       mapper.registerModule(new JavaTimeModule());
       final List<BackupInfo> expectedResponse =
           mapper.readValue(
@@ -1301,23 +1301,23 @@ final class BackupEndpointTest {
 
       final var stateResponse = new CheckpointStateResponse();
 
-      final CheckpointStateResponse.PartitionCheckpointState p1State =
+      final var p1State =
           new CheckpointStateResponse.PartitionCheckpointState(
               1, 1L, CheckpointType.MARKER, 20L, 10L);
-      final CheckpointStateResponse.PartitionCheckpointState p2State =
+      final var p2State =
           new CheckpointStateResponse.PartitionCheckpointState(
               2, 1L, CheckpointType.MARKER, 20L, 20L);
-      final CheckpointStateResponse.PartitionCheckpointState p3State =
+      final var p3State =
           new CheckpointStateResponse.PartitionCheckpointState(
               3, 1L, CheckpointType.MARKER, 30L, 40L);
 
-      final CheckpointStateResponse.PartitionCheckpointState p1BackupState =
+      final var p1BackupState =
           new CheckpointStateResponse.PartitionCheckpointState(
               1, 1L, CheckpointType.MANUAL_BACKUP, 20L, 10L, 5L);
-      final CheckpointStateResponse.PartitionCheckpointState p2BackupState =
+      final var p2BackupState =
           new CheckpointStateResponse.PartitionCheckpointState(
               2, 1L, CheckpointType.MANUAL_BACKUP, 20L, 20L, 15L);
-      final CheckpointStateResponse.PartitionCheckpointState p3BackupState =
+      final var p3BackupState =
           new CheckpointStateResponse.PartitionCheckpointState(
               3, 1L, CheckpointType.MANUAL_BACKUP, 30L, 40L, 25L);
 

@@ -28,8 +28,8 @@ public final class ConditionalActionsTest {
   public void shouldNotTriggerActionIfConditionNotTriggered() {
     // given
     final Runnable action = mock(Runnable.class);
-    final AtomicReference<ActorCondition> condition = new AtomicReference<ActorCondition>(null);
-    final Actor actor =
+    final var condition = new AtomicReference<ActorCondition>(null);
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -49,8 +49,8 @@ public final class ConditionalActionsTest {
   public void shouldTriggerActionIfConditionTriggered() {
     // given
     final Runnable action = mock(Runnable.class);
-    final AtomicReference<ActorCondition> condition = new AtomicReference<ActorCondition>(null);
-    final Actor actor =
+    final var condition = new AtomicReference<ActorCondition>(null);
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -72,8 +72,8 @@ public final class ConditionalActionsTest {
   public void shouldTriggerActionOnMultipleSubsequentTriggers() {
     // given
     final Runnable action = mock(Runnable.class);
-    final AtomicReference<ActorCondition> condition = new AtomicReference<ActorCondition>(null);
-    final Actor actor =
+    final var condition = new AtomicReference<ActorCondition>(null);
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -107,8 +107,8 @@ public final class ConditionalActionsTest {
   public void shouldTriggerActionOnMultipleSubsequentTriggersConcurrently() {
     // given
     final Runnable action = mock(Runnable.class);
-    final AtomicReference<ActorCondition> condition = new AtomicReference<ActorCondition>(null);
-    final Actor actor =
+    final var condition = new AtomicReference<ActorCondition>(null);
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarted() {
@@ -133,10 +133,10 @@ public final class ConditionalActionsTest {
   @Test
   public void shouldTerminateOnFollowUpAndYield() {
     // given
-    final AtomicInteger invocations = new AtomicInteger(0);
+    final var invocations = new AtomicInteger(0);
     final AtomicReference<ActorCondition> condition = new AtomicReference<>();
 
-    final Actor actor =
+    final var actor =
         new Actor() {
           @Override
           protected void onActorStarted() {

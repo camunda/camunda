@@ -109,7 +109,7 @@ final class AgentDefinitionHandlerTest {
         generateRecord(AgentDefinitionIntent.CREATED, recordValue);
 
     // when
-    final AgentDefinitionEntity entity = new AgentDefinitionEntity();
+    final var entity = new AgentDefinitionEntity();
     underTest.updateEntity(record, entity);
 
     // then
@@ -137,7 +137,7 @@ final class AgentDefinitionHandlerTest {
         generateRecord(AgentDefinitionIntent.CREATED, recordValue);
 
     // when
-    final AgentDefinitionEntity entity = new AgentDefinitionEntity();
+    final var entity = new AgentDefinitionEntity();
     underTest.updateEntity(record, entity);
 
     // then
@@ -175,7 +175,7 @@ final class AgentDefinitionHandlerTest {
             .build();
     final Record<AgentDefinitionRecordValue> record =
         generateRecord(AgentDefinitionIntent.CREATED, recordValue);
-    final AgentDefinitionEntity entity = new AgentDefinitionEntity();
+    final var entity = new AgentDefinitionEntity();
 
     // when
     underTest.updateEntity(record, entity);
@@ -203,7 +203,7 @@ final class AgentDefinitionHandlerTest {
             .build();
     final Record<AgentDefinitionRecordValue> record =
         generateRecord(AgentDefinitionIntent.CREATED, recordValue);
-    final AgentDefinitionEntity entity = new AgentDefinitionEntity();
+    final var entity = new AgentDefinitionEntity();
 
     // when - then
     assertThatThrownBy(() -> underTest.updateEntity(record, entity))

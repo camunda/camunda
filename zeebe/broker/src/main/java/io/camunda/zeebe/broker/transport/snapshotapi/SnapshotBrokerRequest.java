@@ -99,7 +99,7 @@ public class SnapshotBrokerRequest extends BrokerRequest<SnapshotResponse> {
   @Override
   protected BrokerResponse<SnapshotResponse> readResponse() {
     if (response.getRecordType() == RecordType.COMMAND_REJECTION) {
-      final BrokerRejection brokerRejection =
+      final var brokerRejection =
           new BrokerRejection(null, -1, response.getRejectionType(), response.getRejectionReason());
       return new BrokerRejectionResponse<>(brokerRejection);
     } else {

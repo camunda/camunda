@@ -104,7 +104,7 @@ public class MappingRuleServicesTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchMappingRules(any())).thenReturn(result);
 
-    final MappingRuleFilter filter = new MappingRuleFilter.Builder().build();
+    final var filter = new MappingRuleFilter.Builder().build();
     final var searchQuery = SearchQueryBuilders.mappingRuleSearchQuery((b) -> b.filter(filter));
 
     // when
@@ -141,7 +141,7 @@ public class MappingRuleServicesTest {
     final CamundaAuthentication testAuthentication = mock(CamundaAuthentication.class);
     when(testAuthentication.claims()).thenReturn(Map.of());
     final BrokerClient mockBrokerClient = mock(BrokerClient.class);
-    final MappingRuleServices testMappingRuleServices =
+    final var testMappingRuleServices =
         new MappingRuleServices(
             PHYSICAL_TENANT_ID,
             mockBrokerClient,
@@ -172,7 +172,7 @@ public class MappingRuleServicesTest {
     final CamundaAuthentication testAuthentication = mock(CamundaAuthentication.class);
     when(testAuthentication.claims()).thenReturn(Map.of());
     final BrokerClient mockBrokerClient = mock(BrokerClient.class);
-    final MappingRuleServices testMappingRuleServices =
+    final var testMappingRuleServices =
         new MappingRuleServices(
             PHYSICAL_TENANT_ID,
             mockBrokerClient,
@@ -211,8 +211,7 @@ public class MappingRuleServicesTest {
   @Test
   public void getMatchingMappingRules() {
     // given
-    final Map<String, Object> claims =
-        Map.of("c1", "v1", "c2", List.of("v2.1", "v2.2"), "c3", 300, "c4", true);
+    final var claims = Map.of("c1", "v1", "c2", List.of("v2.1", "v2.2"), "c3", 300, "c4", true);
     // when
     services.getMatchingMappingRules(claims, authentication);
     // then

@@ -45,7 +45,7 @@ public class CollectionRoleUpdateRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionRoleUpdateRequestDto that = (CollectionRoleUpdateRequestDto) o;
+    final var that = (CollectionRoleUpdateRequestDto) o;
     return Objects.equals(role, that.role);
   }
 

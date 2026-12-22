@@ -47,7 +47,7 @@ public final class OptimizeOpenSearchClientFactory {
     waitForOpenSearch(openSearchClient, backoffCalculator);
     LOG.info("OpenSearch cluster successfully started");
 
-    final OptimizeOpenSearchClient osClient =
+    final var osClient =
         new OptimizeOpenSearchClient(
             openSearchClient, openSearchAsyncClient, optimizeIndexNameService);
     new DatabaseMetadataStartupValidator(

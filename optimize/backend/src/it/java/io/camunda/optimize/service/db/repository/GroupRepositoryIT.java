@@ -47,7 +47,7 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldKeepMembersWhenReplacingGroup() {
     // given
     final String groupId = uniqueId("group");
-    final GroupMemberDto member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    final var member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
     groupRepository.addMember(groupId, member);
 
@@ -63,7 +63,7 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given one group with a member, and a member left without its group
     final String existing = uniqueId("group");
     final String missing = uniqueId("group");
-    final GroupMemberDto member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    final var member = new GroupMemberDto(EntityType.USER, uniqueId("user"));
     groupRepository.upsert(new GroupDto(existing, "Analysts", null));
     groupRepository.addMember(existing, member);
     groupRepository.addMember(missing, new GroupMemberDto(EntityType.USER, uniqueId("user")));
@@ -91,7 +91,7 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @Test
   void shouldInsertOnlyWhenNoGroupWithTheIdExists() {
     // given
-    final GroupDto first = new GroupDto(uniqueId("group"), "Analysts", null);
+    final var first = new GroupDto(uniqueId("group"), "Analysts", null);
 
     // when
     final boolean firstInserted = groupRepository.insertIfAbsent(first);
@@ -179,9 +179,8 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldAddMembersOnce() {
     // given
     final String groupId = uniqueId("group");
-    final GroupMemberDto user = new GroupMemberDto(EntityType.USER, uniqueId("user"));
-    final GroupMemberDto mappingRule =
-        new GroupMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule"));
+    final var user = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    final var mappingRule = new GroupMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule"));
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
 
     // when
@@ -199,8 +198,8 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldRemoveOnlyTheGivenMember() {
     // given
     final String groupId = uniqueId("group");
-    final GroupMemberDto removed = new GroupMemberDto(EntityType.USER, uniqueId("user"));
-    final GroupMemberDto kept = new GroupMemberDto(EntityType.CLIENT, uniqueId("client"));
+    final var removed = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    final var kept = new GroupMemberDto(EntityType.CLIENT, uniqueId("client"));
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
     groupRepository.addMember(groupId, removed);
     groupRepository.addMember(groupId, kept);
@@ -224,9 +223,9 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     final String secondGroupId = uniqueId("group");
     final String clientGroupId = uniqueId("group");
     final String mappingRule = uniqueId("mapping-rule");
-    final GroupMemberDto other = new GroupMemberDto(EntityType.USER, uniqueId("user"));
+    final var other = new GroupMemberDto(EntityType.USER, uniqueId("user"));
     // same id, other member type: must not be removed with the mapping rule
-    final GroupMemberDto client = new GroupMemberDto(EntityType.CLIENT, mappingRule);
+    final var client = new GroupMemberDto(EntityType.CLIENT, mappingRule);
     groupRepository.upsert(new GroupDto(firstGroupId, "Analysts", null));
     groupRepository.upsert(new GroupDto(secondGroupId, "Admins", null));
     groupRepository.upsert(new GroupDto(clientGroupId, "Viewers", null));
@@ -251,8 +250,8 @@ public class GroupRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     // given group "<p>" with user "x-user-y" and group "<p>-user-x" with user "y"
     final String groupId = uniqueId("group");
     final String otherGroupId = groupId + "-user-x";
-    final GroupMemberDto member = new GroupMemberDto(EntityType.USER, "x-user-y");
-    final GroupMemberDto otherMember = new GroupMemberDto(EntityType.USER, "y");
+    final var member = new GroupMemberDto(EntityType.USER, "x-user-y");
+    final var otherMember = new GroupMemberDto(EntityType.USER, "y");
     groupRepository.upsert(new GroupDto(groupId, "Analysts", null));
     groupRepository.upsert(new GroupDto(otherGroupId, "Admins", null));
     groupRepository.addMember(groupId, member);

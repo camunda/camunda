@@ -65,7 +65,7 @@ class OptimizeCamundaSecurityConfigTest {
   }
 
   private static OAuth2AuthenticationToken oauth2Session() {
-    final OidcIdToken idToken =
+    final var idToken =
         new OidcIdToken(
             "id-token", Instant.now(), Instant.now().plusSeconds(300), Map.of("sub", "auth0|user"));
     return new OAuth2AuthenticationToken(

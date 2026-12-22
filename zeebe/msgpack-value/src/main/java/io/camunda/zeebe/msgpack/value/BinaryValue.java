@@ -106,7 +106,7 @@ public class BinaryValue extends BaseValue {
       return false;
     }
 
-    final BinaryValue that = (BinaryValue) o;
+    final var that = (BinaryValue) o;
     return length == that.length && Objects.equals(data, that.data);
   }
 }

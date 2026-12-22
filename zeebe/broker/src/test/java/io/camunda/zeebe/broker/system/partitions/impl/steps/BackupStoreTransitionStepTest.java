@@ -356,7 +356,7 @@ class BackupStoreTransitionStepTest {
   }
 
   private void configureStore(final BackupStoreType type) {
-    final S3BackupStoreConfig s3Config = new S3BackupStoreConfig();
+    final var s3Config = new S3BackupStoreConfig();
     s3Config.setBucketName("bucket");
     s3Config.setRegion("region");
     s3Config.setRegion("endpoint");

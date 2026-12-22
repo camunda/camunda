@@ -649,7 +649,7 @@ final class NewModelConfigurationChangeCoordinatorTest {
     // given — a cluster with an active "default" group and a disabled "tenanta" group
     wire(MEMBER_0, twoMemberClusterWithDisabledSecondGroup());
     final CurrentClusterConfiguration[] seenByPhases = new CurrentClusterConfiguration[1];
-    final ConfigurationChangeRequest request =
+    final var request =
         new ConfigurationChangeRequest() {
           @Override
           public Either<Exception, List<Phase>> phases(
@@ -672,7 +672,7 @@ final class NewModelConfigurationChangeCoordinatorTest {
     // given — a cluster with an active "default" group and a disabled "tenanta" group
     wire(MEMBER_0, twoMemberClusterWithDisabledSecondGroup());
     final CurrentClusterConfiguration[] seenByPhases = new CurrentClusterConfiguration[1];
-    final ConfigurationChangeRequest request =
+    final var request =
         new ConfigurationChangeRequest() {
           @Override
           public Either<Exception, List<Phase>> phases(

@@ -183,7 +183,7 @@ public class DashboardWriterES implements DashboardWriter {
     final String updateItem = String.format("report from dashboard with report ID [%s]", reportId);
     LOG.info("Removing {}}.", updateItem);
 
-    final Script removeReportFromDashboardScript =
+    final var removeReportFromDashboardScript =
         Script.of(
             s ->
                 s.lang(ScriptLanguage.Painless)
@@ -193,7 +193,7 @@ public class DashboardWriterES implements DashboardWriter {
                             src.scriptString(
                                 "ctx._source.tiles.removeIf(report -> report.id.equals(params.idToRemove))")));
 
-    final Query query =
+    final var query =
         Query.of(
             q ->
                 q.nested(

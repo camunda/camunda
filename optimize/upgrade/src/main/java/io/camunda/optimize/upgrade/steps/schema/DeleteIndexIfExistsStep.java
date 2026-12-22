@@ -58,7 +58,7 @@ public class DeleteIndexIfExistsStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final DeleteIndexIfExistsStep that = (DeleteIndexIfExistsStep) o;
+    final var that = (DeleteIndexIfExistsStep) o;
     return indexVersion == that.indexVersion && Objects.equals(indexName, that.indexName);
   }
 

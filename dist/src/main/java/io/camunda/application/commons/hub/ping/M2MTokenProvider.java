@@ -61,7 +61,7 @@ public class M2MTokenProvider {
         .sorted(Map.Entry.comparingByKey())
         .forEach(entry -> appendParameter(requestBody, entry.getKey(), entry.getValue()));
 
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(credentials.tokenEndpoint())
             .header("Content-Type", "application/x-www-form-urlencoded")

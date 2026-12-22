@@ -153,8 +153,7 @@ public class ProtoBufSerializer
     } catch (final InvalidProtocolBufferException e) {
       throw new DecodingFailed(e);
     }
-    final ClusterConfigurationGossipState clusterConfigurationGossipState =
-        new ClusterConfigurationGossipState();
+    final var clusterConfigurationGossipState = new ClusterConfigurationGossipState();
 
     if (gossipState.hasCurrentClusterConfiguration()) {
       try {

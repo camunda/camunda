@@ -135,7 +135,7 @@ public class IncidentExportHandler implements RdbmsExportHandler<IncidentRecordV
     // PI_<parentProcessInstanceKey>/FN_<parentCallActivityId>/FNI_<parentCallActivityInstanceKey>/
     // PI_<secondLevelProcessInstanceKey>/FN_<secondLevelCallActivityId>/FNI_<secondLevelCallActivityInstanceKey>/
     // PI_<currentProcessInstanceKey>/FN_<flowNodeId>/FNI_<flowNodeInstanceId>
-    final TreePath treePath = new TreePath(maxTreePathSize);
+    final var treePath = new TreePath(maxTreePathSize);
     for (int i = 0; i < elementInstancePath.size(); i++) {
       final List<Long> keysWithinOnePI = elementInstancePath.get(i);
       treePath.appendProcessInstance(keysWithinOnePI.get(0));

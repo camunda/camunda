@@ -40,7 +40,7 @@ class BusinessValueConfigurationTest {
   @Test
   void shouldTreatAbsentConfigurationAsEnabled() {
     // given a configuration where the flag was never set
-    final BusinessValueConfiguration businessValue = new BusinessValueConfiguration();
+    final var businessValue = new BusinessValueConfiguration();
 
     // when the effective value is read
     // then the sweep runs: failing closed would silently disable the feature on a configuration
@@ -52,7 +52,7 @@ class BusinessValueConfigurationTest {
   @Test
   void shouldHonourAnExplicitFalse() {
     // given the switch is thrown
-    final BusinessValueConfiguration businessValue = new BusinessValueConfiguration();
+    final var businessValue = new BusinessValueConfiguration();
     businessValue.setOverviewComputeEnabled(false);
 
     // when the effective value is read

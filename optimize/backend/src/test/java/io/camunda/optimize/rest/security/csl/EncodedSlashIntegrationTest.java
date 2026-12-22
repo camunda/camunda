@@ -77,7 +77,7 @@ class EncodedSlashIntegrationTest {
 
   private HttpResponse<String> send(final String method, final String path) throws Exception {
     try (final HttpClient client = HttpClient.newHttpClient()) {
-      final HttpRequest request =
+      final var request =
           HttpRequest.newBuilder()
               .uri(URI.create("http://localhost:" + port + path))
               .method(method, HttpRequest.BodyPublishers.noBody())

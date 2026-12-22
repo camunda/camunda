@@ -81,7 +81,7 @@ public class DecisionEvaluationHandlerTest {
     final TargetIndexLocator indexLocator = mock(TargetIndexLocator.class);
     final TargetIndex index = TargetIndex.mainIndex(indexName);
     when(indexLocator.locateOrdinalIndex(eq(indexName), any())).thenReturn(index);
-    final ImmutableEvaluatedDecisionValue decisionValue =
+    final var decisionValue =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionEvaluationInstanceKey("123-1")
@@ -136,7 +136,7 @@ public class DecisionEvaluationHandlerTest {
   void shouldUpdateEntityFromRecord(final DecisionType decisionType) {
     // given
     final long recordKey = 123L;
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionEvaluationInstanceKey(recordKey + "-1")
@@ -267,7 +267,7 @@ public class DecisionEvaluationHandlerTest {
   void shouldNotSetStorageOrdinalWhenDefault() {
     // given
     final long recordKey = 123L;
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionType(DecisionType.DECISION_TABLE.name())
@@ -300,7 +300,7 @@ public class DecisionEvaluationHandlerTest {
   void shouldNotSetRootProcessInstanceKeyWhenDefault() {
     // given
     final long recordKey = 123L;
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionType(DecisionType.DECISION_TABLE.name())
@@ -334,7 +334,7 @@ public class DecisionEvaluationHandlerTest {
   void shouldNotSetBusinessIdWhenEmpty() {
     // given
     final long recordKey = 123L;
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionType(DecisionType.DECISION_TABLE.name())
@@ -368,7 +368,7 @@ public class DecisionEvaluationHandlerTest {
   void shouldUpdateEntityFromRecordWithStateFailed() {
     // given
     final long recordKey = 123L;
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionType(DecisionType.DECISION_TABLE.name())
@@ -451,7 +451,7 @@ public class DecisionEvaluationHandlerTest {
     // given
     final String largePayload = generateLargePayload();
     final long recordKey = 123L;
-    final ImmutableEvaluatedDecisionValue evaluatedDecision =
+    final var evaluatedDecision =
         ImmutableEvaluatedDecisionValue.builder()
             .from(factory.generateObject(EvaluatedDecisionValue.class))
             .withDecisionEvaluationInstanceKey(recordKey + "-1")

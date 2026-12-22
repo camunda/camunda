@@ -108,7 +108,7 @@ public class VoteRequest extends AbstractRaftRequest {
       return false;
     }
 
-    final VoteRequest that = (VoteRequest) o;
+    final var that = (VoteRequest) o;
 
     if (term != that.term) {
       return false;

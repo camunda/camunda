@@ -92,7 +92,7 @@ public class BrokerRequestPhysicalTenantRoutingTest extends GatewayTest {
   }
 
   private GatewayBlockingStub withPhysicalTenant(final String physicalTenantId) {
-    final Metadata headers = new Metadata();
+    final var headers = new Metadata();
     headers.put(PHYSICAL_TENANT_HEADER, physicalTenantId);
     return client.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
   }

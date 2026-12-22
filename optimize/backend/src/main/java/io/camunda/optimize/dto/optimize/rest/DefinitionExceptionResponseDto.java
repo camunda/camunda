@@ -51,7 +51,7 @@ public class DefinitionExceptionResponseDto extends ErrorResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final DefinitionExceptionResponseDto that = (DefinitionExceptionResponseDto) o;
+    final var that = (DefinitionExceptionResponseDto) o;
     return Objects.equals(definitions, that.definitions);
   }
 

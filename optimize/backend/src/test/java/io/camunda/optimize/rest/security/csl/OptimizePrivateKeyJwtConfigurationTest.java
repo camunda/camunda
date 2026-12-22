@@ -223,13 +223,13 @@ class OptimizePrivateKeyJwtConfigurationTest {
   }
 
   private static OAuth2AuthorizeRequest refreshRequest(final ClientRegistration registration) {
-    final OAuth2AccessToken expiredAccessToken =
+    final var expiredAccessToken =
         new OAuth2AccessToken(
             OAuth2AccessToken.TokenType.BEARER,
             "old-access-token",
             Instant.now().minusSeconds(600),
             Instant.now().minusSeconds(300));
-    final OAuth2AuthorizedClient authorizedClient =
+    final var authorizedClient =
         new OAuth2AuthorizedClient(
             registration,
             "user",

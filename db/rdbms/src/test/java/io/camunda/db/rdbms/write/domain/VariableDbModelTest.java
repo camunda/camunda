@@ -17,8 +17,7 @@ public class VariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForLongValue() {
     // given
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -69,8 +68,7 @@ public class VariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForNegativeLongValue() {
     // given
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -104,8 +102,7 @@ public class VariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForDoubleValue() {
     // given
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -139,8 +136,7 @@ public class VariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForNegativeDoubleValue() {
     // given
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -174,8 +170,7 @@ public class VariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForNullValue() {
     // given
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -200,8 +195,7 @@ public class VariableDbModelTest {
   @Test
   public void shouldSetCorrectTypeAndValueForNonNumericValue() {
     // given
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -237,8 +231,7 @@ public class VariableDbModelTest {
     // given
     final int variableSizeThreshold = 10;
     final String largeValue = "\"" + "a".repeat(variableSizeThreshold + 1) + "\"";
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =
@@ -276,8 +269,7 @@ public class VariableDbModelTest {
     final int variableSizeThreshold = 10;
     final int maxBytesThreshold = 10;
     final String largeValue = "ä".repeat(maxBytesThreshold);
-    final VariableDbModel.VariableDbModelBuilder builder =
-        new VariableDbModel.VariableDbModelBuilder();
+    final var builder = new VariableDbModel.VariableDbModelBuilder();
 
     // when
     final VariableDbModel model =

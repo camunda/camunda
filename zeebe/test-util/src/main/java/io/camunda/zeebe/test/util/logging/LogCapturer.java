@@ -53,7 +53,7 @@ public final class LogCapturer implements AutoCloseable {
     appender.start();
     previousLevel = LogManager.getLogger(loggerName).getLevel();
     Configurator.setLevel(loggerName, level);
-    final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+    final var context = (LoggerContext) LogManager.getContext(false);
     context.getConfiguration().getLoggerConfig(loggerName).addAppender(appender, level, null);
     context.updateLoggers();
   }
@@ -111,7 +111,7 @@ public final class LogCapturer implements AutoCloseable {
 
   @Override
   public void close() {
-    final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+    final var context = (LoggerContext) LogManager.getContext(false);
     context.getConfiguration().getLoggerConfig(loggerName).removeAppender(appender.getName());
     Configurator.setLevel(loggerName, previousLevel);
     context.updateLoggers();

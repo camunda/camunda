@@ -24,8 +24,8 @@ public class CamundaObjectMapperTest {
   @Test
   public void shouldReturnEmptyObject() {
     // Given
-    final CamundaJackson3ObjectMapper camundaObjectMapper = new CamundaJackson3ObjectMapper();
-    final TestObject testObject = new TestObject();
+    final var camundaObjectMapper = new CamundaJackson3ObjectMapper();
+    final var testObject = new TestObject();
     testObject.setObject(new Object());
     // When
     final String actual = camundaObjectMapper.toJson(testObject);

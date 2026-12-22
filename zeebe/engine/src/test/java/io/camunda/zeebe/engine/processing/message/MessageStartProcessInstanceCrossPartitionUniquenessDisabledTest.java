@@ -158,7 +158,7 @@ public final class MessageStartProcessInstanceCrossPartitionUniquenessDisabledTe
 
     // drop every forward REQUEST to P_B until we cross the deadline, so the only delivery P_B ever
     // sees is post-deadline; the pending ask on P_K survives and the scheduler keeps re-dispatching
-    final AtomicBoolean blockRequest = new AtomicBoolean(true);
+    final var blockRequest = new AtomicBoolean(true);
     engine.interceptInterPartitionCommands(
         (receiverPartitionId, valueType, intent, recordKey, command) ->
             !(intent == MessageStartProcessInstanceRequestIntent.REQUEST && blockRequest.get()));

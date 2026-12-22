@@ -117,10 +117,10 @@ public class ExecutableFlowNode extends AbstractFlowElement {
       final Expression type,
       final Expression retries,
       final Map<String, String> taskHeaders) {
-    final ExecutionListener listener = new ExecutionListener();
+    final var listener = new ExecutionListener();
     listener.setEventType(eventType);
 
-    final JobWorkerProperties jobWorkerProperties = new JobWorkerProperties();
+    final var jobWorkerProperties = new JobWorkerProperties();
     jobWorkerProperties.setType(type);
     jobWorkerProperties.setRetries(retries);
     jobWorkerProperties.setTaskHeaders(taskHeaders);

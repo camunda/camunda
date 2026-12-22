@@ -309,7 +309,7 @@ public class ZeebeRecordFetcherTest {
         .thenReturn(1);
     initalizeClassUnderTest();
 
-    final PositionBasedImportPage positionBasedImportPage = new PositionBasedImportPage();
+    final var positionBasedImportPage = new PositionBasedImportPage();
     positionBasedImportPage.setHasSeenSequenceField(true);
     positionBasedImportPage.setSequence(lastImportedSequence);
 
@@ -346,7 +346,7 @@ public class ZeebeRecordFetcherTest {
     when(configurationService.getConfiguredZeebe().getMaxImportPageSize()).thenReturn(400);
     initalizeClassUnderTest();
 
-    final PositionBasedImportPage positionBasedImportPage = new PositionBasedImportPage();
+    final var positionBasedImportPage = new PositionBasedImportPage();
     // hasSeenSequenceField=false routes getRecordQuery through buildPositionQuery
     positionBasedImportPage.setPosition(lastImportedPosition);
 
@@ -416,21 +416,21 @@ public class ZeebeRecordFetcherTest {
   }
 
   private void triggerFailedFetchAttempt() {
-    final PositionBasedImportPage positionBasedImportPage = new PositionBasedImportPage();
+    final var positionBasedImportPage = new PositionBasedImportPage();
     assertThatExceptionOfType(OptimizeRuntimeException.class)
         .isThrownBy(
             () -> underTest.getZeebeRecordsForPrefixAndPartitionFrom(positionBasedImportPage));
   }
 
   private void triggerFetchAttemptForEmptyPage() {
-    final PositionBasedImportPage positionBasedImportPage = new PositionBasedImportPage();
+    final var positionBasedImportPage = new PositionBasedImportPage();
     positionBasedImportPage.setHasSeenSequenceField(true);
     assertThat(underTest.getZeebeRecordsForPrefixAndPartitionFrom(positionBasedImportPage))
         .isEmpty();
   }
 
   private void triggerFetchAttempt() {
-    final PositionBasedImportPage positionBasedImportPage = new PositionBasedImportPage();
+    final var positionBasedImportPage = new PositionBasedImportPage();
     positionBasedImportPage.setHasSeenSequenceField(true);
     underTest.getZeebeRecordsForPrefixAndPartitionFrom(positionBasedImportPage);
   }

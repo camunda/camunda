@@ -293,7 +293,7 @@ class ProcessReportTenantIsolationIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private double evaluateUnsavedCount(final ProcessReportDataDto reportData) {
-    final SingleReportEvaluationResult<?> result =
+    final var result =
         (SingleReportEvaluationResult<?>)
             reportEvaluationService
                 .evaluateUnsavedReport(

@@ -70,7 +70,7 @@ public class LabelDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final LabelDto that = (LabelDto) o;
+    final var that = (LabelDto) o;
     return Objects.equals(variableLabel, that.variableLabel)
         && Objects.equals(variableName, that.variableName)
         && Objects.equals(variableType, that.variableType);

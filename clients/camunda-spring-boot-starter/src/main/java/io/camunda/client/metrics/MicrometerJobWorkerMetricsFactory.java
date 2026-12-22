@@ -34,7 +34,7 @@ public class MicrometerJobWorkerMetricsFactory implements JobWorkerMetricsFactor
         context.physicalTenantId() != null
             ? context.physicalTenantId()
             : CamundaClientCreatedEvent.DEFAULT_CLIENT_NAME;
-    final Tags tags = Tags.of("type", context.type(), "physicalTenantId", physicalTenantId);
+    final var tags = Tags.of("type", context.type(), "physicalTenantId", physicalTenantId);
     return JobWorkerMetrics.micrometer().withMeterRegistry(meterRegistry).withTags(tags).build();
   }
 }

@@ -69,7 +69,7 @@ public final class LongValue extends BaseValue {
       return false;
     }
 
-    final LongValue longValue = (LongValue) o;
+    final var longValue = (LongValue) o;
     return getValue() == longValue.getValue();
   }
 }

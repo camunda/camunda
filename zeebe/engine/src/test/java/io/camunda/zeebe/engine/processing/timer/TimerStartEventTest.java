@@ -1094,7 +1094,7 @@ public final class TimerStartEventTest {
   @Test
   public void shouldNotTriggerBeforeTheStartTime() {
     // given
-    final ZonedDateTime start =
+    final var start =
         ZonedDateTime.ofInstant(
             Instant.ofEpochMilli(engine.getClock().getCurrentTimeInMillis()),
             ZoneId.systemDefault());

@@ -25,7 +25,7 @@ class CCSMErrorAttributesTest {
   @Test
   void shouldIncludeAuthenticationErrorMessageInErrorPage() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 403);
     request.setAttribute(RequestDispatcher.ERROR_MESSAGE, ERROR_MESSAGE);
 
@@ -41,7 +41,7 @@ class CCSMErrorAttributesTest {
   @Test
   void shouldNotIncludeMessagesForOtherErrors() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
     request.setAttribute(RequestDispatcher.ERROR_MESSAGE, "internal details");
 

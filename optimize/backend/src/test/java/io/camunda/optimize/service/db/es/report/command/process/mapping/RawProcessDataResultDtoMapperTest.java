@@ -35,7 +35,7 @@ public class RawProcessDataResultDtoMapperTest {
   public void testMapFromSearchResponseHitCountNotEqualTotalCount() {
     // given
     final int rawDataLimit = 2;
-    final RawProcessDataResultDtoMapper mapper = new RawProcessDataResultDtoMapper();
+    final var mapper = new RawProcessDataResultDtoMapper();
     final List<ProcessInstanceDto> processInstanceDtos = generateInstanceList(rawDataLimit);
 
     // when
@@ -55,12 +55,12 @@ public class RawProcessDataResultDtoMapperTest {
   @Test
   public void testMapFromSearchResponseAdditionalVariablesAddedToResults() {
     // given
-    final RawProcessDataResultDtoMapper mapper = new RawProcessDataResultDtoMapper();
+    final var mapper = new RawProcessDataResultDtoMapper();
     final List<ProcessInstanceDto> processInstanceDtos =
         generateInstanceList(5).stream()
             .peek(
                 instance -> {
-                  final SimpleProcessVariableDto variableForInstances =
+                  final var variableForInstances =
                       new SimpleProcessVariableDto(
                           IdGenerator.getNextId(),
                           "var1",
@@ -94,12 +94,12 @@ public class RawProcessDataResultDtoMapperTest {
   @Test
   public void nullVariableValuesReturnedAsEmptyString() {
     // given
-    final RawProcessDataResultDtoMapper mapper = new RawProcessDataResultDtoMapper();
+    final var mapper = new RawProcessDataResultDtoMapper();
     final List<ProcessInstanceDto> processInstanceDtos =
         generateInstanceList(5).stream()
             .peek(
                 instance -> {
-                  final SimpleProcessVariableDto variableForInstances =
+                  final var variableForInstances =
                       new SimpleProcessVariableDto(
                           IdGenerator.getNextId(), "var1", "String", null, 1L);
                   instance.setVariables(Collections.singletonList(variableForInstances));

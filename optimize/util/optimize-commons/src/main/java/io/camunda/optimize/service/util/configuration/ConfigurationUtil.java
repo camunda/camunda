@@ -39,7 +39,7 @@ public final class ConfigurationUtil {
    * relative to the classpath, it is resolved to an absolute path.
    */
   public static URL resolvePathAsAbsoluteUrl(final String pathToFile) {
-    final File file = new File(pathToFile);
+    final var file = new File(pathToFile);
 
     if (fileExistsAndHavePermissionsToRead(file)) {
       try {
@@ -65,7 +65,7 @@ public final class ConfigurationUtil {
    * <p>Note: Make sure to close the stream after it has been used.
    */
   public static InputStream resolvePathToStream(final String pathToFile) {
-    final File file = new File(pathToFile);
+    final var file = new File(pathToFile);
 
     if (fileExistsAndHavePermissionsToRead(file)) {
       try {

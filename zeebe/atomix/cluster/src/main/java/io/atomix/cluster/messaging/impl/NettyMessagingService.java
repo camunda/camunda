@@ -243,8 +243,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
   public CompletableFuture<Void> sendAsync(
       final Address address, final String type, final byte[] payload, final boolean keepAlive) {
     final long messageId = messageIdGenerator.incrementAndGet();
-    final ProtocolRequest message =
-        new ProtocolRequest(messageId, advertisedAddress, type, payload);
+    final var message = new ProtocolRequest(messageId, advertisedAddress, type, payload);
     return executeOnPooledConnection(
         address, type, c -> c.sendAsync(message), MoreExecutors.directExecutor());
   }
@@ -291,8 +290,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
     }
 
     final long messageId = messageIdGenerator.incrementAndGet();
-    final ProtocolRequest message =
-        new ProtocolRequest(messageId, advertisedAddress, type, payload);
+    final var message = new ProtocolRequest(messageId, advertisedAddress, type, payload);
     final CompletableFuture<byte[]> responseFuture;
     if (keepAlive) {
       responseFuture =
@@ -839,7 +837,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
     final CompletableFuture<Channel> future = new OrderedFuture<>();
     final InetSocketAddress socketAddress = address.socketAddress();
 
-    final Bootstrap bootstrap = new Bootstrap();
+    final var bootstrap = new Bootstrap();
     bootstrap.option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT);
     bootstrap.option(
         ChannelOption.WRITE_BUFFER_WATER_MARK,
@@ -902,7 +900,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
    * @return a future to be completed once the server has been bound to all interfaces
    */
   private CompletableFuture<Void> bootstrapServer() {
-    final ServerBootstrap b = new ServerBootstrap();
+    final var b = new ServerBootstrap();
     b.option(ChannelOption.SO_REUSEADDR, true);
     b.option(ChannelOption.SO_BACKLOG, 128);
     b.childOption(

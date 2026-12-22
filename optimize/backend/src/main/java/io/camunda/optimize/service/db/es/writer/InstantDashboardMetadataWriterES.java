@@ -105,7 +105,7 @@ public class InstantDashboardMetadataWriterES implements InstantDashboardMetadat
                                                                             .map(FieldValue::of)
                                                                             .toList()))))))),
             Map.class);
-    final BulkRequest.Builder bulkRequestBuilder = new BulkRequest.Builder();
+    final var bulkRequestBuilder = new BulkRequest.Builder();
     LOG.debug(
         "Deleting [{}] instant dashboard documents by id with bulk request.",
         searchResponse.hits().hits().size());

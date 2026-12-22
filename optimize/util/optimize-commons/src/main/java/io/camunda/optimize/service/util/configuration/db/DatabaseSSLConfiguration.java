@@ -64,7 +64,7 @@ public class DatabaseSSLConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseSSLConfiguration that = (DatabaseSSLConfiguration) o;
+    final var that = (DatabaseSSLConfiguration) o;
     return Objects.equals(enabled, that.enabled)
         && Objects.equals(selfSigned, that.selfSigned)
         && Objects.equals(certificate, that.certificate)

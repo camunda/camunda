@@ -41,8 +41,7 @@ public final class ExecuteBatchOperationTest extends AbstractBatchOperationTest 
   public void shouldExecuteBatchOperationForCancelProcessInstance() {
     // given
     final var processInstanceKeys = Set.of(1L, 2L, 3L);
-    final Map<String, Object> claims =
-        Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
+    final var claims = Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
     final var batchOperationKey =
         createNewCancelProcessInstanceBatchOperation(processInstanceKeys, claims);
 

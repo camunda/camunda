@@ -255,8 +255,7 @@ public class CronTimerTest {
     final ZonedDateTime last =
         ZonedDateTime.now(ZoneId.systemDefault()).withMonth(10).withDayOfMonth(2);
     long fromEpochMilli = last.toInstant().toEpochMilli();
-    final ZonedDateTime expected =
-        last.of(last.getYear(), 11, 3, 0, 0, 0, 0, ZoneId.systemDefault());
+    final var expected = last.of(last.getYear(), 11, 3, 0, 0, 0, 0, ZoneId.systemDefault());
 
     // when
     long dueDate = timer.getDueDate(fromEpochMilli);

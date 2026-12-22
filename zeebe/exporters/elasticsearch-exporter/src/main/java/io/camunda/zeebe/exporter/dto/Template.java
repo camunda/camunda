@@ -54,7 +54,7 @@ public record Template(
     private MutableCopyBuilder() {}
 
     public static MutableCopyBuilder copyOf(final Template template) {
-      final MutableCopyBuilder builder = new MutableCopyBuilder();
+      final var builder = new MutableCopyBuilder();
       builder.patterns =
           ofNullable(template.patterns).map(ArrayList::new).orElseGet(ArrayList::new);
       builder.composedOf =

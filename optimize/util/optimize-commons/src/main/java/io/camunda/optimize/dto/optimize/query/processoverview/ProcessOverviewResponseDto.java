@@ -82,7 +82,7 @@ public class ProcessOverviewResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessOverviewResponseDto that = (ProcessOverviewResponseDto) o;
+    final var that = (ProcessOverviewResponseDto) o;
     return Objects.equals(processDefinitionName, that.processDefinitionName)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(owner, that.owner)

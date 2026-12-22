@@ -198,7 +198,7 @@ public class AggregationResultTransformerTest {
   @Test
   public void shouldKeepAggregationResultOrder() {
     // given
-    final Map<String, Aggregate> aggregations =
+    final var aggregations =
         Map.of(
             "by_process_id",
             new Aggregate.Builder()

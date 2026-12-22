@@ -20,7 +20,7 @@ import org.springframework.mock.env.MockEnvironment;
 class PhysicalTenantRequiredOverrideValidationTest {
 
   private static MockEnvironment environmentWith(final Map<String, Object> properties) {
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
     return environment;
   }

@@ -274,7 +274,7 @@ public class AwsDocumentStore implements DocumentStore {
 
   private Either<DocumentError, DocumentContent> getDocumentInternal(final String documentId) {
     try {
-      final GetObjectRequest getObjectRequest =
+      final var getObjectRequest =
           GetObjectRequest.builder().key(resolveKey(documentId)).bucket(bucketName).build();
 
       final HeadObjectResponse documentInfo = getDocumentInfo(documentId);
@@ -317,10 +317,10 @@ public class AwsDocumentStore implements DocumentStore {
         return Either.left(new DocumentNotFound(documentId));
       }
 
-      final GetObjectRequest objectRequest =
+      final var objectRequest =
           GetObjectRequest.builder().bucket(bucketName).key(resolveKey(documentId)).build();
 
-      final GetObjectPresignRequest preSignRequest =
+      final var preSignRequest =
           GetObjectPresignRequest.builder()
               .signatureDuration(Duration.ofMillis(durationInMillis))
               .getObjectRequest(objectRequest)
@@ -367,7 +367,7 @@ public class AwsDocumentStore implements DocumentStore {
 
   private HeadObjectResponse getDocumentInfo(final String documentId) {
     try {
-      final HeadObjectRequest headObjectRequest =
+      final var headObjectRequest =
           HeadObjectRequest.builder().bucket(bucketName).key(resolveKey(documentId)).build();
 
       return client.headObject(headObjectRequest);

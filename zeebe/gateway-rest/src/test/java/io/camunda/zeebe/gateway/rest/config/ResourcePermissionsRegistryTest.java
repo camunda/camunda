@@ -64,7 +64,7 @@ final class ResourcePermissionsRegistryTest {
 
   private static Map<String, List<String>> readDeclaredRegistry(final Path registryFile)
       throws IOException {
-    final ObjectMapper mapper = new ObjectMapper();
+    final var mapper = new ObjectMapper();
     final JsonNode root = mapper.readTree(Files.readAllBytes(registryFile));
     final JsonNode permissions = root.get("resourcePermissions");
     assertThat(permissions)

@@ -154,7 +154,7 @@ public final class BufferUtil {
       src.getBytes(offset, dst);
       return new UnsafeBuffer(dst);
     } else if (src instanceof ExpandableArrayBuffer) {
-      final ExpandableArrayBuffer dst = new ExpandableArrayBuffer(length);
+      final var dst = new ExpandableArrayBuffer(length);
       src.getBytes(offset, dst, 0, length);
       return dst;
     } else {
@@ -186,9 +186,9 @@ public final class BufferUtil {
   public static String bytesAsHexString(final byte[] bytes, final int wrap) {
     final int length = bytes.length;
 
-    final StringBuilder builder = new StringBuilder(length * 4);
-    final StringBuilder hexBuilder = new StringBuilder(wrap * 3);
-    final StringBuilder asciiBuilder = new StringBuilder(wrap);
+    final var builder = new StringBuilder(length * 4);
+    final var hexBuilder = new StringBuilder(wrap * 3);
+    final var asciiBuilder = new StringBuilder(wrap);
 
     for (int line = 0; line <= (length / wrap); line++) {
       builder.append(String.format("0x%08x: ", line * wrap));

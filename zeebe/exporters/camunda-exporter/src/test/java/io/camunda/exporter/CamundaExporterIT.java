@@ -274,7 +274,7 @@ final class CamundaExporterIT {
     exporter.configure(getContextFromConfig(config));
 
     // when
-    final ExporterTestController controller = new ExporterTestController();
+    final var controller = new ExporterTestController();
     final var spiedController = spy(controller);
     exporter.open(spiedController);
 
@@ -315,7 +315,7 @@ final class CamundaExporterIT {
             .filter(exportHandler -> exportHandler.handlesRecord(record))
             .toList();
 
-    final CamundaExporter camundaExporter = new CamundaExporter();
+    final var camundaExporter = new CamundaExporter();
     final ExporterTestContext exporterTestContext =
         new ExporterTestContext()
             .setConfiguration(new ExporterTestConfiguration<>("camundaExporter", config));
@@ -379,7 +379,7 @@ final class CamundaExporterIT {
                             .withBusinessId("")
                             .build()));
 
-    final CamundaExporter camundaExporter = new CamundaExporter();
+    final var camundaExporter = new CamundaExporter();
     camundaExporter.configure(
         new ExporterTestContext()
             .setConfiguration(new ExporterTestConfiguration<>("camundaExporter", config)));
@@ -464,7 +464,7 @@ final class CamundaExporterIT {
         new ExporterMetadata(TestObjectMapper.objectMapper()),
         TestObjectMapper.objectMapper());
 
-    final CamundaExporter camundaExporter = new CamundaExporter();
+    final var camundaExporter = new CamundaExporter();
     final ExporterTestContext exporterTestContext =
         new ExporterTestContext()
             .setConfiguration(new ExporterTestConfiguration<>("camundaExporter", config));
@@ -501,7 +501,7 @@ final class CamundaExporterIT {
         new ExporterMetadata(TestObjectMapper.objectMapper()),
         TestObjectMapper.objectMapper());
 
-    final CamundaExporter camundaExporter = new CamundaExporter();
+    final var camundaExporter = new CamundaExporter();
     final ExporterTestContext exporterTestContext =
         new ExporterTestContext()
             .setConfiguration(new ExporterTestConfiguration<>("camundaExporter", config));
@@ -574,8 +574,7 @@ final class CamundaExporterIT {
   @SuppressWarnings("unchecked")
   private <T extends ExporterEntity<T>, R extends RecordValue> Set<ExportHandler<T, R>> getHandlers(
       final ExporterConfiguration config) {
-    final DefaultExporterResourceProvider defaultExporterResourceProvider =
-        new DefaultExporterResourceProvider();
+    final var defaultExporterResourceProvider = new DefaultExporterResourceProvider();
     defaultExporterResourceProvider.init(
         config,
         mock(ExporterEntityCacheProvider.class),
@@ -732,7 +731,7 @@ final class CamundaExporterIT {
                     .withIntent(BatchOperationChunkIntent.CREATED)
                     .withTimestamp(System.currentTimeMillis()));
 
-    final CamundaExporter camundaExporter = new CamundaExporter();
+    final var camundaExporter = new CamundaExporter();
     final ExporterTestContext exporterTestContext =
         new ExporterTestContext()
             .setConfiguration(new ExporterTestConfiguration<>("camundaExporter", config));

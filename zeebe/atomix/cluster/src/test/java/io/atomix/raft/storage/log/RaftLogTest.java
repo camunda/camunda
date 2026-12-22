@@ -95,7 +95,7 @@ class RaftLogTest {
   @Test
   void shouldAppendInitialEntry() {
     // given
-    final RaftLogEntry entry = new RaftLogEntry(1, initialEntry);
+    final var entry = new RaftLogEntry(1, initialEntry);
     // when
     final var appended = raftlog.append(entry);
 
@@ -110,7 +110,7 @@ class RaftLogTest {
   @Test
   void shouldAppendConfigurationEntry() {
     // given
-    final RaftLogEntry entry = new RaftLogEntry(1, configurationEntry);
+    final var entry = new RaftLogEntry(1, configurationEntry);
     // when
     raftlog.append(entry);
 
@@ -128,7 +128,7 @@ class RaftLogTest {
   @Test
   void shouldAppendApplicationEntry() {
     // given
-    final RaftLogEntry entry = new RaftLogEntry(1, firstApplicationEntry);
+    final var entry = new RaftLogEntry(1, firstApplicationEntry);
     // when
     final var appended = raftlog.append(entry);
 
@@ -147,7 +147,7 @@ class RaftLogTest {
   @Test
   void shouldUpdateLastAppendedEntry() {
     // given
-    final RaftLogEntry entry = new RaftLogEntry(1, firstApplicationEntry);
+    final var entry = new RaftLogEntry(1, firstApplicationEntry);
     // when
     final var appended = raftlog.append(entry);
 
@@ -158,7 +158,7 @@ class RaftLogTest {
   @Test
   void shouldAppendReplicatableJournalRecord(@TempDir final File directory) {
     // given
-    final RaftLogEntry entry = new RaftLogEntry(1, firstApplicationEntry);
+    final var entry = new RaftLogEntry(1, firstApplicationEntry);
     final var persistedRaftRecord = raftlog.append(entry).getReplicatableJournalRecord();
     final var raftlogFollower =
         RaftLog.builder(meterRegistry)

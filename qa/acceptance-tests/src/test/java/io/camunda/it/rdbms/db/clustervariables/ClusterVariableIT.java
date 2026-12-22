@@ -379,7 +379,7 @@ public class ClusterVariableIT {
     final RdbmsService rdbmsService = testApplication.getRdbmsService();
     final ClusterVariableDbReader clusterVariableReader = rdbmsService.getClusterVariableReader();
 
-    final List<MetadataEntry> metadata =
+    final var metadata =
         List.of(
             new MetadataEntry("kind", "CREDENTIAL", null),
             new MetadataEntry("schemaVersion", "2", 2.0));
@@ -415,8 +415,7 @@ public class ClusterVariableIT {
     rdbmsWriters.getClusterVariableWriter().create(clusterVariable);
     rdbmsWriters.flush();
 
-    final List<MetadataEntry> updatedMetadata =
-        List.of(new MetadataEntry("schemaVersion", "3", 3.0));
+    final var updatedMetadata = List.of(new MetadataEntry("schemaVersion", "3", 3.0));
     final ClusterVariableDbModel updatedClusterVariable =
         clusterVariable.copy(b -> ((ClusterVariableDbModelBuilder) b).metadata(updatedMetadata));
     rdbmsWriters.getClusterVariableWriter().update(updatedClusterVariable);

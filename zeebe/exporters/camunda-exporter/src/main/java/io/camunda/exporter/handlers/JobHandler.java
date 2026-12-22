@@ -76,7 +76,7 @@ public class JobHandler implements OrdinalIndexExportHandler<JobEntity, JobRecor
 
   @Override
   public boolean handlesRecord(final Record<JobRecordValue> record) {
-    final JobIntent intent = (JobIntent) record.getIntent();
+    final var intent = (JobIntent) record.getIntent();
     return JOB_EVENTS.contains(intent);
   }
 

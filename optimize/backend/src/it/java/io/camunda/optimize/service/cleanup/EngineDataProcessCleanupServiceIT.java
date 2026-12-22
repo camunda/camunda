@@ -61,7 +61,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     final var now = LocalDateUtil.getCurrentDateTime();
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
 
-    final List<ProcessInstanceDto> instancesToGetCleanedUp =
+    final var instancesToGetCleanedUp =
         List.of(
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup));
@@ -98,7 +98,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     final var now = LocalDateUtil.getCurrentDateTime();
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
 
-    final List<ProcessInstanceDto> instancesToGetCleanedUp =
+    final var instancesToGetCleanedUp =
         List.of(
             processInstanceWithEndDate(processDefinitionKey1, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey1, endDateForCleanup),
@@ -106,7 +106,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
             processInstanceWithEndDate(processDefinitionKey1, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey2, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey2, endDateForCleanup));
-    final List<ProcessInstanceDto> unaffectedProcessInstances =
+    final var unaffectedProcessInstances =
         List.of(
             processInstanceWithEndDate(processDefinitionKey1, now),
             processInstanceWithEndDate(processDefinitionKey1, now),
@@ -255,7 +255,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     getProcessDataCleanupConfiguration().setCleanupMode(CleanupMode.ALL);
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
 
-    final List<ProcessInstanceDto> instancesPastCleanupTTL =
+    final var instancesPastCleanupTTL =
         List.of(
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup));
@@ -281,7 +281,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     final var now = LocalDateUtil.getCurrentDateTime();
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
 
-    final List<ProcessInstanceDto> instancesToGetCleanedUp =
+    final var instancesToGetCleanedUp =
         List.of(
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup));
@@ -317,12 +317,12 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     configureHigherProcessSpecificTtl(processDefinitionKey2);
 
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
-    final List<ProcessInstanceDto> instancesToGetCleanedUp =
+    final var instancesToGetCleanedUp =
         List.of(
             processInstanceWithEndDate(processDefinitionKey1, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey1, endDateForCleanup));
 
-    final List<ProcessInstanceDto> instancesOfDefinitionWithHigherTtl =
+    final var instancesOfDefinitionWithHigherTtl =
         List.of(
             processInstanceWithEndDate(processDefinitionKey2, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey2, endDateForCleanup));
@@ -353,7 +353,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     final var now = LocalDateUtil.getCurrentDateTime();
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
 
-    final List<ProcessInstanceDto> instancesToGetCleanedUp =
+    final var instancesToGetCleanedUp =
         List.of(
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup));
@@ -393,7 +393,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
                 .build());
 
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
-    final List<ProcessInstanceDto> instancesOfDefinitionWithVariableMode =
+    final var instancesOfDefinitionWithVariableMode =
         List.of(
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup));
@@ -423,7 +423,7 @@ public class EngineDataProcessCleanupServiceIT extends AbstractBrokerlessZeebeCC
     final var now = LocalDateUtil.getCurrentDateTime();
     final var endDateForCleanup = getEndTimeLessThanGlobalTtl();
 
-    final List<ProcessInstanceDto> instancesToGetCleanedUp =
+    final var instancesToGetCleanedUp =
         List.of(
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup),
             processInstanceWithEndDate(processDefinitionKey, endDateForCleanup));

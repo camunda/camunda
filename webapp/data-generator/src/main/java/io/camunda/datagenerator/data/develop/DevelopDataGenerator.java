@@ -543,7 +543,7 @@ public class DevelopDataGenerator extends UserTestDataGenerator {
             (jobClient, job) -> {
               final Map<String, Object> varMap = job.getVariablesAsMap();
               // increment loop count
-              final Integer i = (Integer) varMap.get("i");
+              final var i = (Integer) varMap.get("i");
               varMap.put("i", i == null ? 1 : i + 1);
               jobClient.newCompleteCommand(job.getKey()).variables(varMap).send().join();
             })
@@ -583,7 +583,7 @@ public class DevelopDataGenerator extends UserTestDataGenerator {
         .jobType("errorTask")
         .handler(
             (jobClient, job) -> {
-              final String errorCode =
+              final var errorCode =
                   (String) job.getVariablesAsMap().getOrDefault("errorCode", "error");
               jobClient
                   .newThrowErrorCommand(job.getKey())
@@ -634,7 +634,7 @@ public class DevelopDataGenerator extends UserTestDataGenerator {
   }
 
   private void createBigProcess(final int loopCardinality, final int numberOfClients) {
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     final ObjectNode object = objectMapper.createObjectNode();
     object.put("loopCardinality", loopCardinality);
     final ArrayNode arrayNode = object.putArray("clients");

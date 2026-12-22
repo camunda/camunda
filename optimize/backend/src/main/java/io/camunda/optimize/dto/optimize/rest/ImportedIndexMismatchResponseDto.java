@@ -51,7 +51,7 @@ public class ImportedIndexMismatchResponseDto extends ErrorResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final ImportedIndexMismatchResponseDto that = (ImportedIndexMismatchResponseDto) o;
+    final var that = (ImportedIndexMismatchResponseDto) o;
     return Objects.equals(mismatchingIndices, that.mismatchingIndices);
   }
 

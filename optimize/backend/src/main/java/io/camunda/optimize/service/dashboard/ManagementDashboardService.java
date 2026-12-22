@@ -96,7 +96,7 @@ public class ManagementDashboardService {
 
   private DashboardReportTileDto createProcessesCurrentlyInProgressReport(
       final PositionDto positionDto, final DimensionDto dimensionDto) {
-    final ProcessReportDataDto processInstancesCurrentlyInProgressReport =
+    final var processInstancesCurrentlyInProgressReport =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.FREQUENCY))
@@ -115,7 +115,7 @@ public class ManagementDashboardService {
 
   private DashboardReportTileDto createProcessesStartedInLastSixMonthsReport(
       final PositionDto positionDto, final DimensionDto dimensionDto) {
-    final ProcessReportDataDto processInstancesStartedInLastSixMonthsReport =
+    final var processInstancesStartedInLastSixMonthsReport =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.FREQUENCY))
@@ -146,7 +146,7 @@ public class ManagementDashboardService {
 
   private DashboardReportTileDto createProcessesEndedInLastSixMonthsReport(
       final PositionDto positionDto, final DimensionDto dimensionDto) {
-    final ProcessReportDataDto processInstancesEndedInLastSixMonthsReport =
+    final var processInstancesEndedInLastSixMonthsReport =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.FREQUENCY))
@@ -180,13 +180,13 @@ public class ManagementDashboardService {
 
   private void createManagementDashboardForReports(
       final List<DashboardReportTileDto> reportsForDashboard) {
-    final DashboardDefinitionRestDto dashboardDefinition = new DashboardDefinitionRestDto();
+    final var dashboardDefinition = new DashboardDefinitionRestDto();
     dashboardDefinition.setId(MANAGEMENT_DASHBOARD_ID);
     dashboardDefinition.setName(MANAGEMENT_DASHBOARD_LOCALIZATION_CODE);
     dashboardDefinition.setTiles(reportsForDashboard);
 
-    final DashboardInstanceStartDateFilterDto filterDto = new DashboardInstanceStartDateFilterDto();
-    final RollingDateFilterDataDto rollingFilter =
+    final var filterDto = new DashboardInstanceStartDateFilterDto();
+    final var rollingFilter =
         new RollingDateFilterDataDto(new RollingDateFilterStartDto(12L, DateUnit.MONTHS));
     filterDto.setData(new DashboardDateFilterDataDto(rollingFilter));
 

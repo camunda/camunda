@@ -40,7 +40,7 @@ public class DbMappingRuleState implements MutableMappingRuleState {
     claimName = new DbString();
     claimValue = new DbString();
     claim = new DbCompositeKey<>(claimName, claimValue);
-    final PersistedMappingRule persistedMappingRule = new PersistedMappingRule();
+    final var persistedMappingRule = new PersistedMappingRule();
     mappingRuleColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.MAPPING_RULES, transactionContext, claim, persistedMappingRule);

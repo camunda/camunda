@@ -47,7 +47,7 @@ public final class BrokerThrowErrorRequest extends BrokerExecuteCommand<JobRecor
 
   @Override
   protected JobRecord toResponseDto(final DirectBuffer buffer) {
-    final JobRecord responseDto = new JobRecord();
+    final var responseDto = new JobRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

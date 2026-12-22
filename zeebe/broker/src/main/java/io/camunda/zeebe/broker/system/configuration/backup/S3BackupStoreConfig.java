@@ -243,7 +243,7 @@ public class S3BackupStoreConfig implements ConfigurationEntry {
       return false;
     }
 
-    final S3BackupStoreConfig that = (S3BackupStoreConfig) o;
+    final var that = (S3BackupStoreConfig) o;
 
     return forcePathStyleAccess == that.forcePathStyleAccess
         && maxConcurrentConnections == that.maxConcurrentConnections

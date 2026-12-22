@@ -215,7 +215,7 @@ public final class ResourceServices extends PhysicalTenantScopedApiServices<Reso
                 // Normalize error message to match secondary storage format
                 throw mapResourceNotFoundError(error, resourceKey);
               }
-              final DeployedResourceEntity entity =
+              final var entity =
                   new DeployedResourceEntity(
                       record.getResourceKey(),
                       record.getResourceId(),

@@ -45,7 +45,7 @@ public final class MsgPackHelper {
   }
 
   public byte[] encodeAsMsgPack(final Object command) {
-    final ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+    final var byteArrayOutputStream = new ByteArrayOutputStream();
     try {
       objectMapper.writer().writeValue(byteArrayOutputStream, command);
     } catch (final Exception e) {

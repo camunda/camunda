@@ -154,7 +154,7 @@ public class TenantRepositoryOS implements TenantRepository {
 
   @Override
   public List<TenantMemberDto> getMembersIfExists(final String tenantId) {
-    final Query query =
+    final var query =
         Query.of(q -> q.hasParent(h -> h.parentType(JOIN_PARENT).query(term(TENANT_ID, tenantId))));
     return searchAll(query).stream().map(TenantMemberDto::fromDocument).toList();
   }
@@ -211,7 +211,7 @@ public class TenantRepositoryOS implements TenantRepository {
     }
     final Query membersQuery =
         and(term(MEMBER_TYPE, memberType.name()), stringTerms(MEMBER_ID, memberIds));
-    final Query query = Query.of(q -> q.hasChild(h -> h.type(JOIN_CHILD).query(membersQuery)));
+    final var query = Query.of(q -> q.hasChild(h -> h.type(JOIN_CHILD).query(membersQuery)));
     return searchAll(query).stream()
         .map(TenantDto::fromDocument)
         .map(TenantDto::tenantId)

@@ -21,7 +21,6 @@ import io.camunda.zeebe.protocol.record.intent.MessageBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
-import io.camunda.zeebe.stream.api.RecordProcessor;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.impl.SkipPositionsFilter;
 import io.camunda.zeebe.stream.impl.StreamProcessor;
@@ -200,8 +199,7 @@ public final class StreamProcessorTransitionStep implements PartitionTransitionS
         context
             .getEngineFactory()
             .createEngine(context.getEngineDependencies(), engineCfg, context.getSecurityConfig());
-    final List<RecordProcessor> recordProcessors =
-        List.of(engine, context.getCheckpointProcessor());
+    final var recordProcessors = List.of(engine, context.getCheckpointProcessor());
 
     // Set the scaling progress supplier to prevent checkpointing during scaling
     context.getCheckpointProcessor().setScalingInProgressSupplier(engine::isScalingInProgress);

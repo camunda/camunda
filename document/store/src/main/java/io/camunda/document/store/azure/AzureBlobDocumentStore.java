@@ -179,7 +179,7 @@ public class AzureBlobDocumentStore implements DocumentStore {
       final Map<String, String> metadata = toBlobMetadata(request.metadata(), fileName, hash);
       blobClient.setMetadata(metadata);
 
-      final BlobHttpHeaders headers = new BlobHttpHeaders();
+      final var headers = new BlobHttpHeaders();
       if (request.metadata().contentType() != null) {
         headers.setContentType(request.metadata().contentType());
       }
@@ -262,8 +262,7 @@ public class AzureBlobDocumentStore implements DocumentStore {
       final OffsetDateTime expiryTime =
           OffsetDateTime.now().plus(Duration.ofMillis(durationInMillis));
       final BlobSasPermission permissions = new BlobSasPermission().setReadPermission(true);
-      final BlobServiceSasSignatureValues sasValues =
-          new BlobServiceSasSignatureValues(expiryTime, permissions);
+      final var sasValues = new BlobServiceSasSignatureValues(expiryTime, permissions);
 
       String sasUrl;
       try {

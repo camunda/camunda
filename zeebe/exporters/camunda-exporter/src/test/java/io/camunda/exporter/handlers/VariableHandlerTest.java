@@ -158,7 +158,7 @@ public class VariableHandlerTest {
             r -> r.withIntent(VariableIntent.CREATED).withValue(variableRecordValue));
 
     // when
-    final VariableEntity variableEntity = new VariableEntity();
+    final var variableEntity = new VariableEntity();
     underTest.updateEntity(variableRecord, variableEntity);
 
     // then
@@ -197,7 +197,7 @@ public class VariableHandlerTest {
                             .build()));
 
     // when
-    final VariableEntity variableEntity = new VariableEntity();
+    final var variableEntity = new VariableEntity();
     underTest.updateEntity(variableRecord, variableEntity);
 
     // then
@@ -219,7 +219,7 @@ public class VariableHandlerTest {
             r -> r.withIntent(VariableIntent.CREATED).withValue(variableRecordValue));
 
     // when
-    final VariableEntity variableEntity = new VariableEntity();
+    final var variableEntity = new VariableEntity();
     underTest.updateEntity(variableRecord, variableEntity);
 
     // then

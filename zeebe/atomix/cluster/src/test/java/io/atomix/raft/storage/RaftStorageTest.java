@@ -38,14 +38,14 @@ public class RaftStorageTest {
 
   @Test
   public void testDefaultConfiguration() {
-    final RaftStorage storage = RaftStorage.builder(meterRegistry).build();
+    final var storage = RaftStorage.builder(meterRegistry).build();
     assertThat(storage.prefix()).isEqualTo("atomix");
     assertThat(storage.directory()).isEqualTo(new File(System.getProperty("user.dir")));
   }
 
   @Test
   public void testCustomConfiguration() {
-    final RaftStorage storage =
+    final var storage =
         RaftStorage.builder(meterRegistry)
             .withPrefix("foo")
             .withDirectory(new File(PATH.toFile(), "foo"))
@@ -62,7 +62,7 @@ public class RaftStorageTest {
     // given empty directory in PATH
 
     // when
-    final RaftStorage storage1 =
+    final var storage1 =
         RaftStorage.builder(meterRegistry).withDirectory(PATH.toFile()).withPrefix("test").build();
 
     // then
@@ -72,12 +72,12 @@ public class RaftStorageTest {
   @Test
   public void cannotLockAlreadyLockedDirectory() {
     // given
-    final RaftStorage storage1 =
+    final var storage1 =
         RaftStorage.builder(meterRegistry).withDirectory(PATH.toFile()).withPrefix("test").build();
     storage1.lock("a");
 
     // when
-    final RaftStorage storage2 =
+    final var storage2 =
         RaftStorage.builder(meterRegistry).withDirectory(PATH.toFile()).withPrefix("test").build();
 
     // then
@@ -87,12 +87,12 @@ public class RaftStorageTest {
   @Test
   public void canAcquireLockOnDirectoryLockedBySameNode() {
     // given
-    final RaftStorage storage1 =
+    final var storage1 =
         RaftStorage.builder(meterRegistry).withDirectory(PATH.toFile()).withPrefix("test").build();
     storage1.lock("a");
 
     // when
-    final RaftStorage storage3 =
+    final var storage3 =
         RaftStorage.builder(meterRegistry).withDirectory(PATH.toFile()).withPrefix("test").build();
 
     // then

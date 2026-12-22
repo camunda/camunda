@@ -37,8 +37,7 @@ public interface RawDecisionInstanceDataGroupByNoneExecutionPlanInterpreter
   default void addNewVariablesAndDtoFieldsToTableColumnConfig(
       final ExecutionContext<DecisionReportDataDto, DecisionExecutionPlan> executionContext,
       final CommandEvaluationResult<Object> result) {
-    final List<RawDataDecisionInstanceDto> firstMeasureData =
-        (List<RawDataDecisionInstanceDto>) result.getFirstMeasureData();
+    final var firstMeasureData = (List<RawDataDecisionInstanceDto>) result.getFirstMeasureData();
     final List<String> variableNames =
         firstMeasureData.stream()
             .flatMap(

@@ -43,7 +43,7 @@ public final class EntryValidationTest {
         };
     raftRule.appendEntry();
 
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
     entryValidator.validation =
         (last, current) -> {
           assertThat(last).isNotNull();

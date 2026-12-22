@@ -84,8 +84,7 @@ public class CamundaProcessTestRuntimeConfiguration {
   @Primary
   public CamundaProcessTestRuntimeConfiguration runtimeConfiguration(
       final LegacyCamundaProcessTestRuntimeConfiguration legacyConfiguration) {
-    final CamundaProcessTestRuntimeConfiguration mergedConfig =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var mergedConfig = new CamundaProcessTestRuntimeConfiguration();
 
     BeanUtils.copyProperties(legacyConfiguration, mergedConfig);
 

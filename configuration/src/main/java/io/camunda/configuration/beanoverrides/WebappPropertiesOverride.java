@@ -45,9 +45,9 @@ public class WebappPropertiesOverride {
   @Bean
   @Primary
   public WebappProperties webappProperties() {
-    final WebappProperties resolved = new WebappProperties();
+    final var resolved = new WebappProperties();
     BeanUtils.copyProperties(webappProperties, resolved);
-    final Cloud resolvedCloud = new Cloud();
+    final var resolvedCloud = new Cloud();
     BeanUtils.copyProperties(webappProperties.getCloud(), resolvedCloud);
     resolved.setCloud(resolvedCloud);
 

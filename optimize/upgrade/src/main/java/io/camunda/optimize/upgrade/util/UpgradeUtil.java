@@ -55,10 +55,9 @@ public final class UpgradeUtil {
 
   public static UpgradeExecutionDependencies createUpgradeDependenciesWithAConfigurationService(
       final DatabaseType databaseType, final ConfigurationService configurationService) {
-    final OptimizeIndexNameService indexNameService =
-        new OptimizeIndexNameService(configurationService, databaseType);
+    final var indexNameService = new OptimizeIndexNameService(configurationService, databaseType);
     if (databaseType.equals(DatabaseType.ELASTICSEARCH)) {
-      final OptimizeElasticsearchClient esClient =
+      final var esClient =
           new OptimizeElasticsearchClient(
               ElasticsearchClientBuilder.restClient(configurationService, new PluginRepository()),
               OPTIMIZE_MAPPER,
@@ -66,8 +65,7 @@ public final class UpgradeUtil {
                   configurationService, OPTIMIZE_MAPPER, new PluginRepository()),
               indexNameService,
               new TransportOptionsProvider(configurationService));
-      final ElasticSearchMetadataService metadataService =
-          new ElasticSearchMetadataService(OPTIMIZE_MAPPER);
+      final var metadataService = new ElasticSearchMetadataService(OPTIMIZE_MAPPER);
       return new UpgradeExecutionDependencies(
           databaseType,
           configurationService,
@@ -76,7 +74,7 @@ public final class UpgradeUtil {
           OPTIMIZE_MAPPER,
           metadataService);
     } else {
-      final OptimizeOpenSearchClient osClient =
+      final var osClient =
           new OptimizeOpenSearchClient(
               OpenSearchClientBuilder.buildOpenSearchClientFromConfig(
                   configurationService, new PluginRepository()),

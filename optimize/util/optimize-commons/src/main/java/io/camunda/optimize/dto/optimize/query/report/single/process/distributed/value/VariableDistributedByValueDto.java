@@ -42,7 +42,7 @@ public class VariableDistributedByValueDto implements ProcessReportDistributedBy
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableDistributedByValueDto that = (VariableDistributedByValueDto) o;
+    final var that = (VariableDistributedByValueDto) o;
     return Objects.equals(name, that.name) && type == that.type;
   }
 

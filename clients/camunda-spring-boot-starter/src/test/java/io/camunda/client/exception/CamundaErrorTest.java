@@ -51,7 +51,7 @@ public class CamundaErrorTest {
     @Test
     void shouldCreateBpmnErrorWithVariablesAndCause() {
       final Map<String, Object> variables = new HashMap<>();
-      final Exception cause = new Exception("cause");
+      final var cause = new Exception("cause");
       final BpmnError bpmnError = CamundaError.bpmnError("code", "message", variables, cause);
       assertThat(bpmnError).isNotNull();
       assertThat(bpmnError.getErrorCode()).isEqualTo("code");
@@ -103,7 +103,7 @@ public class CamundaErrorTest {
     void shouldCreateJobErrorVariablesAndRetriesAndTimeout() {
       final Map<String, Object> variables = new HashMap<>();
       final int retries = 2;
-      final Duration timeout = Duration.ofSeconds(10);
+      final var timeout = Duration.ofSeconds(10);
       final JobError jobError = CamundaError.jobError("message", variables, 2, timeout);
       assertThat(jobError).isNotNull();
       assertThat(jobError.getMessage()).isEqualTo("message");
@@ -117,8 +117,8 @@ public class CamundaErrorTest {
     void shouldCreateJobErrorVariablesAndRetriesAndTimeoutAndCause() {
       final Map<String, Object> variables = new HashMap<>();
       final int retries = 2;
-      final Duration timeout = Duration.ofSeconds(10);
-      final Exception cause = new Exception("cause");
+      final var timeout = Duration.ofSeconds(10);
+      final var cause = new Exception("cause");
       final JobError jobError = CamundaError.jobError("message", variables, 2, timeout, cause);
       assertThat(jobError).isNotNull();
       assertThat(jobError.getMessage()).isEqualTo("message");
@@ -132,8 +132,8 @@ public class CamundaErrorTest {
     void shouldCreateJobErrorVariablesAndRetriesAndTimeoutFunctionAndCause() {
       final Map<String, Object> variables = new HashMap<>();
       final int retries = 2;
-      final Duration timeout = Duration.ofSeconds(10);
-      final Exception cause = new Exception("cause");
+      final var timeout = Duration.ofSeconds(10);
+      final var cause = new Exception("cause");
       final JobError jobError = CamundaError.jobError("message", variables, 2, r -> timeout, cause);
       assertThat(jobError).isNotNull();
       assertThat(jobError.getMessage()).isEqualTo("message");

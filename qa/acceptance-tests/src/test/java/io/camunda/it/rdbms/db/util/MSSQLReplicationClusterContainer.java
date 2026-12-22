@@ -521,7 +521,7 @@ public final class MSSQLReplicationClusterContainer
       stmt.setQueryTimeout(DIAGNOSTIC_QUERY_TIMEOUT_SECONDS);
       final ResultSet rs = stmt.executeQuery(query);
       final ResultSetMetaData meta = rs.getMetaData();
-      final StringBuilder result = new StringBuilder();
+      final var result = new StringBuilder();
       while (rs.next()) {
         result.append("\n  ");
         for (int i = 1; i <= meta.getColumnCount(); i++) {

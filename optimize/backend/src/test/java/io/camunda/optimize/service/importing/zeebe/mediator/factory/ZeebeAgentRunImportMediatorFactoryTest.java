@@ -25,7 +25,7 @@ class ZeebeAgentRunImportMediatorFactoryTest {
     configurationService.getAgenticPhase2Configuration().setEnabled(phase2Enabled);
 
     // when
-    final ZeebeAgentRunImportMediatorFactory factory =
+    final var factory =
         new ZeebeAgentRunImportMediatorFactory(
             null, null, configurationService, null, null, null, null);
 

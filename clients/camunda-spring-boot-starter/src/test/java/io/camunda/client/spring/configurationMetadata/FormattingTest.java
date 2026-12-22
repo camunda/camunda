@@ -30,7 +30,7 @@ import org.springframework.util.ResourceUtils;
 public class FormattingTest {
   @TestFactory
   Stream<DynamicContainer> formattingTest() throws IOException {
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     final JsonNode jsonNode =
         objectMapper.readTree(
             ResourceUtils.getFile("classpath:META-INF/spring-configuration-metadata.json"));
@@ -39,7 +39,7 @@ public class FormattingTest {
   }
 
   private DynamicContainer createPropertiesTests(final JsonNode metaData) {
-    final ArrayNode properties = (ArrayNode) metaData.get("properties");
+    final var properties = (ArrayNode) metaData.get("properties");
 
     return DynamicContainer.dynamicContainer(
         "Properties",
@@ -59,7 +59,7 @@ public class FormattingTest {
   }
 
   private DynamicContainer createGroupsTests(final JsonNode metaData) {
-    final ArrayNode groups = (ArrayNode) metaData.get("groups");
+    final var groups = (ArrayNode) metaData.get("groups");
     return DynamicContainer.dynamicContainer(
         "Groups",
         groups

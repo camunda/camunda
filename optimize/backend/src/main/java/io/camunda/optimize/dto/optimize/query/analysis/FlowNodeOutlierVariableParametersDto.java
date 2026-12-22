@@ -49,7 +49,7 @@ public class FlowNodeOutlierVariableParametersDto extends FlowNodeOutlierParamet
     if (!super.equals(o)) {
       return false;
     }
-    final FlowNodeOutlierVariableParametersDto that = (FlowNodeOutlierVariableParametersDto) o;
+    final var that = (FlowNodeOutlierVariableParametersDto) o;
     return Objects.equals(variableName, that.variableName)
         && Objects.equals(variableTerm, that.variableTerm);
   }

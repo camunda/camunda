@@ -32,7 +32,7 @@ class ConfigurationServiceBuilderTest {
         final List<String> locationPaths,
         final List<String> expectedLocations) {
       // given
-      final FakeEnvironment environment = new FakeEnvironment();
+      final var environment = new FakeEnvironment();
       if (importFiles != null) {
         environment.setProperty("spring.config.import", String.join(",", importFiles));
       }
@@ -55,7 +55,7 @@ class ConfigurationServiceBuilderTest {
         final List<String> locationPaths,
         final List<String> expectedLocations) {
       // given
-      final FakeEnvironment environment = new FakeEnvironment();
+      final var environment = new FakeEnvironment();
       if (importFiles != null) {
         environment.setProperty("spring.config.import", String.join(" , ", importFiles));
       }
@@ -78,7 +78,7 @@ class ConfigurationServiceBuilderTest {
         final List<String> locationPaths,
         final List<String> expectedLocations) {
       // given
-      final FakeEnvironment environment = new FakeEnvironment();
+      final var environment = new FakeEnvironment();
       if (importFiles != null) {
         for (var i = 0; i < importFiles.size(); i++) {
           environment.setProperty("spring.config.import[" + i + "]", importFiles.get(i));

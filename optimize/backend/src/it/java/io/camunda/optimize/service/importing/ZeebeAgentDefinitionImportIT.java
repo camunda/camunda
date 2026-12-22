@@ -223,7 +223,7 @@ class ZeebeAgentDefinitionImportIT extends AbstractBrokerlessZeebeCCSMIT {
       final AgentDefinitionType agentType,
       final String tenantId) {
     final long agentDefinitionKey = keyCounter.getAndIncrement();
-    final ZeebeAgentDefinitionDataDto value = new ZeebeAgentDefinitionDataDto();
+    final var value = new ZeebeAgentDefinitionDataDto();
     value.setAgentDefinitionKey(agentDefinitionKey);
     value.setAgentType(agentType);
     value.setName(name);
@@ -235,7 +235,7 @@ class ZeebeAgentDefinitionImportIT extends AbstractBrokerlessZeebeCCSMIT {
     value.setTenantId(tenantId);
 
     final long position = positionCounter.getAndIncrement();
-    final ZeebeAgentDefinitionRecordDto record = new ZeebeAgentDefinitionRecordDto();
+    final var record = new ZeebeAgentDefinitionRecordDto();
     record.setPosition(position);
     record.setKey(agentDefinitionKey);
     record.setPartitionId(1);

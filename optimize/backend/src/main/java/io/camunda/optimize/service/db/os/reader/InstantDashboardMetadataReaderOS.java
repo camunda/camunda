@@ -41,7 +41,7 @@ public class InstantDashboardMetadataReaderOS implements InstantDashboardMetadat
         processDefinitionKey,
         template);
 
-    final InstantDashboardDataDto dashboardDataDto = new InstantDashboardDataDto();
+    final var dashboardDataDto = new InstantDashboardDataDto();
     dashboardDataDto.setTemplateName(template);
     dashboardDataDto.setProcessDefinitionKey(processDefinitionKey);
 

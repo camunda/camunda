@@ -76,23 +76,22 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
 
     switch (dto.getType()) {
       case BOOLEAN:
-        final BooleanVariableFilterDataDto booleanVarDto = (BooleanVariableFilterDataDto) dto;
+        final var booleanVarDto = (BooleanVariableFilterDataDto) dto;
         queryBuilder = createBooleanQueryBuilder(booleanVarDto);
         break;
       case STRING:
-        final StringVariableFilterDataDto stringVarDto = (StringVariableFilterDataDto) dto;
+        final var stringVarDto = (StringVariableFilterDataDto) dto;
         queryBuilder = createStringQueryBuilder(stringVarDto);
         break;
       case INTEGER:
       case DOUBLE:
       case SHORT:
       case LONG:
-        final OperatorMultipleValuesVariableFilterDataDto numericVarDto =
-            (OperatorMultipleValuesVariableFilterDataDto) dto;
+        final var numericVarDto = (OperatorMultipleValuesVariableFilterDataDto) dto;
         queryBuilder = createNumericQueryBuilder(numericVarDto);
         break;
       case DATE:
-        final DateVariableFilterDataDto dateVarDto = (DateVariableFilterDataDto) dto;
+        final var dateVarDto = (DateVariableFilterDataDto) dto;
         queryBuilder = createDateQueryBuilder(dateVarDto, timezone);
         break;
       default:
@@ -110,7 +109,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
         createContainsOneOfTheGivenStringsQueryBuilder(dto.getName(), dto.getData().getValues());
 
     if (NOT_CONTAINS.equals(dto.getData().getOperator())) {
-      final Query.Builder builder = new Query.Builder();
+      final var builder = new Query.Builder();
       builder.bool(b -> b.mustNot(containOneOfTheGivenStrings.build()));
       return builder;
     } else {
@@ -122,7 +121,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
   protected Query.Builder createContainsOneOfTheGivenStringsQueryBuilder(
       final String variableId, final List<String> values) {
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> {
           values.stream()
@@ -145,9 +144,9 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
   protected Query.Builder createContainsGivenStringQuery(
       final String variableId, final String valueToContain) {
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
 
-    final BoolQuery.Builder containsVariableString = new BoolQuery.Builder();
+    final var containsVariableString = new BoolQuery.Builder();
     containsVariableString.must(m -> m.term(t -> t.field(getVariableIdField()).value(variableId)));
 
     final String lowerCaseValue = valueToContain.toLowerCase(Locale.ENGLISH);
@@ -191,7 +190,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
             getVariableId(dto), dto.getType(), dto.getData().getValues());
 
     if (NOT_IN.equals(dto.getData().getOperator())) {
-      final Query.Builder builder = new Query.Builder();
+      final var builder = new Query.Builder();
       builder.bool(b -> b.mustNot(variableFilterBuilder.build()));
       return builder;
     } else {
@@ -215,7 +214,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
     final String nestedVariableValueFieldLabel = getVariableValueFieldForType(dto.getType());
     final OperatorMultipleValuesFilterDataDto data = dto.getData();
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     final Supplier<BoolQuery.Builder> supplier =
         () ->
             new BoolQuery.Builder()
@@ -260,7 +259,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
   @Override
   protected Query.Builder createDateQueryBuilder(
       final DateVariableFilterDataDto dto, final ZoneId timezone) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> {
           b.minimumShouldMatch("1");
@@ -296,7 +295,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
 
   private Query.Builder createMultiValueVariableFilterQuery(
       final String variableId, final VariableType variableType, final List<?> values) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> {
           b.minimumShouldMatch("1");
@@ -349,7 +348,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
   }
 
   private Query.Builder createFilterForUndefinedOrNullQueryBuilder(final String variableId) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b ->
             b.should(
@@ -402,7 +401,7 @@ public abstract class DecisionVariableQueryFilterES extends AbstractVariableQuer
   }
 
   private Query.Builder createExcludeUndefinedOrNullQueryBuilder(final String variableId) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b ->
             b.must(

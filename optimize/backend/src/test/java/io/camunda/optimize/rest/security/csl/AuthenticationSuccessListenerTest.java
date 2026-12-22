@@ -273,9 +273,9 @@ class AuthenticationSuccessListenerTest {
       final Map<String, Object> customClaims) {
     final Map<String, Object> claims = new HashMap<>(customClaims);
     claims.put("sub", CURRENT_USER_ID);
-    final OidcIdToken idToken =
+    final var idToken =
         new OidcIdToken("token", Instant.now(), Instant.now().plusSeconds(300), claims);
-    final OAuth2AuthenticationToken authentication =
+    final var authentication =
         new OAuth2AuthenticationToken(
             new DefaultOidcUser(AuthorityUtils.createAuthorityList("ROLE_USER"), idToken),
             List.of(),

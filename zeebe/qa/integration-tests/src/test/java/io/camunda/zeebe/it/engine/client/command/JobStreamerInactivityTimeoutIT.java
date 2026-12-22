@@ -74,7 +74,7 @@ final class JobStreamerInactivityTimeoutIT {
       // when - collect stream ids over time. An idle worker triggers recreation every
       // `inactivityTimeout` via the inactivity watchdog, so the set should grow beyond 1.
       final Set<String> observedStreamIds = ConcurrentHashMap.newKeySet();
-      final JobStreamActuator jobStreamActuator = JobStreamActuator.of(zeebe);
+      final var jobStreamActuator = JobStreamActuator.of(zeebe);
       Awaitility.await("until inactivity-triggered recreation is observed")
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(

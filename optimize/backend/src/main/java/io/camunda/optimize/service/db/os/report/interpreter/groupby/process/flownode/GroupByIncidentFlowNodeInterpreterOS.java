@@ -80,19 +80,19 @@ public class GroupByIncidentFlowNodeInterpreterOS extends AbstractGroupByFlowNod
       final Query query,
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     final int size = configurationService.getOpenSearchConfiguration().getAggregationBucketLimit();
-    final Aggregation groupedByFlowNodeIdAggregation =
+    final var groupedByFlowNodeIdAggregation =
         new Aggregation.Builder()
             .terms(termAggregation(INCIDENTS + "." + INCIDENT_ACTIVITY_ID, size))
             .aggregations(getDistributedByInterpreter().createAggregations(context, query))
             .build();
-    final Aggregation filteredIncidentAggregation =
+    final var filteredIncidentAggregation =
         new Aggregation.Builder()
             .filter(
                 IncidentFilterQueryUtilOS.createIncidentAggregationFilterQuery(
                     context.getReportData(), definitionService))
             .aggregations(GROUPED_BY_FLOW_NODE_ID_AGGREGATION, groupedByFlowNodeIdAggregation)
             .build();
-    final Aggregation aggregation =
+    final var aggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(INCIDENTS))
             .aggregations(FILTERED_INCIDENT_AGGREGATION, filteredIncidentAggregation)

@@ -47,7 +47,7 @@ public class ZeebeImportConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeImportConfiguration that = (ZeebeImportConfiguration) o;
+    final var that = (ZeebeImportConfiguration) o;
     return dynamicBatchSuccessAttempts == that.dynamicBatchSuccessAttempts
         && maxEmptyPagesToImport == that.maxEmptyPagesToImport;
   }

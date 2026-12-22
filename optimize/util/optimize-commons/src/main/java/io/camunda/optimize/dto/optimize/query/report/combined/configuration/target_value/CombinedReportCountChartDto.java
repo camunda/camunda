@@ -26,7 +26,7 @@ public class CombinedReportCountChartDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedReportCountChartDto that = (CombinedReportCountChartDto) o;
+    final var that = (CombinedReportCountChartDto) o;
     return Objects.equals(isBelow, that.isBelow) && Objects.equals(value, that.value);
   }
 

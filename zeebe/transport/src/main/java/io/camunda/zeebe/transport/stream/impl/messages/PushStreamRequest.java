@@ -117,7 +117,7 @@ public final class PushStreamRequest implements BufferReader, BufferWriter {
       return false;
     }
 
-    final PushStreamRequest that = (PushStreamRequest) o;
+    final var that = (PushStreamRequest) o;
     return Objects.equals(streamId, that.streamId)
         && Objects.equals(payloadReader, that.payloadReader)
         && Objects.equals(payloadWriter, that.payloadWriter);
