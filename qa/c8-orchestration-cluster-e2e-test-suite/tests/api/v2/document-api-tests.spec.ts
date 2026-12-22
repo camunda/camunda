@@ -556,7 +556,8 @@ test.describe.parallel('Document API Tests', () => {
       });
       await assertStatusCode(created, 201);
       const body = await created.json();
-      expect(body.metadata.contentType).toBeNull();
+      // 8.8 leaves unset metadata fields out of the response instead of returning null.
+      expect(body.metadata.contentType).toBeUndefined();
 
       await expect(async () => {
         const res = await getDocumentContent(request, {
