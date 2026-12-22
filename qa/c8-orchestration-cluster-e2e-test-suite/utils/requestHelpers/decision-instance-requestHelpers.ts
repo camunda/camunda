@@ -184,3 +184,27 @@ export async function getDecisionInstance(
     {headers: jsonHeaders(token)},
   );
 }
+
+export async function deleteDecisionInstance(
+  request: APIRequestContext,
+  decisionEvaluationKey: string,
+  token?: string,
+) {
+  return request.post(
+    buildUrl('/decision-instances/{decisionEvaluationKey}/deletion', {
+      decisionEvaluationKey,
+    }),
+    {headers: jsonHeaders(token)},
+  );
+}
+
+export async function deleteDecisionInstancesBatch(
+  request: APIRequestContext,
+  filter: Record<string, unknown>,
+  token?: string,
+) {
+  return request.post(buildUrl('/decision-instances/deletion'), {
+    headers: jsonHeaders(token),
+    data: {filter},
+  });
+}

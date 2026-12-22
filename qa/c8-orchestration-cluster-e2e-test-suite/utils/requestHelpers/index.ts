@@ -106,6 +106,8 @@ export {
 } from './decision-requirement-requestHelper';
 export {
   createMammalProcessInstanceAndDeployMammalDecision,
+  deleteDecisionInstance,
+  deleteDecisionInstancesBatch,
   deployAndEvaluateUniqueDecision,
   getDecisionInstance,
   searchDecisionInstancesByDecisionDefinitionId,
