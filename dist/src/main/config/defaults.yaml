@@ -2152,10 +2152,13 @@ camunda: # Type: io.camunda.configuration.Camunda
         # mount, rotate the `secret_id` instead of waiting for the resend.
         secret-id-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDFILE
         # Token sign-in: the environment variable holding the token. Exactly one of this and {@link
-        # #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
+        # #tokenFile} is required. The token is never renewed: once it expires, reads with it fail. The
+        # variable cannot change while the process runs, so a read that gets 403 is not tried again with a new
+        # token.
         token-env: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENENV
         # Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is required.
-        # The token is never renewed: once it expires, reads with it fail.
+        # The token is never renewed. When Vault answers a read with 403, the store reads the file again, so a
+        # replaced token is picked up; it does so at most once in 30 seconds.
         token-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENFILE
     
     # How many sequential backend calls a store whose cost scales with call count (`namesPerCall()` less
