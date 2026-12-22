@@ -239,6 +239,18 @@ public class MultiInstanceConcurrencyTest {
             .limitToProcessInstanceCompleted()
             .toList();
 
+    final long bodyCompletingPosition =
+        records.stream()
+            .filter(r -> r.getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY)
+            .filter(r -> r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETING)
+            .findFirst()
+            .orElseThrow()
+            .getPosition();
+    assertThat(records)
+        .filteredOn(r -> r.getValue().getBpmnElementType() == BpmnElementType.MANUAL_TASK)
+        .filteredOn(r -> r.getIntent() == ProcessInstanceIntent.ELEMENT_ACTIVATED)
+        .describedAs("no iteration is activated after the body started completing")
+        .allMatch(r -> r.getPosition() < bodyCompletingPosition);
     assertEveryActivatedInstanceHasFinished(records, BpmnElementType.MANUAL_TASK);
     assertThat(
             keysOf(
@@ -249,50 +261,91 @@ public class MultiInstanceConcurrencyTest {
   }
 
   @Test
-  public void shouldTerminateCallActivityIterationsActivatedAfterCompletionConditionIsMet() {
+  public void shouldNotFailWhenIterationCompletesWhileBodyIsTerminating() {
     // given
     final var processId = helper.getBpmnProcessId();
-    final var childProcessId = processId + "-child";
-    final var childJobType = helper.getJobType();
+    final var jobType = helper.getJobType();
     ENGINE
         .deployment()
         .withXmlResource(
             Bpmn.createExecutableProcess(processId)
                 .startEvent()
-                .callActivity(
-                    "call",
-                    c ->
-                        c.zeebeProcessId(childProcessId)
+                .serviceTask(
+                    "task",
+                    t ->
+                        t.zeebeJobType(jobType)
                             .multiInstance(
                                 mi ->
-                                    mi.zeebeInputCollectionExpression("[1, 2, 3]")
+                                    mi.zeebeInputCollectionExpression("[1, 2]")
                                         .zeebeInputElement("item")
                                         .parallel()
                                         .completionCondition("= numberOfCompletedInstances >= 1")))
                 .endEvent()
                 .done())
-        .withXmlResource(
-            Bpmn.createExecutableProcess(childProcessId)
-                .startEvent()
-                .serviceTask("child-task", t -> t.zeebeJobType(childJobType))
-                .endEvent()
-                .done())
         .deploy();
     final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final var taskJobs =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(jobType)
+            .limit(2)
+            .toList();
+    final var job = taskJobs.get(0);
 
     // when
-    final var firstJob =
-        RecordingExporter.jobRecords(JobIntent.CREATED).withType(childJobType).getFirst();
-    ENGINE.job().withKey(firstJob.getKey()).complete();
+    // The job completion is processed after the cancellation but before the body's termination
+    // command, so its COMPLETE_ELEMENT command reaches the iteration after the body is
+    // terminating.
+    ENGINE.writeRecords(
+        RecordToWrite.command()
+            .key(processInstanceKey)
+            .processInstance(
+                ProcessInstanceIntent.CANCEL,
+                Records.processInstance(processInstanceKey, processId)
+                    .setBpmnElementType(BpmnElementType.PROCESS)),
+        RecordToWrite.command().key(job.getKey()).job(JobIntent.COMPLETE, job.getValue()));
 
     // then
     final var records =
         RecordingExporter.processInstanceRecords()
             .withProcessInstanceKey(processInstanceKey)
-            .limitToProcessInstanceCompleted()
+            .limitToProcessInstanceTerminated()
             .toList();
-
-    assertEveryActivatedInstanceHasFinished(records, BpmnElementType.CALL_ACTIVITY);
+    assertThat(records)
+        .filteredOn(r -> r.getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY)
+        .extracting(Record::getIntent)
+        .contains(ProcessInstanceIntent.ELEMENT_TERMINATED);
+    assertThat(
+            RecordingExporter.jobRecords(JobIntent.COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withType(jobType)
+                .limit(1)
+                .map(Record::getKey)
+                .collect(Collectors.toList()))
+        .describedAs("the job completion was accepted while the body was terminating")
+        .containsExactly(job.getKey());
+    final List<Record<?>> rejectedIterationCompletions =
+        RecordingExporter.expectNoMatchingRecords(
+            stream ->
+                stream
+                    .onlyCommandRejections()
+                    .filter(r -> r.getValueType() == ValueType.PROCESS_INSTANCE)
+                    .filter(r -> r.getIntent() == ProcessInstanceIntent.COMPLETE_ELEMENT)
+                    .filter(
+                        r ->
+                            ((ProcessInstanceRecordValue) r.getValue()).getBpmnElementType()
+                                == BpmnElementType.SERVICE_TASK)
+                    .collect(Collectors.toList()));
+    assertThat(rejectedIterationCompletions)
+        .describedAs("the iteration does not reject a COMPLETE_ELEMENT command")
+        .isEmpty();
+    final List<Record<?>> errors =
+        RecordingExporter.expectNoMatchingRecords(
+            stream ->
+                stream
+                    .filter(r -> r.getValueType() == ValueType.ERROR)
+                    .collect(Collectors.toList()));
+    assertThat(errors).describedAs("the instance is not banned").isEmpty();
   }
 
   @Test

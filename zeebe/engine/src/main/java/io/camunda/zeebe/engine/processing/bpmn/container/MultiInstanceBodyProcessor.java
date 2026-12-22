@@ -255,6 +255,11 @@ public final class MultiInstanceBodyProcessor
         return;
       }
 
+      if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATING) {
+        // the termination of the body is already in progress and finishes it
+        return;
+      }
+
       // Leave ELEMENT_ACTIVATED synchronously instead of writing a COMPLETE_ELEMENT command: the
       // command would leave the body activated until it is processed, so the pending batch
       // activation of further iterations would still pass the guard, and a second command from
