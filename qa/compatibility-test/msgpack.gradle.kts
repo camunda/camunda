@@ -1,59 +1,18 @@
-import java.net.HttpURLConnection
-import java.net.URI
-import java.security.MessageDigest
-import java.util.HexFormat
 import java.util.zip.ZipFile
 
-// Temporary migration check. Remove together with the CI step, apply line and src/msgpack.
+// Temporary migration check. Remove together with the CI step, snapshot repository, apply line and src/msgpack.
 val work = layout.buildDirectory.dir("msgpack").get().asFile
-val archive = work.resolve("camunda-zeebe-8.11.0-SNAPSHOT.tar.gz")
 val baseline = work.resolve("baseline")
 
-// Resolve the distribution once per run: individual modules can be published at different times.
-// Timestamped snapshots expire, so a fixed build number would eventually break clean CI runners.
-val download = tasks.register("downloadMsgpackBaseline") {
-  val target = archive
-  val repo = "https://artifacts.camunda.com/artifactory/zeebe-io-snapshots/io/camunda/camunda-zeebe/8.11.0-SNAPSHOT"
-  outputs.file(target)
-  outputs.upToDateWhen { false }
-  doLast {
-    val metadata = URI("$repo/maven-metadata.xml").toURL().openConnection().apply {
-      setRequestProperty("User-Agent", "Gradle")
-    }.getInputStream().bufferedReader().use { it.readText() }
-    val entry = metadata.split("<snapshotVersion>").drop(1)
-      .map { it.substringBefore("</snapshotVersion>") }
-      .single { "<extension>tar.gz</extension>" in it && "<classifier>" !in it }
-    val version = Regex("<value>(8[.]11[.]0-[0-9.]+-[0-9]+)</value>").find(entry)?.groupValues?.get(1)
-      ?: error("No distribution snapshot in $repo")
-    val url = URI("$repo/camunda-zeebe-$version.tar.gz").toURL()
-    val request = url.openConnection() as HttpURLConnection
-    val expected = try {
-      request.requestMethod = "HEAD"
-      check(request.responseCode == 200) { "Cannot check $version: HTTP ${request.responseCode}" }
-      checkNotNull(request.getHeaderField("X-Checksum-Sha256")) { "Missing SHA-256 for $version" }
-    } finally {
-      request.disconnect()
-    }
-    logger.lifecycle("MessagePack baseline: $version (SHA-256 $expected)")
-
-    fun checksum(): String {
-      val digest = MessageDigest.getInstance("SHA-256")
-      target.inputStream().use { input ->
-        java.security.DigestInputStream(input, digest).use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
-      }
-      return HexFormat.of().formatHex(digest.digest())
-    }
-
-    if (!target.exists() || checksum() != expected) {
-      url.openStream().use { input -> target.outputStream().use { input.copyTo(it) } }
-      check(checksum() == expected) { "Wrong SHA-256 for $version" }
-    }
-  }
+// Use a single published distribution because individual modules can be published at different times.
+val archive = configurations.create("msgpackBaseline") {
+  isCanBeConsumed = false
+  resolutionStrategy.cacheChangingModulesFor(0, "seconds")
 }
+dependencies.add(archive.name, "io.camunda:camunda-zeebe:8.11.0-SNAPSHOT@tar.gz")
 
 val unpack = tasks.register<Sync>("unpackMsgpackBaseline") {
-  dependsOn(download)
-  from(tarTree(archive)) { include("**/lib/*.jar") }
+  from(tarTree(archive.elements.map { it.single() })) { include("**/lib/*.jar") }
   into(baseline)
 }
 
@@ -88,7 +47,7 @@ val current = configurations.create("msgpackCurrent") {
   isCanBeConsumed = false
   attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME)) }
 }
-dependencies.add(current.name, project(":zeebe-workflow-engine"))
+dependencies.add(current.name, dependencies.project(":zeebe-workflow-engine"))
 
 // javac reads these annotations from protocol interfaces. They are not runtime dependencies.
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
