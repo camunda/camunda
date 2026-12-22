@@ -136,6 +136,9 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.VariableHistoryItemVariableOperationTypeEnum",
         "VariableHistoryItemActorTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeEnum",
+        "WaitStateElementTypeFilterProperty" to
+          "io.camunda.gateway.protocol.model.WaitStateElementTypeEnum",
+        "WaitStateTypeFilterProperty" to "io.camunda.gateway.protocol.model.WaitStateTypeEnum",
         "AuditLogSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.AuditLogSearchQuerySortRequest",
         "AuthorizationSearchQuerySortRequest" to
@@ -156,6 +159,8 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.DecisionRequirementsSearchQuerySortRequest",
         "ElementInstanceSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.ElementInstanceSearchQuerySortRequest",
+        "ElementInstanceWaitStateQuerySortRequest" to
+          "io.camunda.gateway.protocol.model.ElementInstanceWaitStateQuerySortRequest",
         "GroupClientSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.GroupClientSearchQuerySortRequest",
         "GroupSearchQuerySortRequest" to

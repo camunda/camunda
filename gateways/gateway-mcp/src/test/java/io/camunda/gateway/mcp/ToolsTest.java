@@ -41,15 +41,15 @@ abstract class ToolsTest {
     when(authenticationProvider.getCamundaAuthentication())
         .thenReturn(AUTHENTICATION_WITH_DEFAULT_TENANT);
 
-    mcpClient = createMcpClient();
+    mcpClient = createMcpClient(endpoint());
   }
 
   protected abstract String endpoint();
 
-  private McpSyncClient createMcpClient() {
+  protected McpSyncClient createMcpClient(final String endpoint) {
     final HttpClientStreamableHttpTransport.Builder transportBuilder =
         HttpClientStreamableHttpTransport.builder("http://localhost:%d".formatted(serverPort))
-            .endpoint(endpoint())
+            .endpoint(endpoint)
             .openConnectionOnStartup(false);
 
     return McpClient.sync(transportBuilder.build()).build();
