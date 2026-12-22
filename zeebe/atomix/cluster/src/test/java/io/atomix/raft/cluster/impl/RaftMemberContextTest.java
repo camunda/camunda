@@ -480,6 +480,45 @@ final class RaftMemberContextTest {
   }
 
   @Test
+  void shouldNotFailWhenTheEntriesAfterTheReaderAreCompacted() {
+    // given - a healthy log of several segments, all of it committed
+    raftLog =
+        RaftLog.builder(meterRegistry)
+            .withDirectory(directory.toFile())
+            .withName("test")
+            .withMaxSegmentSize(8 * 1024)
+            .withMetaStore(new InMemory())
+            .build();
+    final var data = ByteBuffer.allocate(3000);
+    for (long index = 1; index <= 8; index++) {
+      data.rewind();
+      raftLog.append(new RaftLogEntry(1, new SerializedApplicationEntry(index, index, data)));
+    }
+    raftLog.setCommitIndex(8);
+
+    final var member = new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now());
+    final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
+    context.openReplicationContext(raftLog);
+    context.reset(1);
+
+    // the reader rests at the end of the first segment, and the log is compacted past its next
+    // entry, which only a snapshot can replace now
+    long lastRead;
+    do {
+      lastRead = context.nextEntry().index();
+    } while (!raftLog.deleteUntil(lastRead + 1));
+    long compactedUntil = lastRead + 1;
+    while (raftLog.getFirstIndex() <= lastRead + 1) {
+      raftLog.deleteUntil(++compactedUntil);
+    }
+
+    // when / then
+    assertThat(context.hasNextEntry()).isFalse();
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isZero();
+  }
+
+  @Test
   void shouldFailReadingForAMemberAfterItsReaderFailedToSeek() throws IOException {
     // given - the member is reset beyond the commit index, across the zeroed committed entries
     setupLog();
