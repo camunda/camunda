@@ -125,18 +125,12 @@ else ifeq ($(scenario),stress)
 ifeq ($(scenario_stress_override_key),)
 $(error scenario=stress requires scenario_stress_override_key to be declared by the version Makefile)
 endif
-# Regression rate by secondary storage, below the measured capacity, see
-# https://github.com/camunda/camunda/issues/73728. Elasticsearch holds 650 PI/s on gRPC and REST. No
-# secondary storage holds 700 PI/s on both. Every other storage gets 550 PI/s, the rate that held on
-# REST for OpenSearch and PostgreSQL. The protocol is not part of the choice, REST is the default.
-# Keep the rates in sync with load-tests/docs/scripts/optimal.json, which the PR benchmark comment shows.
-_stress_rate = 550
-ifeq ($(secondary_storage),elasticsearch)
-_stress_rate = 650
-endif
-ifeq ($(secondary_storage),none)
-_stress_rate = 700
-endif
+# Regression rate per storage and protocol, defined with its measurements in capacity.json
+# (https://github.com/camunda/camunda/issues/73728). Keep load-tests/docs/scripts/optimal.json in sync
+# for the variants the PR benchmark comment shows.
+_stress_protocol = $(if $(filter true,$(prefer_rest)),rest,grpc)
+_common_mk_dir := $(dir $(lastword $(MAKEFILE_LIST)))
+_stress_rate = $(shell python3 $(_common_mk_dir)capacity.py $(secondary_storage) $(_stress_protocol))
 _scenario_load_test_flags = --set load-tester.starter.rate=$(_stress_rate)
 # CUSTOMIZATION: archive after 1 minute so the 45 minute stress test exercises the archiver, the
 # default of 1 hour would never archive within the test.
