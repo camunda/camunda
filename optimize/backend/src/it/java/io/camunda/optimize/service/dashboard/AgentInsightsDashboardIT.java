@@ -66,6 +66,7 @@ import io.camunda.optimize.service.db.writer.AgentDefinitionWriter;
 import io.camunda.optimize.service.db.writer.AgentRunWriter;
 import io.camunda.optimize.service.db.writer.ProcessDefinitionWriter;
 import io.camunda.optimize.service.report.ReportEvaluationService;
+import io.camunda.optimize.service.util.BpmnModelUtil;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -319,8 +320,8 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
     // another process; the selected process also has an element without an agent
     final String processKey = uniqueKey();
     final String otherProcessKey = uniqueKey();
-    // before the instances: they store a model without elements for a new definition, but do not
-    // replace the model of an existing one
+    // before the instances: storing them adds an empty definition only when there is none, and
+    // never replaces the model or flow nodes of an existing one
     persistProcessDefinitionWithAgents(processKey);
     persistProcessInstances(
         List.of(
@@ -453,6 +454,7 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
                 .dataSource(new ZeebeDataSourceDto("test-source", 1))
                 .tenantId(ZEEBE_DEFAULT_TENANT_ID)
                 .bpmn20Xml(bpmnXml)
+                .flowNodeData(BpmnModelUtil.extractFlowNodeData(bpmnXml))
                 .build()));
   }
 
