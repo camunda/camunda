@@ -1,0 +1,98 @@
+---
+name: Docker pull with retry
+
+# owner: @camunda/engineering-operations
+
+description: >
+  Pulls Docker images in parallel, with a time limit per attempt and retries,
+  so a slow or failing registry fails this step with a clear error and does
+  not use the time budget of the step that needs the images.
+
+inputs:
+  images:
+    description: Images to pull, one `repository:tag` per line.
+    required: true
+  max_attempts:
+    description: Maximum number of attempts before giving up.
+    required: false
+    default: "2"
+  retry_wait_seconds:
+    description: Seconds to wait between attempts.
+    required: false
+    default: "15"
+  timeout_minutes:
+    description: Time limit of one attempt in minutes, for all images together.
+    required: false
+    default: "3"
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs and derive per-attempt timeouts
+      id: timeouts
+      shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
+      run: |
+        if ! [[ "$TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error::docker-pull-with-retry: the 'timeout_minutes' input must be a positive integer, got '${TIMEOUT_MINUTES}'"
+          exit 1
+        fi
+        if [[ -z "${IMAGES//[[:space:]]/}" ]]; then
+          echo "::error::docker-pull-with-retry: the 'images' input is empty"
+          exit 1
+        fi
+        # The pulls get the attempt time minus the 10s --kill-after grace.
+        echo "inner_timeout_seconds=$((TIMEOUT_MINUTES * 60 - 10))" >> "$GITHUB_OUTPUT"
+        echo "retry_timeout_seconds=$((TIMEOUT_MINUTES * 60 + 30))" >> "$GITHUB_OUTPUT"
+    - name: Pull Docker images
+      uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+      env:
+        IMAGES: ${{ inputs.images }}
+        PULL_TIMEOUT_SECONDS: ${{ steps.timeouts.outputs.inner_timeout_seconds }}
+      with:
+        max_attempts: ${{ inputs.max_attempts }}
+        retry_wait_seconds: ${{ inputs.retry_wait_seconds }}
+        # Backstop only: nick-fields/retry kills without waiting for its child,
+        # which let attempts overlap in npm-ci-with-retry (INC-9201). The inner
+        # `timeout` below must always fire first.
+        timeout_seconds: ${{ steps.timeouts.outputs.retry_timeout_seconds }}
+        shell: bash
+        # Each pull gets its own `timeout`, and the step waits for all of them,
+        # so no pull of a failed attempt is still running when the next attempt
+        # starts. The daemon stops a pull when its client stops. A retry pulls
+        # only the images that are still missing, so a registry error on an
+        # image that is already local cannot fail the step.
+        command: |
+          pids=()
+          names=()
+          requested=0
+          while read -r image; do
+            [[ -z "$image" ]] && continue
+            requested=$((requested + 1))
+            if docker image inspect "$image" >/dev/null 2>&1; then
+              echo "${image} is already present"
+              continue
+            fi
+            echo "Pulling ${image}"
+            timeout --kill-after=10s "${PULL_TIMEOUT_SECONDS}s" docker pull --quiet "$image" &
+            pids+=($!)
+            names+=("$image")
+          done < <(printf '%s\n' "$IMAGES")
+          if [[ "$requested" -eq 0 ]]; then
+            echo "::error::docker-pull-with-retry: no image was read from the 'images' input"
+            exit 1
+          fi
+          status=0
+          for i in "${!pids[@]}"; do
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
+              echo "::warning::docker pull of ${names[$i]} timed out after ${PULL_TIMEOUT_SECONDS}s"
+            elif [[ "$rc" -ne 0 ]]; then
+              echo "::warning::docker pull of ${names[$i]} failed with exit code ${rc}"
+            fi
+            [[ "$rc" -ne 0 ]] && status=$rc
+          done
+          exit "$status"

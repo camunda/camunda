@@ -1893,6 +1893,34 @@ jobs:
           maven-extra-args: -T1C -PskipFrontendBuild
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> "$GITHUB_ENV"
+      # Testcontainers stops an image pull only when it makes no progress, so a slow pull of a
+      # large image blocked both forks until the failsafe fork timeout. Pull the images before
+      # Maven starts. They come from the file the tests read (tags from parent/pom.xml), so the
+      # step pulls exactly what the tests start.
+      - name: Resolve test database images
+        id: test-images
+        shell: bash
+        run: |
+          set -euo pipefail
+          images_file=zeebe/test-util/src/main/resources/zeebe-test-util-testcontainers.properties
+          images=""
+          for key in oracle-free mssql-replication postgresql-replication; do
+            # e.g. gvenzl/oracle-free:${version.oracle-free.container}
+            template=$(sed -n "s/^${key}\.image=//p" "$images_file")
+            property=${template##*\$\{}
+            property=${property%\}}
+            tag=$(sed -n "s|.*<${property}>\([^<]*\)</${property}>.*|\1|p" parent/pom.xml)
+            if [[ -z "$property" || -z "$tag" ]]; then
+              echo "::error::Cannot resolve ${key}.image (${template}) from parent/pom.xml"
+              exit 1
+            fi
+            images+="${template%%\$\{*}${tag}"$'\n'
+          done
+          printf 'list<<EOF\n%sEOF\n' "$images" >> "$GITHUB_OUTPUT"
+      - name: Pull test database images
+        uses: ./.github/actions/docker-pull-with-retry
+        with:
+          images: ${{ steps.test-images.outputs.list }}
       # Run the async-replication integration tests (tag "async-repl"), split out of the
       # general RDBMS ITs job so it only runs when replication-related code actually changes.
       - name: Maven Test Build Async Replication
