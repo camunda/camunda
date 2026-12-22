@@ -454,7 +454,7 @@ public class RecordGoldenFilesTest {
   }
 
   @Test
-  void shouldNormalizeLogicalTypesAndRecordComponents() {
+  void shouldNormalizeLogicalTypesAndIgnoreUnkeyedFields() {
     // given
     final var source =
         """
@@ -472,6 +472,8 @@ public class RecordGoldenFilesTest {
         private final ArrayProperty<ArrayValue<LongValue>> l =
             new ArrayProperty<>("l", () -> new ArrayValue<>(LongValue::new));
         private final ArrayProperty<JobRecord> m = new ArrayProperty<>("m", JobRecord::new);
+        private final MsgPackWriter commandValueWriter = new MsgPackWriter();
+        private final int unkeyedCount = 0;
         """;
 
     // when
@@ -491,12 +493,8 @@ public class RecordGoldenFilesTest {
     assertThat(schema.get("k")).isEqualTo(new PropertySchema("list<string>", true));
     assertThat(schema.get("l")).isEqualTo(new PropertySchema("list<list<long>>", true));
     assertThat(schema.get("m")).isEqualTo(new PropertySchema("list<object<JobRecord>>", true));
-
-    // plain Java records are keyed by component name
-    final var plainRecord = "public record ExecItem(long itemKey, int storageOrdinal) {}";
-    assertThat(extractSchema(plainRecord, "ExecItem", name -> null))
-        .containsEntry("field:itemKey", new PropertySchema("long", false))
-        .containsEntry("field:storageOrdinal", new PropertySchema("int", false));
+    assertThat(schema)
+        .containsOnlyKeys("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m");
   }
 
   @Test

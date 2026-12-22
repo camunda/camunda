@@ -15,14 +15,6 @@
     "type" : "long",
     "hasDefault" : true
   },
-  "field:commandValueReader" : {
-    "type" : "MsgPackReader",
-    "hasDefault" : true
-  },
-  "field:commandValueWriter" : {
-    "type" : "MsgPackWriter",
-    "hasDefault" : true
-  },
   "hooks" : {
     "type" : "list<object<CommandDistributionHook>>",
     "hasDefault" : true

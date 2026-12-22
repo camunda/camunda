@@ -3,10 +3,6 @@
     "type" : "object<UnifiedRecordValue>",
     "hasDefault" : true
   },
-  "field:commandValueWriter" : {
-    "type" : "MsgPackWriter",
-    "hasDefault" : true
-  },
   "intent" : {
     "type" : "int",
     "hasDefault" : true

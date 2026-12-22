@@ -22,18 +22,9 @@ import java.util.regex.Pattern;
  */
 final class LegacyRecordSchemaExtractor {
 
-  static final String UNKEYED_FIELD_PREFIX = "field:";
-
-  // Templates for patterns that require the record/field name to be injected
-  private static final String RECORD_COMPONENTS_TEMPLATE =
-      "record\\s+%s\\s*\\(((?:[^()]|\\([^()]*\\))*)\\)";
-  private static final String NULL_CHECK_TEMPLATE = "if\\s*\\(\\s*%s\\s*==\\s*null\\s*\\)";
-
-  // FIELD_DECLARATION_PATTERN matches declarations such as:
-  //     private final List<String> names = new ArrayList<>();
-  //     private final int count;
-  //     private final SomeType<?>[] values = new SomeType[0];
-  //     private final @Nullable Map<String, Integer> map;
+  // FIELD_DECLARATION_PATTERN matches property field declarations such as:
+  //     private final StringProperty nameProp = new StringProperty("name");
+  //     private final LongProperty keyProp;
   private static final Pattern FIELD_DECLARATION_PATTERN =
       Pattern.compile(
           "private\\s+final\\s+([\\w<>,?\\s.\\[\\]@]+?)\\s+(\\w+)\\s*(=\\s*[^;]+)?;",
@@ -89,33 +80,8 @@ final class LegacyRecordSchemaExtractor {
       final String recordName,
       final Function<String, String> classSources) {
     final var schema = new LinkedHashMap<String, PropertySchema>();
-    parseRecordComponents(javaSource, recordName, schema);
     parseFieldDeclarations(javaSource, recordName, classSources, schema);
     return Collections.unmodifiableMap(schema);
-  }
-
-  private static void parseRecordComponents(
-      final String src, final String name, final Map<String, PropertySchema> schema) {
-    final var pattern =
-        Pattern.compile(
-            String.format(RECORD_COMPONENTS_TEMPLATE, Pattern.quote(name)), Pattern.DOTALL);
-    final var matcher = pattern.matcher(src);
-
-    if (matcher.find()) {
-      for (final String part : matcher.group(1).split(",")) {
-        final var cleaned =
-            ANNOTATION_PATTERN.matcher(part).replaceAll("").replaceAll("\\s+", " ").trim();
-        final var lastSpace = cleaned.lastIndexOf(' ');
-        if (lastSpace > 0) {
-          final var fieldType = cleaned.substring(0, lastSpace).trim();
-          final var fieldName = cleaned.substring(lastSpace + 1).trim();
-          final var hasDefault =
-              hasDefaultFor(src, fieldName) || containsFieldInitializer(src, fieldName);
-          final var key = UNKEYED_FIELD_PREFIX + fieldName;
-          putUnique(schema, key, new PropertySchema(normalizeType(fieldType), hasDefault), name);
-        }
-      }
-    }
   }
 
   private static void parseFieldDeclarations(
@@ -131,19 +97,19 @@ final class LegacyRecordSchemaExtractor {
       final var name = matcher.group(2).trim();
       final var initGroup = matcher.group(3);
 
-      final var hasInit = initGroup != null;
-      final var initializer = hasInit ? initGroup : constructorAssignment(src, name);
-      final var isProperty = isPropertyInitializer(initializer);
-      final var hasDefault =
-          isProperty ? initializerImpliesDefault(initializer) : hasInit || hasDefaultFor(src, name);
+      final var initializer = initGroup != null ? initGroup : constructorAssignment(src, name);
+      if (!isPropertyInitializer(initializer)) {
+        continue;
+      }
 
       final var scopePrefix = scopePrefixAt(nestedScopes, matcher.start());
-      final var key =
-          isProperty
-              ? scopePrefix + extractKey(initializer, name, recordName, src, classSources)
-              : scopePrefix + UNKEYED_FIELD_PREFIX + name;
+      final var key = scopePrefix + extractKey(initializer, name, recordName, src, classSources);
 
-      putUnique(schema, key, new PropertySchema(normalizeType(type), hasDefault), recordName);
+      putUnique(
+          schema,
+          key,
+          new PropertySchema(normalizeType(type), initializerImpliesDefault(initializer)),
+          recordName);
     }
   }
 
@@ -395,31 +361,6 @@ final class LegacyRecordSchemaExtractor {
       return false;
     }
     return true;
-  }
-
-  private static boolean hasDefaultFor(final String src, final String name) {
-    final var assignPattern =
-        Pattern.compile("this\\." + Pattern.quote(name) + "\\s*=\\s*([^;]+);", Pattern.DOTALL);
-    final var matcher = assignPattern.matcher(src);
-    while (matcher.find()) {
-      if (!matcher.group(1).trim().equals(name)) {
-        return true;
-      }
-    }
-
-    if (Pattern.compile(String.format(NULL_CHECK_TEMPLATE, Pattern.quote(name)), Pattern.DOTALL)
-        .matcher(src)
-        .find()) {
-      return true;
-    }
-
-    return src.contains("Objects.requireNonNullElse(") || src.contains("Optional.ofNullable(");
-  }
-
-  private static boolean containsFieldInitializer(final String src, final String name) {
-    return Pattern.compile("\\b" + Pattern.quote(name) + "\\s*=\\s*[^;]+;", Pattern.DOTALL)
-        .matcher(src)
-        .find();
   }
 
   private record Scope(int start, int end, String name) {}

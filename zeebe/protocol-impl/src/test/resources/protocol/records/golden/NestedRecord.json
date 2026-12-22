@@ -1,12 +1,4 @@
 {
-  "field:recordValueReader" : {
-    "type" : "MsgPackReader",
-    "hasDefault" : true
-  },
-  "field:recordValueWriter" : {
-    "type" : "MsgPackWriter",
-    "hasDefault" : true
-  },
   "intent" : {
     "type" : "int",
     "hasDefault" : true
