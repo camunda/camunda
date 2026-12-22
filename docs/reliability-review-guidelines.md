@@ -131,8 +131,10 @@ single-thread executors) never sleep, wait on I/O or wait to acquire a resource.
 - **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), one slow task
   blocks the shared thread, and every other task on it stops too, including unrelated ones.
 - **Does not apply when:** the thread is dedicated to that one task, and blocking it affects
-  nothing else. When a call is both unbounded in time and on a shared thread, this rule wins over
-  4.1.
+  nothing else. Also when the code runs on a virtual thread: waiting releases the carrier thread.
+  A pinned virtual thread (inside `synchronized` or a native call on Java 21) still holds it, so
+  this rule applies there. When a call is both unbounded in time and on a shared thread, this rule
+  wins over 4.1.
 - **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern.
 
 ### 5.2 Release capacity on every path
