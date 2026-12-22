@@ -4,9 +4,9 @@ dependencies:
   version: 0.2.1
 - name: prometheus-elasticsearch-exporter
   repository: oci://ghcr.io/prometheus-community/charts
-  version: 7.4.0
+  version: 7.5.0
 - name: opensearch
   repository: https://opensearch-project.github.io/helm-charts/
   version: 3.11.0
-digest: sha256:cf36e6d15e2cc9bd13d81eda20c6cc47c61fd834020f72a352705da0f3bc70d6
-generated: "2026-12-10T20:18:38.234715253Z"
+digest: sha256:5449795b3b6099a9bd984e64eb88f428722b9e7cdf800f4ad9510ef94b1f1300
+generated: "2026-12-22T21:53:13.872961576Z"
