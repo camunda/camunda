@@ -36,16 +36,25 @@ internal fun VersionCatalogBuilder.catalogParentVersions(
   version("parent-lz4", pomVersion("version.lz4"))
   version("parent-model", pomVersion("version.model"))
   version(
+    "parent-mssql-replication-container",
+    pomVersion("version.mssql-replication.container"),
+  )
+  version(
     "parent-mybatis-spring-boot-starter",
     pomVersion("version.mybatis-spring-boot-starter"),
   )
   version("parent-node", pomVersion("version.node"))
   version("parent-npm", pomVersion("version.npm"))
   version("parent-opensearch-container", pomVersion("version.opensearch.container"))
+  version("parent-oracle-free-container", pomVersion("version.oracle-free.container"))
   version("parent-osgi", pomVersion("version.osgi"))
   version(
     "parent-postgres-test-container",
     pomVersion("version.postgres-test-container"),
+  )
+  version(
+    "parent-postgresql-replication-container",
+    pomVersion("version.postgresql-replication.container"),
   )
   version(
     "parent-postgressql-testcontainer",

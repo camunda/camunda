@@ -9,6 +9,7 @@ package io.camunda.it.rdbms.db.util;
 
 import static org.awaitility.Awaitility.await;
 
+import io.camunda.zeebe.test.testcontainers.TestContainerImages;
 import io.camunda.zeebe.util.Unit;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -37,8 +38,7 @@ public final class PostgresReplicationClusterContainer
     extends GenericContainer<PostgresReplicationClusterContainer>
     implements ReplicationClusterContainer {
 
-  private static final DockerImageName POSTGRES_IMAGE =
-      DockerImageName.parse("bitnamilegacy/postgresql").withTag("15");
+  private static final DockerImageName POSTGRES_IMAGE = TestContainerImages.postgresqlReplication();
   private static final String DATABASE_NAME = "camunda";
   private static final String USERNAME = "postgres";
   private static final String PASSWORD = "secret";

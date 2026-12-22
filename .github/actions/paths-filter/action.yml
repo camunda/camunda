@@ -434,6 +434,8 @@ runs:
         - 'zeebe/exporters/rdbms-exporter/**'
         - 'qa/acceptance-tests/src/test/java/io/camunda/it/rdbms/db/asyncreplication/**'
         - 'qa/acceptance-tests/src/test/java/io/camunda/it/rdbms/db/util/**'
+        - 'zeebe/test-util/src/main/resources/zeebe-test-util-testcontainers.properties'
+        - 'zeebe/test-util/src/main/java/io/camunda/zeebe/test/testcontainers/TestContainerImages.java'
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-github-actions

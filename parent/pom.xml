@@ -270,6 +270,11 @@
     <version.keycloak>26.8.2</version.keycloak>
     <!-- renovate: datasource=docker depName=docker.io/camunda/keycloak versioning=regex:^quay-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$ -->
     <version.keycloak.container>quay-26.8.2@sha256:6afcb1ccec12b514bf487f8dc63327599f95324c2379711d3697ff6a90cd591f</version.keycloak.container>
+    <!-- renovate: datasource=docker depName=gvenzl/oracle-free versioning=docker -->
+    <version.oracle-free.container>23.26.2-slim-faststart</version.oracle-free.container>
+    <!-- renovate: datasource=docker depName=mcr.microsoft.com/mssql/server versioning=regex:^(?<major>\d+)-CU(?<minor>\d+)-(?<compatibility>ubuntu-\d+\.\d+)$ -->
+    <version.mssql-replication.container>2025-CU5-ubuntu-22.04</version.mssql-replication.container>
+    <version.postgresql-replication.container>15</version.postgresql-replication.container>
     <version.keycloak-client>26.0.13</version.keycloak-client>
     <version.jna>5.19.1</version.jna>
     <version.jopt-simple>5.0.4</version.jopt-simple>

@@ -6,7 +6,14 @@ tasks.named<ProcessResources>("processResources") {
   filterMavenResources(
     this,
     "testContainersResourceTokens",
-    mapOf("version.keycloak.container" to libs.versions.parent.keycloak.container.get()),
+    mapOf(
+      "version.keycloak.container" to libs.versions.parent.keycloak.container.get(),
+      "version.oracle-free.container" to libs.versions.parent.oracle.free.container.get(),
+      "version.mssql-replication.container" to
+        libs.versions.parent.mssql.replication.container.get(),
+      "version.postgresql-replication.container" to
+        libs.versions.parent.postgresql.replication.container.get(),
+    ),
     matching = "zeebe-test-util-testcontainers.properties",
   )
 }

@@ -9,6 +9,7 @@ package io.camunda.it.rdbms.db.util;
 
 import static org.awaitility.Awaitility.await;
 
+import io.camunda.zeebe.test.testcontainers.TestContainerImages;
 import io.camunda.zeebe.util.Unit;
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,8 +82,7 @@ public final class MSSQLReplicationClusterContainer
     extends GenericContainer<MSSQLReplicationClusterContainer>
     implements ReplicationClusterContainer {
 
-  private static final DockerImageName MSSQL_IMAGE =
-      DockerImageName.parse("mcr.microsoft.com/mssql/server").withTag("2025-CU5-ubuntu-22.04");
+  private static final DockerImageName MSSQL_IMAGE = TestContainerImages.mssqlReplication();
   private static final String DATABASE_NAME = "camunda";
   private static final String SA_USER = "sa";
   private static final String SA_PASSWORD = "Strong_Pass123!";

@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.test.util.testcontainers;
 
+import io.camunda.zeebe.test.testcontainers.TestContainerImages;
 import java.time.Duration;
 import java.util.Locale;
 import org.opensearch.testcontainers.OpenSearchContainer;
@@ -41,8 +42,6 @@ public final class TestSearchContainers {
   private static final DockerImageName MYSQL_IMAGE = DockerImageName.parse("mysql").withTag("9.7");
   private static final DockerImageName MSSQLSERVER_IMAGE =
       DockerImageName.parse("mcr.microsoft.com/mssql/server").withTag("2022-latest");
-  private static final DockerImageName ORACLE_IMAGE =
-      DockerImageName.parse("gvenzl/oracle-free").withTag("23.26.2-slim-faststart");
 
   private TestSearchContainers() {}
 
@@ -137,7 +136,7 @@ public final class TestSearchContainers {
   }
 
   public static OracleContainer createDefaultOracleContainer() {
-    return new OracleContainer(ORACLE_IMAGE)
+    return new OracleContainer(TestContainerImages.oracleFree())
         .withDatabaseName(CAMUNDA_DATABASE)
         .withUsername(CAMUNDA_USER)
         .withPassword(CAMUNDA_PASSWORD)
@@ -155,7 +154,7 @@ public final class TestSearchContainers {
    * user setup.
    */
   public static OracleContainer createManualOracleContainer() {
-    return new OracleContainer(ORACLE_IMAGE)
+    return new OracleContainer(TestContainerImages.oracleFree())
         .withDatabaseName(CAMUNDA_DATABASE)
         .withUsername(CAMUNDA_USER)
         .withPassword(CAMUNDA_PASSWORD)
