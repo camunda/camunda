@@ -63,6 +63,42 @@ public class RaftLeaderMissingCommittedEntryTest {
   }
 
   @Test
+  public void shouldLetAnotherMemberLeadWhenAnUncommittedEntryIsMissingFromTheLeadersLog()
+      throws Exception {
+    // given - a fresh segment, so that the entries appended next stay in it
+    raftRule.appendEntries(3);
+    final var leader = raftRule.getLeader().orElseThrow();
+    final var segmentBefore = activeSegment(leader);
+    while (activeSegment(leader).equals(segmentBefore)) {
+      raftRule.appendEntry();
+    }
+    final var segment = activeSegment(leader);
+
+    // entries that no follower gets, and that read back as zeros on the leader
+    final var followers =
+        raftRule.getServers().stream().filter(server -> server != leader).toList();
+    followers.forEach(raftRule::partition);
+    final long zeroFrom = endOfData(segment);
+    final long lastIndex = leader.getContext().getLog().getLastIndex() + 2;
+    raftRule.appendEntryAsync();
+    raftRule.appendEntryAsync();
+    Awaitility.await("leader writes the uncommitted entries")
+        .until(() -> leader.getContext().getLog().getLastIndex() == lastIndex);
+    assertThat(activeSegment(leader)).isEqualTo(segment);
+    zeroUntilEndOfFile(segment, zeroFrom);
+
+    // when - the followers come back, and the leader has to read the zeroed entries for them,
+    // either for its heartbeat or once it is elected again with its longer log
+    followers.forEach(raftRule::reconnect);
+
+    // then - the leader does not keep leading without progress
+    Awaitility.await("another member leads")
+        .untilAsserted(
+            () -> assertThat(raftRule.getLeader()).isPresent().get().isNotSameAs(leader));
+    assertThat(raftRule.appendEntry()).isPositive();
+  }
+
+  @Test
   public void shouldStepAsideWhenElectedWithACommittedEntryMissingFromItsLog() throws Exception {
     // given - committed entries that read back as zeros on a follower, in its last segment, which
     // a seek to the end of its log walks
