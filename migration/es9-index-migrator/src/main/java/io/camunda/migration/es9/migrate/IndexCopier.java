@@ -103,6 +103,10 @@ public final class IndexCopier {
       final var state = inspector.copyState(source);
       final var resume = Resume.of(state.marker(), state.copyExists(), state.source());
       LOG.info("{}: {}", source, resume);
+      if (resume.step() != Resume.Step.HOLD) {
+        // the extra read is for one time the source is unreadable, not for the rest of the Job
+        holdRechecked = false;
+      }
       if (STEPS_DELETING_THE_SOURCE.contains(resume.step()) && !copyWasGreen) {
         // once the source is gone the copy holds the only data, so its replicas must be allocated
         // (green) first, or losing one node would lose the data.

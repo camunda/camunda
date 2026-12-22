@@ -100,6 +100,28 @@ final class IndexCopierTest {
   }
 
   @Test
+  void shouldReadTheStateAgainEachTimeTheSourceIsUnreadableAndRecovers() throws IOException {
+    // given: the source is unreadable twice and has recovered each time it is probed, with a
+    // decision on a readable source in between
+    final var source = "zeebe-record-job_8.2.0_2023-01-01";
+    final var marker = new TmpCopy.Marker(source, Map.of("0", 1L), true, true);
+    final var readable =
+        new CopyState(
+            marker, true, TmpCopy.Source.builder().exists(true).pre8(true).nonEmpty(true).build());
+    final var unreadable = new CopyState(marker, true, TmpCopy.Source.unreadable(true, false));
+    final var inspector = mock(ClusterInspector.class);
+    final var stop = new IllegalStateException("stop");
+    when(inspector.copyState(source)).thenReturn(unreadable, readable, unreadable).thenThrow(stop);
+    when(inspector.isRed(source)).thenReturn(false);
+    final var copier =
+        new IndexCopier(
+            mock(IndexOperations.class), inspector, mock(IndexDeleter.class), mock(Fence.class));
+
+    // when / then: no HOLD, which outlives the Job, for an unchanged source
+    assertThatThrownBy(() -> copier.copy(source)).isSameAs(stop);
+  }
+
+  @Test
   void shouldCreateTheTempCopyWithoutReplicasAndWithoutWhatTheSourceOwns() throws IOException {
     // given
     final var original =
