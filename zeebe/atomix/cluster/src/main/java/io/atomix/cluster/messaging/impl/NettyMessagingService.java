@@ -26,11 +26,13 @@ import io.atomix.cluster.messaging.ManagedMessagingService;
 import io.atomix.cluster.messaging.MessagingConfig;
 import io.atomix.cluster.messaging.MessagingException;
 import io.atomix.cluster.messaging.MessagingService;
+import io.atomix.utils.concurrent.AtomixThread;
 import io.atomix.utils.concurrent.OrderedFuture;
 import io.atomix.utils.net.Address;
 import io.camunda.zeebe.util.StringUtil;
 import io.camunda.zeebe.util.TlsConfigUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.netty.bootstrap.Bootstrap;
@@ -100,6 +102,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -614,13 +617,19 @@ public final class NettyMessagingService implements ManagedMessagingService {
     return keyStore;
   }
 
+  private ThreadFactory eventLoopThreadFactory(final String pattern) {
+    // Netty starts shared workers lazily, potentially from a tenant's Raft thread.
+    return ThreadGroups.inGroup(
+        ThreadGroups.rootGroup(),
+        namedThreads(pattern, log, actorSchedulerName),
+        AtomixThread::new);
+  }
+
   private void initEpollTransport() {
     clientGroup =
-        new EpollEventLoopGroup(
-            0, namedThreads("netty-messaging-event-epoll-client-%d", log, actorSchedulerName));
+        new EpollEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-epoll-client-%d"));
     serverGroup =
-        new EpollEventLoopGroup(
-            0, namedThreads("netty-messaging-event-epoll-server-%d", log, actorSchedulerName));
+        new EpollEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-epoll-server-%d"));
     serverChannelClass = EpollServerSocketChannel.class;
     clientChannelClass = EpollSocketChannel.class;
     clientDataGramChannelClass = EpollDatagramChannel.class;
@@ -628,11 +637,9 @@ public final class NettyMessagingService implements ManagedMessagingService {
 
   private void initNioTransport() {
     clientGroup =
-        new NioEventLoopGroup(
-            0, namedThreads("netty-messaging-event-nio-client-%d", log, actorSchedulerName));
+        new NioEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-nio-client-%d"));
     serverGroup =
-        new NioEventLoopGroup(
-            0, namedThreads("netty-messaging-event-nio-server-%d", log, actorSchedulerName));
+        new NioEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-nio-server-%d"));
     serverChannelClass = NioServerSocketChannel.class;
     clientChannelClass = NioSocketChannel.class;
     clientDataGramChannelClass = NioDatagramChannel.class;

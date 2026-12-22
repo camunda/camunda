@@ -30,6 +30,7 @@ import io.atomix.cluster.messaging.MessagingException;
 import io.atomix.utils.net.Address;
 import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.camunda.zeebe.test.util.socket.SocketUtil;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.netty.buffer.Unpooled;
@@ -144,6 +145,36 @@ final class NettyMessagingServiceTest {
               return Long.parseLong(columns[UID_COLUMN]) == uid;
             })
         .count();
+  }
+
+  @Test
+  void shouldKeepSharedEventLoopInRootGroupWhenTenantOpensConnection() throws Exception {
+    // given
+    final var tenantGroup = new ThreadGroup(UUID.randomUUID().toString());
+    final var loopback = InetAddress.getLoopbackAddress().getHostAddress();
+    try (final var clientPort = SocketUtil.reserveNextPort();
+        final var serverPort = SocketUtil.reserveNextPort();
+        final var client = newMessagingService(Address.from(loopback, clientPort.port()));
+        final var server = newMessagingService(Address.from(loopback, serverPort.port()));
+        final var tenant =
+            Executors.newSingleThreadExecutor(Thread.ofPlatform().group(tenantGroup).factory())) {
+      startMessagingServices(client, server);
+
+      // when
+      final var connection =
+          tenant
+              .submit(() -> client.getChannelPool().getChannel(server.address(), nextSubject()))
+              .get(5, TimeUnit.SECONDS);
+      final var channel = connection.get(5, TimeUnit.SECONDS);
+
+      // then
+      final var workerGroup =
+          channel
+              .eventLoop()
+              .submit(() -> Thread.currentThread().getThreadGroup())
+              .get(5, TimeUnit.SECONDS);
+      assertThat(workerGroup).isSameAs(ThreadGroups.rootGroup());
+    }
   }
 
   @ParameterizedTest(name = "keepAlive={0}")
