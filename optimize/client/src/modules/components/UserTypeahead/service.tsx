@@ -43,9 +43,7 @@ export async function getUser(id: string): Promise<Identity> {
 }
 
 export function getUserId(id: string | null): string {
-  if (id?.startsWith('USER:')) {
-    return id;
-  }
+  // always prefixed, so getSelectedIdentity can strip exactly one prefix from an id that starts with USER:
   return `USER:${id}`;
 }
 

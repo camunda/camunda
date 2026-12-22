@@ -58,9 +58,9 @@ describe('UserTypeahead service', () => {
   });
 
   describe('getUserId', () => {
-    it('should return the id with USER: prefix if not already present', () => {
+    it('should prefix the id with USER:', () => {
       expect(getUserId('123')).toBe('USER:123');
-      expect(getUserId('USER:123')).toBe('USER:123');
+      expect(getUserId('USER:123')).toBe('USER:USER:123');
       expect(getUserId(null)).toBe('USER:null');
     });
   });
@@ -155,6 +155,14 @@ describe('UserTypeahead service', () => {
     it('should return null if the selected identity does not exist', () => {
       const result = getSelectedIdentity('USER:3', [], [], []);
       expect(result).toEqual({id: '3'});
+    });
+
+    it('should keep the USER: prefix of an entered id that starts with it', () => {
+      const [item] = getItems(false, 'USER:alice', [], [], [], [], false);
+      expect(item).toEqual({id: 'USER:USER:alice', label: 'USER:alice', subText: null});
+
+      const result = getSelectedIdentity(item!.id, [], [], []);
+      expect(result).toEqual({id: 'USER:alice'});
     });
 
     it('should return null if id is null', () => {
