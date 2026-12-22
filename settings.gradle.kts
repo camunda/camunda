@@ -51,6 +51,16 @@ val camundaSpringBoot3StarterPomVersions: Map<String, String> =
 
 val rootPomVersion = settingsPomResolver.projectVersionForPom("pom.xml")
 
+val testingCamundaProcessTestJavaPomVersions: Map<String, String> =
+    settingsPomResolver.propertiesForPom("testing/camunda-process-test-java/pom.xml")
+
+val cptConnectorsDockerImageVersion =
+    settingsPomResolver.resolveProperty(
+        "io.camunda.process.test.connectorsDockerImageVersion",
+        testingCamundaProcessTestJavaPomVersions,
+        mapOf("project.version" to rootPomVersion),
+    )
+
 fun pomVersion(key: String) = settingsPomResolver.resolveProperty(key, bomPomVersions, pomVersions)
 
 fun optimizePomVersion(key: String) =
@@ -144,6 +154,7 @@ dependencyResolutionManagement {
                 optimizePomVersion = { key -> optimizePomVersion(key) },
                 starterPomVersion = { key -> starterPomVersion(key) },
                 langchain4jVersion = langchain4jVersion,
+                cptConnectorsDockerImageVersion = cptConnectorsDockerImageVersion,
             )
         }
     }
