@@ -52,6 +52,8 @@ public class DefaultRaftServer implements RaftServer {
   protected final RaftContext context;
   private final AtomicReference<CompletableFuture<RaftServer>> openFutureRef =
       new AtomicReference<>();
+  private final AtomicReference<CompletableFuture<Void>> shutdownFutureRef =
+      new AtomicReference<>();
   private volatile boolean started;
   private volatile boolean stopped = false;
 
@@ -96,17 +98,22 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Collection<MemberId> cluster) {
-    return start(() -> cluster().bootstrap(cluster));
+    return start(() -> cluster().bootstrap(cluster), true);
   }
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Map<MemberId, Type> members) {
-    return start(() -> cluster().bootstrap(members));
+    return start(() -> cluster().bootstrap(members), true);
   }
 
   @Override
   public CompletableFuture<RaftServer> join(final Type type, final Collection<MemberId> cluster) {
-    return start(() -> cluster().join(type, cluster));
+    return start(() -> cluster().join(type, cluster), true);
+  }
+
+  @Override
+  public CompletableFuture<RaftServer> startWithoutConfiguration() {
+    return start(() -> context.getCluster().startWithoutConfiguration(), false);
   }
 
   @Override
@@ -141,18 +148,37 @@ public class DefaultRaftServer implements RaftServer {
    */
   @Override
   public CompletableFuture<Void> shutdown() {
+    // a shutdown that has set stopped can still be closing the storage and holding the directory
+    final var running = shutdownFutureRef.get();
+    if (running != null) {
+      return running;
+    }
     if (stopped) {
-      return CompletableFuture.completedFuture(null);
+      // another caller can have installed the shutdown after the read above
+      final var installed = shutdownFutureRef.get();
+      return installed != null ? installed : CompletableFuture.completedFuture(null);
     }
 
-    return CompletableFuture.runAsync(
-        () -> {
-          stopped = true;
-          started = false;
-          context.transition(Role.INACTIVE);
-          context.close();
-        },
-        context.getThreadContext());
+    // one shutdown for every caller: closing the context closes its thread, which drops a second
+    // shutdown that is still queued and so would never complete it
+    final var shutdown = new CompletableFuture<Void>();
+    if (!shutdownFutureRef.compareAndSet(null, shutdown)) {
+      return shutdownFutureRef.get();
+    }
+    CompletableFuture.runAsync(
+            () -> {
+              stopped = true;
+              started = false;
+              // a server that fails to stop still closes what it opened
+              try {
+                context.transition(Role.INACTIVE);
+              } finally {
+                context.close();
+              }
+            },
+            context.getThreadContext())
+        .whenComplete((ok, error) -> complete(shutdown, ok, error));
+    return shutdown;
   }
 
   @Override
@@ -223,8 +249,14 @@ public class DefaultRaftServer implements RaftServer {
     return context.disallowCampaigning();
   }
 
-  /** Starts the server. */
-  private CompletableFuture<RaftServer> start(final Supplier<CompletableFuture<Void>> joiner) {
+  /**
+   * Starts the server.
+   *
+   * @param awaitReady if true, the returned future completes once the server is READY, which a
+   *     server without a configuration is not until it gets one
+   */
+  private CompletableFuture<RaftServer> start(
+      final Supplier<CompletableFuture<Void>> joiner, final boolean awaitReady) {
     if (started) {
       return CompletableFuture.completedFuture(this);
     }
@@ -235,11 +267,14 @@ public class DefaultRaftServer implements RaftServer {
           .get()
           .whenComplete(
               (result, error) -> {
-                if (error == null) {
+                if (error != null) {
+                  openFutureRef.get().completeExceptionally(error);
+                } else if (awaitReady) {
                   LOGGER.info("Server join completed. Waiting for the server to be READY");
                   context.addStateChangeListener(new StartedStateListener(this));
                 } else {
-                  openFutureRef.get().completeExceptionally(error);
+                  started = true;
+                  openFutureRef.get().complete(this);
                 }
               });
     }
