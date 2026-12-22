@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,6 +83,27 @@ public class MappingRuleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
     assertThat(first.items()).hasSize(1);
     assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
+  }
+
+  @Test
+  void shouldReturnOnePageOfOnlyTheMappingRulesWithTheGivenIds() {
+    // given
+    final String prefix = uniqueId();
+    final MappingRuleDto b = new MappingRuleDto(prefix + "-b", "groups", prefix + "b", "B");
+    mappingRuleRepository.upsert(new MappingRuleDto(prefix + "-a", "groups", prefix + "a", "A"));
+    mappingRuleRepository.upsert(b);
+    mappingRuleRepository.upsert(new MappingRuleDto(prefix + "-c", "groups", prefix + "c", "C"));
+
+    // when
+    final var page =
+        mappingRuleRepository.search(
+            new SearchQueryPage(0, 1), List.of(prefix + "-c", prefix + "-b", prefix + "-gone"));
+
+    // then
+    assertThat(page.items()).containsExactly(b);
+    assertThat(page.page().totalItems()).isEqualTo(2);
+    assertThat(mappingRuleRepository.search(new SearchQueryPage(0, 10), List.of()).items())
+        .isEmpty();
   }
 
   @Test

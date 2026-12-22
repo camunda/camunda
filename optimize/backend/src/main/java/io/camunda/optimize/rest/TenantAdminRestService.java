@@ -9,12 +9,17 @@ package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
+import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
+import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.optimize.service.security.access.TenantAdminService;
+import io.camunda.security.api.model.authz.EntityType;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -36,9 +41,16 @@ public class TenantAdminRestService {
   public static final String TENANT_ADMIN_PATH = "/admin/tenants";
 
   private final TenantAdminService service;
+  private final RoleAdminService roleService;
+  private final MappingRuleAdminService mappingRuleService;
 
-  public TenantAdminRestService(final TenantAdminService service) {
+  public TenantAdminRestService(
+      final TenantAdminService service,
+      final RoleAdminService roleService,
+      final MappingRuleAdminService mappingRuleService) {
     this.service = service;
+    this.roleService = roleService;
+    this.mappingRuleService = mappingRuleService;
   }
 
   @PostMapping("/search")
@@ -70,7 +82,7 @@ public class TenantAdminRestService {
     service.deleteTenant(tenantId);
   }
 
-  @PostMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/search")
+  @PostMapping("/{tenantId}/{memberType:users|clients|groups}/search")
   public SearchQueryResult<MemberSearchResult> getMembers(
       @PathVariable final String tenantId,
       @PathVariable final String memberType,
@@ -78,6 +90,21 @@ public class TenantAdminRestService {
     return service
         .getMembers(tenantId, AdminMemberPaths.memberType(memberType), query)
         .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
+  }
+
+  @PostMapping("/{tenantId}/roles/search")
+  public SearchQueryResult<RoleDto> getRoles(
+      @PathVariable final String tenantId,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return roleService.getRoles(service.getMemberIds(tenantId, EntityType.ROLE), query);
+  }
+
+  @PostMapping("/{tenantId}/mapping-rules/search")
+  public SearchQueryResult<MappingRuleDto> getMappingRules(
+      @PathVariable final String tenantId,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return mappingRuleService.getMappingRules(
+        service.getMemberIds(tenantId, EntityType.MAPPING_RULE), query);
   }
 
   @PutMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/{memberId}")

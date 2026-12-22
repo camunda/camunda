@@ -17,12 +17,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
+import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.optimize.service.security.access.TenantAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
@@ -34,8 +37,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class TenantAdminRestServiceTest {
 
   private final TenantAdminService service = mock(TenantAdminService.class);
+  private final RoleAdminService roleService = mock(RoleAdminService.class);
+  private final MappingRuleAdminService mappingRuleService = mock(MappingRuleAdminService.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new TenantAdminRestService(service))
+      MockMvcBuilders.standaloneSetup(
+              new TenantAdminRestService(service, roleService, mappingRuleService))
           .setControllerAdvice(new JsonExceptionMapper())
           .build();
 
@@ -67,6 +73,24 @@ class TenantAdminRestServiceTest {
                 .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.page.totalItems").value(25));
+  }
+
+  @Test
+  void shouldReturnTheRolesOfTheTenantInFull() throws Exception {
+    // given
+    when(service.getMemberIds("finance", EntityType.ROLE)).thenReturn(List.of("auditors"));
+    when(roleService.getRoles(List.of("auditors"), new SearchQueryRequest()))
+        .thenReturn(
+            new SearchQueryResult<>(List.of(new RoleDto("auditors", "Auditors", null)), 1L));
+
+    // when / then
+    mvc.perform(
+            post("/api/admin/tenants/finance/roles/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].name").value("Auditors"))
+        .andExpect(jsonPath("$.page.totalItems").value(1));
   }
 
   @Test

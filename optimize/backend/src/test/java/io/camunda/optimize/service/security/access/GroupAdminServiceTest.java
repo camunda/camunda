@@ -244,6 +244,20 @@ class GroupAdminServiceTest {
   }
 
   @Test
+  void shouldReturnTheIdsOfAllTheMembersOfOneType() {
+    // given
+    service.createGroup(new GroupDto("devs", "Devs", null));
+    mappingRules.upsert(new MappingRuleDto("mr", "groups", "devs", "Devs"));
+    service.addMember("devs", EntityType.MAPPING_RULE, "mr");
+    service.addMember("devs", EntityType.USER, "alice");
+
+    // when / then
+    assertThat(service.getMemberIds("devs", EntityType.MAPPING_RULE)).containsExactly("mr");
+    assertThatThrownBy(() -> service.getMemberIds("ghost", EntityType.MAPPING_RULE))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
   void shouldListTheFirstPageOfTheDefaultSizeWhenNoPageIsRequested() {
     // given
     for (int i = 0; i <= SearchQueryPage.DEFAULT_LIMIT; i++) {

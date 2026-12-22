@@ -24,6 +24,7 @@ import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MappingRuleAdminServiceTest {
@@ -49,6 +50,25 @@ class MappingRuleAdminServiceTest {
   private final MappingRuleAdminService service =
       new MappingRuleAdminService(
           mappingRules, roles, groups, tenants, authorizationService, validation);
+
+  @Test
+  void shouldReturnOnePageOfOnlyTheMappingRulesWithTheGivenIds() {
+    // given
+    final MappingRuleDto ops = new MappingRuleDto("mr-ops", "groups", "ops", "Ops");
+    service.createMappingRule(new MappingRuleDto("mr-dev", "groups", "dev", "Dev"));
+    service.createMappingRule(ops);
+    service.createMappingRule(new MappingRuleDto("mr-qa", "groups", "qa", "QA"));
+
+    // when
+    final var page =
+        service.getMappingRules(
+            List.of("mr-qa", "mr-ops", "mr-gone"),
+            new SearchQueryRequest(new SearchQueryPage(0, 1)));
+
+    // then
+    assertThat(page.items()).containsExactly(ops);
+    assertThat(page.page().totalItems()).isEqualTo(2);
+  }
 
   @Test
   void shouldRejectCreatingAMappingRuleTwice() {

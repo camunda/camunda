@@ -20,11 +20,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
 import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
 import io.camunda.optimize.service.security.access.GroupAdminService;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,8 +37,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class GroupAdminRestServiceTest {
 
   private final GroupAdminService service = mock(GroupAdminService.class);
+  private final MappingRuleAdminService mappingRuleService = mock(MappingRuleAdminService.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new GroupAdminRestService(service))
+      MockMvcBuilders.standaloneSetup(new GroupAdminRestService(service, mappingRuleService))
           .setControllerAdvice(new JsonExceptionMapper())
           .build();
 
@@ -117,6 +120,25 @@ class GroupAdminRestServiceTest {
                 .content("{\"page\":{\"from\":-1,\"limit\":10}}"))
         .andExpect(status().isBadRequest());
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldReturnTheMappingRulesOfTheGroupInFull() throws Exception {
+    // given
+    when(service.getMemberIds("finance", EntityType.MAPPING_RULE)).thenReturn(List.of("mr"));
+    when(mappingRuleService.getMappingRules(List.of("mr"), new SearchQueryRequest()))
+        .thenReturn(
+            new SearchQueryResult<>(
+                List.of(new MappingRuleDto("mr", "groups", "devs", "Devs")), 1L));
+
+    // when / then
+    mvc.perform(
+            post("/api/admin/groups/finance/mapping-rules/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].claimName").value("groups"))
+        .andExpect(jsonPath("$.page.totalItems").value(1));
   }
 
   @Test

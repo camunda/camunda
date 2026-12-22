@@ -10,6 +10,7 @@ package io.camunda.optimize.service.db.repository.es;
 import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.and;
+import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.es.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_NAME;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_VALUE;
@@ -38,6 +39,7 @@ import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.ElasticSearchCondition;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -103,10 +105,24 @@ public class MappingRuleRepositoryES implements MappingRuleRepository {
 
   @Override
   public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
+    return searchPage(Query.of(q -> q.matchAll(m -> m)), page);
+  }
+
+  @Override
+  public SearchQueryResult<MappingRuleDto> search(
+      final SearchQueryPage page, final Collection<String> mappingRuleIds) {
+    if (mappingRuleIds.isEmpty()) {
+      return new SearchQueryResult<>(List.of(), 0);
+    }
+    return searchPage(stringTerms(MAPPING_RULE_ID, mappingRuleIds), page);
+  }
+
+  private SearchQueryResult<MappingRuleDto> searchPage(
+      final Query query, final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         MAPPING_RULE_INDEX_NAME,
-        Query.of(q -> q.matchAll(m -> m)),
+        query,
         List.of(MAPPING_RULE_ID),
         page,
         MappingRuleDto::fromDocument,

@@ -12,7 +12,8 @@ import io.camunda.security.api.model.authz.EntityType;
 /**
  * An item of a member search of a group, role or tenant. The path names the member type, so an item
  * only carries the member's id, under the name of that type as in the Orchestration Cluster API:
- * {@code {"username": "alice"}}, {@code {"clientId": "billing"}}.
+ * {@code {"username": "alice"}}, {@code {"clientId": "billing"}}. Role and mapping rule members are
+ * returned in full by their own searches.
  */
 public sealed interface MemberSearchResult {
 
@@ -21,9 +22,7 @@ public sealed interface MemberSearchResult {
       case USER -> new User(memberId);
       case CLIENT -> new Client(memberId);
       case GROUP -> new Group(memberId);
-      case ROLE -> new Role(memberId);
-      case MAPPING_RULE -> new MappingRule(memberId);
-      default -> throw new IllegalArgumentException("Not a member type: " + memberType);
+      default -> throw new IllegalArgumentException("Not an id-only member type: " + memberType);
     };
   }
 
@@ -32,8 +31,4 @@ public sealed interface MemberSearchResult {
   record Client(String clientId) implements MemberSearchResult {}
 
   record Group(String groupId) implements MemberSearchResult {}
-
-  record Role(String roleId) implements MemberSearchResult {}
-
-  record MappingRule(String mappingRuleId) implements MemberSearchResult {}
 }

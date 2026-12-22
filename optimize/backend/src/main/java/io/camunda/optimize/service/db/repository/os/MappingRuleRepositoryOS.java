@@ -11,6 +11,7 @@ import static io.camunda.optimize.service.db.DatabaseConstants.LIST_FETCH_LIMIT;
 import static io.camunda.optimize.service.db.DatabaseConstants.MAPPING_RULE_INDEX_NAME;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.and;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.matchAll;
+import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.stringTerms;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_NAME;
 import static io.camunda.optimize.service.db.schema.index.MappingRuleIndex.CLAIM_VALUE;
@@ -24,11 +25,13 @@ import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
 import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.Refresh;
+import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
@@ -81,10 +84,24 @@ public class MappingRuleRepositoryOS implements MappingRuleRepository {
 
   @Override
   public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
+    return searchPage(matchAll(), page);
+  }
+
+  @Override
+  public SearchQueryResult<MappingRuleDto> search(
+      final SearchQueryPage page, final Collection<String> mappingRuleIds) {
+    if (mappingRuleIds.isEmpty()) {
+      return new SearchQueryResult<>(List.of(), 0);
+    }
+    return searchPage(stringTerms(MAPPING_RULE_ID, mappingRuleIds), page);
+  }
+
+  private SearchQueryResult<MappingRuleDto> searchPage(
+      final Query query, final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         MAPPING_RULE_INDEX_NAME,
-        matchAll(),
+        query,
         List.of(MAPPING_RULE_ID),
         page,
         MappingRuleDto::fromDocument,

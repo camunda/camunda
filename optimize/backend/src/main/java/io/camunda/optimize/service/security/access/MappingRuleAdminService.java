@@ -18,6 +18,7 @@ import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
+import java.util.Collection;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -53,6 +54,12 @@ public class MappingRuleAdminService {
 
   public SearchQueryResult<MappingRuleDto> getMappingRules(final SearchQueryRequest query) {
     return mappingRuleRepository.search(SearchQueryRequest.pageOf(query));
+  }
+
+  /** One page of the mapping rules with the given ids, such as the members of a group. */
+  public SearchQueryResult<MappingRuleDto> getMappingRules(
+      final Collection<String> mappingRuleIds, final SearchQueryRequest query) {
+    return mappingRuleRepository.search(SearchQueryRequest.pageOf(query), mappingRuleIds);
   }
 
   public MappingRuleDto getMappingRule(final String mappingRuleId) {

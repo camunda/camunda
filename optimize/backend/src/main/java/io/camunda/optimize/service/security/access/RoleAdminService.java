@@ -18,6 +18,7 @@ import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import org.springframework.context.annotation.Conditional;
@@ -56,6 +57,12 @@ public class RoleAdminService {
 
   public SearchQueryResult<RoleDto> getRoles(final SearchQueryRequest query) {
     return roleRepository.search(SearchQueryRequest.pageOf(query));
+  }
+
+  /** One page of the roles with the given ids, such as the members of a tenant. */
+  public SearchQueryResult<RoleDto> getRoles(
+      final Collection<String> roleIds, final SearchQueryRequest query) {
+    return roleRepository.search(SearchQueryRequest.pageOf(query), roleIds);
   }
 
   public RoleDto getRole(final String roleId) {
@@ -103,6 +110,15 @@ public class RoleAdminService {
       final String roleId, final EntityType memberType, final SearchQueryRequest query) {
     getRole(roleId);
     return roleRepository.searchMembers(roleId, memberType, SearchQueryRequest.pageOf(query));
+  }
+
+  /** The ids of all the role's members of the type, to read them in full from their own index. */
+  public List<String> getMemberIds(final String roleId, final EntityType memberType) {
+    getRole(roleId);
+    return roleRepository.getMembers(roleId).stream()
+        .filter(member -> member.memberType() == memberType)
+        .map(RoleMemberDto::memberId)
+        .toList();
   }
 
   public void addMember(final String roleId, final EntityType memberType, final String memberId) {

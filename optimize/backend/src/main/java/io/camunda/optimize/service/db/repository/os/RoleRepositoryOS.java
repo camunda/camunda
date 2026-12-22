@@ -145,10 +145,23 @@ public class RoleRepositoryOS implements RoleRepository {
 
   @Override
   public SearchQueryResult<RoleDto> search(final SearchQueryPage page) {
+    return searchPage(term(JOIN, JOIN_PARENT), page);
+  }
+
+  @Override
+  public SearchQueryResult<RoleDto> search(
+      final SearchQueryPage page, final Collection<String> roleIds) {
+    if (roleIds.isEmpty()) {
+      return new SearchQueryResult<>(List.of(), 0);
+    }
+    return searchPage(and(term(JOIN, JOIN_PARENT), stringTerms(ROLE_ID, roleIds)), page);
+  }
+
+  private SearchQueryResult<RoleDto> searchPage(final Query query, final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         ROLE_INDEX_NAME,
-        term(JOIN, JOIN_PARENT),
+        query,
         List.of(ROLE_ID),
         page,
         RoleDto::fromDocument,

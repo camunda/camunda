@@ -200,6 +200,27 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReturnOnePageOfOnlyTheRolesWithTheGivenIds() {
+    // given
+    final String prefix = uniqueId("role");
+    final RoleDto b = new RoleDto(prefix + "-b", "B", null);
+    roleRepository.upsert(new RoleDto(prefix + "-a", "A", null));
+    roleRepository.upsert(b);
+    roleRepository.upsert(new RoleDto(prefix + "-c", "C", null));
+    roleRepository.addMember(prefix + "-b", new RoleMemberDto(EntityType.USER, prefix + "-c"));
+
+    // when
+    final var page =
+        roleRepository.search(
+            new SearchQueryPage(0, 1), List.of(prefix + "-c", prefix + "-b", prefix + "-gone"));
+
+    // then
+    assertThat(page.items()).containsExactly(b);
+    assertThat(page.page().totalItems()).isEqualTo(2);
+    assertThat(roleRepository.search(new SearchQueryPage(0, 10), List.of()).items()).isEmpty();
+  }
+
+  @Test
   void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String roleId = uniqueId("role");

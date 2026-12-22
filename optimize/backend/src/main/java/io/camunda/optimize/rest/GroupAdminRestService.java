@@ -10,13 +10,16 @@ package io.camunda.optimize.rest;
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
 import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.GroupAdminService;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.optimize.service.security.access.OidcGroupsClaimCondition;
+import io.camunda.security.api.model.authz.EntityType;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -44,9 +47,12 @@ public class GroupAdminRestService {
   public static final String GROUP_ADMIN_PATH = "/admin/groups";
 
   private final GroupAdminService service;
+  private final MappingRuleAdminService mappingRuleService;
 
-  public GroupAdminRestService(final GroupAdminService service) {
+  public GroupAdminRestService(
+      final GroupAdminService service, final MappingRuleAdminService mappingRuleService) {
     this.service = service;
+    this.mappingRuleService = mappingRuleService;
   }
 
   @PostMapping("/search")
@@ -78,7 +84,7 @@ public class GroupAdminRestService {
     service.deleteGroup(groupId);
   }
 
-  @PostMapping("/{groupId}/{memberType:users|clients|mapping-rules}/search")
+  @PostMapping("/{groupId}/{memberType:users|clients}/search")
   public SearchQueryResult<MemberSearchResult> getMembers(
       @PathVariable final String groupId,
       @PathVariable final String memberType,
@@ -86,6 +92,14 @@ public class GroupAdminRestService {
     return service
         .getMembers(groupId, AdminMemberPaths.memberType(memberType), query)
         .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
+  }
+
+  @PostMapping("/{groupId}/mapping-rules/search")
+  public SearchQueryResult<MappingRuleDto> getMappingRules(
+      @PathVariable final String groupId,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return mappingRuleService.getMappingRules(
+        service.getMemberIds(groupId, EntityType.MAPPING_RULE), query);
   }
 
   @PutMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")

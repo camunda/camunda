@@ -30,6 +30,9 @@ public interface RoleRepository {
   /** One page of the roles, ordered by role id. */
   SearchQueryResult<RoleDto> search(SearchQueryPage page);
 
+  /** One page of the roles with the given ids, ordered by role id. */
+  SearchQueryResult<RoleDto> search(SearchQueryPage page, Collection<String> roleIds);
+
   /**
    * Inserts the role, or replaces it when one with the same id exists; members are kept. A new role
    * starts without members, even if a deleted role with the same id left some behind.

@@ -23,6 +23,7 @@ import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
@@ -35,7 +36,8 @@ class RoleAdminRestServiceTest {
 
   private final RoleAdminService service = mock(RoleAdminService.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new RoleAdminRestService(service))
+      MockMvcBuilders.standaloneSetup(
+              new RoleAdminRestService(service, mock(MappingRuleAdminService.class)))
           .setControllerAdvice(new JsonExceptionMapper())
           .build();
 

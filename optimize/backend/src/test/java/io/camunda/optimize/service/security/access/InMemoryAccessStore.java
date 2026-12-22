@@ -59,8 +59,17 @@ final class InMemoryAccessStore {
 
     @Override
     public SearchQueryResult<RoleDto> search(final SearchQueryPage page) {
+      return search(page, roles.keySet());
+    }
+
+    @Override
+    public SearchQueryResult<RoleDto> search(
+        final SearchQueryPage page, final Collection<String> ids) {
       final List<RoleDto> sorted =
-          roles.values().stream().sorted(Comparator.comparing(RoleDto::roleId)).toList();
+          roles.values().stream()
+              .filter(entity -> ids.contains(entity.roleId()))
+              .sorted(Comparator.comparing(RoleDto::roleId))
+              .toList();
       return new SearchQueryResult<>(
           sorted.stream().skip(page.from()).limit(page.limit()).toList(), (long) sorted.size());
     }
@@ -400,8 +409,15 @@ final class InMemoryAccessStore {
 
     @Override
     public SearchQueryResult<MappingRuleDto> search(final SearchQueryPage page) {
+      return search(page, mappingRules.keySet());
+    }
+
+    @Override
+    public SearchQueryResult<MappingRuleDto> search(
+        final SearchQueryPage page, final Collection<String> ids) {
       final List<MappingRuleDto> sorted =
           mappingRules.values().stream()
+              .filter(entity -> ids.contains(entity.mappingRuleId()))
               .sorted(Comparator.comparing(MappingRuleDto::mappingRuleId))
               .toList();
       return new SearchQueryResult<>(

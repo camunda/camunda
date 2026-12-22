@@ -110,6 +110,15 @@ public class GroupAdminService {
     return groupRepository.searchMembers(groupId, memberType, SearchQueryRequest.pageOf(query));
   }
 
+  /** The ids of all the group's members of the type, to read them in full from their own index. */
+  public List<String> getMemberIds(final String groupId, final EntityType memberType) {
+    getGroup(groupId);
+    return groupRepository.getMembers(groupId).stream()
+        .filter(member -> member.memberType() == memberType)
+        .map(GroupMemberDto::memberId)
+        .toList();
+  }
+
   public void addMember(final String groupId, final EntityType type, final String memberId) {
     getGroup(groupId);
     requireValidMember(type, memberId);
