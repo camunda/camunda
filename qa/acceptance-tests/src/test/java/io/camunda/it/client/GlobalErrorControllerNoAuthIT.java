@@ -45,14 +45,14 @@ public class GlobalErrorControllerNoAuthIT {
 
       assertThatThrownBy(() -> client.newTopologyRequest().send().join())
           .isInstanceOf(ClientException.class)
-          .hasMessage(
+          .hasMessageStartingWith(
               "Failed with code 404: 'Not Found'. Details: 'class ProblemDetail {\n"
                   + "    type: about:blank\n"
                   + "    title: Not Found\n"
                   + "    status: 404\n"
                   + "    detail: No endpoint GET /wrong/v2/topology.\n"
                   + "    instance: /wrong/v2/topology\n"
-                  + "}'");
+                  + "    traceId: ");
     }
   }
 

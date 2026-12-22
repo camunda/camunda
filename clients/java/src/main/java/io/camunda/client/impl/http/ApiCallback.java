@@ -148,7 +148,8 @@ final class ApiCallback<HttpT, RespT> implements FutureCallback<ApiResponse<Http
           .setInstance(instanceUri)
           .setStatus(body.problem().getStatus())
           .setTitle(body.problem().getTitle())
-          .setType(body.problem().getType());
+          .setType(body.problem().getType())
+          .setTraceId(body.problem().getTraceId());
     }
     response.completeExceptionally(new ProblemException(code, reason, problem));
   }

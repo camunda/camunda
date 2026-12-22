@@ -15,6 +15,7 @@
  */
 package io.camunda.client;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.client.api.command.ProblemException;
@@ -37,6 +38,21 @@ public final class ExceptionHandlingRestTest extends ClientRestTest {
     assertThatThrownBy(() -> client.newTopologyRequest().useRest().send().join())
         .isInstanceOf(ProblemException.class)
         .hasMessageContaining("Invalid request");
+  }
+
+  @Test
+  public void shouldProvideTraceIdOnFailedRequest() {
+    // given
+    final String traceId = "0af7651916cd43dd8448eb211c80319c";
+    gatewayService.errorOnRequest(
+        RestGatewayPaths.getTopologyUrl(),
+        () -> new ProblemDetail().title("Invalid request").status(400).traceId(traceId));
+
+    // when / then
+    assertThatThrownBy(() -> client.newTopologyRequest().useRest().send().join())
+        .hasMessageContaining("traceId: " + traceId)
+        .isInstanceOfSatisfying(
+            ProblemException.class, e -> assertThat(e.details().getTraceId()).isEqualTo(traceId));
   }
 
   @Test

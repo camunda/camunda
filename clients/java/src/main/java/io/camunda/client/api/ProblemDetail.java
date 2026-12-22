@@ -24,6 +24,7 @@ public class ProblemDetail {
   private Integer status;
   private String detail;
   private URI instance;
+  private String traceId;
 
   public URI getType() {
     return type;
@@ -70,6 +71,19 @@ public class ProblemDetail {
     return this;
   }
 
+  /**
+   * Returns the trace ID of the failed request, which helps to find the matching server logs and
+   * traces, or {@code null} if the server did not provide one.
+   */
+  public String getTraceId() {
+    return traceId;
+  }
+
+  public ProblemDetail setTraceId(String traceId) {
+    this.traceId = traceId;
+    return this;
+  }
+
   @Override
   public String toString() {
     final StringBuilder sb = new StringBuilder();
@@ -79,6 +93,9 @@ public class ProblemDetail {
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
     sb.append("    detail: ").append(toIndentedString(detail)).append("\n");
     sb.append("    instance: ").append(toIndentedString(instance)).append("\n");
+    if (traceId != null) {
+      sb.append("    traceId: ").append(toIndentedString(traceId)).append("\n");
+    }
     sb.append("}");
     return sb.toString();
   }
