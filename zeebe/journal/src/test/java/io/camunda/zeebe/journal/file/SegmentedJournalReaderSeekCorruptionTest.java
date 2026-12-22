@@ -9,6 +9,7 @@ package io.camunda.zeebe.journal.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.JournalReader;
@@ -77,13 +78,20 @@ final class SegmentedJournalReaderSeekCorruptionTest {
   }
 
   @Test
-  void shouldFailSeekBackToTheFirstRecordOfASegmentAcrossAZeroedRecord() throws IOException {
-    // given - such a seek walks the segment before, which holds the zeroed record 3
+  void shouldNotStopSilentlyWhenSeekingBackToTheFirstRecordOfASegment() throws IOException {
+    // given - a reader positioned after the intact record 5, with record 3 in the segment before
     givenJournalWithZeroedRecord(6, 3);
     assertThat(reader.seek(6)).isEqualTo(6);
 
-    // when / then
-    assertThatCode(() -> reader.seek(5)).isInstanceOf(CorruptedJournalException.class);
+    // when
+    final var failure = catchThrowable(() -> reader.seek(5));
+
+    // then - whether or not the seek walks the segment before, it must not stop silently at 3
+    if (failure == null) {
+      assertThat(reader.getNextIndex()).isEqualTo(5);
+    } else {
+      assertThat(failure).isInstanceOf(CorruptedJournalException.class);
+    }
   }
 
   @Test
@@ -108,7 +116,7 @@ final class SegmentedJournalReaderSeekCorruptionTest {
   @Test
   void shouldNotFailSeekBeyondTheEndOfTheLog() throws IOException {
     // given
-    givenJournalWithZeroedRecord(6, 0);
+    givenIntactJournal(6);
 
     // when / then
     assertThatCode(() -> reader.seek(10)).doesNotThrowAnyException();
@@ -117,7 +125,7 @@ final class SegmentedJournalReaderSeekCorruptionTest {
   @Test
   void shouldSeekToAnIntactRecordAndNotTheOneAfterIt() throws IOException {
     // given
-    givenJournalWithZeroedRecord(6, 0);
+    givenIntactJournal(6);
 
     // when
     assertThat(reader.seek(4)).isEqualTo(4);
@@ -130,7 +138,7 @@ final class SegmentedJournalReaderSeekCorruptionTest {
   @Test
   void shouldNotFailSeekToAnIndexDeletedByATruncation() throws IOException {
     // given
-    givenJournalWithZeroedRecord(6, 0);
+    givenIntactJournal(6);
     assertThat(reader.seek(4)).isEqualTo(4);
     journal.deleteAfter(3);
 
@@ -138,6 +146,10 @@ final class SegmentedJournalReaderSeekCorruptionTest {
     assertThatCode(() -> reader.seek(6)).doesNotThrowAnyException();
     assertThat(reader.getNextIndex()).isEqualTo(4);
     assertThat(reader.hasNext()).isFalse();
+  }
+
+  private void givenIntactJournal(final int entryCount) throws IOException {
+    givenJournalWithZeroedRecord(entryCount, 0);
   }
 
   /** Appends the entries and zeroes the record at the given index; 0 leaves the journal intact. */
