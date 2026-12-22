@@ -9,10 +9,10 @@ package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
+import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
-import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.TenantAdminService;
 import jakarta.validation.Valid;
@@ -71,11 +71,13 @@ public class TenantAdminRestService {
   }
 
   @PostMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/search")
-  public SearchQueryResult<TenantMemberDto> getMembers(
+  public SearchQueryResult<MemberSearchResult> getMembers(
       @PathVariable final String tenantId,
       @PathVariable final String memberType,
       @Valid @RequestBody(required = false) final SearchQueryRequest query) {
-    return service.getMembers(tenantId, AdminMemberPaths.memberType(memberType), query);
+    return service
+        .getMembers(tenantId, AdminMemberPaths.memberType(memberType), query)
+        .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
   }
 
   @PutMapping("/{tenantId}/{memberType:users|clients|groups|roles|mapping-rules}/{memberId}")

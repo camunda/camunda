@@ -83,7 +83,8 @@ class RoleAdminRestServiceTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"page\":{\"from\":0,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.items[0].memberId").value("alice"))
+        .andExpect(jsonPath("$.items[0].username").value("alice"))
+        .andExpect(jsonPath("$.items[0].memberType").doesNotExist())
         .andExpect(jsonPath("$.page.totalItems").value(1));
   }
 

@@ -10,7 +10,7 @@ package io.camunda.optimize.rest;
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
-import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
+import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter;
@@ -79,11 +79,13 @@ public class GroupAdminRestService {
   }
 
   @PostMapping("/{groupId}/{memberType:users|clients|mapping-rules}/search")
-  public SearchQueryResult<GroupMemberDto> getMembers(
+  public SearchQueryResult<MemberSearchResult> getMembers(
       @PathVariable final String groupId,
       @PathVariable final String memberType,
       @Valid @RequestBody(required = false) final SearchQueryRequest query) {
-    return service.getMembers(groupId, AdminMemberPaths.memberType(memberType), query);
+    return service
+        .getMembers(groupId, AdminMemberPaths.memberType(memberType), query)
+        .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
   }
 
   @PutMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")

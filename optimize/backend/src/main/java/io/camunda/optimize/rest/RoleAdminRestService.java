@@ -9,8 +9,8 @@ package io.camunda.optimize.rest;
 
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
+import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
-import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
 import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
 import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
@@ -70,11 +70,13 @@ public class RoleAdminRestService {
   }
 
   @PostMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/search")
-  public SearchQueryResult<RoleMemberDto> getMembers(
+  public SearchQueryResult<MemberSearchResult> getMembers(
       @PathVariable final String roleId,
       @PathVariable final String memberType,
       @Valid @RequestBody(required = false) final SearchQueryRequest query) {
-    return service.getMembers(roleId, AdminMemberPaths.memberType(memberType), query);
+    return service
+        .getMembers(roleId, AdminMemberPaths.memberType(memberType), query)
+        .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
   }
 
   @PutMapping("/{roleId}/{memberType:users|clients|groups|mapping-rules}/{memberId}")

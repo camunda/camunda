@@ -8,6 +8,7 @@
 package io.camunda.optimize.dto.optimize.access;
 
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The response of an admin search, shaped as in the Orchestration Cluster API: {@code {"items":
@@ -19,6 +20,10 @@ public record SearchQueryResult<T>(List<T> items, SearchQueryResultPage page) {
 
   public SearchQueryResult(final List<T> items, final long totalItems) {
     this(items, new SearchQueryResultPage(totalItems, false, null, null));
+  }
+
+  public <R> SearchQueryResult<R> map(final Function<T, R> mapper) {
+    return new SearchQueryResult<>(items.stream().map(mapper).toList(), page);
   }
 
   public record SearchQueryResultPage(
