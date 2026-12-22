@@ -9,6 +9,7 @@ package io.camunda.optimize.rest.providers;
 
 import io.camunda.optimize.dto.optimize.rest.ErrorResponseDto;
 import io.camunda.optimize.service.LocalizationService;
+import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.security.AuthCookieService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
@@ -21,6 +22,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -58,7 +60,13 @@ public class GenericExceptionMapper {
                 localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
                 Optional.ofNullable(exception.getFieldError())
                     .map(f -> f.getField() + ": " + f.getDefaultMessage())
-                    .orElse(exception.getMessage())));
+                    .orElse(globalErrorMessage(exception))));
+  }
+
+  private static String globalErrorMessage(final MethodArgumentNotValidException exception) {
+    return Optional.ofNullable(exception.getGlobalError())
+        .map(ObjectError::getDefaultMessage)
+        .orElse(null);
   }
 
   @ExceptionHandler(Throwable.class)
@@ -66,10 +74,16 @@ public class GenericExceptionMapper {
       final Throwable throwable, final HttpServletResponse response) {
     LOG.error("Mapping generic REST error", throwable);
     HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
+    String detailedMessage = null;
     if (throwable instanceof final ResponseStatusException responseStatusException) {
+      detailedMessage = responseStatusException.getReason();
       if (responseStatusException.getStatusCode() instanceof final HttpStatus httpStatus) {
         status = httpStatus;
       }
+    } else if (throwable instanceof OptimizeRuntimeException && throwable.getCause() == null) {
+      // A wrapped cause can carry raw internal text such as stack traces, so only an
+      // OptimizeRuntimeException without a cause sends its message to the client
+      detailedMessage = throwable.getMessage();
     }
 
     if (status == HttpStatus.UNAUTHORIZED) {
@@ -81,8 +95,7 @@ public class GenericExceptionMapper {
     final String localizedMessage =
         localizationService.getDefaultLocaleMessageForApiErrorCode(errorCode);
 
-    final ErrorResponseDto errorResponseDto =
-        new ErrorResponseDto(errorCode, localizedMessage, throwable.getMessage());
+    final var errorResponseDto = new ErrorResponseDto(errorCode, localizedMessage, detailedMessage);
 
     return ResponseEntity.status(status)
         .contentType(MediaType.APPLICATION_JSON)
