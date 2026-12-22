@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "04c8cb26b23bea4f0594fa9f394c274a26292d0a",
-    "generatedAt": "2026-12-17T12:08:57.778Z",
+    "commit": "6fae7f47322e881f4cb42ebc590fcbaf77bd8efe",
+    "generatedAt": "2026-12-22T04:30:57.580Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "4c955081c8a512967e8fd6211d29ac9521580a2914b921b89f998e335fa32593"
+    "specSha256": "38df25a36f1ebe45f6f0098802a51ac600e71c69f310c102d57f13498a373ae1"
   },
   "responses": [
     {
@@ -4611,6 +4611,11 @@
                 },
                 {
                   "name": "rootProcessInstanceKey",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "startDate",
                   "type": "string",
                   "nullable": true
                 },
