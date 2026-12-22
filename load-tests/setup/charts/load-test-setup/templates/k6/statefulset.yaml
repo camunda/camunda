@@ -91,6 +91,10 @@ spec:
               mountPath: /data
       nodeSelector:
         topology.kubernetes.io/zone: "{{ $root.Values.topologyZone }}"
+      {{- with $root.Values.k6.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       volumes:
         - name: k6-scripts
           configMap:

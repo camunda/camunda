@@ -66,26 +66,19 @@ spec:
   resources:
     {{- toYaml .Values.keycloak.resources | nindent 4 }}
 
+  {{- with .Values.keycloak.tolerations }}
   scheduling:
-    {{- with .Values.keycloak.nodeSelector }}
-    affinity:
-      nodeAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-          nodeSelectorTerms:
-            - matchExpressions:
-                {{- range $key, $value := . }}
-                - key: {{ $key }}
-                  operator: In
-                  values:
-                    - {{ $value | quote }}
-                {{- end }}
-                - key: topology.kubernetes.io/zone
-                  operator: In
-                  values:
-                    - {{ $.Values.topologyZone | quote }}
-    {{- end }}
-    {{- with .Values.keycloak.tolerations }}
     tolerations:
       {{- toYaml . | nindent 6 }}
-    {{- end }}
+  {{- end }}
+
+  # `scheduling` has no `nodeSelector` field.
+  unsupported:
+    podTemplate:
+      spec:
+        nodeSelector:
+          topology.kubernetes.io/zone: "{{ .Values.topologyZone }}"
+          {{- with .Values.keycloak.nodeSelector }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
 {{- end }}

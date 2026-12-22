@@ -85,12 +85,11 @@ optimize:
       value: "false" # default true
 
   nodeSelector:
-    component: benchmark-n2-standard-4
     topology.kubernetes.io/zone: __AVAILABILITY_ZONE__
 
   tolerations:
-    - key: nodepool
+    - key: load-test
       operator: Equal
-      value: n2-standard-4
+      value: default
       effect: NoSchedule
 

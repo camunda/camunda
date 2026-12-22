@@ -149,11 +149,10 @@ spec:
           type: RuntimeDefault
       nodeSelector:
         
-        component: benchmark-n2-standard-4
         topology.kubernetes.io/zone: europe-west1-d
       tolerations:
         
         - effect: NoSchedule
-          key: nodepool
+          key: load-test
           operator: Equal
-          value: n2-standard-4
+          value: default
