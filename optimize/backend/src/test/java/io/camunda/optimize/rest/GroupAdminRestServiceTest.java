@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.rest;
 
-import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -94,8 +93,8 @@ class GroupAdminRestServiceTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.page.totalItems").value(25))
         .andExpect(jsonPath("$.page.hasMoreTotalItems").value(false))
-        .andExpect(jsonPath("$.page.startCursor").value(nullValue()))
-        .andExpect(jsonPath("$.page.endCursor").value(nullValue()));
+        .andExpect(jsonPath("$.page.startCursor").value((Object) null))
+        .andExpect(jsonPath("$.page.endCursor").value((Object) null));
   }
 
   @Test
