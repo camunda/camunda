@@ -368,7 +368,9 @@ public final class BpmnBufferedMessageStartEventBehavior {
                     && !messageState.existMessageCorrelation(
                         storedMessage.getMessageKey(), process.getBpmnProcessId())
                     && !isBusinessIdAlreadyHeld(storedMessage, bpmnProcessId)
-                    && !hasLivePendingAsk(storedMessage.getMessageKey(), process.getKey())) {
+                    && !hasLivePendingAsk(storedMessage.getMessageKey(), process.getKey())
+                    && !hasTenantLock(
+                        process, storedMessage.getMessage().getCorrelationKeyBuffer())) {
 
                   if (storedMessage.getMessageKey() < messageCorrelation.messageKey) {
                     messageCorrelation.messageKey = storedMessage.getMessageKey();
@@ -392,6 +394,10 @@ public final class BpmnBufferedMessageStartEventBehavior {
 
   private Optional<Correlation> findNextMessageToCorrelate(
       final DeployedProcess process, final DirectBuffer correlationKey) {
+
+    if (hasTenantLock(process, correlationKey)) {
+      return Optional.empty();
+    }
 
     final var messageCorrelation = new Correlation();
     final var bpmnProcessId = BufferUtil.bufferAsString(process.getBpmnProcessId());
@@ -449,6 +455,16 @@ public final class BpmnBufferedMessageStartEventBehavior {
     } else {
       return Optional.empty();
     }
+  }
+
+  /**
+   * Returns {@code true} when a running instance of the process's tenant holds the correlation key.
+   * Locks without a tenant don't count, because their tenant is unknown.
+   */
+  private boolean hasTenantLock(final DeployedProcess process, final DirectBuffer correlationKey) {
+    return correlationKey.capacity() > 0
+        && messageState.hasTenantCorrelationKeyLock(
+            process.getTenantId(), process.getBpmnProcessId(), correlationKey);
   }
 
   /**

@@ -660,10 +660,16 @@ public final class DbMessageState implements MutableMessageState {
   @Override
   public boolean isCorrelationKeyLocked(
       final String tenantId, final DirectBuffer bpmnProcessId, final DirectBuffer correlationKey) {
+    return hasTenantCorrelationKeyLock(tenantId, bpmnProcessId, correlationKey)
+        || existActiveProcessInstance(tenantId, bpmnProcessId, correlationKey);
+  }
+
+  @Override
+  public boolean hasTenantCorrelationKeyLock(
+      final String tenantId, final DirectBuffer bpmnProcessId, final DirectBuffer correlationKey) {
     wrapCorrelationKeyLockKey(tenantId, bpmnProcessId, correlationKey);
 
-    return correlationKeyLockColumnFamily.exists(tenantAwareBpmnProcessIdCorrelationKey)
-        || existActiveProcessInstance(tenantId, bpmnProcessId, correlationKey);
+    return correlationKeyLockColumnFamily.exists(tenantAwareBpmnProcessIdCorrelationKey);
   }
 
   @Override

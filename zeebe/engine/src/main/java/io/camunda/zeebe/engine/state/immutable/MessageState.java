@@ -22,6 +22,10 @@ public interface MessageState {
   boolean isCorrelationKeyLocked(
       String tenantId, DirectBuffer bpmnProcessId, DirectBuffer correlationKey);
 
+  /** Checks only the lock of the tenant, not the one from before locks had a tenant. */
+  boolean hasTenantCorrelationKeyLock(
+      String tenantId, DirectBuffer bpmnProcessId, DirectBuffer correlationKey);
+
   /** Sees only locks without a tenant. New code should use {@link #isCorrelationKeyLocked}. */
   boolean existActiveProcessInstance(
       final String tenantId, DirectBuffer bpmnProcessId, DirectBuffer correlationKey);
