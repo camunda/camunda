@@ -28,17 +28,18 @@ spec:
   template:
     metadata:
       labels:
-
-        app.kubernetes.io/name: prometheus-elasticsearch-exporter
         app.kubernetes.io/instance: load-test-setup
-
         app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: prometheus-elasticsearch-exporter
+
         camunda.io/created-by: golden-test
         camunda.io/purpose: load-test
     spec:
       serviceAccountName: default
+      automountServiceAccountToken: false
       restartPolicy: Always
       securityContext:
+        runAsGroup: 1000
         runAsNonRoot: true
         runAsUser: 1000
         seccompProfile:
@@ -87,7 +88,7 @@ spec:
             timeoutSeconds: 5
           lifecycle:
             preStop:
-              exec:
-                command: ["/bin/sleep", "20"]
+              sleep:
+                seconds: 20
       nodeSelector:
         topology.kubernetes.io/zone: europe-west1-d
