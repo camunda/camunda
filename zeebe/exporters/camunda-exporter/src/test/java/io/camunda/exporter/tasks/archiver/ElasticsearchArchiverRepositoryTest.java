@@ -49,6 +49,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -303,6 +305,31 @@ final class ElasticsearchArchiverRepositoryTest extends AbstractArchiverReposito
     inOrder.verify(client).reindex(any(ReindexRequest.class));
     inOrder.verify(client).bulk(any(BulkRequest.class));
     inOrder.verifyNoMoreInteractions();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"3, 3", "1000, 1000", "1001, 1000"})
+  void shouldReindexBatchInUnslicedScrollWithCappedPageSize(
+      final int batchSize, final int expectedPageSize) {
+    // given
+    when(client.reindex(any(ReindexRequest.class)))
+        .thenReturn(
+            CompletableFuture.completedFuture(
+                ReindexResponse.of(
+                    b -> b.total((long) batchSize).created((long) batchSize).updated(0L))));
+    final var docs =
+        IntStream.range(0, batchSize).mapToObj(i -> IdWithRouting.of(String.valueOf(i))).toList();
+
+    // when
+    ((ElasticsearchArchiverRepository) repository)
+        .reindexDocumentsById("from-index", "to-index", docs)
+        .join();
+
+    // then
+    final var captor = ArgumentCaptor.forClass(ReindexRequest.class);
+    verify(client).reindex(captor.capture());
+    assertThat(captor.getValue().slices()).isNull();
+    assertThat(captor.getValue().source().size()).isEqualTo(expectedPageSize);
   }
 
   @Test
