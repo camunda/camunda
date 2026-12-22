@@ -20,6 +20,24 @@ public interface MutableMessageState extends MessageState, StreamProcessorLifecy
 
   void removeMessageCorrelation(long messageKey, DirectBuffer bpmnProcessId);
 
+  /** Takes the lock of the tenant for the process instance, replacing the current holder. */
+  void lockCorrelationKey(
+      String tenantId,
+      DirectBuffer bpmnProcessId,
+      DirectBuffer correlationKey,
+      long processInstanceKey);
+
+  /**
+   * Releases the tenant's lock if the process instance holds it. Otherwise releases the lock
+   * without a tenant, which belongs to another instance if a later one took over this one's tenant
+   * lock.
+   */
+  void unlockCorrelationKey(
+      String tenantId,
+      DirectBuffer bpmnProcessId,
+      DirectBuffer correlationKey,
+      long processInstanceKey);
+
   void putActiveProcessInstance(DirectBuffer bpmnProcessId, DirectBuffer correlationKey);
 
   void removeActiveProcessInstance(DirectBuffer bpmnProcessId, DirectBuffer correlationKey);

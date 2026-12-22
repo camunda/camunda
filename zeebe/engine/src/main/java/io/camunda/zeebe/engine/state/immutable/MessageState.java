@@ -15,6 +15,14 @@ public interface MessageState {
 
   boolean existMessageCorrelation(long messageKey, DirectBuffer bpmnProcessId);
 
+  /**
+   * Checks if a message start of this tenant is blocked by a running instance. Also covers locks
+   * from before locks had a tenant, which block every tenant.
+   */
+  boolean isCorrelationKeyLocked(
+      String tenantId, DirectBuffer bpmnProcessId, DirectBuffer correlationKey);
+
+  /** Sees only locks without a tenant. New code should use {@link #isCorrelationKeyLocked}. */
   boolean existActiveProcessInstance(
       final String tenantId, DirectBuffer bpmnProcessId, DirectBuffer correlationKey);
 

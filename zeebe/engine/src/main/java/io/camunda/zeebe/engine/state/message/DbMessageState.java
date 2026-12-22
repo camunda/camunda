@@ -127,6 +127,19 @@ public final class DbMessageState implements MutableMessageState {
       correlatedMessageColumnFamily;
 
   /**
+   * <pre>tenant id | bpmn process id | correlation key -> lock
+   *
+   * the process instance that holds the message start lock of a tenant
+   */
+  private final DbTenantAwareKey<DbCompositeKey<DbString, DbString>>
+      tenantAwareBpmnProcessIdCorrelationKey;
+
+  private final MessageStartCorrelationKeyLock correlationKeyLock;
+  private final ColumnFamily<
+          DbTenantAwareKey<DbCompositeKey<DbString, DbString>>, MessageStartCorrelationKeyLock>
+      correlationKeyLockColumnFamily;
+
+  /**
    * <pre> bpmn process id | correlation key -> []
    *
    * check if a process instance is created by this correlation key
@@ -253,6 +266,15 @@ public final class DbMessageState implements MutableMessageState {
             DbNil.INSTANCE);
 
     bpmnProcessIdCorrelationKey = new DbCompositeKey<>(bpmnProcessIdKey, correlationKey);
+    tenantAwareBpmnProcessIdCorrelationKey =
+        new DbTenantAwareKey<>(tenantIdKey, bpmnProcessIdCorrelationKey, PlacementType.PREFIX);
+    correlationKeyLock = new MessageStartCorrelationKeyLock();
+    correlationKeyLockColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.MESSAGE_PROCESSES_ACTIVE_BY_TENANT_AND_CORRELATION_KEY,
+            transactionContext,
+            tenantAwareBpmnProcessIdCorrelationKey,
+            correlationKeyLock);
     activeProcessInstancesByCorrelationKeyColumnFamily =
         zeebeDb.createColumnFamily(
             ZbColumnFamilies.MESSAGE_PROCESSES_ACTIVE_BY_CORRELATION_KEY,
@@ -356,6 +378,40 @@ public final class DbMessageState implements MutableMessageState {
     bpmnProcessIdKey.wrapBuffer(bpmnProcessId);
 
     correlatedMessageColumnFamily.deleteIfExists(messageBpmnProcessIdKey);
+  }
+
+  @Override
+  public void lockCorrelationKey(
+      final String tenantId,
+      final DirectBuffer bpmnProcessId,
+      final DirectBuffer correlationKey,
+      final long processInstanceKey) {
+    ensureGreaterThan("process instance key", processInstanceKey, 0);
+    wrapCorrelationKeyLockKey(tenantId, bpmnProcessId, correlationKey);
+
+    // a lock read before may have left fields of a later version on the shared value
+    correlationKeyLock.reset();
+    correlationKeyLock.setProcessInstanceKey(processInstanceKey);
+    correlationKeyLockColumnFamily.upsert(
+        tenantAwareBpmnProcessIdCorrelationKey, correlationKeyLock);
+  }
+
+  @Override
+  public void unlockCorrelationKey(
+      final String tenantId,
+      final DirectBuffer bpmnProcessId,
+      final DirectBuffer correlationKey,
+      final long processInstanceKey) {
+    ensureGreaterThan("process instance key", processInstanceKey, 0);
+    wrapCorrelationKeyLockKey(tenantId, bpmnProcessId, correlationKey);
+
+    final var lock = correlationKeyLockColumnFamily.get(tenantAwareBpmnProcessIdCorrelationKey);
+    if (lock != null && lock.getProcessInstanceKey() == processInstanceKey) {
+      correlationKeyLockColumnFamily.deleteExisting(tenantAwareBpmnProcessIdCorrelationKey);
+    } else {
+      activeProcessInstancesByCorrelationKeyColumnFamily.deleteIfExists(
+          bpmnProcessIdCorrelationKey);
+    }
   }
 
   @Override
@@ -602,6 +658,15 @@ public final class DbMessageState implements MutableMessageState {
   }
 
   @Override
+  public boolean isCorrelationKeyLocked(
+      final String tenantId, final DirectBuffer bpmnProcessId, final DirectBuffer correlationKey) {
+    wrapCorrelationKeyLockKey(tenantId, bpmnProcessId, correlationKey);
+
+    return correlationKeyLockColumnFamily.exists(tenantAwareBpmnProcessIdCorrelationKey)
+        || existActiveProcessInstance(tenantId, bpmnProcessId, correlationKey);
+  }
+
+  @Override
   public boolean existActiveProcessInstance(
       final String tenantId, final DirectBuffer bpmnProcessId, final DirectBuffer correlationKey) {
     ensureNotNullOrEmpty("BPMN process id", bpmnProcessId);
@@ -703,5 +768,16 @@ public final class DbMessageState implements MutableMessageState {
     this.messageId.wrapBuffer(messageId);
 
     return messageIdColumnFamily.exists(nameCorrelationMessageIdKey);
+  }
+
+  private void wrapCorrelationKeyLockKey(
+      final String tenantId, final DirectBuffer bpmnProcessId, final DirectBuffer correlationKey) {
+    ensureNotNullOrEmpty("tenant id", tenantId);
+    ensureNotNullOrEmpty("BPMN process id", bpmnProcessId);
+    ensureNotNullOrEmpty("correlation key", correlationKey);
+
+    tenantIdKey.wrapString(tenantId);
+    bpmnProcessIdKey.wrapBuffer(bpmnProcessId);
+    this.correlationKey.wrapBuffer(correlationKey);
   }
 }
