@@ -26,6 +26,7 @@ function useBatchModificationStatisticsFilter(): GetProcessDefinitionStatisticsR
   const processInstanceKey = buildInstanceKeyCriterion(
     selectedIds,
     excludedIds,
+    base.filter?.processInstanceKey,
   );
 
   return {

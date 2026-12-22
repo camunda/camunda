@@ -25,6 +25,7 @@ function useMigrationStatisticsFilter(): GetProcessDefinitionStatisticsRequestBo
   const processInstanceKey = buildInstanceKeyCriterion(
     batchOperationQuery?.ids,
     batchOperationQuery?.excludeIds,
+    base.filter?.processInstanceKey,
   );
 
   return {
