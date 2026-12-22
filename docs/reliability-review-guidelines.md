@@ -77,6 +77,9 @@ shows up in.
 
 ## 4. Timeouts and deadlines
 
+A slow or unreachable dependency turns into a stuck caller when a call has no limit on how long it
+may take. These rules make every wait end, and make the ends fit together.
+
 ### 4.1 Bound every remote call in time
 
 Every call that crosses the network has a limit on how long it may take: to connect, to get a
@@ -120,6 +123,10 @@ producing an answer nobody is waiting for.
   [*Timeouts, retries, and backoff with jitter*][aws-timeouts].
 
 ## 5. Threads, capacity and shared resources
+
+A thread, a permit or a connection that is held too long, or never given back, takes capacity from
+everything else that depends on it. These rules cover what code may do on a shared thread, how
+capacity is given back, and how one slow item is kept from holding up the rest.
 
 ### 5.1 Do not block shared threads
 
