@@ -86,36 +86,33 @@ Shared baseline platform config lives in `camunda-platform-values-defaults.yaml`
 
 ### How to set up a load test namespace
 
-The root `newLoadTest.sh` is a **version dispatcher** — it forwards to a version-specific script
-under `setup/<version>/newLoadTest.sh`, defaulting to `main`. Each stable version has its own
-subfolder (`stable-87`, `stable-88`, …) so all version setups live on `main` without backports.
-
-Run `./newLoadTest.sh --help` to see currently available versions. To target a specific version:
+`loadtestctl scaffold` (see [`load-tests/loadtestctl`](../loadtestctl/README.md)) creates the folder of
+a load test namespace. It needs [uv](https://docs.astral.sh/uv/); the examples run the wrapper
+`../loadtestctl/loadtestctl` from this folder.
+Each stable version has its own subfolder (`stable-87`, `stable-88`, …) so all version setups live
+on `main` without backports. `--target-version` picks one, defaulting to `main`:
 
 ```sh
-./newLoadTest.sh --target-version stable-89 my-test   # stable/8.9 setup
-./newLoadTest.sh --target-version stable-89 -h        # version-specific help
+../loadtestctl/loadtestctl scaffold --target-version stable-89 my-test   # stable/8.9 setup
+../loadtestctl/loadtestctl scaffold --help                               # arguments, options, storage per version
 ```
 
-The rest of this section documents the `main` setup.
-
-Running `newLoadTest.sh` without arguments shows the `main` help:
+The usage, from `loadtestctl scaffold --help`:
 
 ```sh
-Usage: newLoadTest.sh <namespace> [secondaryStorage] [ttl_days] [enable_optimize]
+Usage: loadtestctl scaffold [OPTIONS] [NAMESPACE] [SECONDARY_STORAGE] [TTL_DAYS] [ENABLE_OPTIMIZE]
 
 Arguments:
-  namespace          Base namespace name. Will be prefixed with "c8-" if missing.
-  secondaryStorage   Optional. One of: elasticsearch, opensearch, postgresql, mysql, mariadb, mssql, oracle, none. Default: elasticsearch.
-  ttl_days           Optional. Positive integer for namespace TTL in days. Default: 1.
-  enable_optimize    Optional. true|false to enable Optimize. Default: true.
-
-Options:
-  -h, --help         Show this help message.
+  NAMESPACE          Base namespace name. Prefixed with "c8-" if missing.
+  SECONDARY_STORAGE  Secondary storage, allowed values depend on --target-version (see below).
+                     Default: elasticsearch.
+  TTL_DAYS           Namespace TTL in days. Default: 1.
+  ENABLE_OPTIMIZE    true or false. Default: true. Ignored without secondary storage.
 
 Examples:
-  ./newLoadTest.sh demo
-  ./newLoadTest.sh perf opensearch 3 true
+  loadtestctl scaffold demo
+  loadtestctl scaffold perf elasticsearch 3 true
+  loadtestctl scaffold perf postgresql 3 true --use-pgbouncer
 ```
 
 As you can see, you can create a test (namespace) by passing a name; other parameters are optional. Like, secondary storage, TTL, and whether Optimize should be enabled.
@@ -123,10 +120,10 @@ As you can see, you can create a test (namespace) by passing a name; other param
 Example:
 
 ```sh
-. ./newLoadTest.sh my-load-test-name
+../loadtestctl/loadtestctl scaffold my-load-test-name
 ```
 
-This will source and run the `newLoadTest.sh` script. A new folder is created with the given name, containing a rendered Makefile, Helm values, and a local "load-test-setup" Helm chart under `charts/load-test-setup/`.
+A new folder is created with the given name, containing a rendered Makefile, Helm values, and a local "load-test-setup" Helm chart under `charts/load-test-setup/`. The command prints `directory=<path>` for it, so `cd` into that folder to continue.
 
 The template files live under `setup/main/`:
 
@@ -147,7 +144,7 @@ The template files live under `setup/main/`:
   with random secrets.
 
 **A namespace is bound to its storage choice at bootstrap.** To try a different
-storage, create a new namespace via `./newLoadTest.sh <new-name> <newStorage>`.
+storage, create a new namespace via `../loadtestctl/loadtestctl scaffold <new-name> <newStorage>`.
 
 The load-test-setup chart owns all the resources deployed for a single load tests:
 * the namespace (labels, AZ pinning, TTL annotation)
@@ -163,21 +160,21 @@ It is parameterized by a values file baked at scaffold time:
 
 Reruns `make install-load-test-setup` after a TTL deletion reinstall the same chart, so the orchestration OIDC secret stays in sync with `load-test-values.yaml` and you don't lose credentials.
 
-If you used `.` before `./newLoadTest.sh`, the script will change your directory after running, so you can directly start to configure your load test.
+After scaffolding, `cd` into the printed folder to configure your load test, or run `make -C <name> ...` from here.
 
 #### Secondary storage options
 
 You can specify a secondary storage type as the second argument:
 
 ```sh
-. ./newLoadTest.sh my-load-test-name elasticsearch  # Default - uses Elasticsearch
-. ./newLoadTest.sh my-load-test-name opensearch     # Uses OpenSearch
-. ./newLoadTest.sh my-load-test-name postgresql     # Uses PostgreSQL (RDBMS)
-. ./newLoadTest.sh my-load-test-name mysql          # Uses MySQL (RDBMS)
-. ./newLoadTest.sh my-load-test-name mariadb        # Uses MariaDB (RDBMS)
-. ./newLoadTest.sh my-load-test-name mssql          # Uses Microsoft SQL Server (RDBMS)
-. ./newLoadTest.sh my-load-test-name oracle         # Uses Oracle (RDBMS)
-. ./newLoadTest.sh my-load-test-name none           # No secondary storage
+../loadtestctl/loadtestctl scaffold my-load-test-name elasticsearch  # Default - uses Elasticsearch
+../loadtestctl/loadtestctl scaffold my-load-test-name opensearch     # Uses OpenSearch
+../loadtestctl/loadtestctl scaffold my-load-test-name postgresql     # Uses PostgreSQL (RDBMS)
+../loadtestctl/loadtestctl scaffold my-load-test-name mysql          # Uses MySQL (RDBMS)
+../loadtestctl/loadtestctl scaffold my-load-test-name mariadb        # Uses MariaDB (RDBMS)
+../loadtestctl/loadtestctl scaffold my-load-test-name mssql          # Uses Microsoft SQL Server (RDBMS)
+../loadtestctl/loadtestctl scaffold my-load-test-name oracle         # Uses Oracle (RDBMS)
+../loadtestctl/loadtestctl scaffold my-load-test-name none           # No secondary storage
 ```
 
 The `none` option runs load tests without any secondary storage, which disables Camunda exporters. This is useful for testing the core orchestration engine performance in isolation.
@@ -210,7 +207,7 @@ The default ECK Elasticsearch configuration (defined in `charts/load-test-setup/
 
 ##### Local modifications
 
-All Elasticsearch configuration options (version, node count, resources, storage, …) are exposed as values of the `load-test-setup` Helm chart — see `charts/load-test-setup/values.yaml` for the full list. The values file for your specific load test (`load-test-setup-values.yaml`) is generated by `./newLoadTest.sh` and lives at the root of your namespace folder. **This is the preferred place for local modifications** — edit `load-test-setup-values.yaml` and run `make install-load-test-setup` to apply.
+All Elasticsearch configuration options (version, node count, resources, storage, …) are exposed as values of the `load-test-setup` Helm chart — see `charts/load-test-setup/values.yaml` for the full list. The values file for your specific load test (`load-test-setup-values.yaml`) is generated by `loadtestctl scaffold` and lives at the root of your namespace folder. **This is the preferred place for local modifications** — edit `load-test-setup-values.yaml` and run `make install-load-test-setup` to apply.
 
 To override defaults at install time without editing the file (e.g. during a one-off test), pass them via `additional_load_test_setup_configuration`:
 
@@ -243,7 +240,7 @@ make install additional_load_test_setup_configuration="--set elasticsearch.versi
 Optimize is enabled by default. To disable it, pass `false` as the fourth argument:
 
 ```
-. ./newLoadTest.sh my-load-test-name elasticsearch 1 false
+../loadtestctl/loadtestctl scaffold my-load-test-name elasticsearch 1 false
 ```
 
 In the GitHub workflow, set the `enable-optimize` input to `false`.
@@ -415,10 +412,10 @@ cluster's `-rw` Service — see [Connection pooling
 rationale.
 
 This is opt-in and off by default; only supported with `secondary_storage=postgresql`.
-Pass `--use-pgbouncer` to `newLoadTest.sh` when scaffolding the namespace:
+Pass `--use-pgbouncer` to `loadtestctl scaffold` when scaffolding the namespace:
 
 ```sh
-./newLoadTest.sh <namespace> postgresql 1 true --use-pgbouncer
+../loadtestctl/loadtestctl scaffold <namespace> postgresql 1 true --use-pgbouncer
 ```
 
 #### Optional physical tenants (pt1..ptN)
@@ -542,8 +539,8 @@ namespace folder like its other values files, as they are written for the chart 
 # the namespaces are scaffolded one by one, the same way as for a single namespace
 # enable Optimize (4th argument), and pin the regions to different zones, as the hashed zones of
 # two names can be the same
-./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
-./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
+../loadtestctl/loadtestctl scaffold --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
+../loadtestctl/loadtestctl scaffold --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
 
 make -C c8-demo-ra install dual_region=true
 make -C c8-demo-rb install dual_region=true
@@ -743,14 +740,16 @@ The `clean` job works regardless and cleans up both the platform and load-test d
 
 The Camunda Platform Helm Chart version pinned in each versioned setup folder is tracked and
 automatically updated by [Renovate](https://docs.renovatebot.com/). A custom regex manager in
-`.github/renovate.json5` reads a structured annotation comment immediately before the
-`camunda_platform_helm_chart_version` assignment in each `newLoadTest.sh`.
+`.github/renovate/team-reliability-testing.json5` reads a structured annotation comment
+immediately before each `camunda_platform_helm_chart_version` in
+[`versions.py`](../loadtestctl/src/loadtestctl/scaffold/versions.py), the version table of
+`loadtestctl scaffold`.
 
 ### Annotation format
 
-```sh
+```python
 # renovate: version=<tag-prefix>
-camunda_platform_helm_chart_version="<chart-version>"
+camunda_platform_helm_chart_version="<chart-version>",
 ```
 
 The `version=` value must match the GitHub tag prefix used in the
@@ -770,17 +769,21 @@ latest available version for the related Camunda version.
 
 When adding a versioned setup folder for a new stable branch (e.g. `stable-8X/`):
 
-1. Add the annotation comment immediately above the `camunda_platform_helm_chart_version`
-   assignment in the new `newLoadTest.sh`:
+1. Add a `SetupVersion` entry for it to
+   [`versions.py`](../loadtestctl/src/loadtestctl/scaffold/versions.py), with the annotation
+   comment immediately above its `camunda_platform_helm_chart_version`:
 
-   ```sh
-   # renovate: version=camunda-platform-8.X
-   camunda_platform_helm_chart_version="a.b.c"
+   ```python
+   SetupVersion(
+       name="stable-8X",
+       # renovate: version=camunda-platform-8.X
+       camunda_platform_helm_chart_version="a.b.c",
+   ),
    ```
 2. The `camunda_platform_helm_chart_version` value should match the actual Helm
    Chart version for that specific Camunda version.
 
-There should not be any need to update `.github/renovate.json5` when a new version is added.
+There should not be any need to update the Renovate configuration when a new version is added.
 
 ## Load testing Camunda SaaS
 
@@ -790,7 +793,7 @@ _You need a Kubernetes Cluster at your disposal to run the load test itself, whi
 ./newCloudLoadTest.sh <namespace> [ttl_days]
 ```
 
-Similar to the `newLoadTest.sh`, it will create a new Kubernetes namespace and a new folder with the given name.
+Similar to `loadtestctl scaffold`, it will create a new Kubernetes namespace and a new folder with the given name.
 The namespace gets a `deadline-date` label (`ttl_days` from today, default 1), and the daily TTL cleanup workflow (04:00 UTC, benchmark cluster only) deletes it on that date.
 To keep it longer, run `kubectl label namespace <namespace> deadline-date=<YYYY-MM-DD> --overwrite`, with the day after the last day you need it.
 Afterwards, we can deploy our load test applications (via the [Load Test Helm Chart](https://github.com/camunda/camunda-load-tests-helm)).

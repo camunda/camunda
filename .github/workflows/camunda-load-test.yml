@@ -1,7 +1,7 @@
 # description: Central reusable workflow for deploying load tests. All load test creation
 #              routes through this workflow. Builds Docker images (or reuses existing ones) with
 #              camunda-load-test-build.yml, then deploys them with camunda-load-test-deploy.yml
-#              (newLoadTest.sh + `make install`) to a GKE cluster.
+#              (loadtestctl scaffold + `make install`) to a GKE cluster.
 # called-by: camunda-daily-load-tests.yml, camunda-weekly-load-tests.yml,
 #            camunda-pr-load-test.yaml, camunda-release-load-test.yaml
 # calls: camunda-load-test-build.yml, camunda-load-test-deploy.yml

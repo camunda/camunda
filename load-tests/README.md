@@ -25,7 +25,7 @@ Prerequisites: access to the GKE benchmark cluster via [Teleport](https://camund
 
 ```bash
 cd load-tests/setup
-./newLoadTest.sh <name> <storage-type> <ttl-days> <enable-optimize>
+../loadtestctl/loadtestctl scaffold <name> <storage-type> <ttl-days> <enable-optimize>
 cd <name>
 make install
 ```
@@ -102,7 +102,7 @@ graph TD
 
     CORE -- "build images<br/>(skipped with reuse-tag)" --> BUILD
     CORE -- "deploy the cluster under test<br/>(stable branches: @main with<br/>their own target-version)" --> DEPLOY
-    DEPLOY -- "newLoadTest.sh + make install" --> MAKEFILE
+    DEPLOY -- "loadtestctl scaffold + make install" --> MAKEFILE
     MAKEFILE -- "Helm install" --> GKE
     PROFILE -- "async-profiler" --> GKE
     VERIFY -- "kubectl wait" --> GKE
@@ -150,7 +150,7 @@ graph
     CORE -- "build images" --> BUILD
     BUILD -- "version-specific<br/>images" --> CORE
     CORE -- "@main<br/>target-version: stable-8x + version-specific images" --> DEPLOY
-    DEPLOY -- "newLoadTest.sh --target-version" --> SETUP
+    DEPLOY -- "loadtestctl scaffold --target-version" --> SETUP
 
     NOTE_SETUP -.- SETUP
 
@@ -179,7 +179,7 @@ The setup for all of our load tests is equal for better comparability, and consi
 2. A custom Helm chart ([camunda-load-tests](https://github.com/camunda/camunda-load-tests-helm)) to set up our load test applications.
 3. A local Helm chart ([`load-test-setup`](setup/charts/load-test-setup)) that provisions everything around the namespace: the namespace itself, credentials, secondary storage, Keycloak, and supporting infra. See [Configuring the `load-test-setup` chart](#configuring-the-load-test-setup-chart) below.
 
-By default, the full Camunda Platform is deployed, including Orchestration Cluster (OC), Optimize (with history cleanup), Connectors (with OIDC authentication), and Identity with Keycloak as identity provider. This ensures load tests validate the system in a production-like configuration. Optimize can be disabled via the `enable-optimize` workflow input or the `newLoadTest.sh` script parameter. We always run load tests with a three-node OC cluster, configured with three partitions and a replication factor of three. Depending on the version of Camunda/Zeebe, we might only deploy Zeebe Brokers and the Zeebe (standalone) gateway (with two replicas) only (pre 8.8).
+By default, the full Camunda Platform is deployed, including Orchestration Cluster (OC), Optimize (with history cleanup), Connectors (with OIDC authentication), and Identity with Keycloak as identity provider. This ensures load tests validate the system in a production-like configuration. Optimize can be disabled via the `enable-optimize` workflow input or the `loadtestctl scaffold` script parameter. We always run load tests with a three-node OC cluster, configured with three partitions and a replication factor of three. Depending on the version of Camunda/Zeebe, we might only deploy Zeebe Brokers and the Zeebe (standalone) gateway (with two replicas) only (pre 8.8).
 
 An Elasticsearch cluster with three nodes is deployed as well, which is used to validate the performance of the exporters. Exporting and archiving throughput must be able to sustain the load of the cluster. The Elasticsearch cluster is managed by the [Elastic Cloud on Kubernetes (ECK) operator](https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s) via an `Elasticsearch` custom resource — see the [setup README](setup/README.md#eck-elasticsearch) for configuration details.
 
@@ -199,7 +199,7 @@ For posterity, the deployment between 8.8 and pre-8.8 differs slightly. The Plat
 
 The [`load-test-setup`](setup/charts/load-test-setup) chart exposes its own [values](setup/charts/load-test-setup/values.yaml) (e.g. Elasticsearch/OpenSearch/PostgreSQL sizing, etc.). There are three ways to override them, depending on how the load test was created:
 
-1. **Editing the generated files:** `./newLoadTest.sh` creates a `load-test-setup-values.yaml` file at the root of the namespace folder. Edit it, then reapply with `make install-load-test-setup`. This is the preferred place for local changes and those you want to keep across reinstalls (e.g. after a TTL cleanup).
+1. **Editing the generated files:** `./loadtestctl scaffold` creates a `load-test-setup-values.yaml` file at the root of the namespace folder. Edit it, then reapply with `make install-load-test-setup`. This is the preferred place for local changes and those you want to keep across reinstalls (e.g. after a TTL cleanup).
    See [setup README](setup/README.md#local-modifications).
 
 2. **Running an ad-hoc load test manually:** pass overrides at install time via
@@ -223,7 +223,7 @@ Load tests can be configured with different secondary storage backends to valida
 * **Oracle**: Deploys an Oracle database for RDBMS-based secondary storage testing.
 * **None**: Runs load tests without any secondary storage. This is useful for testing the core orchestration engine performance in isolation, without the overhead of exporting data to a secondary database. In this mode, Camunda exporters are disabled.
 
-The secondary storage type can be specified when creating a load test via the `newLoadTest.sh` script or the GitHub workflow inputs.
+The secondary storage type can be specified when creating a load test via the `loadtestctl scaffold` script or the GitHub workflow inputs.
 
 ## Observability
 

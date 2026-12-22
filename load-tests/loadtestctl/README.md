@@ -43,7 +43,7 @@ Every option can also be set through an environment variable named `LOADTESTCTL_
 
 ### scaffold
 
-`loadtestctl scaffold` creates the folder of a load test namespace under `load-tests/setup/`: the Makefile, the values files its secondary storage and Optimize setting need, and the charts. `load-tests/setup/newLoadTest.sh` is a thin wrapper around it, kept so `. ./newLoadTest.sh <namespace>` still changes into the new folder.
+`loadtestctl scaffold` creates the folder of a load test namespace under `load-tests/setup/`: the Makefile, the values files its secondary storage and Optimize setting need, and the charts. It replaces `load-tests/setup/newLoadTest.sh`; it cannot change the directory of your shell, so `cd` into the printed folder afterwards.
 
 ```bash
 ./loadtestctl scaffold <namespace> [secondary_storage] [ttl_days] [enable_optimize] [options]

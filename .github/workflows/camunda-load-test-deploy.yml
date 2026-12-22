@@ -1,4 +1,4 @@
-# description: Reusable workflow that scaffolds a load test with newLoadTest.sh and installs it
+# description: Reusable workflow that scaffolds a load test with loadtestctl scaffold and installs it
 #              with `make install` on a GKE cluster. It builds nothing: the images come from
 #              the image-tag input.
 # called-by: camunda-load-test.yml (main, and every stable branch through @main)
@@ -216,6 +216,9 @@ jobs:
             echo "list=${NAMESPACE}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
       - name: Scaffold load-test folder
         env:
           NAMESPACES: ${{ steps.namespaces.outputs.list }}
@@ -224,7 +227,7 @@ jobs:
           # The namespace label created-by will not be able resolve the actual user which triggered
           # the GitHub action by default. We need to correctly configure the git user here to make it work
           git config user.name "${GITHUB_ACTOR}"
-          # Render the load-test folder. newLoadTest.sh no longer creates the namespace — that
+          # Render the load-test folder. loadtestctl scaffold does not create the namespace — that
           # happens on `make install` via `kubectl apply -f resources/namespace.yaml`.
           scaffold_flags=()
           if [[ "${USE_PGBOUNCER}" == "true" ]]; then
@@ -240,7 +243,7 @@ jobs:
                 *-rb) zone_args=(--availability-zone europe-west1-c) ;;
               esac
             fi
-            ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
+            ../loadtestctl/loadtestctl scaffold --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
           done
 
       - name: Install latest Camunda Platform

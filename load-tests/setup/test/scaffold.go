@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ScaffoldedNamespace is the product of running newLoadTest.sh. It renders Helm
+// ScaffoldedNamespace is the product of running loadtestctl scaffold. It renders Helm
 // charts through the scaffolded Makefile's own `template*` targets, so the test
 // exercises the exact values composition that `make install` uses rather than a
 // reimplementation of it.
@@ -25,11 +25,11 @@ func (ns *ScaffoldedNamespace) Cleanup() {
 	_ = os.RemoveAll(ns.Dir)
 }
 
-// Scaffold runs newLoadTest.sh -t <version> <namespace> <storage> 1 <optimize> [extraArgs...]
+// Scaffold runs loadtestctl scaffold -t <version> <namespace> <storage> 1 <optimize> [extraArgs...]
 // with GIT_AUTHOR=golden-test in the environment and returns a ScaffoldedNamespace.
 //
-// newLoadTest.sh reads the author label from the GIT_AUTHOR env var
-// (git_author=${GIT_AUTHOR:-$(compute_git_author)}); pinning it to a constant
+// loadtestctl scaffold reads the author label from the GIT_AUTHOR env var
+// (falling back to the git user name); pinning it to a constant
 // makes the camunda.io/created-by label deterministic across machines. The
 // storage and optimize arguments are baked into the generated Makefile, which
 // drives the values composition for the template targets used by Render.
@@ -38,29 +38,26 @@ func (ns *ScaffoldedNamespace) Cleanup() {
 // namespace must be unique per (version, scenario) pair to allow parallel execution.
 // storage is one of: elasticsearch, opensearch, postgresql, none.
 // optimize is "true" or "false".
-// extraArgs are additional newLoadTest.sh flags (e.g. "--use-pgbouncer") for
+// extraArgs are additional loadtestctl scaffold flags (e.g. "--use-pgbouncer") for
 // scaffold-time opt-in features baked into the generated values files.
 func Scaffold(t *testing.T, setupDirName, namespace, storage, optimize string, extraArgs ...string) *ScaffoldedNamespace {
 	t.Helper()
 
 	scriptDir := filepath.Join(repoRoot(t), "load-tests", "setup")
-	script := filepath.Join(scriptDir, "newLoadTest.sh")
+	ctl := filepath.Join(repoRoot(t), "load-tests", "loadtestctl", "loadtestctl")
 
-	// newLoadTest.sh creates the namespace directory as a sibling of the setup dir:
-	// ROOT_DIR = parent of SCRIPT_DIR = load-tests/setup/
+	// loadtestctl scaffold creates the namespace directory inside the setup dir.
 	namespaceDir := filepath.Join(scriptDir, namespace)
 
 	// Clean up any leftover from a previous interrupted run.
 	_ = os.RemoveAll(namespaceDir)
 
-	args := append([]string{"-t", setupDirName, namespace, storage, "1", optimize}, extraArgs...)
-	cmd := exec.Command(script, args...)
-	// newLoadTest.sh copies sibling files (Makefile, values/) with relative
-	// paths, so it must run from its own directory.
+	args := append([]string{"scaffold", "--setup-dir", scriptDir, "-t", setupDirName, namespace, storage, "1", optimize}, extraArgs...)
+	cmd := exec.Command(ctl, args...)
 	cmd.Dir = scriptDir
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR=golden-test")
 	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, "newLoadTest.sh failed:\n%s", string(out))
+	require.NoError(t, err, "loadtestctl scaffold failed:\n%s", string(out))
 
 	return &ScaffoldedNamespace{Dir: namespaceDir, Name: namespace}
 }

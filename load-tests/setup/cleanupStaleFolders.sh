@@ -2,7 +2,7 @@
 
 # Removes local load test folders (c8-*) whose Kubernetes namespace no longer exists.
 # Dry run by default; pass --delete to remove the folders.
-# A folder is named after its namespace (see newLoadTest.sh). Renaming either one by hand
+# A folder is named after its namespace (see loadtestctl scaffold). Renaming either one by hand
 # makes the folder look stale, which is the responsibility of whoever renamed it.
 
 set -eo pipefail

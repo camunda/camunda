@@ -114,7 +114,7 @@ from different sessions. Add a disambiguator:
 - role suffix — `ck-feature-20260508-baseline` / `-branch` — best for paired comparison runs
   (see [Compare against a baseline](#compare-against-a-baseline))
 
-Namespaces carry these labels (set by `newLoadTest.sh`):
+Namespaces carry these labels (set by `loadtestctl scaffold`):
 
 |        Label         |           Value           |
 |----------------------|---------------------------|
@@ -220,10 +220,10 @@ The following will create a new folder under `load-tests/setup/<namespace>` with
 
 ```bash
 cd load-tests/setup
-./newLoadTest.sh <namespace> [secondaryStorage] [ttl_days] [enable_optimize]
+../loadtestctl/loadtestctl scaffold <namespace> [secondaryStorage] [ttl_days] [enable_optimize]
 ```
 
-Configuration is driven by the values files at the setup folder which is created by the `newLoadTest.sh` script which are copied from the defaults.
+Configuration is driven by the values files at the setup folder which is created by the `loadtestctl scaffold` script which are copied from the defaults.
 
 For example:
 
@@ -335,7 +335,7 @@ GHA build, or a released `orchestration-tag`):
 cd load-tests/setup
 
 # Create namespace if it doesn't exist yet
-./newLoadTest.sh <namespace> <secondary-storage> <ttl-days> <enable-optimize>
+../loadtestctl/loadtestctl scaffold <namespace> <secondary-storage> <ttl-days> <enable-optimize>
 
 # Upgrade platform Helm chart — pin the image tag explicitly
 cd <namespace>

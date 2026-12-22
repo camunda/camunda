@@ -2,7 +2,7 @@
 #
 # Defaults represent the latest setup behavior. Older version Makefiles keep only
 # values that belong to that version:
-# - values baked by newLoadTest.sh, such as namespace, secondary_storage, and
+# - values baked by loadtestctl scaffold, such as namespace, secondary_storage, and
 #   enable_optimize
 # - overrides for capabilities or Helm values that differ from the latest setup
 #
@@ -32,7 +32,7 @@
 #
 # - camunda-platform-values-dual-region.yaml (and the camunda-platform-values-dual-region-*.tmpl.yaml fragments)
 #   Dual region is supported by the versions that have these files in their values folder, which
-#   newLoadTest.sh copies like the other values files: their platform chart supports the zone-aware
+#   loadtestctl scaffold copies like the other values files: their platform chart supports the zone-aware
 #   `orchestration.partitioning` values (chart v15, Camunda 8.10, and later), so dual_region=true
 #   fails fast elsewhere instead of failing the render. The fragments are chart specific, so each
 #   version keeps its own.
@@ -265,7 +265,7 @@ platform_values += -f camunda-platform-values-$(secondary_storage).yaml
 
 # Layer the pt1..ptN physical-tenant overlay on top, generated at install/template time
 # (not scaffold time) so re-running `make install` with a different physical_tenant_count
-# on an existing namespace doesn't require re-scaffolding via newLoadTest.sh. See the
+# on an existing namespace doesn't require re-scaffolding via loadtestctl scaffold. See the
 # generate-physical-tenant-values target below and generate-physical-tenant-values.sh.
 ifneq ($(physical_tenant_count),0)
 platform_values += -f camunda-platform-physical-tenants.yaml
@@ -284,7 +284,7 @@ endif
 
 # Disable Optimize if not enabled (or when there is no secondary storage backend).
 # The workflows do not pass enable_optimize to make, so the value baked into the
-# Makefile by newLoadTest.sh decides.
+# Makefile by loadtestctl scaffold decides.
 ifeq ($(secondary_storage),none)
 	platform_values += --set optimize.enabled=false
 else ifneq ($(enable_optimize),true)
@@ -502,7 +502,7 @@ generate-dual-region-values:
 	set -e; \
 	command -v envsubst >/dev/null || { echo 'Error: envsubst (gettext) is required for dual_region=true' >&2; exit 1; }; \
 	for fragment in $(_dual_region_fragments); do \
-	  [ -f "$$fragment" ] || { echo "Error: $$fragment is missing, scaffold the namespace again with newLoadTest.sh" >&2; exit 1; }; \
+	  [ -f "$$fragment" ] || { echo "Error: $$fragment is missing, scaffold the namespace again with loadtestctl scaffold" >&2; exit 1; }; \
 	done; \
 	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)'; \
 	if [ '$(secondary_storage)' = elasticsearch ]; then \

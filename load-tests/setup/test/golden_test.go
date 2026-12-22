@@ -74,7 +74,7 @@ type scenario struct {
 	DualRegion          bool   // one half of a dual region cluster, named by the -ra/-rb suffix
 	PlatformOnly        bool
 	PathFilter          []string
-	ExtraArgs           []string // extra newLoadTest.sh flags, e.g. "--use-pgbouncer"
+	ExtraArgs           []string // extra loadtestctl scaffold flags, e.g. "--use-pgbouncer"
 	MakeVars            []string // extra make variable assignments, e.g. "enable_optimize_report_metrics=true"
 	OnlyVersions        []string // when set, the scenario runs on these versions only
 	PlatformScenario    string   // when set, passed as scenario=<x> to the platform template target
@@ -151,7 +151,7 @@ var defaultScenarios = []scenario{
 	// limit the size of the golden files; remove OnlyVersions to cover other versions.
 	{Name: "k6", Storage: "elasticsearch", Optimize: false, SetupTarget: "template-load-test-setup", PathFilter: []string{"templates/k6"}, OnlyVersions: []string{"main"}},
 	// The CNPG Pooler (PgBouncer) is baked in at scaffold time via
-	// newLoadTest.sh --use-pgbouncer (see ExtraArgs below), and only applies
+	// loadtestctl scaffold --use-pgbouncer (see ExtraArgs below), and only applies
 	// to postgresql, unlike chaos-killer above, so this scaffolds with
 	// postgresql storage rather than an arbitrary one.
 	{Name: "rdbms-pooler", Storage: "postgresql", Optimize: false, SetupTarget: "template-load-test-setup", ExtraArgs: []string{"--use-pgbouncer"}},
@@ -197,7 +197,7 @@ var dualRegionVersions = []string{"main", "stable-810"}
 var dualRegionVars = []string{"dual_region=true"}
 
 // versions lists the setup directories under test, each the name of a directory
-// under load-tests/setup/ that contains a newLoadTest.sh.
+// under load-tests/setup/ that contains a loadtestctl scaffold.
 //
 // To add a new version, append its directory name here and run:
 //
@@ -521,7 +521,7 @@ func writeStub(t *testing.T, dir, name, body string) {
 // TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone simulates a caller that
 // passes `secondary_storage=none enable_optimize=true` on the make command line when the
 // user leaves enable-optimize at its default. Command-line origin overrides the
-// `enable_optimize ?= false` baked by newLoadTest.sh, so common.mk itself must
+// `enable_optimize ?= false` baked at scaffold time, so common.mk itself must
 // skip the un-scaffolded camunda-platform-values-optimize*.yaml files for none.
 func TestShouldIgnoreCommandLineEnableOptimizeWhenStorageIsNone(t *testing.T) {
 	for _, version := range versions {

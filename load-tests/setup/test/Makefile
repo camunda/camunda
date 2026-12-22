@@ -1,6 +1,6 @@
 # Golden file snapshot tests for the load test setup.
 #
-# Each test scaffolds a setup version with newLoadTest.sh and renders the
+# Each test scaffolds a setup version with loadtestctl scaffold and renders the
 # platform, load-tester, and umbrella Helm charts, splitting the output into one
 # file per Kubernetes resource and comparing against the committed golden files
 # under golden/<version>/<scenario>/<chart>/.
@@ -45,7 +45,7 @@ ifneq ($(PATTERN),)
 run_filter := -run '/.*$(PATTERN).*'
 endif
 
-# Ephemeral chart cache consumed by newLoadTest.sh (via LOAD_TEST_CHART_CACHE_DIR,
+# Ephemeral chart cache consumed by loadtestctl scaffold (via LOAD_TEST_CHART_CACHE_DIR,
 # see warm-chart-cache below). Gated on $(MAKECMDGOALS) rather than a plain
 # top-level `:=` so `make help`/`build`/`clean` never call `mktemp -d` at all
 # — and gated as a global variable, not a target-specific one, so warm-chart-cache
@@ -82,7 +82,7 @@ helm-repos:
 # scenario) against a scratch copy under LOAD_TEST_CHART_CACHE_DIR, never the
 # git-tracked source chart, so this never leaves Chart.lock modified in
 # `git status`. Pre-pulls each unique camunda-platform chart version ONCE
-# into LOAD_TEST_CHART_CACHE_DIR via newLoadTest.sh's own
+# into LOAD_TEST_CHART_CACHE_DIR via `loadtestctl scaffold`'s own
 # --warm-platform-chart-cache (so the version-to-chart mapping and cache path
 # convention live in one place, not duplicated here). Both honor PATTERN so
 # `make test PATTERN=stable-89` only warms what it's actually going to use.
@@ -96,9 +96,9 @@ warm-chart-cache: helm-repos
 	cp -r ../charts/load-test-setup "$(LOAD_TEST_CHART_CACHE_DIR)/load-test-setup-scratch"; \
 	retry_with_backoff helm dependency update "$(LOAD_TEST_CHART_CACHE_DIR)/load-test-setup-scratch"; \
 	mv "$(LOAD_TEST_CHART_CACHE_DIR)/load-test-setup-scratch/charts" "$(LOAD_TEST_CHART_CACHE_DIR)/load-test-setup-deps"; \
-	for v in $$(../newLoadTest.sh --list-versions); do \
+	for v in $$(../../loadtestctl/loadtestctl scaffold --list-versions); do \
 	  case "$$v" in \
-	    *$(PATTERN)*) ../newLoadTest.sh -t $$v --warm-platform-chart-cache ;; \
+	    *$(PATTERN)*) ../../loadtestctl/loadtestctl scaffold -t $$v --warm-platform-chart-cache ;; \
 	    *) echo "Skipping $$v pre-pull (doesn't match PATTERN=$(PATTERN))" ;; \
 	  esac; \
 	done

@@ -2,7 +2,7 @@
 
 Snapshot tests for the rendered Kubernetes manifests of the load test setup.
 
-Each test scaffolds a setup version with `newLoadTest.sh` and renders the
+Each test scaffolds a setup version with `loadtestctl scaffold` and renders the
 platform, load-tester, and umbrella Helm charts through the **scaffolded
 `Makefile`'s own `template*` targets** — the same value files and `--set` flags
 that `make install` / `install-stable` use — then compares the output against

@@ -125,7 +125,7 @@ jobs:
       load-test-setup-helm-values: ${{ inputs.load-test-setup-helm-values }}
 
   # A `uses:` path cannot be dynamic, so each stable branch has its own setup job, and one runs per call.
-  # enable-optimize is off without secondary storage, as newLoadTest.sh then skips Optimize's values file.
+  # enable-optimize is off without secondary storage, as loadtestctl scaffold then skips Optimize's values file.
   setup-88:
     name: Setup (stable/8.8)
     if: inputs.stable-branch == '8.8'

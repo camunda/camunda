@@ -4,7 +4,7 @@
 # Generates camunda-platform-physical-tenants.yaml: the orchestration.extraConfiguration
 # overlay that declares pt1..ptN physical tenants on top of whichever secondary_storage
 # the namespace is using. Invoked by common.mk at `make install`/`make template` time
-# (not by newLoadTest.sh at scaffold time), so an existing namespace can change
+# (not by loadtestctl scaffold at scaffold time), so an existing namespace can change
 # physical_tenant_count across re-installs without re-scaffolding.
 #
 # orchestration.extraConfiguration is a list, and Helm replaces (rather than merges) list
@@ -17,7 +17,7 @@
 # after it.
 #
 # Usage: generate-physical-tenant-values.sh <secondary_storage> <physical_tenant_count> <rdbms_storages>
-#   secondary_storage      One of newLoadTest.sh's allowed_storage values.
+#   secondary_storage      One of the secondary storage values the namespace was scaffolded with.
 #   physical_tenant_count  Non-negative integer. 0 removes any previously generated file.
 #   rdbms_storages         Space-separated rdbms-backed secondary_storage values (common.mk's rdbms_storages).
 #
@@ -55,7 +55,7 @@ else
 fi
 
 if [[ ! -f "$base_file" ]]; then
-  echo "Error: expected base values file '$base_file' in $(pwd) (namespace folder) — was it staged by newLoadTest.sh?" >&2
+  echo "Error: expected base values file '$base_file' in $(pwd) (namespace folder) — was it staged by loadtestctl scaffold?" >&2
   exit 1
 fi
 
