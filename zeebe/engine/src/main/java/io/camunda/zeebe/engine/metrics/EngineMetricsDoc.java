@@ -326,6 +326,28 @@ public enum EngineMetricsDoc implements ExtendedMeterDocumentation {
     }
   },
 
+  ACTIVATABLE_JOBS {
+    @Override
+    public String getDescription() {
+      return "Current number of jobs that are activatable but not yet activated or pushed to a worker";
+    }
+
+    @Override
+    public String getName() {
+      return "zeebe.job.activatable.count";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.GAUGE;
+    }
+
+    @Override
+    public KeyName[] getAdditionalKeyNames() {
+      return PartitionKeyNames.values();
+    }
+  },
+
   /** Number of unique deployed process definitions (distinct BPMN process IDs) */
   DEPLOYED_PROCESS_DEFINITIONS {
     @Override

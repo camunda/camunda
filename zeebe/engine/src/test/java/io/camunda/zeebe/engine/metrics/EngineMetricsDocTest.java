@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.metrics;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.engine.metrics.EngineMetricsDoc.JobAction;
+import io.micrometer.core.instrument.Meter.Type;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -22,6 +23,20 @@ import org.junit.jupiter.api.Test;
  * check for that.
  */
 final class EngineMetricsDocTest {
+
+  @Test
+  void shouldPinTheActivatableJobsGaugeName() {
+    // given
+    final var doc = EngineMetricsDoc.ACTIVATABLE_JOBS;
+
+    // when
+    final var name = doc.getName();
+    final var type = doc.getType();
+
+    // then — the name is public: docs (camunda-docs#9585) and operator dashboards link to it
+    assertThat(name).isEqualTo("zeebe.job.activatable.count");
+    assertThat(type).isEqualTo(Type.GAUGE);
+  }
 
   @Test
   void shouldPinTheJobActionLabelsDashboardsKeyOn() {
