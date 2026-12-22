@@ -52,6 +52,14 @@ spec:
               cpu: "7"
               memory: 8Gi
 
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  elasticsearch.k8s.elastic.co/cluster-name: elasticsearch
+
         nodeSelector:
           topology.kubernetes.io/zone: "europe-west1-b"
           component: benchmark-n2-standard-8
