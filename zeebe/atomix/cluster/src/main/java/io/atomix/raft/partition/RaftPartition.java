@@ -26,7 +26,6 @@ import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
-import io.atomix.raft.impl.DefaultRaftServer;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
@@ -147,19 +146,13 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   }
 
   /**
-   * Replaces the server of the partition with a new one and starts it. It fails at once while a
-   * server of the partition's directory is not shut down: creating the new server would already
-   * open the files that the running server writes. If the start fails, the new server is stopped
-   * and the previous server, if there is one, stays the server of the partition.
+   * Replaces the server of the partition with a new one and starts it. If the start fails, the new
+   * server is stopped and the previous server, if there is one, stays the server of the partition.
    */
   private CompletableFuture<RaftPartition> startNewServer(
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore,
       final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
-    if (DefaultRaftServer.isDirectoryInUse(dataDirectory)) {
-      return CompletableFuture.failedFuture(
-          new IllegalStateException("A server is still running on " + dataDirectory));
-    }
     return replaceServer(managementService, snapshotStore, start);
   }
 

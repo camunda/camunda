@@ -60,7 +60,7 @@ final class DefaultRaftServerShutdownTest {
   }
 
   @Test
-  void shouldReleaseTheDirectoryWhenTheRoleCannotBeStopped() {
+  void shouldCloseTheContextWhenTheRoleCannotBeStopped() {
     // given
     doThrow(new IllegalStateException("expected")).when(context).transition(Role.INACTIVE);
 
@@ -70,7 +70,6 @@ final class DefaultRaftServerShutdownTest {
     // then the server still closes what it opened, so that the partition can start again
     assertThat(shutdown).failsWithin(Duration.ofSeconds(10));
     verify(context).close();
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isFalse();
   }
 
   @Test
@@ -119,10 +118,8 @@ final class DefaultRaftServerShutdownTest {
 
     // then the caller cannot delete or reopen the directory before it is released
     assertThat(second).isNotDone();
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isTrue();
     closed.countDown();
     assertThat(first).succeedsWithin(Duration.ofSeconds(10));
     assertThat(second).succeedsWithin(Duration.ofSeconds(10));
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isFalse();
   }
 }

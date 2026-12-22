@@ -8,14 +8,12 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
-import io.atomix.raft.impl.DefaultRaftServer;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
@@ -297,39 +295,6 @@ final class RaftStartWithoutConfigurationTest {
   }
 
   @Test
-  void shouldKeepTheDirectoryInUseUntilEveryServerOfItIsShutDown() {
-    // given two servers that bootstrapped on the same directory, which a bootstrap allows
-    final var protocol = protocolFactory.newServerProtocol(ID_1);
-    final var first = createServer(ID_1, protocol);
-    final var second = createServer(ID_1, protocol);
-    first.bootstrap(ID_1).orTimeout(30, TimeUnit.SECONDS).join();
-    second.bootstrap(ID_1).orTimeout(30, TimeUnit.SECONDS).join();
-    final var directory = tmp.resolve(ID_1.id()).toFile();
-
-    // when the first one shuts down
-    stop(first);
-
-    // then the directory is still in use by the second one, until it shuts down too
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isTrue();
-    stop(second);
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isFalse();
-  }
-
-  @Test
-  void shouldKeepTheDirectoryOfAServerWhoseStartFailedUntilItIsShutDown() {
-    // given a server whose start failed, which is still open
-    final var server = createServer(ID_1, protocolFactory.newServerProtocol(ID_1));
-    final var start = server.join(Type.INACTIVE, List.of(ID_2));
-    assertThat(start).failsWithin(Duration.ofSeconds(30));
-    final var directory = tmp.resolve(ID_1.id()).toFile();
-
-    // then no other server can use its directory until it shuts down
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isTrue();
-    stop(server);
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory)).isFalse();
-  }
-
-  @Test
   void shouldAcceptAConfigurationOnlyOnceWhenItHasOne() {
     // given a server that took a configuration
     final var server = startWithoutConfiguration(INCARNATION);
@@ -353,66 +318,6 @@ final class RaftStartWithoutConfigurationTest {
 
     // then the check of the start does not apply any more
     assertThat(response.status()).isEqualTo(Status.OK);
-  }
-
-  @Test
-  void shouldFailASecondStartOnTheSameDirectoryWhileTheFirstServerIsOpen() {
-    // given a server, and a broker whose other servers of the member share its protocol
-    final var protocol = protocolFactory.newServerProtocol(ID_1);
-    storeIncarnation(INCARNATION);
-    final var first = createServer(ID_1, protocol);
-    first.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
-
-    // when a second server starts on the same directory, without a configuration or by joining
-    final var withoutConfiguration = createServer(ID_1, protocol);
-    final var joining = createServer(ID_1, protocol);
-
-    // then both fail, and the first keeps running and answering
-    assertThatThrownBy(() -> withoutConfiguration.startWithoutConfiguration().join())
-        .hasRootCauseInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(
-            () -> joining.join(Type.PASSIVE, List.of(ID_2)).orTimeout(5, TimeUnit.SECONDS).join())
-        .hasRootCauseInstanceOf(IllegalStateException.class);
-    assertThat(first.getRole()).isEqualTo(Role.INACTIVE);
-    assertThat(
-            configure(
-                    configuration(
-                        List.of(
-                            member(ID_1, Type.PASSIVE, INCARNATION), member(ID_2, Type.ACTIVE, 0))))
-                .status())
-        .isEqualTo(Status.OK);
-    Awaitility.await("the first server took the configuration")
-        .atMost(Duration.ofSeconds(10))
-        .until(() -> first.getRole() == Role.PASSIVE);
-
-    // and a start succeeds once the first server is shut down
-    stop(first);
-    assertThat(createServer(ID_1).startWithoutConfiguration().join()).isNotNull();
-  }
-
-  @Test
-  void shouldNotOverwriteTheMetadataOfTheRunningServerWhenAStartIsRejected() {
-    // given a running server, and a second server of its directory that read the metadata before
-    // the running one stored a newer term
-    final var protocol = protocolFactory.newServerProtocol(ID_1);
-    storeIncarnation(INCARNATION);
-    final var first = createServer(ID_1, protocol);
-    first.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
-    final var second = createServer(ID_1, protocol);
-    configure(
-        configuration(
-            List.of(member(ID_1, Type.PASSIVE, INCARNATION), member(ID_2, Type.ACTIVE, 0))));
-    assertThat(onRaftThread(first, () -> first.getContext().getMetaStore().loadTerm()))
-        .isEqualTo(3);
-
-    // when the start of the second server is rejected
-    assertThatThrownBy(() -> second.startWithoutConfiguration().join())
-        .hasRootCauseInstanceOf(IllegalStateException.class);
-
-    // then the stored term is still the one of the running server
-    try (final var meta = storage(ID_1).openMetaStore()) {
-      assertThat(meta.loadTerm()).isEqualTo(3);
-    }
   }
 
   @Test

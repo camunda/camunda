@@ -61,7 +61,6 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   private volatile long commitIndex;
   // kept here so that reading it does not reload the buffer, which holds the pending commit index
   private volatile OptionalLong incarnation = OptionalLong.empty();
-  private volatile boolean writesDiscarded;
 
   public MetaStore(final RaftStorage storage, final MeterRegistry meterRegistry)
       throws IOException {
@@ -311,15 +310,6 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
     }
   }
 
-  /**
-   * Makes this store write nothing to its files any more, not even when it is closed. For a store
-   * of a directory that another server writes: what this store holds is older than what that server
-   * has stored since, and must not overwrite it.
-   */
-  public synchronized void discardWrites() {
-    writesDiscarded = true;
-  }
-
   @Override
   public synchronized void close() {
     try {
@@ -361,9 +351,6 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   }
 
   private void writeToFile(final ByteBuffer buffer, final FileChannel file, final boolean force) {
-    if (writesDiscarded) {
-      return;
-    }
     try {
       buffer.position(0);
       file.write(buffer, 0);

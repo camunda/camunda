@@ -30,16 +30,10 @@ import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.camunda.zeebe.util.health.FailureListener;
-import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -55,10 +49,6 @@ import org.slf4j.LoggerFactory;
 public class DefaultRaftServer implements RaftServer {
   private static final Logger LOGGER = LoggerFactory.getLogger(DefaultRaftServer.class);
 
-  // The storage directories of the servers in this JVM that were started and not shut down, with
-  // how many such servers each has.
-  private static final Map<Path, Integer> OPEN_DIRECTORIES = new ConcurrentHashMap<>();
-
   protected final RaftContext context;
   private final AtomicReference<CompletableFuture<RaftServer>> openFutureRef =
       new AtomicReference<>();
@@ -66,7 +56,6 @@ public class DefaultRaftServer implements RaftServer {
       new AtomicReference<>();
   private volatile boolean started;
   private volatile boolean stopped = false;
-  private volatile Path ownedDirectory;
 
   public DefaultRaftServer(final RaftContext context) {
     this.context = checkNotNull(context, "context cannot be null");
@@ -109,22 +98,22 @@ public class DefaultRaftServer implements RaftServer {
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Collection<MemberId> cluster) {
-    return start(() -> cluster().bootstrap(cluster), false, true);
+    return start(() -> cluster().bootstrap(cluster), true);
   }
 
   @Override
   public CompletableFuture<RaftServer> bootstrap(final Map<MemberId, Type> members) {
-    return start(() -> cluster().bootstrap(members), false, true);
+    return start(() -> cluster().bootstrap(members), true);
   }
 
   @Override
   public CompletableFuture<RaftServer> join(final Type type, final Collection<MemberId> cluster) {
-    return start(() -> cluster().join(type, cluster), true, true);
+    return start(() -> cluster().join(type, cluster), true);
   }
 
   @Override
   public CompletableFuture<RaftServer> startWithoutConfiguration() {
-    return start(() -> context.getCluster().startWithoutConfiguration(), true, false);
+    return start(() -> context.getCluster().startWithoutConfiguration(), false);
   }
 
   @Override
@@ -180,16 +169,11 @@ public class DefaultRaftServer implements RaftServer {
             () -> {
               stopped = true;
               started = false;
-              // a server that fails to stop still closes and gives up its directory: one that
-              // keeps it prevents every later start of the partition
+              // a server that fails to stop still closes what it opened
               try {
                 context.transition(Role.INACTIVE);
               } finally {
-                try {
-                  context.close();
-                } finally {
-                  releaseDirectory();
-                }
+                context.close();
               }
             },
             context.getThreadContext())
@@ -268,50 +252,32 @@ public class DefaultRaftServer implements RaftServer {
   /**
    * Starts the server.
    *
-   * @param exclusive if true, the start fails while another server of the same storage directory
-   *     has not been shut down. A server that starts without data must not run next to a server
-   *     that has it, as both would answer for the same member.
    * @param awaitReady if true, the returned future completes once the server is READY, which a
    *     server without a configuration is not until it gets one
    */
   private CompletableFuture<RaftServer> start(
-      final Supplier<CompletableFuture<Void>> joiner,
-      final boolean exclusive,
-      final boolean awaitReady) {
+      final Supplier<CompletableFuture<Void>> joiner, final boolean awaitReady) {
     if (started) {
       return CompletableFuture.completedFuture(this);
     }
 
     if (openFutureRef.compareAndSet(null, new CompletableFuture<>())) {
       stopped = false;
-      if (!claimDirectory(exclusive)) {
-        final var rejection =
-            new IllegalStateException(
-                "Expected to start server %s without sharing the storage directory %s with a server that is not shut down, but there is one"
-                    .formatted(name(), context.getStorage().directory()));
-        // it never took the requests of the server that runs, and releases what it opened
-        // without writing over what the running server stored
-        stopped = true;
-        CompletableFuture.runAsync(context::closeWithoutWritingStorage, context.getThreadContext())
-            .whenComplete((closed, error) -> openFutureRef.get().completeExceptionally(rejection));
-      } else {
-        context.registerHandlers();
-        joiner
-            .get()
-            .whenComplete(
-                (result, error) -> {
-                  if (error != null) {
-                    // the server keeps its directory until it is shut down, as it is still open
-                    openFutureRef.get().completeExceptionally(error);
-                  } else if (awaitReady) {
-                    LOGGER.info("Server join completed. Waiting for the server to be READY");
-                    context.addStateChangeListener(new StartedStateListener(this));
-                  } else {
-                    started = true;
-                    openFutureRef.get().complete(this);
-                  }
-                });
-      }
+      context.registerHandlers();
+      joiner
+          .get()
+          .whenComplete(
+              (result, error) -> {
+                if (error != null) {
+                  openFutureRef.get().completeExceptionally(error);
+                } else if (awaitReady) {
+                  LOGGER.info("Server join completed. Waiting for the server to be READY");
+                  context.addStateChangeListener(new StartedStateListener(this));
+                } else {
+                  started = true;
+                  openFutureRef.get().complete(this);
+                }
+              });
     }
 
     return openFutureRef
@@ -326,50 +292,6 @@ public class DefaultRaftServer implements RaftServer {
                 LOGGER.warn("Failed to start server", error);
               }
             });
-  }
-
-  /**
-   * Returns true if a server of the given storage directory was started in this JVM and not shut
-   * down. A caller that is about to create a server checks this first: creating the server already
-   * opens the files of the directory, which the running server writes.
-   */
-  public static boolean isDirectoryInUse(final File directory) {
-    return OPEN_DIRECTORIES.containsKey(normalized(directory));
-  }
-
-  private boolean claimDirectory(final boolean exclusive) {
-    final var directory = normalized(context.getStorage().directory());
-    final var claimed = new AtomicBoolean();
-    OPEN_DIRECTORIES.compute(
-        directory,
-        (path, owners) -> {
-          if (owners != null && exclusive) {
-            return owners;
-          }
-          claimed.set(true);
-          return owners == null ? 1 : owners + 1;
-        });
-    if (claimed.get()) {
-      ownedDirectory = directory;
-    }
-    return claimed.get();
-  }
-
-  private void releaseDirectory() {
-    final var directory = ownedDirectory;
-    if (directory != null) {
-      ownedDirectory = null;
-      OPEN_DIRECTORIES.computeIfPresent(
-          directory, (path, owners) -> owners == 1 ? null : owners - 1);
-    }
-  }
-
-  private static Path normalized(final File directory) {
-    try {
-      return directory.getCanonicalFile().toPath();
-    } catch (final IOException e) {
-      throw new UncheckedIOException(e);
-    }
   }
 
   /** Default Raft server builder. */

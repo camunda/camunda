@@ -19,7 +19,6 @@ import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.primitive.partition.PartitionManagementService;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.cluster.RaftMember.Type;
-import io.atomix.raft.impl.DefaultRaftServer;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -27,7 +26,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -65,24 +63,6 @@ final class RaftPartitionStartTest {
   }
 
   @Test
-  void shouldNotOpenTheDirectoryOfARunningServer() throws IOException {
-    // given a partition whose server runs
-    newPartition().startWithoutConfiguration(managementService, snapshotStore).join();
-    final var metaFile = metaFile();
-    final FileTime written = Files.getLastModifiedTime(metaFile);
-
-    // when another partition of the same directory starts a server
-    final var start = newPartition().startWithoutConfiguration(managementService, snapshotStore);
-
-    // then it fails without opening the files that the running server writes
-    assertThat(start)
-        .failsWithin(Duration.ofSeconds(10))
-        .withThrowableThat()
-        .withRootCauseInstanceOf(IllegalStateException.class);
-    assertThat(Files.getLastModifiedTime(metaFile)).isEqualTo(written);
-  }
-
-  @Test
   void shouldStopTheServerOfAStartThatFailed() {
     // given
     final var partition = newPartition();
@@ -90,9 +70,8 @@ final class RaftPartitionStartTest {
     // when a start fails after its server was created
     final var start = partition.join(Type.INACTIVE, managementService, snapshotStore);
 
-    // then the server that failed does not keep the directory
+    // then
     assertThat(start).failsWithin(Duration.ofSeconds(10));
-    assertThat(DefaultRaftServer.isDirectoryInUse(directory.toFile())).isFalse();
   }
 
   @Test
