@@ -105,15 +105,18 @@ class TestRateOverrides:
         assert rc.rate_overrides(self._optimal(), "elasticsearch") == set()
 
     def test_storage_at_another_rate_overrides_the_rate_metrics_only(self):
-        # when / then: 550 PI/s with PostgreSQL, 700 PI/s without secondary storage
-        for storage in ("postgresql", "none"):
-            assert rc.rate_overrides(self._optimal(), storage) == {
-                "process-instances-started",
-                "process-instances-completed",
-                "throughput-per-second",
-                "completed-pi-rate-per-second",
-                "starter-rate-per-second",
-            }
+        # when / then: 550 PI/s with PostgreSQL has no daily run of its own
+        assert rc.rate_overrides(self._optimal(), "postgresql") == {
+            "process-instances-started",
+            "process-instances-completed",
+            "throughput-per-second",
+            "completed-pi-rate-per-second",
+            "starter-rate-per-second",
+        }
+
+    def test_no_secondary_storage_compares_with_its_own_daily_run(self):
+        # when / then: the none daily run has its own variant, so no rate is excluded
+        assert rc.rate_overrides(self._optimal(), "none") == set()
 
     def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
         # given: a healthy 550 PI/s run against a daily run at 650 PI/s

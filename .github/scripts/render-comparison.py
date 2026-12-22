@@ -113,7 +113,10 @@ def rate_overrides(optimal: dict, storage_type: str) -> set:
 
     The daily run uses the base values, also for the storages that have no daily run of their own
     (see resolve-daily.py), so comparing these metrics with it would flag the different rate.
+    Without secondary storage there is a daily run of its own, which runs at the same rate.
     """
+    if storage_type == "none":
+        return set()
     base = optimal.get("metrics", {})
     overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})
     return {
