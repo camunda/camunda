@@ -31,6 +31,18 @@ class AddMappingRuleModal extends View {
 		return this.dialog.getByRole('textbox', {name: 'Claim value'});
 	}
 
+	get nameLabel() {
+		return this.dialog.getByText('Mapping rule name', {exact: true});
+	}
+
+	get claimNameLabel() {
+		return this.dialog.getByText('Claim name', {exact: true});
+	}
+
+	get claimValueLabel() {
+		return this.dialog.getByText('Claim value', {exact: true});
+	}
+
 	get saveButton() {
 		return this.dialog.getByRole('button', {name: 'Create mapping rule'});
 	}

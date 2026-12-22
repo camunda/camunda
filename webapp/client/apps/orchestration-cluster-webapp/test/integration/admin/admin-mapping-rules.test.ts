@@ -128,6 +128,33 @@ test.describe('Admin mapping rules', () => {
 		await expect(adminMappingRulesPage.addModal.dialog.getByText('Claim value is required')).toBeVisible();
 	});
 
+	test('should focus each field on the first label click after an invalid ID', async ({
+		adminMappingRulesPage,
+		network,
+	}) => {
+		network.use(
+			mockQueryMappingRulesEndpoint({
+				successResponse: HttpResponse.json(createQueryMappingRulesResponse({items: [createMappingRule()]})),
+			}),
+		);
+
+		await adminMappingRulesPage.goto();
+		await adminMappingRulesPage.addButton.click();
+		await adminMappingRulesPage.addModal.mappingRuleIdInput.fill('invalid id!');
+
+		for (const [label, input] of [
+			['nameLabel', 'nameInput'],
+			['claimNameLabel', 'claimNameInput'],
+			['claimValueLabel', 'claimValueInput'],
+		] as const) {
+			await test.step(`click the ${label}`, async () => {
+				await adminMappingRulesPage.addModal[label].click({position: {x: 4, y: 2}});
+
+				await expect(adminMappingRulesPage.addModal[input]).toBeFocused();
+			});
+		}
+	});
+
 	for (const control of ['cancelButton', 'closeButton'] as const) {
 		test(`should close the dialog on the first ${control} click after an invalid ID`, async ({
 			adminMappingRulesPage,

@@ -86,6 +86,15 @@ test.describe('Admin users', () => {
 		await expect(page).toHaveURL(/sortField=email/);
 	});
 
+	test('should focus the field on the first label click after the username is left empty', async ({adminUsersPage}) => {
+		await adminUsersPage.goto();
+		await adminUsersPage.createUserButton.click();
+
+		await adminUsersPage.dialog.getByText('Password', {exact: true}).click({position: {x: 4, y: 2}});
+
+		await expect(adminUsersPage.dialogField('Password')).toBeFocused();
+	});
+
 	test('should create a user', async ({adminUsersPage, network}) => {
 		network.use(
 			mockCreateUserEndpoint({successResponse: HttpResponse.json(createUser({username: 'new.user'}))}),
