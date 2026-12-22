@@ -121,12 +121,20 @@ class TestDailyVariant:
     def test_no_secondary_storage_compares_with_the_none_variant(self, protocol):
         assert r.daily_variant("none", protocol) == f"none-{protocol}"
 
-    @pytest.mark.parametrize("storage", ["elasticsearch", "opensearch", "postgresql", ""])
+    @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
+    def test_opensearch_and_postgresql_compare_with_their_own_rest_variant(self, storage):
+        assert r.daily_variant(storage, "rest") == f"{storage}-rest"
+
+    @pytest.mark.parametrize("storage", ["opensearch", "postgresql"])
+    def test_their_grpc_run_has_no_daily_variant_and_uses_the_elasticsearch_one(self, storage):
+        assert r.daily_variant(storage, "grpc") == "grpc"
+
+    @pytest.mark.parametrize("storage", ["elasticsearch", "mysql", "mariadb", "mssql", "oracle", ""])
     @pytest.mark.parametrize("protocol", ["rest", "grpc"])
     def test_any_other_storage_compares_with_the_elasticsearch_variant(self, storage, protocol):
         assert r.daily_variant(storage, protocol) == protocol
 
-    @pytest.mark.parametrize("storage", ["elasticsearch", "none"])
+    @pytest.mark.parametrize("storage", ["elasticsearch", "none", "opensearch", "postgresql"])
     @pytest.mark.parametrize("protocol", ["rest", "grpc"])
     def test_every_variant_has_a_soak_job_label(self, storage, protocol):
         assert r.daily_variant(storage, protocol) in r.VARIANT_LABELS
@@ -138,6 +146,8 @@ class TestSoakStartedAt:
         ("rest", "REST / Soak"),
         ("none-grpc", "None-gRPC / Soak"),
         ("none-rest", "None-REST / Soak"),
+        ("opensearch-rest", "OpenSearch-REST / Soak"),
+        ("postgresql-rest", "PostgreSQL-REST / Soak"),
     ])
     def test_selects_the_soak_job_of_the_variant(self, variant, job_name):
         # given

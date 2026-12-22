@@ -108,14 +108,19 @@ def optimal_metrics(optimal: dict, storage_type: str) -> dict:
     }
 
 
+# Storages with a daily variant of their own, which runs at the rate of that storage. Keep in sync
+# with VARIANT_LABELS in resolve-daily.py.
+STORAGES_WITH_OWN_DAILY = {"none", "opensearch", "postgresql"}
+
+
 def rate_overrides(optimal: dict, storage_type: str) -> set:
     """Metrics that this storage type expects at another value than the daily run.
 
-    The daily run uses the base values, also for the storages that have no daily run of their own
-    (see resolve-daily.py), so comparing these metrics with it would flag the different rate.
-    Without secondary storage there is a daily run of its own, which runs at the same rate.
+    The daily run of the other storages uses the base values (see resolve-daily.py), so comparing
+    these metrics with it would flag the different rate. A storage with a daily variant of its own
+    runs at the same rate as that variant.
     """
-    if storage_type == "none":
+    if storage_type in STORAGES_WITH_OWN_DAILY:
         return set()
     base = optimal.get("metrics", {})
     overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})

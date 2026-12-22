@@ -1,6 +1,6 @@
-# description: Runs a daily max-load stress test against main, currently in four variants: gRPC
-#              and REST (both against Elasticsearch), and no-secondary-storage in both gRPC and
-#              REST flavors (exporters disabled). After a 45-minute soak (15-minute warmup plus a
+# description: Runs a daily max-load stress test against main, currently in six variants: gRPC
+#              and REST (both against Elasticsearch), no-secondary-storage in both gRPC and
+#              REST flavors (exporters disabled), and REST against OpenSearch and PostgreSQL. After a 45-minute soak (15-minute warmup plus a
 #              30-minute measured window): snapshots the metrics of that window as a GitHub artifact,
 #              profiles each variant via async-profiler, persists metrics and flamegraphs to the
 #              camunda-benchmark-load-test-results-prod GCS bucket for long-term retention, posts a
@@ -140,7 +140,7 @@ jobs:
       benchmark: ${{ needs.benchmark-data.outputs.benchmark }}
       # Column order of the Slack table, one "key:label" pair per run-variant matrix entry (a leg
       # missing here is dropped from the results). The key is the -<key> suffix of the leg's name.
-      variant-order: 'grpc:gRPC rest:REST none-grpc:None-gRPC none-rest:None-REST'
+      variant-order: 'grpc:gRPC rest:REST none-grpc:None-gRPC none-rest:None-REST opensearch-rest:OpenSearch-REST postgresql-rest:PostgreSQL-REST'
       # resolve-daily.py finds the benchmark by the prefix of this artifact name, keep it stable.
       metrics-artifact-name: daily-load-test-metrics-${{ needs.benchmark-data.outputs.benchmark }}
       gcs-path: automated/daily/stress

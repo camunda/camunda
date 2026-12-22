@@ -30,6 +30,8 @@ VARIANT_LABELS = {
     "rest": "REST",
     "none-grpc": "None-gRPC",
     "none-rest": "None-REST",
+    "opensearch-rest": "OpenSearch-REST",
+    "postgresql-rest": "PostgreSQL-REST",
 }
 TODAY_AVAILABLE_UTC_HOUR = 6  # daily cron 02:00 UTC + setup + 45 min soak → ~03:30
 LOOKBACK_BUSINESS_DAYS = 7
@@ -81,10 +83,12 @@ def candidate_dates(now: datetime) -> list[date]:
 def daily_variant(storage_type: str, protocol: str) -> str:
     """Daily variant to compare a PR benchmark with.
 
-    The daily runs only with Elasticsearch or without secondary storage. Thus all other storages
-    use the Elasticsearch variant. The protocol must always be the same.
+    Without secondary storage, with OpenSearch and with PostgreSQL the daily has a variant of its
+    own, if it runs over the same protocol. All other setups use the Elasticsearch variant, which
+    is named by the protocol. The protocol must always be the same.
     """
-    return f"none-{protocol}" if storage_type == "none" else protocol
+    own = f"{storage_type}-{protocol}"
+    return own if own in VARIANT_LABELS else protocol
 
 
 def find_run_id(target: date) -> str | None:

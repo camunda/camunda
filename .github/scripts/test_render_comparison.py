@@ -9,6 +9,9 @@ import json
 import os
 import sys
 from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
 
 # Load the hyphen-named module via importlib and register it so mock.patch works.
 _SCRIPT = os.path.join(os.path.dirname(__file__), "render-comparison.py")
@@ -105,8 +108,8 @@ class TestRateOverrides:
         assert rc.rate_overrides(self._optimal(), "elasticsearch") == set()
 
     def test_storage_at_another_rate_overrides_the_rate_metrics_only(self):
-        # when / then: 550 PI/s with PostgreSQL has no daily run of its own
-        assert rc.rate_overrides(self._optimal(), "postgresql") == {
+        # when / then: 550 PI/s with MySQL has no daily run of its own
+        assert rc.rate_overrides(self._optimal(), "mysql") == {
             "process-instances-started",
             "process-instances-completed",
             "throughput-per-second",
@@ -114,9 +117,22 @@ class TestRateOverrides:
             "starter-rate-per-second",
         }
 
-    def test_no_secondary_storage_compares_with_its_own_daily_run(self):
-        # when / then: the none daily run has its own variant, so no rate is excluded
-        assert rc.rate_overrides(self._optimal(), "none") == set()
+    @pytest.mark.parametrize("storage", ["none", "opensearch", "postgresql"])
+    def test_storage_with_its_own_daily_run_excludes_no_rate(self, storage):
+        # when / then: the daily variant of the storage runs at the same rate
+        assert rc.rate_overrides(self._optimal(), storage) == set()
+
+    def test_every_storage_with_a_daily_variant_is_known_to_the_resolver(self):
+        # given: the resolver names the daily variants, the renderer must agree
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "resolve_daily", Path(__file__).parent / "resolve-daily.py")
+        resolver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(resolver)
+        # when
+        storages = {key.rsplit("-", 1)[0] for key in resolver.VARIANT_LABELS if "-" in key}
+        # then
+        assert storages == rc.STORAGES_WITH_OWN_DAILY
 
     def test_rate_row_compares_with_optimal_and_not_with_the_daily_run(self):
         # given: a healthy 550 PI/s run against a daily run at 650 PI/s
@@ -124,8 +140,8 @@ class TestRateOverrides:
         ctx = {
             "results": {"completed-pi-rate-per-second": 550.0},
             "daily_results": {"completed-pi-rate-per-second": 650.0},
-            "optimal_metrics": rc.optimal_metrics(optimal, "postgresql"),
-            "rate_overrides": rc.rate_overrides(optimal, "postgresql"),
+            "optimal_metrics": rc.optimal_metrics(optimal, "mysql"),
+            "rate_overrides": rc.rate_overrides(optimal, "mysql"),
         }
         # when
         row = rc.render_row(self._QUERY, ctx)
@@ -140,8 +156,8 @@ class TestRateOverrides:
         ctx = {
             "results": {"completed-pi-rate-per-second": 450.0},
             "daily_results": {"completed-pi-rate-per-second": 650.0},
-            "optimal_metrics": rc.optimal_metrics(optimal, "postgresql"),
-            "rate_overrides": rc.rate_overrides(optimal, "postgresql"),
+            "optimal_metrics": rc.optimal_metrics(optimal, "mysql"),
+            "rate_overrides": rc.rate_overrides(optimal, "mysql"),
         }
         # when / then
         assert "⚠️" in rc.render_row(self._QUERY, ctx)
