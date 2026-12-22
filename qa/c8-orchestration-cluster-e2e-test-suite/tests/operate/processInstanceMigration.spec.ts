@@ -18,10 +18,7 @@ import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToApp, validateURL} from '@pages/UtilitiesPage';
 import {sleep} from 'utils/sleep';
 import {waitForAssertion} from 'utils/waitForAssertion';
-import {
-  CreateProcessInstanceResponse,
-  DeployResourceResponse,
-} from '@camunda8/sdk/dist/c8/lib/C8Dto';
+import {CreateProcessInstanceResponse} from '@camunda8/sdk/dist/c8/lib/C8Dto';
 import type {TaskCard} from '@pages/TaskPanelPage';
 import {parseAssignedTasksFromFile} from 'utils/bpmn';
 
@@ -393,7 +390,8 @@ test.describe.serial('Process Instance Migration', () => {
     });
   });
 
-  //Skipped due to bug 54020: https://github.com/camunda/camunda/issues/54020
+  // Skipped (https://github.com/camunda/camunda/issues/54020): on 8.8 the target
+  // diagram orderProcessMigration_v_2.bpmn has no ad hoc sub-process to map to.
   test.skip('Migrated ad hoc sub processes', async ({
     page,
     operateFiltersPanelPage,
@@ -978,10 +976,16 @@ test.describe.serial('Process Instance Migration', () => {
 
 test.describe('Parallel job-based user task migration', () => {
   test.beforeAll(async () => {
-    const parallelV1Deploy: DeployResourceResponse = await deploy([
+    // A run-unique process id keeps retries and reused clusters from adding
+    // versions on top of an earlier run's definitions.
+    const processId = `parallel_tasks_jw_${Date.now().toString(36)}${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+    await deploy(['./resources/job-worker-id-form.form']);
+    const parallelV1Deploy = await deployWithProcessId(
       './resources/parallel_tasks_jw_v1.bpmn',
-      './resources/job-worker-id-form.form',
-    ]);
+      processId,
+    );
     const parallelProcessV1: ProcessDeployment = {
       bpmnProcessId: parallelV1Deploy.processes[0].processDefinitionId,
       version: parallelV1Deploy.processes[0].processDefinitionVersion,
@@ -994,9 +998,10 @@ test.describe('Parallel job-based user task migration', () => {
     );
 
     // Redeploying with the same bpmnProcessId — Zeebe auto-increments the version to V2.
-    const parallelV2Deploy: DeployResourceResponse = await deploy([
+    const parallelV2Deploy = await deployWithProcessId(
       './resources/parallel_tasks_jw_v2.bpmn',
-    ]);
+      processId,
+    );
     const parallelProcessV2: ProcessDeployment = {
       bpmnProcessId: parallelV2Deploy.processes[0].processDefinitionId,
       version: parallelV2Deploy.processes[0].processDefinitionVersion,
@@ -1015,13 +1020,15 @@ test.describe('Parallel job-based user task migration', () => {
   });
 
   test.afterAll(async () => {
+    // The test completes some of these instances, so they may already be gone.
     await Promise.all(
-      parallelProcesses.map((p) => cancelProcessInstance(p.processInstanceKey)),
+      parallelProcesses.map((p) =>
+        cancelProcessInstance(p.processInstanceKey, {ignoreNotFound: true}),
+      ),
     );
   });
 
-  //Skipped due to bug 54020: https://github.com/camunda/camunda/issues/54020
-  test.skip('Migrate parallel job-based user tasks to Camunda user tasks', async ({
+  test('Migrate parallel job-based user tasks to Camunda user tasks', async ({
     page,
     operateHomePage,
     operateFiltersPanelPage,

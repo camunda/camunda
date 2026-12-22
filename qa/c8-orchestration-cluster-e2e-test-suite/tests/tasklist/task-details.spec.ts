@@ -298,8 +298,7 @@ test.describe('task details page', () => {
     await taskDetailsPage.assertFieldValue('Age', '21');
   });
 
-  //Skipped due to bug 54020: https://github.com/camunda/camunda/issues/54020
-  test.skip('task completion with deployed form', async ({
+  test('task completion with deployed form', async ({
     taskPanelPage,
     taskDetailsPage,
   }) => {
@@ -356,20 +355,19 @@ test.describe('task details page', () => {
     await taskDetailsPage.assertFieldValue('Due Date*', '1/2/3000');
     await taskDetailsPage.assertFieldValue('Invoice Number*', '123');
 
-    expect(await taskDetailsPage.getDynamicListValues('Item Name*')).toEqual([
-      'Laptop1',
-      'Laptop2',
-    ]);
-
-    expect(await taskDetailsPage.getDynamicListValues('Unit Price*')).toEqual([
-      '11',
-      '12',
-    ]);
-
-    expect(await taskDetailsPage.getDynamicListValues('Quantity*')).toEqual([
-      '21',
-      '22',
-    ]);
+    await expect(async () => {
+      expect(await taskDetailsPage.getDynamicListValues('Item Name*')).toEqual([
+        'Laptop1',
+        'Laptop2',
+      ]);
+      expect(await taskDetailsPage.getDynamicListValues('Unit Price*')).toEqual(
+        ['11', '12'],
+      );
+      expect(await taskDetailsPage.getDynamicListValues('Quantity*')).toEqual([
+        '21',
+        '22',
+      ]);
+    }).toPass();
 
     await expect(taskDetailsPage.form).toContainText('EUR 231');
     await expect(taskDetailsPage.form).toContainText('EUR 264');
