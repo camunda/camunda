@@ -15,8 +15,6 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Waits until nothing in Elasticsearch can get in the way of the deletes and the copy: a running
@@ -26,7 +24,6 @@ import org.slf4j.LoggerFactory;
 @NullMarked
 public final class Quiescence {
 
-  private static final Logger LOG = LoggerFactory.getLogger(Quiescence.class);
   private static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(5);
 
   private final ClusterInspector inspector;
@@ -49,15 +46,10 @@ public final class Quiescence {
    *     missing privilege
    */
   public Optional<String> await() throws IOException {
-    try {
-      return waiter.await(timeout, this::busy).map(busy -> busy + " still after " + timeout);
-    } catch (final IOException | RuntimeException e) {
-      if (!Retrier.isNonRetryableClientError(e)) {
-        throw e;
-      }
-      LOG.error("Elasticsearch rejected a read of the cluster state", e);
-      return Optional.of("the cluster state cannot be read: " + e.getMessage());
-    }
+    return Retrier.fallbackOnClientError(
+        "read the cluster state",
+        () -> waiter.await(timeout, this::busy).map(busy -> busy + " still after " + timeout),
+        Optional.of("the cluster state cannot be read, see the log"));
   }
 
   private Optional<String> busy() throws IOException {

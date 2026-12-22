@@ -72,39 +72,32 @@ public final class IlmControl {
   }
 
   private boolean accepted(final String operation, final Callable<?> request) throws IOException {
-    try {
-      retrier.call(operation, request);
-      return true;
-    } catch (final IOException | RuntimeException e) {
-      if (!Retrier.isNonRetryableClientError(e)) {
-        throw e;
-      }
-      LOG.error("Elasticsearch rejected the request to {}", operation, e);
-      return false;
-    }
+    return Retrier.fallbackOnClientError(
+        operation,
+        () -> {
+          retrier.call(operation, request);
+          return true;
+        },
+        false);
   }
 
   private boolean await(final LifecycleOperationMode target) throws IOException {
-    final Optional<String> pending;
-    try {
-      pending =
-          waiter.await(
-              timeout,
-              () -> {
-                final var mode =
-                    retrier
-                        .call("read the ILM status", () -> client.ilm().getStatus())
-                        .operationMode();
-                return mode == target ? Optional.empty() : Optional.of("ILM is " + mode);
-              });
-    } catch (final IOException | RuntimeException e) {
-      if (!Retrier.isNonRetryableClientError(e)) {
-        throw e;
-      }
-      LOG.error("Elasticsearch rejected the request to read the ILM status", e);
-      return false;
-    }
-    pending.ifPresent(reason -> LOG.error("{}, not {}, after {}", reason, target, timeout));
-    return pending.isEmpty();
+    return Retrier.fallbackOnClientError(
+        "read the ILM status",
+        () -> {
+          final var pending =
+              waiter.await(
+                  timeout,
+                  () -> {
+                    final var mode =
+                        retrier
+                            .call("read the ILM status", () -> client.ilm().getStatus())
+                            .operationMode();
+                    return mode == target ? Optional.empty() : Optional.of("ILM is " + mode);
+                  });
+          pending.ifPresent(reason -> LOG.error("{}, not {}, after {}", reason, target, timeout));
+          return pending.isEmpty();
+        },
+        false);
   }
 }

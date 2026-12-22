@@ -60,19 +60,18 @@ public final class SystemFeatureMigrator {
    * cannot be read, because of a client error that no retry can change, counts as unfinished too.
    */
   public boolean isUnfinished() throws IOException {
-    try {
-      final var status =
-          retrier
-              .call("read the system features", () -> client.migration().getFeatureUpgradeStatus())
-              .migrationStatus();
-      return status == MigrationStatus.InProgress || status == MigrationStatus.Error;
-    } catch (final IOException | RuntimeException e) {
-      if (!Retrier.isNonRetryableClientError(e)) {
-        throw e;
-      }
-      LOG.error("Elasticsearch rejected the request to read the system features", e);
-      return true;
-    }
+    return Retrier.fallbackOnClientError(
+        "read the system features",
+        () -> {
+          final var status =
+              retrier
+                  .call(
+                      "read the system features",
+                      () -> client.migration().getFeatureUpgradeStatus())
+                  .migrationStatus();
+          return status == MigrationStatus.InProgress || status == MigrationStatus.Error;
+        },
+        true);
   }
 
   /**
@@ -80,16 +79,9 @@ public final class SystemFeatureMigrator {
    * ERROR} that a human may have fixed since), and waits until it is finished.
    */
   public Outcome migrate() throws IOException {
-    try {
-      return migrateAndWait();
-    } catch (final IOException | RuntimeException e) {
-      if (!Retrier.isNonRetryableClientError(e)) {
-        throw e;
-      }
-      // a retry of the Job would fail the same way, after the indices of the group were copied
-      LOG.error("Elasticsearch rejected a request for the migration of the system features", e);
-      return Outcome.ERROR;
-    }
+    // a retry of the Job would fail the same way, after the indices of the group were copied
+    return Retrier.fallbackOnClientError(
+        "migrate the system features", this::migrateAndWait, Outcome.ERROR);
   }
 
   private Outcome migrateAndWait() throws IOException {

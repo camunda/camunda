@@ -21,6 +21,8 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import javax.net.ssl.SSLException;
 import org.jspecify.annotations.NullMarked;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Retries a call to Elasticsearch that failed for a reason that may pass: the connection broke, the
@@ -33,6 +35,8 @@ import org.jspecify.annotations.NullMarked;
  */
 @NullMarked
 public final class Retrier {
+
+  private static final Logger LOG = LoggerFactory.getLogger(Retrier.class);
 
   private static final Set<Integer> TRANSIENT_STATUSES = Set.of(429, 502, 503, 504);
 
@@ -130,6 +134,27 @@ public final class Retrier {
   }
 
   /**
+   * Runs an action that already went through this class, and answers with {@code fallback} when
+   * Elasticsearch rejected it with a client error that no retry can change, such as a 403 for a
+   * missing privilege, instead of letting the error end the Job with a crash that Kubernetes would
+   * retry. Any other failure propagates.
+   *
+   * @param description what the action does, for the log
+   */
+  public static <T> T fallbackOnClientError(
+      final String description, final Attempt<T> attempt, final T fallback) throws IOException {
+    try {
+      return attempt.run();
+    } catch (final IOException | RuntimeException e) {
+      if (!isNonRetryableClientError(e)) {
+        throw e;
+      }
+      LOG.error("Elasticsearch rejected the request to {}", description, e);
+      return fallback;
+    }
+  }
+
+  /**
    * Four calls, so three waits: about 5, 15 and 45 seconds, each randomised by up to half and
    * capped at 20. The waits add up to at most 47.5 seconds, so a restarting Elasticsearch gets
    * about that long to come back before the call gives up.
@@ -155,5 +180,11 @@ public final class Retrier {
     protected double defaultRetryDelayMultiplier() {
       return 3.0;
     }
+  }
+
+  /** An action that may fail with an {@link IOException}. */
+  @FunctionalInterface
+  public interface Attempt<T> {
+    T run() throws IOException;
   }
 }
