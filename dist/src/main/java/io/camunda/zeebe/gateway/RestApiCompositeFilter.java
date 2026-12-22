@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.gateway;
 
+import io.camunda.zeebe.gateway.rest.controller.TraceIdFilter;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -40,11 +41,13 @@ public class RestApiCompositeFilter extends CompositeFilter {
           request instanceof HttpServletRequest
               ? ((HttpServletRequest) request).getRequestURI()
               : "";
+      final var traceId = TraceIdFilter.getTraceId(request);
+      final var traceIdField = traceId == null ? "" : ", \"traceId\": \"%s\"".formatted(traceId);
       final var msg =
           """
-          { "type": "about:blank", "status": 500, "title": "Filter issue", "detail": "%s", "instance": "%s" }
+          { "type": "about:blank", "status": 500, "title": "Filter issue", "detail": "%s", "instance": "%s"%s }
           """
-              .formatted(e.getMessage(), instance);
+              .formatted(e.getMessage(), instance, traceIdField);
 
       if (response instanceof HttpServletResponse) {
         ((HttpServletResponse) response).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);

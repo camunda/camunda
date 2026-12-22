@@ -11,9 +11,11 @@
 - Add `queryVariableHistory` and `getVariableHistoryItem` to the 8.11 variable schemas, with request and response schemas and types ([#72741](https://github.com/camunda/camunda/issues/72741))
 - Add the optional `variableHistory` section, which tells whether changes by users, clients, the engine and unknown sources are recorded, to the 8.11 system configuration schemas and types ([#72744](https://github.com/camunda/camunda/issues/72744))
 - Add the optional `includeVariables` to the 8.11 user task search request, and the `variables` array of the named variables to the user task result ([#72350](https://github.com/camunda/camunda/issues/72350))
+- Add the optional `traceId` to the 8.11 problem detail schema ([#74240](https://github.com/camunda/camunda/issues/74240))
 
 ### ❤️ Contributors
 
+- Ambrose Tan ([@tanjinyi](https://github.com/tanjinyi))
 - Helene ([@HeleneW-dot](https://github.com/HeleneW-dot))
 - Kevin Cojean ([@kevincojean](https://github.com/kevincojean))
 - Lautaro Fernandez ([@fernandezlautaro](https://github.com/fernandezlautaro))

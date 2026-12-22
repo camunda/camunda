@@ -13,9 +13,11 @@ import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.satis
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
+import io.camunda.zeebe.qa.util.cluster.TestZeebePort;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
 import io.grpc.CallOptions;
@@ -33,7 +35,10 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
 import java.io.IOException;
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -263,6 +268,76 @@ final class DistributedTracingIT {
     final var response = HttpClient.newHttpClient().send(request, BodyHandlers.ofString());
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.body()).contains("trace_id=\"" + TRACE_ID + "\"");
+  }
+
+  @Test
+  void shouldReturnCallersTraceIdWhenBrokerRejectsRestRequest() throws Exception {
+    // when
+    final var response = createUnknownProcessInstance(TRACEPARENT);
+
+    // then
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(traceIdOf(response)).isEqualTo(TRACE_ID);
+  }
+
+  @Test
+  void shouldReturnTraceIdWhenBrokerRejectsUntracedRestRequest() throws Exception {
+    // when
+    final var response = createUnknownProcessInstance(null);
+
+    // then
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(traceIdOf(response)).matches("[0-9a-f]{32}").isNotEqualTo("0".repeat(32));
+    assertThat(SPANS.getFinishedSpanItems()).isEmpty();
+  }
+
+  @Test
+  void shouldReturnCallersTraceIdForUnknownRestEndpoint() throws Exception {
+    // when
+    final var response = sendRest(restRequest("/v2/unknown", TRACEPARENT).GET());
+
+    // then
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(traceIdOf(response)).isEqualTo(TRACE_ID);
+  }
+
+  @Test
+  void shouldNotReturnTraceHeadersForSuccessfulRestRequest() throws Exception {
+    // when
+    final var response = sendRest(restRequest("/v2/topology", TRACEPARENT).GET());
+
+    // then
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.headers().map())
+        .doesNotContainKeys("traceparent", "traceresponse", "x-trace-id");
+  }
+
+  private static HttpResponse<String> createUnknownProcessInstance(final String traceparent)
+      throws Exception {
+    final var body = "{\"processDefinitionId\": \"unknown-%s\"}".formatted(UUID.randomUUID());
+    return sendRest(
+        restRequest("/v2/process-instances", traceparent)
+            .header("Content-Type", "application/json")
+            .POST(BodyPublishers.ofString(body)));
+  }
+
+  private static java.net.http.HttpRequest.Builder restRequest(
+      final String path, final String traceparent) {
+    final var request =
+        java.net.http.HttpRequest.newBuilder(
+            URI.create("http://localhost:" + BROKER.mappedPort(TestZeebePort.REST) + path));
+    return traceparent == null ? request : request.header("traceparent", traceparent);
+  }
+
+  private static HttpResponse<String> sendRest(final java.net.http.HttpRequest.Builder request)
+      throws Exception {
+    try (final var client = HttpClient.newHttpClient()) {
+      return client.send(request.build(), BodyHandlers.ofString());
+    }
+  }
+
+  private static String traceIdOf(final HttpResponse<String> response) throws Exception {
+    return new ObjectMapper().readTree(response.body()).path("traceId").asText();
   }
 
   private static List<SpanData> childrenOf(final SpanData parent) {

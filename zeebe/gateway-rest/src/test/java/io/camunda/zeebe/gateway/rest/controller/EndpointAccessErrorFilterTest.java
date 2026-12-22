@@ -13,8 +13,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.MDC;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -22,10 +25,12 @@ import org.springframework.web.util.pattern.PathPatternParser;
 
 class EndpointAccessErrorFilterTest {
 
+  private static final ObjectMapper OBJECT_MAPPER = Jackson2ObjectMapperBuilder.json().build();
+
   /** Blocks the groups paths only for the tenants that take their groups from a claim. */
   private final EndpointAccessErrorFilter filter =
       new EndpointAccessErrorFilter(
-          new ObjectMapper(),
+          OBJECT_MAPPER,
           "disabled",
           List.of(
               PathPatternParser.defaultInstance.parse("/v2/groups/**"),
@@ -51,5 +56,23 @@ class EndpointAccessErrorFilterTest {
 
     // then
     assertThat(response.getStatus()).isEqualTo(status);
+  }
+
+  @Test
+  void shouldIncludeTraceIdWhenBlocked() throws Exception {
+    // given
+    final var traceId = "0af7651916cd43dd8448eb211c80319c";
+    final var request = new MockHttpServletRequest("GET", "/v2/groups/g1");
+    final var response = new MockHttpServletResponse();
+    try (final var ignored = MDC.putCloseable("traceId", traceId)) {
+      new TraceIdFilter().doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+    }
+
+    // when
+    filter.doFilter(request, response, new MockFilterChain());
+
+    // then
+    final var body = OBJECT_MAPPER.readTree(response.getContentAsString());
+    assertThat(body.path("traceId").asText()).isEqualTo(traceId);
   }
 }

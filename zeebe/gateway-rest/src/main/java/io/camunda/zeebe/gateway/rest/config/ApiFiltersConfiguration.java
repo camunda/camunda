@@ -21,7 +21,9 @@ import io.camunda.zeebe.gateway.rest.controller.EndpointAccessErrorFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantStatusScopeFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantSwaggerFilter;
+import io.camunda.zeebe.gateway.rest.controller.TraceIdFilter;
 import io.camunda.zeebe.util.VisibleForTesting;
+import jakarta.servlet.DispatcherType;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,6 +34,7 @@ import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.web.util.pattern.PathPattern;
@@ -65,8 +68,22 @@ public class ApiFiltersConfiguration {
 
   private static final int PHYSICAL_TENANT_SWAGGER_FILTER_ORDER = 1;
 
+  // Spring Boot's ServerHttpObservationFilter, which starts the trace, registers at
+  // HIGHEST_PRECEDENCE + 1.
+  private static final int TRACE_ID_FILTER_ORDER = Ordered.HIGHEST_PRECEDENCE + 2;
+
   private static List<PathPattern> patterns(final String... patterns) {
     return Arrays.stream(patterns).map(PATTERN_PARSER::parse).toList();
+  }
+
+  /** Must run right after the trace is started and before any filter that can write an error. */
+  @Bean
+  public FilterRegistrationBean<TraceIdFilter> traceIdFilter() {
+    final FilterRegistrationBean<TraceIdFilter> registration =
+        new FilterRegistrationBean<>(new TraceIdFilter());
+    registration.setDispatcherTypes(DispatcherType.REQUEST);
+    registration.setOrder(TRACE_ID_FILTER_ORDER);
+    return registration;
   }
 
   /**

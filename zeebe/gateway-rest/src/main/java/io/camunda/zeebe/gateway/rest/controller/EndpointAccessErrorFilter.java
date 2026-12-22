@@ -87,6 +87,7 @@ public class EndpointAccessErrorFilter extends HttpFilter {
             String.format("%s endpoint is not accessible: %s", req.getRequestURI(), errorMessage),
             "Access issue");
     detail.setInstance(URI.create(req.getRequestURI()));
+    TraceIdFilter.addTraceId(detail, req);
     res.getWriter().write(objectMapper.writeValueAsString(detail));
   }
 }

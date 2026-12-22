@@ -39,3 +39,12 @@ components:
           format: uri-reference
           description: A URI path identifying the origin of the problem.
           example: /v2/jobs/activation
+        traceId:
+          type: string
+          description: >
+            The trace ID of the request. Use it to find the server log entries and traces of the
+            failed request. Only present if the request has a trace ID.
+          example: 0af7651916cd43dd8448eb211c80319c
+      x-properties-added-in-version:
+        - propertyName: "traceId"
+          addedInVersion: "8.11"

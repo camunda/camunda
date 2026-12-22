@@ -31,6 +31,16 @@ Standard `OTEL_*` variables supported by Spring Boot (such as `OTEL_SDK_DISABLED
 `OTEL_PROPAGATORS`, `OTEL_TRACES_SAMPLER`, and `OTEL_TRACES_SAMPLER_ARG`) map onto `management.*`
 properties. OTLP log export is disabled by default (`management.logging.export.otlp.enabled=false`).
 
+## Trace IDs in REST error responses
+
+Error responses that the REST gateway writes include the `traceId` of the request, next to the other
+`ProblemDetail` fields. It is the same ID that log entries carry, so it leads from a failed request
+to its logs, and to its trace if the request was sampled. With tracing left at its defaults, each
+request still gets its own trace ID, but no trace is exported for it.
+
+Two kinds of error responses have no `traceId`: the `401` and `403` responses written by the security
+filters, and the `404` response for the status of an unknown physical tenant.
+
 ## Spans
 
 |                         Span                         |   Kind   |                                                                                                                                         Created by                                                                                                                                          |
