@@ -263,7 +263,6 @@ public class DefaultRaftServer implements RaftServer {
 
     if (openFutureRef.compareAndSet(null, new CompletableFuture<>())) {
       stopped = false;
-      context.registerHandlers();
       joiner
           .get()
           .whenComplete(
