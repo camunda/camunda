@@ -354,7 +354,8 @@ test.describe.parallel('Update User Task Tests', () => {
   });
 
   test('Update user task - not found', async ({request}) => {
-    const unknownUserTaskKey = '2251799813694876';
+    // Highest key of partition 1 (2^52 - 1): the key generator never reaches it, so it cannot collide with a real task.
+    const unknownUserTaskKey = '4503599627370495';
     const res = await request.patch(
       buildUrl(`/user-tasks/${unknownUserTaskKey}`),
       {
