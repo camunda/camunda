@@ -24,6 +24,7 @@ import type {MappingRule} from '@camunda/camunda-api-zod-schemas/8.11';
 import {useMappingRuleMutations} from './useMappingRuleMutations';
 import {isDuplicateMappingRuleIdError} from './isDuplicateMappingRuleIdError';
 import {isCustomIdPattern, isValidId} from '#/admin/modules/shared/identifierPattern';
+import {keepInputFocusOnLabelPress, keepInputFocusOnPress} from '#/admin/modules/shared/keepInputFocusOnPress';
 
 type FormValues = MappingRule;
 
@@ -34,10 +35,6 @@ function getMappingRuleIdError(meta: FieldMetaState<string>): string | undefined
 		return meta.submitError;
 	}
 	return meta.touched ? meta.error : undefined;
-}
-
-function keepInputFocusOnPress(event: React.MouseEvent) {
-	event.preventDefault();
 }
 
 type Props = {
@@ -110,7 +107,11 @@ const AddMappingRuleModal: React.FC<Props> = ({isOpen, idPattern, onClose}) => {
 									</Button>
 								</DialogHeader>
 								<DialogBody>
-									<form onSubmit={handleSubmit} className="flex flex-col gap-4">
+									<form
+										onSubmit={handleSubmit}
+										onMouseDown={keepInputFocusOnLabelPress}
+										className="flex flex-col gap-4"
+									>
 										<Field name="mappingRuleId">
 											{({input, meta}) => {
 												const errorMessage = getMappingRuleIdError(meta);

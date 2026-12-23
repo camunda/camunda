@@ -26,6 +26,7 @@ import {
 import type {CreateTenantRequestBody, Tenant} from '@camunda/camunda-api-zod-schemas/8.11';
 import {getAdminSectionConfig} from '#/admin/adminSections';
 import {GUIDE_URLS} from '#/admin/modules/shared/guideUrls';
+import {keepInputFocusOnLabelPress} from '#/admin/modules/shared/keepInputFocusOnPress';
 import {getAvailableTenantTabs} from './getAvailableTenantTabs';
 import type {TenantTab} from './detailSearchSchema';
 import {useTenantMutations} from './useTenantMutations';
@@ -167,7 +168,11 @@ const AddTenantModal: React.FC<Props> = ({onClose, onAssign}) => {
 									</Button>
 								</DialogHeader>
 								<DialogBody>
-									<form onSubmit={handleSubmit} className="flex flex-col gap-4">
+									<form
+										onSubmit={handleSubmit}
+										onMouseDown={keepInputFocusOnLabelPress}
+										className="flex flex-col gap-4"
+									>
 										<Field name="tenantId">
 											{({input, meta}) => (
 												<div className="flex flex-col gap-1.5">

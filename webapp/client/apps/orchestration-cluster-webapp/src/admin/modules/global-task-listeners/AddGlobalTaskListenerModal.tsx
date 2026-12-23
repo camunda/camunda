@@ -32,6 +32,7 @@ import type {
 } from '@camunda/camunda-api-zod-schemas/8.11';
 import {useGlobalTaskListenerMutations} from './useGlobalTaskListenerMutations';
 import {isCustomIdPattern, isValidId} from '#/admin/modules/shared/identifierPattern';
+import {keepInputFocusOnLabelPress} from '#/admin/modules/shared/keepInputFocusOnPress';
 import {isDuplicateGlobalTaskListenerIdError} from './isDuplicateGlobalTaskListenerIdError';
 import {getEventTypeOptions, syncAllEventType, toRequestEventTypes} from './eventTypes';
 
@@ -150,7 +151,11 @@ const AddGlobalTaskListenerModal: React.FC<Props> = ({isOpen, idPattern, onClose
 									</Button>
 								</DialogHeader>
 								<DialogBody>
-									<form onSubmit={handleSubmit} className="flex flex-col gap-4">
+									<form
+										onSubmit={handleSubmit}
+										onMouseDown={keepInputFocusOnLabelPress}
+										className="flex flex-col gap-4"
+									>
 										<Field name="id">
 											{({input, meta}) => {
 												const errorMessage = getListenerIdError(meta);

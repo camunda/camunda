@@ -21,6 +21,7 @@ import {
 	Label,
 } from '@camunda/design-system';
 import {isCustomIdPattern, isValidId} from '#/admin/modules/shared/identifierPattern';
+import {keepInputFocusOnLabelPress} from '#/admin/modules/shared/keepInputFocusOnPress';
 import {isValidEmail} from './userValidation';
 import {useUserMutations} from './useUserMutations';
 
@@ -112,7 +113,11 @@ const CreateUserModal: React.FC<Props> = ({isOpen, onClose, idPattern}) => {
 									</Button>
 								</DialogHeader>
 								<DialogBody>
-									<form className="flex flex-col gap-4" onSubmit={handleFormSubmit}>
+									<form
+										className="flex flex-col gap-4"
+										onSubmit={handleFormSubmit}
+										onMouseDown={keepInputFocusOnLabelPress}
+									>
 										<Field name="username" required>
 											{({input, meta}) => (
 												<div className="flex flex-col gap-1.5">
