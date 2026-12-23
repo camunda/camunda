@@ -59,7 +59,8 @@ public final class BufferedStartMessageEventStateApplier {
     if (correlationKey != null) {
       messageState.removeProcessInstanceCorrelationKey(processInstanceKey);
       // Released appliers call this method. Changing it is safe for replay, because events from
-      // before this change never wrote a lock with a tenant. They still only delete the old lock.
+      // before this change never wrote a lock with a tenant. For them, it still releases the old
+      // lock exactly as before.
       messageState.unlockCorrelationKey(
           record.getTenantId(),
           record.getBpmnProcessIdBuffer(),

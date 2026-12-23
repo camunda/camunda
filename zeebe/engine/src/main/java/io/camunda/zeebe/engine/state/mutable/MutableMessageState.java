@@ -29,8 +29,8 @@ public interface MutableMessageState extends MessageState, StreamProcessorLifecy
 
   /**
    * Releases the tenant's lock if the process instance holds it. Otherwise releases the lock
-   * without a tenant, which belongs to another instance if a later one took over this one's tenant
-   * lock.
+   * without a tenant, which may belong to another instance. Without a tenant lock, this behaves
+   * exactly like {@link #removeActiveProcessInstance}, because released appliers call it.
    */
   void unlockCorrelationKey(
       String tenantId,

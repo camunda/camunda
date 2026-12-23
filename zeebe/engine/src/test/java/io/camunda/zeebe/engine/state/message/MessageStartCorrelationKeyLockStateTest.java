@@ -9,10 +9,12 @@ package io.camunda.zeebe.engine.state.message;
 
 import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.ZeebeDbInconsistentException;
 import io.camunda.zeebe.db.impl.DbBytes;
 import io.camunda.zeebe.db.impl.DbCompositeKey;
 import io.camunda.zeebe.db.impl.DbString;
@@ -103,14 +105,16 @@ public final class MessageStartCorrelationKeyLockStateTest {
 
   @Test
   void shouldNotReleaseLockOfOtherTenant() {
-    // given
+    // given - tenant B holds no lock of its own, so it releases the lock without a tenant
     messageState.lockCorrelationKey(TENANT_A, PROCESS, KEY, INSTANCE);
+    messageState.putActiveProcessInstance(PROCESS, KEY);
 
     // when
-    messageState.unlockCorrelationKey(TENANT_B, PROCESS, KEY, INSTANCE);
+    messageState.unlockCorrelationKey(TENANT_B, PROCESS, KEY, OTHER_INSTANCE);
 
     // then
-    assertThat(messageState.isCorrelationKeyLocked(TENANT_A, PROCESS, KEY)).isTrue();
+    assertThat(messageState.hasTenantCorrelationKeyLock(TENANT_A, PROCESS, KEY)).isTrue();
+    assertThat(messageState.isCorrelationKeyLocked(TENANT_B, PROCESS, KEY)).isFalse();
   }
 
   @Test
@@ -118,7 +122,7 @@ public final class MessageStartCorrelationKeyLockStateTest {
     // given
     messageState.lockCorrelationKey(TENANT_A, PROCESS, KEY, INSTANCE);
 
-    // when
+    // when - there is no lock without a tenant either, which must not fail
     messageState.unlockCorrelationKey(TENANT_A, PROCESS, KEY, OTHER_INSTANCE);
 
     // then
@@ -199,12 +203,13 @@ public final class MessageStartCorrelationKeyLockStateTest {
   }
 
   @Test
-  void shouldIgnoreReleaseWithoutLock() {
+  void shouldFailReleaseWithoutAnyLockAsBefore() {
     // when
-    messageState.unlockCorrelationKey(TENANT_A, PROCESS, KEY, INSTANCE);
+    final var failure =
+        catchThrowable(() -> messageState.unlockCorrelationKey(TENANT_A, PROCESS, KEY, INSTANCE));
 
-    // then
-    assertThat(messageState.isCorrelationKeyLocked(TENANT_A, PROCESS, KEY)).isFalse();
+    // then - released appliers call this, so it fails like before when consistency checks are on
+    assertThat(failure).isInstanceOf(ZeebeDbInconsistentException.class);
   }
 
   private String storedLock(final String processId, final String correlationKey) {

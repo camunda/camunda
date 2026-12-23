@@ -406,9 +406,14 @@ public final class DbMessageState implements MutableMessageState {
     wrapCorrelationKeyLockKey(tenantId, bpmnProcessId, correlationKey);
 
     final var lock = correlationKeyLockColumnFamily.get(tenantAwareBpmnProcessIdCorrelationKey);
-    if (lock != null && lock.getProcessInstanceKey() == processInstanceKey) {
+    if (lock == null) {
+      // the case of every event from before locks had a tenant: keep its result and its failure
+      // on a missing lock, so that brokers of older versions replay new events the same way
+      removeActiveProcessInstance(bpmnProcessId, correlationKey);
+    } else if (lock.getProcessInstanceKey() == processInstanceKey) {
       correlationKeyLockColumnFamily.deleteExisting(tenantAwareBpmnProcessIdCorrelationKey);
     } else {
+      // only reachable once locks with a tenant are written, which older versions never replay
       activeProcessInstancesByCorrelationKeyColumnFamily.deleteIfExists(
           bpmnProcessIdCorrelationKey);
     }
