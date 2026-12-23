@@ -169,11 +169,11 @@ final class BpmnBufferedMessageStartEventBehaviorTest {
   @Test
   void shouldKeepFoundCorrelationKeyWhilePickingUpByBusinessId() {
     // given - the message picked up by business id has another correlation key
+    bufferMessage("other-key");
     messageState.putProcessInstanceCorrelationKey(HOLDER_KEY, KEY);
     final var holder = mock(BpmnElementContext.class);
     when(holder.getProcessInstanceKey()).thenReturn(HOLDER_KEY);
     final var correlationKey = behavior.findCorrelationKey(holder).orElseThrow();
-    bufferMessage("other-key");
 
     // when
     completeHolderOfBusinessId();
