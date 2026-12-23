@@ -37,9 +37,13 @@ export interface UserTask {
   userTaskKey: string;
   processInstanceKey: string;
   elementId: string;
+  elementInstanceKey: string;
+  displayName: string | null;
   state: string;
   assignee: string | null;
+  priority: number;
   isSuspended: boolean;
+  variables: {name: string; value: string}[];
 }
 
 export function searchUserTasks(
@@ -558,4 +562,101 @@ export async function startTwoUserTaskInstanceOnEveryPartition(
   }
   expect(tasksByPartition.size, 'partitions with a task').toBe(partitions);
   return tasksByPartition;
+}
+
+/**
+ * Starts one `user_task_display_name` instance per entry of `variables`. Each
+ * task's display name is `Review order <orderNumber>`. Task keys are returned in
+ * the order of `variables`.
+ */
+export async function startDisplayNameTasks(
+  request: APIRequestContext,
+  instancesToCancel: string[],
+  variables: ({orderNumber: string} & JSONDoc)[],
+) {
+  const processDefinitionId = await deployProcessModel(
+    'user_task_display_name',
+  );
+  const processInstanceKeys: string[] = [];
+  for (const instanceVariables of variables) {
+    const {processInstanceKey} = await createInstanceOnceDeployed(
+      processDefinitionId,
+      1,
+      instanceVariables,
+    );
+    instancesToCancel.push(processInstanceKey);
+    processInstanceKeys.push(processInstanceKey);
+  }
+  const userTaskKeys = await Promise.all(
+    processInstanceKeys.map((processInstanceKey) =>
+      findUserTask(
+        request,
+        processInstanceKey,
+        'CREATED',
+        undefined,
+        extendedAssertionOptions,
+      ),
+    ),
+  );
+  return {processDefinitionId, processInstanceKeys, userTaskKeys};
+}
+
+export async function updateUserTask(
+  request: APIRequestContext,
+  userTaskKey: string,
+  changeset: Record<string, unknown>,
+) {
+  const res = await request.patch(
+    buildUrl('/user-tasks/{userTaskKey}', {userTaskKey}),
+    {headers: jsonHeaders(), data: {changeset}},
+  );
+  await assertStatusCode(res, 204);
+}
+
+export async function searchUserTasksAndExpectOk(
+  request: APIRequestContext,
+  body: Record<string, unknown>,
+): Promise<{
+  items: UserTask[];
+  page: {totalItems: number; endCursor: string | null};
+}> {
+  const res = await searchUserTasks(request, body);
+  await assertStatusCode(res, 200);
+  await validateResponse(
+    {path: '/user-tasks/search', method: 'POST', status: '200'},
+    res,
+  );
+  return res.json();
+}
+
+/**
+ * Follows `endCursor` until a page comes back empty, and returns the pages that
+ * hold tasks. `maxPages` stops a cursor that never advances.
+ */
+export async function searchUserTaskPages(
+  request: APIRequestContext,
+  body: Record<string, unknown>,
+  limit: number,
+  maxPages = 20,
+): Promise<UserTask[][]> {
+  const pages: UserTask[][] = [];
+  let after: string | null = null;
+  while (pages.length < maxPages) {
+    const {items, page} = await searchUserTasksAndExpectOk(request, {
+      ...body,
+      page: after === null ? {limit} : {limit, after},
+    });
+    if (items.length === 0) {
+      return pages;
+    }
+    pages.push(items);
+    after = page.endCursor;
+  }
+  throw new Error(`User task search returned more than ${maxPages} pages`);
+}
+
+export function variableValues(task: UserTask): Record<string, unknown> {
+  return Object.fromEntries(
+    task.variables.map(({name, value}) => [name, JSON.parse(value)]),
+  );
 }
