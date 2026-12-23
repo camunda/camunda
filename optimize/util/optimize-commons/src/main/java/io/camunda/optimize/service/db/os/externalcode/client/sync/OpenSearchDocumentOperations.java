@@ -385,8 +385,8 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
           && isAwsNotFoundException(osException)) {
         return Optional.empty();
       } else {
-        log.error(e.getMessage());
-        throw new OptimizeRuntimeException(e.getMessage());
+        log.error("Could not get document from OpenSearch", e);
+        throw new OptimizeRuntimeException("Could not get document from OpenSearch", e);
       }
     }
   }
