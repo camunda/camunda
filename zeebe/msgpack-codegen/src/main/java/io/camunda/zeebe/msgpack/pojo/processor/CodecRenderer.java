@@ -131,7 +131,7 @@ final class CodecRenderer {
             case BOOLEAN, BOXED_BOOLEAN -> "    w.writeBoolean($value);\n";
             case STRING, JAVA_STRING -> "    w.writeString($value);\n";
             case BINARY -> "    w.writeBinary($value);\n";
-            case RAW -> "    w.writeRaw(Decoding.raw($value, $key));\n";
+            case RAW, RAW_MAP -> "    w.writeRaw(Decoding.raw($value, $key));\n";
             case DOCUMENT -> "    w.writeBinary(DocumentValue.normalize($value));\n";
             case ENUM -> "    w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
             case LIST -> "$list";
@@ -171,7 +171,7 @@ final class CodecRenderer {
             case JAVA_STRING -> "    n += MsgPackWriter.getEncodedStringLength($value);\n";
             case BINARY ->
                 "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
-            case RAW -> "    n += Decoding.raw($value, $key).capacity();\n";
+            case RAW, RAW_MAP -> "    n += Decoding.raw($value, $key).capacity();\n";
             case DOCUMENT ->
                 "    n += MsgPackWriter.getEncodedBinaryValueLength(DocumentValue.normalize($value).capacity());\n";
             case ENUM ->
@@ -216,6 +216,7 @@ final class CodecRenderer {
             case STRING -> readBuffer(p, true, "readString");
             case JAVA_STRING -> "target.$field = r.readStringUtf8();";
             case RAW -> readBuffer(p, true, "readRaw");
+            case RAW_MAP -> readBuffer(p, false, "readRawMap");
             case BINARY -> readBuffer(p, true, "readBinary");
             case DOCUMENT -> readBuffer(p, false, "readDocument");
             case ENUM ->
