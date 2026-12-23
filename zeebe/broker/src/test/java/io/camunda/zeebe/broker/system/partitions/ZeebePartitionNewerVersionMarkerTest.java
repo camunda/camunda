@@ -58,11 +58,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * A partition runs on state that the next minor has migrated, as long as that minor's behavior
  * version is not committed. This is the case for a follower that installs a snapshot of a newer
- * leader during a rolling upgrade.
+ * leader during a rolling upgrade, and for a broker that starts on such state after a rollback.
  *
  * <p>The partition, its transition with the real {@link ZeebeDbPartitionTransitionStep} and {@link
  * MigrationTransitionStep}, the state controller, the snapshot stores and RocksDB are real. Raft
@@ -110,6 +112,30 @@ final class ZeebePartitionNewerVersionMarkerTest {
         .succeedsWithin(Duration.ofSeconds(30));
     awaitStaysHealthy(follower);
     assertThat(migratedByVersion(follower.transitionContext.getZeebeDb()))
+        .as("migration marker of the next minor")
+        .isEqualTo("8.12.0");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"FOLLOWER", "LEADER"})
+  void shouldBecomeHealthyWhenStartingOnStateOfNextMinor(final Role role) throws IOException {
+    // given
+    final var broker = newNode("broker", 1);
+    snapshotMigratedBy(broker, "8.11.0", "8.12.0");
+    broker.controller.closeDb().join();
+
+    // when
+    final var partition = startPartition(broker, "8.11.0");
+    final var firstTransition = transitionTo(partition, role);
+
+    // then
+    assertThat(firstTransition.outcome())
+        .as("migration step of the first transition")
+        .succeedsWithin(Duration.ofSeconds(30));
+    awaitHealthy(partition);
+    assertThat(migratedByVersion(partition.transitionContext.getZeebeDb()))
         .as("migration marker of the next minor")
         .isEqualTo("8.12.0");
   }
@@ -162,6 +188,12 @@ final class ZeebePartitionNewerVersionMarkerTest {
       }
     }
     received.persist().join();
+  }
+
+  private static void awaitHealthy(final PartitionUnderTest partition) {
+    Awaitility.await("partition is healthy")
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> isHealthy(partition));
   }
 
   /**
