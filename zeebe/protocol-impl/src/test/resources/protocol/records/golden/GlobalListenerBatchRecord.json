@@ -1,0 +1,22 @@
+{
+  "createdListenerKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "deletedListenerKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "globalListenerBatchKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "listeners" : {
+    "type" : "list<object<GlobalListenerRecord>>",
+    "hasDefault" : true
+  },
+  "updatedListenerKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  }
+}

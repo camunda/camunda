@@ -31,6 +31,7 @@ import javax.tools.FileObject;
 import javax.tools.ForwardingJavaFileManager;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
+import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
@@ -172,6 +173,27 @@ final class InMemoryCompiler {
     final var fileManager =
         new ForwardingJavaFileManager<>(compiler.getStandardFileManager(diagnostics, null, null)) {
           @Override
+          public FileObject getFileForOutput(
+              final Location location,
+              final String packageName,
+              final String relativeName,
+              final FileObject sibling) {
+            if (location != StandardLocation.SOURCE_OUTPUT) {
+              throw new AssertionError("Unexpected resource output: " + location);
+            }
+            final var uri =
+                URI.create("mem:///" + packageName.replace('.', '/') + "/" + relativeName);
+            return new SimpleJavaFileObject(uri, JavaFileObject.Kind.OTHER) {
+              @Override
+              public OutputStream openOutputStream() {
+                final var stream = new ByteArrayOutputStream();
+                generated.put(packageName + "." + relativeName, stream);
+                return stream;
+              }
+            };
+          }
+
+          @Override
           public JavaFileObject getJavaFileForOutput(
               final Location location,
               final String className,
@@ -246,7 +268,7 @@ final class InMemoryCompiler {
       this(errors, warnings, output, sources, loader(output));
     }
 
-    /** The generated source of {@code sample.<name>}, e.g. {@code SampleCodec}. */
+    /** A file in the generated source output, e.g. {@code SampleCodec} or {@code Sample.json}. */
     String generatedSource(final String name) {
       return sources.get("sample." + name).toString(StandardCharsets.UTF_8);
     }

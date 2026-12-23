@@ -1,0 +1,74 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "closedForSuspend" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "correlationKey" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "elementType" : {
+    "type" : "enum<BpmnElementType>",
+    "hasDefault" : true
+  },
+  "interrupting" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "messageKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "messageName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "subscriptionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "subscriptionPartitionId" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

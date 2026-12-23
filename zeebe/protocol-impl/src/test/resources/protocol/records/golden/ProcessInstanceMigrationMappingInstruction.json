@@ -1,0 +1,10 @@
+{
+  "sourceElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "targetElementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

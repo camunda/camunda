@@ -1,0 +1,42 @@
+{
+  "decisionId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "decisionName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionRequirementsId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "decisionRequirementsKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "deploymentKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "isDuplicate" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "versionTag" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

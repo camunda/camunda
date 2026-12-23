@@ -1,0 +1,30 @@
+{
+  "kind" : {
+    "type" : "enum<ClusterVariableKind>",
+    "hasDefault" : true
+  },
+  "metadata" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "scope" : {
+    "type" : "enum<ClusterVariableScope>",
+    "hasDefault" : true
+  },
+  "secretReferences" : {
+    "type" : "list<object<ClusterVariableSecretReference>>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "value" : {
+    "type" : "binary",
+    "hasDefault" : true
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "description" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "entityId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "entityType" : {
+    "type" : "enum<EntityType>",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "tenantKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

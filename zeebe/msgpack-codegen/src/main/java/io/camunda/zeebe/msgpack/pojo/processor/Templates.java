@@ -31,6 +31,30 @@ final class Templates {
   private Templates() {}
 
   /**
+   * A quoted key valid in Java and JSON. Java processes Unicode escapes before parsing lines, so
+   * line breaks must use the short escapes. JSON does not support Java's octal escapes.
+   */
+  static String stringLiteral(final String key) {
+    final var literal = new StringBuilder().append('"');
+    for (int i = 0; i < key.length(); i++) {
+      final char c = key.charAt(i);
+      switch (c) {
+        case '"', '\\' -> literal.append('\\').append(c);
+        case '\n' -> literal.append("\\n");
+        case '\r' -> literal.append("\\r");
+        default -> {
+          if (c < 0x20) {
+            literal.append("\\u%04x".formatted((int) c));
+          } else {
+            literal.append(c);
+          }
+        }
+      }
+    }
+    return literal.append('"').toString();
+  }
+
+  /**
    * Replaces the placeholders of a template, such as {@code $field}, by their values. It replaces
    * in one pass: the longest name matches first, and a value is not searched for placeholders. A
    * placeholder for a section stands alone on its line and ends with {@code \}, because the section
@@ -58,7 +82,7 @@ final class Templates {
   static String fill(final Property p, final String template, final Object... more) {
     final Object[] property = {
       "$field", p.field(),
-      "$key", p.keyLiteral(),
+      "$key", stringLiteral(p.key()),
       "$type", p.javaType()
     };
     return fill(template, Stream.concat(Stream.of(property), Stream.of(more)).toArray());

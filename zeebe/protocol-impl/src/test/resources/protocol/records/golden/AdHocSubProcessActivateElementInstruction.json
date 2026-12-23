@@ -1,0 +1,10 @@
+{
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

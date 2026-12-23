@@ -1,0 +1,26 @@
+{
+  "description" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "entityId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "entityType" : {
+    "type" : "enum<EntityType>",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "roleId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "roleKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

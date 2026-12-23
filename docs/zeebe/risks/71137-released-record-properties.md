@@ -44,8 +44,8 @@ Deprecate and add a new property, never rename or remove a released one. Do not 
 1. Keep the released property and its getter. Mark it `@Deprecated` and document the replacement.
 2. Add the new property next to it, with a default value. Write both, and read the old one when the new one is missing, as long as old records can still be in the log.
 3. Remove the deprecated property only in a major version (see Exceptions).
-4. When `RecordGoldenFilesTest` reports a new property, check that it has a default value, then update its golden file as the test output says.
-5. Never update a golden file, or add an entry to `zeebe/protocol/ignored-changes.json` or `revapi.json`, to get a build green for a removed, renamed or retyped property. These failures are the signal that this risk applies.
+4. When `RecordGoldenFilesTest` reports a new property, check that it has a default value, then update its `.json` golden file with the schema printed by the test output (normal test runs never update committed baselines automatically).
+5. Never update a golden file, or add an entry to `zeebe/protocol/ignored-changes.json` or `revapi.json`, to get a build green for a removed, renamed, retyped or newly non-defaulted property. These failures are the signal that this risk applies.
 6. In review, check every change to `zeebe/protocol` and `zeebe/protocol-impl` for removed or renamed properties, every changed golden file, and every new bypass entry.
 
 ## Exceptions
@@ -80,10 +80,10 @@ The risk is Mitigated: two permanent, automated checks fail the build when a rel
 
 **`RecordGoldenFilesTest` in `zeebe/protocol-impl`** (serialized records)
 
-- `zeebe/protocol-impl/src/test/java/io/camunda/zeebe/protocol/impl/record/value/RecordGoldenFilesTest.java`. Run it with `./mvnw -pl zeebe/protocol-impl test -Dtest=RecordGoldenFilesTest`.
-- Every class under `zeebe/protocol-impl/src/main/java/io/camunda/zeebe/protocol/impl/record` has a golden file in `zeebe/protocol-impl/src/test/resources/protocol/records/golden`. The test reads the source of the class, extracts its properties (name, type, serialized key, whether it has a default) and compares them with the golden file.
-- It fails when: a class has no golden file, a property of the golden file is missing in the class, a property has another type or another serialized key, or a property is new and not in the golden file. A new property must have a default value, and then its golden file is updated.
-- It reads the source text with patterns, not the compiled classes, so a property declared in an unusual way may not be seen. A key expression it cannot resolve is compared as text.
+- `zeebe/protocol-impl/src/test/java/io/camunda/zeebe/protocol/impl/record/value/RecordGoldenFilesTest.java`. Run it with `./gradlew :zeebe-protocol-impl:test --tests RecordGoldenFilesTest` (or `./mvnw -pl zeebe/protocol-impl test -Dtest=RecordGoldenFilesTest`).
+- Every MsgPack record class (a subclass of `BaseValue`, i.e. `ObjectValue`, `UnpackedObject` or `UnifiedRecordValue`) under `zeebe/protocol-impl/src/main/java/io/camunda/zeebe/protocol/impl/record` has a JSON schema baseline (`<ClassName>.json`) in `zeebe/protocol-impl/src/test/resources/protocol/records/golden`. Each baseline is an unordered JSON map keyed by serialized key (with `<NestedClass>.` scoping for nested classes) to `{"type": "<logicalType>", "hasDefault": <boolean>}`. Unkeyed private fields that are not MsgPack properties are ignored.
+- The test extracts the logical schema from the Java source and compares it against the `.json` baseline without comparing entry order or exact default values. It fails when: a class has no golden file (or an extra orphan golden file exists), a golden property is missing or its serialized key changed, a property's logical type changed, a previously defaulted property lost its default value, a new property lacks a default value, a new defaulted property has not yet been reviewed and added to the `.json` baseline, or a duplicate/unresolvable key is detected.
+- It reads the source text with patterns (`LegacyRecordSchemaExtractor`), not the compiled classes, so a property declared in an unusual way may not be seen. Key expressions that cannot be resolved to a string literal fail the test rather than being compared as raw text.
 
 **Gap**
 

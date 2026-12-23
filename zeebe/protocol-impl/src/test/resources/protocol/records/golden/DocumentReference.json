@@ -1,0 +1,18 @@
+{
+  "contentHash" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "documentId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "metadata" : {
+    "type" : "object<DocumentReferenceMetadata>",
+    "hasDefault" : true
+  },
+  "storeId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

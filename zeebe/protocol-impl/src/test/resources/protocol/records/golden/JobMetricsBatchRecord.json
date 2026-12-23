@@ -1,0 +1,22 @@
+{
+  "batchEndTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "batchStartTime" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "encodedStrings" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "jobMetrics" : {
+    "type" : "list<object<JobMetrics>>",
+    "hasDefault" : true
+  },
+  "recordSizeLimitExceeded" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  }
+}

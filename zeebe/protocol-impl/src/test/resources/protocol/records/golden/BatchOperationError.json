@@ -1,0 +1,14 @@
+{
+  "message" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "partitionId" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "enum<BatchOperationErrorType>",
+    "hasDefault" : true
+  }
+}

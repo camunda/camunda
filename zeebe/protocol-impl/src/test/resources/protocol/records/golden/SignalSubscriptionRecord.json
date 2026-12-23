@@ -1,0 +1,42 @@
+{
+  "bpmnElementType" : {
+    "type" : "enum<BpmnElementType>",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "catchEventId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "catchEventInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "signalName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

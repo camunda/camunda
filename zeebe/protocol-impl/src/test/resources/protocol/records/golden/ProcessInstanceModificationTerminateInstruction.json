@@ -1,0 +1,10 @@
+{
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

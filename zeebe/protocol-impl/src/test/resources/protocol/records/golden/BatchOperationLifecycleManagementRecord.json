@@ -1,0 +1,14 @@
+{
+  "batchOperationKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "errors" : {
+    "type" : "list<object<BatchOperationError>>",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

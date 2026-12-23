@@ -1,0 +1,10 @@
+{
+  "entityType" : {
+    "type" : "enum<PolicyUpdateEntityType>",
+    "hasDefault" : true
+  },
+  "id" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

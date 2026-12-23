@@ -1,0 +1,14 @@
+{
+  "inputId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "inputName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "inputValue" : {
+    "type" : "binary",
+    "hasDefault" : false
+  }
+}

@@ -22,6 +22,12 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
 
 - The annotation processor generates a stateless `<Name>Codec implements MsgpackCodec<Name>` per
   `@MsgpackObject` (`write`, `getLength`, `read`). The caller owns the `MsgPackWriter`/`MsgPackReader`.
+- The processor also writes `<Name>.json` next to the generated Java sources in the same package
+  (`build/generated/sources/annotationProcessor/java/main/` in Gradle,
+  `target/generated-sources/annotations/` in Maven). This build artifact describes each stored
+  key, for example `"jobKind": {"type": "enum<JobKind>", "hasDefault": true}`.
+  Keys are sorted for review, not to specify wire order. The schema records whether a default
+  exists, not its value. It is not a runtime resource and does not update checked-in golden files.
 - Defaults are the field initializers. The processor also generates a `<Name>Ops` with the other
   operations on the class: `reset`, which copies the defaults from a prototype instance (plain field
   assignments, no reflection), `copy`, `equals`, `hashCode` and `toString`. Like the codec,

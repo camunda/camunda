@@ -1,0 +1,22 @@
+{
+  "errorEventPosition" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "exceptionMessage" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "stacktrace" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

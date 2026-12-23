@@ -1,0 +1,18 @@
+{
+  "jobTypeIndex" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "statusMetrics" : {
+    "type" : "list<object<StatusMetrics>>",
+    "hasDefault" : true
+  },
+  "tenantIdIndex" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "workerNameIndex" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

@@ -7,24 +7,30 @@
  */
 package io.camunda.zeebe.protocol.impl.record.value;
 
+import static io.camunda.zeebe.protocol.impl.record.value.LegacyRecordSchemaExtractor.extractSchema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import io.camunda.zeebe.msgpack.value.BaseValue;
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
-import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,50 +47,18 @@ public class RecordGoldenFilesTest {
   private static final Path GOLDEN_FILES_FOLDER =
       Paths.get("src", "test", "resources", "protocol", "records", "golden");
 
-  // Templates for patterns that require the record/field name to be injected
-  private static final String RECORD_COMPONENTS_TEMPLATE = "record\\s+%s\\s*\\(([^)]*)\\)";
-  private static final String NULL_CHECK_TEMPLATE = "if\\s*\\(\\s*%s\\s*==\\s*null\\s*\\)";
+  private static final ObjectMapper OBJECT_MAPPER =
+      new ObjectMapper()
+          .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+          .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+          .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+          .enable(SerializationFeature.INDENT_OUTPUT)
+          .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
 
-  // FIELD_DECLARATION_PATTERN matches declarations such as:
-  //     private final List<String> names = new ArrayList<>();
-  //     private final int count;
-  //     private final SomeType<?>[] values = new SomeType[0];
-  //     private final @Nullable Map<String, Integer> map;
-  private static final Pattern FIELD_DECLARATION_PATTERN =
-      Pattern.compile(
-          "private\\s+final\\s+([\\w<>,?\\s.\\[\\]@]+?)\\s+(\\w+)\\s*(=\\s*[^;]+)?;",
-          Pattern.DOTALL);
+  private static final TypeReference<Map<String, PropertySchema>> SCHEMA_TYPE =
+      new TypeReference<>() {};
 
-  // PROPERTY_CTOR_PATTERN matches constructor expressions such as:
-  //     new StringProperty("name")
-  //     new LongProperty(initialValues, 0)
-  private static final Pattern PROPERTY_CTOR_PATTERN =
-      Pattern.compile("new\\s+([\\w.]+Property)(?:\\s*<[^>]*>)?\\s*\\((.*?)\\)", Pattern.DOTALL);
-
-  // Pattern to match individual top-level constructor arguments. It matches quoted strings,
-  // simple angle-bracket generics, single-level parenthesis groups, or other tokens, each
-  // followed by an optional comma or end of input. This allows counting top-level args.
-  private static final Pattern CTOR_ARG_PATTERN =
-      Pattern.compile(
-          "\\s*(?:\"(?:\\\\.|[^\"])*\"|'(?:\\\\.|[^'])*'|<[^<>]*>|\\([^()]*\\)|[^,'\"()<>]+)\\s*(?:,|$)",
-          Pattern.DOTALL);
-
-  // Templates and patterns to resolve the serialized key of a property, which may be given as
-  //     "name"
-  //     new StringValue("name")
-  //     NAME_KEY, declared in the same class or statically imported from another one, where
-  //     NAME_KEY itself is again one of the above
-  private static final String KEY_CONSTANT_TEMPLATE = "static\\s+final\\s+\\w+\\s+%s\\s*=([^;]+);";
-  private static final String CONSTRUCTOR_ASSIGNMENT_TEMPLATE =
-      "(?<![\\w.])(?:this\\.)?%s\\s*(=\\s*new\\s+[\\w.]+Property[^;]*);";
-  private static final String KEY_STATIC_IMPORT_TEMPLATE =
-      "import\\s+static\\s+(?:\\w+\\.)*(\\w+)\\.%s\\s*;";
-  private static final Pattern STRING_LITERAL_PATTERN =
-      Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
-  private static final Pattern STRING_VALUE_PATTERN =
-      Pattern.compile("new\\s+StringValue\\s*\\((.*)\\)", Pattern.DOTALL);
-  private static final Pattern CONSTANT_REFERENCE_PATTERN =
-      Pattern.compile("(?:(\\w+)\\.)?([A-Za-z_]\\w*)");
+  private static final String RECORD_PACKAGE = "io.camunda.zeebe.protocol.impl.record";
 
   // --------------------------------------------------------------------------
   // Parameterized Test
@@ -93,20 +67,28 @@ public class RecordGoldenFilesTest {
   @ParameterizedTest
   @MethodSource("recordSources")
   void recordsShouldMatchGoldenFiles(final RegisteredRecord record) throws IOException {
-    final Path goldenFile = GOLDEN_FILES_FOLDER.resolve(record.simpleName() + ".golden");
-
-    assertGoldenFileExists(record, goldenFile);
-
-    final String goldenContent = Files.readString(goldenFile);
-
+    final Path goldenFile = GOLDEN_FILES_FOLDER.resolve(record.simpleName() + ".json");
     final String sourceContent = Files.readString(record.sourcePath());
-    final Map<String, Property> goldenProps =
-        extractProperties(goldenContent, record.simpleName(), RecordGoldenFilesTest::readGolden);
-    final Map<String, Property> sourceProps =
-        extractProperties(sourceContent, record.simpleName(), RecordGoldenFilesTest::readSource);
+    final Map<String, PropertySchema> sourceProps =
+        extractSchema(sourceContent, record.simpleName(), RecordGoldenFilesTest::readSource);
+
+    assertGoldenFileExists(record, goldenFile, sourceProps);
+
+    final Map<String, PropertySchema> goldenProps = fromJson(Files.readString(goldenFile));
 
     validateGoldenProperties(goldenProps, sourceProps);
     validateNewProperties(record, goldenProps, sourceProps, goldenFile);
+  }
+
+  @Test
+  void shouldHaveOnlyMatchingJsonGoldenFiles() throws IOException {
+    final var expectedGoldenNames =
+        recordSources().map(r -> r.simpleName() + ".json").collect(Collectors.toSet());
+    try (final var files = Files.list(GOLDEN_FILES_FOLDER)) {
+      final var actualFiles =
+          files.map(p -> p.getFileName().toString()).collect(Collectors.toSet());
+      assertThat(actualFiles).containsExactlyInAnyOrderElementsOf(expectedGoldenNames);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -122,6 +104,7 @@ public class RecordGoldenFilesTest {
     try (final var files = Files.walk(RECORDS_FOLDER)) {
       return files
           .filter(path -> path.toString().endsWith(".java"))
+          .filter(RecordGoldenFilesTest::isMsgpackRecord)
           .map(path -> new RegisteredRecord(path, stripExtension(path.getFileName().toString())))
           .sorted(Comparator.comparing(RegisteredRecord::simpleName))
           .toList()
@@ -129,15 +112,41 @@ public class RecordGoldenFilesTest {
     }
   }
 
+  /**
+   * MsgPack records are subclasses of {@link BaseValue}; checking the compiled class follows the
+   * hierarchy through intermediate base classes and ignores type-parameter bounds.
+   */
+  private static boolean isMsgpackRecord(final Path path) {
+    return BaseValue.class.isAssignableFrom(loadRecordClass(path));
+  }
+
+  private static Class<?> loadRecordClass(final Path path) {
+    final var relativePath = RECORDS_FOLDER.relativize(path);
+    final var parent = relativePath.getParent();
+    final var packageName =
+        parent == null
+            ? RECORD_PACKAGE
+            : RECORD_PACKAGE + "." + parent.toString().replace(File.separatorChar, '.');
+    final var className = packageName + "." + stripExtension(path.getFileName().toString());
+    try {
+      return Class.forName(className, false, RecordGoldenFilesTest.class.getClassLoader());
+    } catch (final ClassNotFoundException e) {
+      throw new IllegalStateException("Cannot load record class " + className, e);
+    }
+  }
+
   // --------------------------------------------------------------------------
   // Assertions
   // --------------------------------------------------------------------------
 
-  private static void assertGoldenFileExists(final RegisteredRecord record, final Path goldenFile) {
+  private static void assertGoldenFileExists(
+      final RegisteredRecord record,
+      final Path goldenFile,
+      final Map<String, PropertySchema> sourceProps) {
     if (!Files.exists(goldenFile)) {
       LOG.error("Golden file for {} does not exist.", record.simpleName());
       warnAboutGoldenFileChanges();
-      printGoldenFileCommand(record.sourcePath(), goldenFile);
+      printGoldenFileInstructions(goldenFile, sourceProps);
     }
     assertThat(goldenFile.toFile())
         .describedAs("Expected golden file for %s", record.simpleName())
@@ -145,274 +154,72 @@ public class RecordGoldenFilesTest {
   }
 
   private static void validateGoldenProperties(
-      final Map<String, Property> goldenProps, final Map<String, Property> sourceProps) {
+      final Map<String, PropertySchema> goldenProps,
+      final Map<String, PropertySchema> sourceProps) {
 
-    for (final var golden : goldenProps.values()) {
-      if (!sourceProps.containsKey(golden.name())) {
+    for (final var entry : goldenProps.entrySet()) {
+      final var key = entry.getKey();
+      final var golden = entry.getValue();
+      if (!sourceProps.containsKey(key)) {
         warnAboutGoldenFileChanges();
-        fail("Expected property %s from golden file to exist in source", golden.name());
+        fail("Expected property %s from golden file to exist in source", key);
       }
-      final var source = sourceProps.get(golden.name());
+      final var source = sourceProps.get(key);
       if (!source.type().equals(golden.type())) {
         warnAboutGoldenFileChanges();
         fail(
-            "Property %s type changed (golden: %s, source: %s)",
-            golden.name(), golden.type(), source.type());
+            "Property %s type changed (golden: %s, source: %s)", key, golden.type(), source.type());
       }
-      if (golden.key() != null && !Objects.equals(golden.key(), source.key())) {
+      if (golden.hasDefault() && !source.hasDefault()) {
         warnAboutGoldenFileChanges();
-        fail(
-            "Serialized key of %s changed from %s to %s",
-            golden.name(), golden.key(), source.key());
+        fail("Property %s lost its default value", key);
       }
     }
   }
 
   private static void validateNewProperties(
       final RegisteredRecord record,
-      final Map<String, Property> goldenProps,
-      final Map<String, Property> sourceProps,
+      final Map<String, PropertySchema> goldenProps,
+      final Map<String, PropertySchema> sourceProps,
       final Path goldenFile) {
 
-    for (final var source : sourceProps.values()) {
-      if (!goldenProps.containsKey(source.name())) {
-        LOG.error("New property {} on {} detected.", source.name(), record.simpleName());
-        warnAboutGoldenFileChanges();
-        printGoldenFileCommand(record.sourcePath(), goldenFile);
-
-        if (!source.hasDefault) {
-          fail(
-              "New property %s on %s does not have a default value. To maintain backward compatibility, either add a default value or remove the property."
-                  .formatted(source.name(), record.simpleName()));
-        }
+    final var newKeys =
+        sourceProps.keySet().stream().filter(key -> !goldenProps.containsKey(key)).toList();
+    if (newKeys.isEmpty()) {
+      return;
+    }
+    warnAboutGoldenFileChanges();
+    for (final var key : newKeys) {
+      if (!sourceProps.get(key).hasDefault()) {
         fail(
-            "New property %s on %s detected. Update the golden file %s to reflect this change."
-                .formatted(source.name(), record.simpleName(), goldenFile));
+            "New property %s on %s does not have a default value. To maintain backward compatibility, either add a default value or remove the property.",
+            key, record.simpleName());
       }
     }
+    printGoldenFileInstructions(goldenFile, sourceProps);
+    fail(
+        "New properties %s on %s detected. Update the golden file %s to reflect this change.",
+        newKeys, record.simpleName(), goldenFile);
   }
 
   // --------------------------------------------------------------------------
-  // Property Extraction
+  // JSON Serialization & Helpers
   // --------------------------------------------------------------------------
 
-  /**
-   * @param classSources looks up the content of another record class by its simple name, to resolve
-   *     key constants imported from it; returns null if unknown
-   */
-  private static Map<String, Property> extractProperties(
-      final String javaSource,
-      final String recordName,
-      final Function<String, String> classSources) {
-    final var properties = new LinkedHashMap<String, Property>();
-    properties.putAll(parseRecordComponents(javaSource, recordName));
-    properties.putAll(parseFieldDeclarations(javaSource, properties, classSources));
-    return Collections.unmodifiableMap(properties);
+  static String toJson(final Map<String, PropertySchema> schema) {
+    try {
+      return OBJECT_MAPPER.writeValueAsString(schema) + "\n";
+    } catch (final JsonProcessingException e) {
+      throw new UncheckedIOException("Failed to serialize golden schema JSON", e);
+    }
   }
 
-  private static Map<String, Property> parseRecordComponents(final String src, final String name) {
-    final var props = new LinkedHashMap<String, Property>();
-    final var pattern =
-        Pattern.compile(
-            String.format(RECORD_COMPONENTS_TEMPLATE, Pattern.quote(name)), Pattern.DOTALL);
-    final var matcher = pattern.matcher(src);
-
-    if (matcher.find()) {
-      for (final String part : matcher.group(1).split(",")) {
-        final var tokens = part.trim().split("\\s+");
-        if (tokens.length >= 2) {
-          final var fieldName = tokens[tokens.length - 1];
-          final var fieldType = String.join(" ", Arrays.copyOf(tokens, tokens.length - 1));
-          final var hasDefault =
-              hasDefaultFor(src, fieldName) || containsFieldInitializer(src, fieldName);
-          props.put(fieldName, new Property(fieldName, fieldType, hasDefault, null));
-        }
-      }
+  static Map<String, PropertySchema> fromJson(final String json) {
+    try {
+      return Collections.unmodifiableMap(OBJECT_MAPPER.readValue(json, SCHEMA_TYPE));
+    } catch (final JsonProcessingException e) {
+      throw new UncheckedIOException("Failed to parse golden schema JSON", e);
     }
-    return props;
-  }
-
-  private static Map<String, Property> parseFieldDeclarations(
-      final String src,
-      final Map<String, Property> existing,
-      final Function<String, String> classSources) {
-
-    final var props = new LinkedHashMap<String, Property>();
-    final var matcher = FIELD_DECLARATION_PATTERN.matcher(src);
-    while (matcher.find()) {
-      final var type = matcher.group(1).trim();
-      final var name = matcher.group(2).trim();
-      final var initGroup = matcher.group(3);
-
-      final var hasInit = initGroup != null;
-      final var hasDefault =
-          (hasInit && initializerImpliesDefault(initGroup)) || hasDefaultFor(src, name);
-
-      final var existingProp = existing.get(name);
-      final var initializer = hasInit ? initGroup : constructorAssignment(src, name);
-      // a nested class may declare a field with the same name, e.g. versionProp in ProcessRecord
-      // and ProcessRecord.TransformerVersion; number the later ones so that both are compared
-      var id = name;
-      for (int i = 2; props.containsKey(id); i++) {
-        id = name + "#" + i;
-      }
-      props.put(
-          id,
-          new Property(
-              id,
-              type.isEmpty() && existingProp != null ? existingProp.type() : type,
-              (existingProp != null && existingProp.hasDefault()) || hasDefault,
-              initializer != null ? extractKey(initializer, src, classSources) : null));
-    }
-    return props;
-  }
-
-  /**
-   * Returns the initializer of a final field assigned in the constructor, or null if there is none.
-   */
-  private static String constructorAssignment(final String src, final String name) {
-    final var matcher =
-        Pattern.compile(
-                CONSTRUCTOR_ASSIGNMENT_TEMPLATE.formatted(Pattern.quote(name)), Pattern.DOTALL)
-            .matcher(src);
-    return matcher.find() ? matcher.group(1) : null;
-  }
-
-  /** Returns the serialized key of a property initializer, or null if it is not a property. */
-  private static String extractKey(
-      final String initGroup, final String src, final Function<String, String> classSources) {
-    final var rhs = initGroup.replaceFirst("^=\\s*", "").trim();
-    final var matcher = PROPERTY_CTOR_PATTERN.matcher(rhs);
-    if (!matcher.matches() || matcher.group(2).isBlank()) {
-      return null;
-    }
-    return resolveKey(firstArgument(matcher.group(2)), src, classSources);
-  }
-
-  private static String firstArgument(final String args) {
-    var depth = 0;
-    var inString = false;
-    for (int i = 0; i < args.length(); i++) {
-      final char c = args.charAt(i);
-      if (inString) {
-        if (c == '\\') {
-          i++;
-        } else if (c == '"') {
-          inString = false;
-        }
-      } else if (c == '"') {
-        inString = true;
-      } else if (c == '(') {
-        depth++;
-      } else if (c == ')') {
-        if (depth == 0) {
-          // closing parenthesis of the constructor, followed by a chained call like .sanitized()
-          return args.substring(0, i).trim();
-        }
-        depth--;
-      } else if (c == ',' && depth == 0) {
-        return args.substring(0, i).trim();
-      }
-    }
-    return args.trim();
-  }
-
-  /**
-   * Resolves a key expression to the string it serializes to. An expression that cannot be
-   * resolved, e.g. a constant of a class without golden file, is returned as is, so that at least a
-   * change of the expression itself is detected.
-   */
-  private static String resolveKey(
-      final String expression, final String src, final Function<String, String> classSources) {
-    final var expr = expression.trim();
-
-    final var literal = STRING_LITERAL_PATTERN.matcher(expr);
-    if (literal.matches()) {
-      return literal.group(1);
-    }
-
-    final var stringValue = STRING_VALUE_PATTERN.matcher(expr);
-    if (stringValue.matches()) {
-      return resolveKey(stringValue.group(1), src, classSources);
-    }
-
-    final var reference = CONSTANT_REFERENCE_PATTERN.matcher(expr);
-    if (!reference.matches()) {
-      return expr;
-    }
-    final var owner = reference.group(1);
-    final var name = Pattern.quote(reference.group(2));
-    final var ownerSrc = owner == null ? src : classSources.apply(owner);
-    if (ownerSrc != null) {
-      final var constant =
-          Pattern.compile(KEY_CONSTANT_TEMPLATE.formatted(name), Pattern.DOTALL).matcher(ownerSrc);
-      if (constant.find()) {
-        return resolveKey(constant.group(1), ownerSrc, classSources);
-      }
-    }
-    if (owner == null) {
-      final var staticImport =
-          Pattern.compile(KEY_STATIC_IMPORT_TEMPLATE.formatted(name)).matcher(src);
-      if (staticImport.find()) {
-        return resolveKey(staticImport.group(1) + "." + reference.group(2), src, classSources);
-      }
-    }
-    return expr;
-  }
-
-  // --------------------------------------------------------------------------
-  // Helpers
-  // --------------------------------------------------------------------------
-
-  private static boolean initializerImpliesDefault(final String initGroup) {
-    final var rhs = initGroup.replaceFirst("^=\\s*", "").trim();
-    final var matcher = PROPERTY_CTOR_PATTERN.matcher(rhs);
-
-    if (matcher.matches()) {
-      final var args = matcher.group(2);
-      if (args == null || args.trim().isEmpty()) {
-        return false;
-      }
-
-      final var argMatcher = CTOR_ARG_PATTERN.matcher(args);
-      int count = 0;
-      while (argMatcher.find()) {
-        final var token = argMatcher.group().trim();
-        if (!token.isEmpty()) {
-          count++;
-          if (count >= 2) {
-            return true;
-          }
-        }
-      }
-      return false;
-    }
-    return true; // Fallback: non-Property initializers imply default
-  }
-
-  private static boolean hasDefaultFor(final String src, final String name) {
-    final var assignPattern =
-        Pattern.compile("this\\." + Pattern.quote(name) + "\\s*=\\s*([^;]+);", Pattern.DOTALL);
-    final var matcher = assignPattern.matcher(src);
-    while (matcher.find()) {
-      if (!matcher.group(1).trim().equals(name)) {
-        return true;
-      }
-    }
-
-    if (Pattern.compile(String.format(NULL_CHECK_TEMPLATE, Pattern.quote(name)), Pattern.DOTALL)
-        .matcher(src)
-        .find()) {
-      return true;
-    }
-
-    return src.contains("Objects.requireNonNullElse(") || src.contains("Optional.ofNullable(");
-  }
-
-  private static boolean containsFieldInitializer(final String src, final String name) {
-    return Pattern.compile("\\b" + Pattern.quote(name) + "\\s*=\\s*[^;]+;", Pattern.DOTALL)
-        .matcher(src)
-        .find();
   }
 
   private static void warnAboutGoldenFileChanges() {
@@ -420,8 +227,8 @@ public class RecordGoldenFilesTest {
         """
         ====================================================================
         Record classes are part of the protocol and must remain compatible across versions.
-        Golden files exist to make changes explicit and to ensure backward compatibility is
-        carefully reviewed before being accepted.
+        Golden schema files exist to make changes explicit and to ensure backward compatibility
+        is carefully reviewed before being accepted.
 
         Incompatible changes can break replay, interoperability between cluster
         members, or upgrades. Golden files help reviewers detect unintended protocol
@@ -431,39 +238,28 @@ public class RecordGoldenFilesTest {
 
         1) You added a new property:
            - Add a safe default value so older versions can continue to operate.
+           - Review and add the new JSON entry to the record's golden schema file.
 
-        2) You removed or changed a property:
-           - Removing or changing properties is a breaking protocol change and must not be done
-           without an explicit compatibility plan. Properties in records may only be modified
-           if they have not yet been released. For backward compatibility, always review carefully
-           to ensure the property does not exist in any released version before making changes.
+        2) You removed a property, changed its key/type, or removed its default value:
+           - These are breaking protocol changes and must not be done without an explicit
+             compatibility plan. Properties in records may only be modified if they have not
+             yet been released.
 
         3) Golden file is missing for a new record:
-           - Create the golden file after careful review.
-
-        To update the golden file, use the command printed by the test logs (see
-        printGoldenFileCommand) to copy or create the golden file. Always double-check
-        the change and add appropriate justification in the PR.
+           - Review and create the JSON golden file printed below.
         """);
   }
 
-  private static void printGoldenFileCommand(final Path sourcePath, final Path goldenFilePath) {
-    if (Files.exists(sourcePath)) {
-      LOG.info(
-          "To update golden file:\ncp {} {}",
-          sourcePath.toAbsolutePath(),
-          goldenFilePath.toAbsolutePath());
-    } else {
-      LOG.info("To create empty golden file:\necho -n > {}", goldenFilePath.toAbsolutePath());
-    }
+  private static void printGoldenFileInstructions(
+      final Path goldenFilePath, final Map<String, PropertySchema> expectedSchema) {
+    LOG.info(
+        "After reviewing the protocol change, update {} with:\n{}",
+        goldenFilePath.toAbsolutePath(),
+        toJson(expectedSchema));
   }
 
   private static String stripExtension(final String filename) {
     return filename.replaceAll("\\.java$", "");
-  }
-
-  private static String readGolden(final String simpleName) {
-    return readIfExists(GOLDEN_FILES_FOLDER.resolve(simpleName + ".golden"));
   }
 
   private static String readSource(final String simpleName) {
@@ -487,90 +283,56 @@ public class RecordGoldenFilesTest {
   }
 
   // --------------------------------------------------------------------------
-  // Serialized Key Detection (ensures this class won't break in a future)
+  // Unit Tests
   // --------------------------------------------------------------------------
 
   @Test
-  void shouldDetectChangedKeyLiteral() {
-    // given
-    final var golden =
-        """
-        private final LongProperty userTaskKeyProp = new LongProperty("userTaskKey", -1);
-        """;
-    final var source =
-        """
-        private final LongProperty userTaskKeyProp = new LongProperty("taskKey", -1);
-        """;
+  void shouldDetectChangedKeyAcrossLiteralStringValueAndConstants() {
+    // given - literal key change
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final LongProperty userTaskKeyProp = new LongProperty("userTaskKey", -1);
+                    """,
+                    """
+                    private final LongProperty userTaskKeyProp = new LongProperty("taskKey", -1);
+                    """))
+        .hasMessage("Expected property userTaskKey from golden file to exist in source");
 
-    // when - then
-    assertThatThrownBy(() -> validate(golden, source))
-        .hasMessage("Serialized key of userTaskKeyProp changed from userTaskKey to taskKey");
-  }
+    // given - StringValue key change
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final EnumProperty<BpmnElementType> elementTypeProp =
+                        new EnumProperty<>(
+                            new StringValue("elementType"), BpmnElementType.class, BpmnElementType.UNSPECIFIED);
+                    """,
+                    """
+                    private final EnumProperty<BpmnElementType> elementTypeProp =
+                        new EnumProperty<>(
+                            new StringValue("type"), BpmnElementType.class, BpmnElementType.UNSPECIFIED);
+                    """))
+        .hasMessage("Expected property elementType from golden file to exist in source");
 
-  @Test
-  void shouldDetectChangedKeyInStringValue() {
-    // given
-    final var golden =
-        """
-        private final EnumProperty<BpmnElementType> elementTypeProp =
-            new EnumProperty<>(
-                new StringValue("elementType"), BpmnElementType.class, BpmnElementType.UNSPECIFIED);
-        """;
-    final var source =
-        """
-        private final EnumProperty<BpmnElementType> elementTypeProp =
-            new EnumProperty<>(
-                new StringValue("type"), BpmnElementType.class, BpmnElementType.UNSPECIFIED);
-        """;
+    // given - nested constant key change
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    public static final String START_TIME = "timestamp";
+                    private static final StringValue START_TIME_KEY = new StringValue(START_TIME);
+                    private final LongProperty startTimeProp = new LongProperty(START_TIME_KEY, -1L);
+                    """,
+                    """
+                    public static final String START_TIME = "startTime";
+                    private static final StringValue START_TIME_KEY = new StringValue(START_TIME);
+                    private final LongProperty startTimeProp = new LongProperty(START_TIME_KEY, -1L);
+                    """))
+        .hasMessage("Expected property timestamp from golden file to exist in source");
 
-    // when - then
-    assertThatThrownBy(() -> validate(golden, source))
-        .hasMessage("Serialized key of elementTypeProp changed from elementType to type");
-  }
-
-  @Test
-  void shouldDetectChangedKeyConstant() {
-    // given
-    final var golden =
-        """
-        public static final String ASSIGNEE = "assignee";
-        private final StringProperty assigneeProp = new StringProperty(ASSIGNEE, "");
-        """;
-    final var source =
-        """
-        public static final String ASSIGNEE = "assigneeId";
-        private final StringProperty assigneeProp = new StringProperty(ASSIGNEE, "");
-        """;
-
-    // when - then
-    assertThatThrownBy(() -> validate(golden, source))
-        .hasMessage("Serialized key of assigneeProp changed from assignee to assigneeId");
-  }
-
-  @Test
-  void shouldDetectChangedKeyBehindNestedConstants() {
-    // given
-    final var golden =
-        """
-        public static final String START_TIME = "timestamp";
-        private static final StringValue START_TIME_KEY = new StringValue(START_TIME);
-        private final LongProperty startTimeProp = new LongProperty(START_TIME_KEY, -1L);
-        """;
-    final var source =
-        """
-        public static final String START_TIME = "startTime";
-        private static final StringValue START_TIME_KEY = new StringValue(START_TIME);
-        private final LongProperty startTimeProp = new LongProperty(START_TIME_KEY, -1L);
-        """;
-
-    // when - then
-    assertThatThrownBy(() -> validate(golden, source))
-        .hasMessage("Serialized key of startTimeProp changed from timestamp to startTime");
-  }
-
-  @Test
-  void shouldDetectChangedKeyConstantOfAnotherRecord() {
-    // given
+    // given - cross-file constant key change
     final var record =
         """
         import static io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord.BPMN_PROCESS_ID_KEY;
@@ -586,147 +348,380 @@ public class RecordGoldenFilesTest {
             """
             public static final StringValue BPMN_PROCESS_ID_KEY = new StringValue("processId");
             """;
-
-    // when - then
     assertThatThrownBy(
             () ->
                 validateGoldenProperties(
-                    extractProperties(record, "TestRecord", goldenRecords),
-                    extractProperties(record, "TestRecord", sourceRecords)))
-        .hasMessage("Serialized key of bpmnProcessIdProp changed from bpmnProcessId to processId");
+                    extractSchema(record, "TestRecord", goldenRecords),
+                    extractSchema(record, "TestRecord", sourceRecords)))
+        .hasMessage("Expected property bpmnProcessId from golden file to exist in source");
   }
 
   @Test
-  void shouldAcceptKeyMovedIntoConstantWithSameValue() {
-    // given
-    final var golden =
+  void shouldAcceptImplementationRefactoringsPreservingLogicalSchema() {
+    // key moved into constant, field renamed, exact default changed, chained .sanitized()
+    assertThatCode(
+            () ->
+                validate(
+                    """
+                    private final StringProperty workerProp = new StringProperty("worker", "");
+                    private final LongProperty keyProp = new LongProperty("key", -1L);
+                    private final StringProperty usernameProp = new StringProperty("username");
+                    private final List<String> names = new ArrayList<>(List.of("a"));
+                    private final int count;
+                    """,
+                    """
+                    private static final StringValue WORKER_KEY = new StringValue("worker");
+                    private final StringProperty renamedWorker = new StringProperty(WORKER_KEY, "other");
+                    private final LongProperty keyProp;
+                    private final StringProperty usernameProp = new StringProperty("username").sanitized();
+                    private final List<String> names = new ArrayList<>(List.of("b"));
+                    private final int count;
+                    public TestRecord() {
+                      keyProp = new LongProperty("key", 0L);
+                    }
+                    """))
+        .doesNotThrowAnyException();
+
+    // unordered JSON key comparison
+    final var goldenJson =
         """
-        private final StringProperty workerProp = new StringProperty("worker", "");
+        {
+          "z": {"type": "long", "hasDefault": true},
+          "a": {"type": "string", "hasDefault": false}
+        }
         """;
     final var source =
         """
-        private static final StringValue WORKER_KEY = new StringValue("worker");
-        private final StringProperty workerProp = new StringProperty(WORKER_KEY, "");
+        private final StringProperty aProp = new StringProperty("a");
+        private final LongProperty zProp = new LongProperty("z", 42L);
         """;
-
-    // when - then
-    assertThatCode(() -> validate(golden, source)).doesNotThrowAnyException();
+    assertThatCode(
+            () ->
+                validateGoldenProperties(
+                    fromJson(goldenJson), extractSchema(source, "TestRecord", name -> null)))
+        .doesNotThrowAnyException();
   }
 
   @Test
-  void shouldIgnoreFieldsThatAreNotProperties() {
-    // given
-    final var golden =
-        """
-        private final List<String> names = new ArrayList<>(List.of("a"));
-        private final int count;
-        """;
-    final var source =
-        """
-        private final List<String> names = new ArrayList<>(List.of("b"));
-        private final int count;
-        """;
-
-    // when - then
-    assertThatCode(() -> validate(golden, source)).doesNotThrowAnyException();
-  }
-
-  @Test
-  void shouldAcceptChainedCallOnPropertyWithSameKey() {
-    // given
-    final var golden =
-        """
-        private final StringProperty usernameProp = new StringProperty("username");
-        """;
-    final var source =
-        """
-        private final StringProperty usernameProp = new StringProperty("username").sanitized();
-        """;
-
-    // when - then
-    assertThatCode(() -> validate(golden, source)).doesNotThrowAnyException();
-  }
-
-  @Test
-  void shouldDetectChangedKeyOfFieldSharingItsNameWithNestedClassField() {
-    // given
+  void shouldScopeNestedClassesAndFlagDuplicateOrUnresolvedKeys() {
+    // nested class field with same serialized key as outer class
     final var golden =
         """
         private final IntegerProperty versionProp = new IntegerProperty("version");
         public static final class TransformerVersion extends UnpackedObject {
+          private final IntegerProperty slotIdProp = new IntegerProperty("slotId");
           private final IntegerProperty versionProp = new IntegerProperty("version");
         }
         """;
-    final var source =
+    final var goldenSchema = extractSchema(golden, "ProcessRecord", name -> null);
+    assertThat(goldenSchema)
+        .containsOnlyKeys("version", "TransformerVersion.slotId", "TransformerVersion.version");
+
+    final var changedOuter =
         """
         private final IntegerProperty versionProp = new IntegerProperty("processVersion");
         public static final class TransformerVersion extends UnpackedObject {
+          private final IntegerProperty slotIdProp = new IntegerProperty("slotId");
           private final IntegerProperty versionProp = new IntegerProperty("version");
         }
         """;
+    assertThatThrownBy(
+            () ->
+                validateGoldenProperties(
+                    goldenSchema, extractSchema(changedOuter, "ProcessRecord", name -> null)))
+        .hasMessage("Expected property version from golden file to exist in source");
 
-    // when - then
-    assertThatThrownBy(() -> validate(golden, source))
-        .hasMessage("Serialized key of versionProp changed from version to processVersion");
+    // same-scope duplicate serialized key must not collide silently
+    assertThatThrownBy(
+            () ->
+                extractSchema(
+                    """
+                    private final IntegerProperty aProp = new IntegerProperty("dup", 1);
+                    private final IntegerProperty bProp = new IntegerProperty("dup", 2);
+                    """,
+                    "TestRecord",
+                    name -> null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("Duplicate schema key 'dup'");
+
+    // unresolved serialized key expression must be flagged
+    assertThatThrownBy(
+            () ->
+                extractSchema(
+                    """
+                    private final StringProperty xProp = new StringProperty(UNKNOWN_CONST, "");
+                    """,
+                    "TestRecord",
+                    name -> null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("Cannot resolve serialized key expression 'UNKNOWN_CONST'");
   }
 
   @Test
-  void shouldDetectChangedKeyAssignedInConstructor() {
+  void shouldRejectIncompleteOrDuplicateGoldenProperties() {
     // given
-    final var golden =
-        """
-        private final LongProperty userTaskKeyProp;
-        public UserTaskRecord() {
-          userTaskKeyProp = new LongProperty("userTaskKey", -1);
-        }
-        """;
-    final var source =
-        """
-        private final LongProperty userTaskKeyProp;
-        public UserTaskRecord() {
-          this.userTaskKeyProp = new LongProperty("taskKey", -1);
-        }
-        """;
+    final var property = "\"id\":{\"type\":\"long\",\"hasDefault\":true}";
 
     // when - then
-    assertThatThrownBy(() -> validate(golden, source))
-        .hasMessage("Serialized key of userTaskKeyProp changed from userTaskKey to taskKey");
+    assertThatThrownBy(() -> fromJson("{" + property + "," + property + "}"))
+        .isInstanceOf(UncheckedIOException.class);
+    assertThatThrownBy(() -> fromJson("{\"id\":{\"type\":\"long\"}}"))
+        .isInstanceOf(UncheckedIOException.class);
   }
 
   @Test
-  void shouldAcceptPropertyInitializationMovedIntoConstructor() {
+  void shouldRejectUnsupportedPropertyInitializers() {
     // given
-    final var golden =
-        """
-        private final LongProperty userTaskKeyProp = new LongProperty("userTaskKey", -1);
-        """;
+    final var source = "private final LongProperty id = createIdProperty();";
+
+    // when - then
+    assertThatThrownBy(() -> extractSchema(source, "TestRecord", name -> null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("property 'id' in TestRecord");
+  }
+
+  @Test
+  void shouldResolveConstructorAssignmentsInTheirOwnClass() {
+    // given
     final var source =
         """
-        private final LongProperty userTaskKeyProp;
-        public UserTaskRecord() {
-          userTaskKeyProp = new LongProperty("userTaskKey", -1);
+        private final LongProperty id;
+        Outer() { id = new LongProperty("outer"); }
+        static class Inner {
+          private final LongProperty id;
+          Inner() { id = new LongProperty("inner"); }
         }
         """;
 
+    // when
+    final var schema = extractSchema(source, "Outer", name -> null);
+
+    // then
+    assertThat(schema).containsOnlyKeys("outer", "Inner.inner");
+  }
+
+  @Test
+  void shouldNormalizeLogicalTypesAndIgnoreUnkeyedFields() {
+    // given
+    final var source =
+        """
+        private final LongProperty a = new LongProperty("a", -1L);
+        private final IntegerProperty b = new IntegerProperty("b", 0);
+        private final BooleanProperty c = new BooleanProperty("c", false);
+        private final StringProperty d = new StringProperty("d", "");
+        private final BinaryProperty e = new BinaryProperty("e");
+        private final DocumentProperty f = new DocumentProperty("f");
+        private final PackedProperty g = new PackedProperty("g");
+        private final AuthInfoProperty h = new AuthInfoProperty("h");
+        private final EnumProperty<ValueType> i = new EnumProperty<>("i", ValueType.class, ValueType.NULL_VAL);
+        private final ObjectProperty<JobResult> j = new ObjectProperty<>("j", new JobResult());
+        private final ArrayProperty<StringValue> k = new ArrayProperty<>("k", StringValue::new);
+        private final ArrayProperty<ArrayValue<LongValue>> l =
+            new ArrayProperty<>("l", () -> new ArrayValue<>(LongValue::new));
+        private final ArrayProperty<JobRecord> m = new ArrayProperty<>("m", JobRecord::new);
+        private final MsgPackWriter commandValueWriter = new MsgPackWriter();
+        private final int unkeyedCount = 0;
+        """;
+
+    // when
+    final var schema = extractSchema(source, "TestRecord", name -> null);
+
+    // then
+    assertThat(schema.get("a")).isEqualTo(new PropertySchema("long", true));
+    assertThat(schema.get("b")).isEqualTo(new PropertySchema("int", true));
+    assertThat(schema.get("c")).isEqualTo(new PropertySchema("boolean", true));
+    assertThat(schema.get("d")).isEqualTo(new PropertySchema("string", true));
+    assertThat(schema.get("e")).isEqualTo(new PropertySchema("binary", false));
+    assertThat(schema.get("f")).isEqualTo(new PropertySchema("document", true));
+    assertThat(schema.get("g")).isEqualTo(new PropertySchema("raw", false));
+    assertThat(schema.get("h")).isEqualTo(new PropertySchema("object<AuthInfo>", true));
+    assertThat(schema.get("i")).isEqualTo(new PropertySchema("enum<ValueType>", true));
+    assertThat(schema.get("j")).isEqualTo(new PropertySchema("object<JobResult>", true));
+    assertThat(schema.get("k")).isEqualTo(new PropertySchema("list<string>", true));
+    assertThat(schema.get("l")).isEqualTo(new PropertySchema("list<list<long>>", true));
+    assertThat(schema.get("m")).isEqualTo(new PropertySchema("list<object<JobRecord>>", true));
+    assertThat(schema)
+        .containsOnlyKeys("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m");
+  }
+
+  @Test
+  void shouldDetectPropertyDefaultsAccurately() {
+    // given
+    final var source =
+        """
+        private final EnumProperty<ValueType> enumNoDefault =
+            new EnumProperty<>("enumNoDefault", ValueType.class /*, ValueType.NULL_VAL */);
+        private final EnumProperty<ValueType> enumWithDefault =
+            new EnumProperty<>("enumWithDefault", ValueType.class, ValueType.NULL_VAL);
+        private final DocumentProperty docProp = new DocumentProperty("doc");
+        private final AuthInfoProperty authInfoProp = new AuthInfoProperty("authInfo");
+        private final StringProperty sanitizedWithDefault =
+            new StringProperty("password", "").sanitized();
+        private final StringProperty sanitizedNoDefault =
+            new StringProperty("token").sanitized();
+        private final LongProperty ctorNoDefaultThis;
+        private final LongProperty ctorNoDefaultBare;
+        private final LongProperty ctorWithDefaultThis;
+        private final LongProperty ctorWithDefaultBare;
+        private final EnumProperty<ValueType> ctorEnumNoDefault;
+        private final DocumentProperty ctorDoc;
+        public TestRecord() {
+          this.ctorNoDefaultThis = new LongProperty("a");
+          ctorNoDefaultBare = new LongProperty("b");
+          this.ctorWithDefaultThis = new LongProperty("c", -1L);
+          ctorWithDefaultBare = new LongProperty("d", -1L);
+          this.ctorEnumNoDefault = new EnumProperty<>("e", ValueType.class);
+          this.ctorDoc = new DocumentProperty("f");
+        }
+        public String unrelatedHelper() {
+          return Optional.ofNullable("x").orElse("");
+        }
+        """;
+
+    // when
+    final var schema = extractSchema(source, "TestRecord", name -> null);
+
+    // then
+    assertThat(schema.get("enumNoDefault").hasDefault()).isFalse();
+    assertThat(schema.get("enumWithDefault").hasDefault()).isTrue();
+    assertThat(schema.get("doc").hasDefault()).isTrue();
+    assertThat(schema.get("authInfo").hasDefault()).isTrue();
+    assertThat(schema.get("password").hasDefault()).isTrue();
+    assertThat(schema.get("token").hasDefault()).isFalse();
+    assertThat(schema.get("a").hasDefault()).isFalse();
+    assertThat(schema.get("b").hasDefault()).isFalse();
+    assertThat(schema.get("c").hasDefault()).isTrue();
+    assertThat(schema.get("d").hasDefault()).isTrue();
+    assertThat(schema.get("e").hasDefault()).isFalse();
+    assertThat(schema.get("f").hasDefault()).isTrue();
+  }
+
+  @Test
+  void shouldValidateNewEnumAndDocumentPropertyDefaults() {
+    // given
+    final var golden =
+        """
+        private final LongProperty keyProp = new LongProperty("key", -1L);
+        """;
+    final var documentWithImplicitDefault =
+        golden
+            + """
+            private final DocumentProperty variablesProp = new DocumentProperty("variables");
+            """;
+    final var enumWithoutDefault =
+        documentWithImplicitDefault
+            + """
+            private final EnumProperty<ValueType> typeProp =
+                new EnumProperty<>("type", ValueType.class);
+            """;
+    final var record = new RegisteredRecord(Path.of("TestRecord.java"), "TestRecord");
+
     // when - then
-    assertThatCode(() -> validate(golden, source)).doesNotThrowAnyException();
+    assertThatThrownBy(
+            () ->
+                validateNewProperties(
+                    record,
+                    extractSchema(golden, "TestRecord", name -> null),
+                    extractSchema(enumWithoutDefault, "TestRecord", name -> null),
+                    Path.of("TestRecord.json")))
+        .hasMessageContaining("does not have a default value");
+    assertThatThrownBy(
+            () ->
+                validateNewProperties(
+                    record,
+                    extractSchema(golden, "TestRecord", name -> null),
+                    extractSchema(documentWithImplicitDefault, "TestRecord", name -> null),
+                    Path.of("TestRecord.json")))
+        .hasMessageContaining("Update the golden file")
+        .hasMessageNotContaining("does not have a default value");
+  }
+
+  @Test
+  void shouldFailWhenDefaultedPropertyLosesDefaultAndAllowAddingDefault() {
+    // losing default fails (inline, enum, constructor-assigned)
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final LongProperty keyProp = new LongProperty("key", -1L);
+                    """,
+                    """
+                    private final LongProperty keyProp = new LongProperty("key");
+                    """))
+        .hasMessage("Property key lost its default value");
+
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final EnumProperty<ValueType> typeProp =
+                        new EnumProperty<>("type", ValueType.class, ValueType.NULL_VAL);
+                    """,
+                    """
+                    private final EnumProperty<ValueType> typeProp =
+                        new EnumProperty<>("type", ValueType.class);
+                    """))
+        .hasMessage("Property type lost its default value");
+
+    assertThatThrownBy(
+            () ->
+                validate(
+                    """
+                    private final LongProperty keyProp = new LongProperty("key", -1L);
+                    """,
+                    """
+                    private final LongProperty keyProp;
+                    public TestRecord() {
+                      this.keyProp = new LongProperty("key");
+                    }
+                    """))
+        .hasMessage("Property key lost its default value");
+
+    // adding default is allowed
+    assertThatCode(
+            () ->
+                validate(
+                    """
+                    private final LongProperty keyProp = new LongProperty("key");
+                    """,
+                    """
+                    private final LongProperty keyProp = new LongProperty("key", -1L);
+                    """))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldRetainMissingPropertyAndTypeChangeProtections() {
+    // given
+    final var golden =
+        """
+        private final LongProperty keyProp = new LongProperty("key", -1L);
+        """;
+
+    // when - then
+    assertThatThrownBy(() -> validate(golden, ""))
+        .hasMessage("Expected property key from golden file to exist in source");
+    assertThatThrownBy(
+            () ->
+                validate(
+                    golden,
+                    """
+                    private final StringProperty keyProp = new StringProperty("key", "");
+                    """))
+        .hasMessage("Property key type changed (golden: long, source: string)");
   }
 
   private static void validate(final String golden, final String source) {
     validateGoldenProperties(
-        extractProperties(golden, "TestRecord", name -> null),
-        extractProperties(source, "TestRecord", name -> null));
+        extractSchema(golden, "TestRecord", name -> null),
+        extractSchema(source, "TestRecord", name -> null));
   }
 
   // --------------------------------------------------------------------------
   // Internal Data Models
   // --------------------------------------------------------------------------
 
-  /**
-   * @param key the serialized key, resolved to its string value; null if the field is not a
-   *     property
-   */
-  private record Property(String name, String type, boolean hasDefault, String key) {}
+  record PropertySchema(String type, boolean hasDefault) {}
 
   private record RegisteredRecord(Path sourcePath, String simpleName) {}
 }

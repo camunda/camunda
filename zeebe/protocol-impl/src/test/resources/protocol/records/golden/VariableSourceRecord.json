@@ -1,0 +1,18 @@
+{
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "itemIndex" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "type" : {
+    "type" : "enum<VariableOperationType>",
+    "hasDefault" : true
+  }
+}

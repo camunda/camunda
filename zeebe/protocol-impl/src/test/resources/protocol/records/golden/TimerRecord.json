@@ -1,0 +1,46 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "dueDate" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "elementType" : {
+    "type" : "enum<BpmnElementType>",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "repetitions" : {
+    "type" : "int",
+    "hasDefault" : false
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "targetElementId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

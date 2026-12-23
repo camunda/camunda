@@ -1,0 +1,82 @@
+{
+  "bpmnElementType" : {
+    "type" : "enum<BpmnElementType>",
+    "hasDefault" : true
+  },
+  "bpmnEventType" : {
+    "type" : "enum<BpmnEventType>",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "callingElementPath" : {
+    "type" : "list<int>",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstancePath" : {
+    "type" : "list<list<long>>",
+    "hasDefault" : true
+  },
+  "flowScopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "parentElementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "parentProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionPath" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "resumeFromJobKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "resumeFromUserTaskKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tags" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "version" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}
