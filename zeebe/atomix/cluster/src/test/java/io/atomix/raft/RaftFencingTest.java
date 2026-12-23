@@ -694,6 +694,87 @@ final class RaftFencingTest {
             });
   }
 
+  @Test
+  void shouldFenceTheRemovedMemberWhenASuccessorHoldsOnlyTheFinalConfigureRequest() {
+    // given four voters, and a removal whose joint entry committed everywhere but whose final
+    // entry only reached the replicas as a configure request, which one successor took
+    final var id4 = MemberId.from("4");
+    final var all = List.of(id1, id2, id3, id4);
+    final var cluster =
+        all.stream()
+            .map(id -> createServer(id, true, all.stream().filter(o -> !o.equals(id)).toList()))
+            .toList();
+    CompletableFuture.allOf(
+            cluster.stream()
+                .map(s -> s.bootstrap(all.toArray(MemberId[]::new)))
+                .toArray(CompletableFuture[]::new))
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    final var leader = awaitLeader(cluster);
+    final var others = followersOf(cluster, leader);
+    final var removed = others.get(0);
+    final var successor = others.get(1);
+    final var third = others.get(2);
+    removed.disallowCampaigning().join();
+    third.disallowCampaigning().join();
+    final var last = onRaftThread(leader, () -> leader.getContext().getLog().getLastIndex());
+    final var jointIndex = last + 1;
+    final var finalIndex = last + 2;
+    Awaitility.await()
+        .until(
+            () ->
+                cluster.stream()
+                    .allMatch(s -> onRaftThread(s, () -> s.getContext().getCommitIndex()) == last));
+    final var protocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+    protocol.interceptDelivery(
+        VersionedAppendRequest.class,
+        (receiver, request) ->
+            request.entries().stream().anyMatch(e -> e.index() >= finalIndex)
+                ? CompletableFuture.failedFuture(new IllegalStateException("blocked"))
+                : CompletableFuture.completedFuture(null));
+    protocol.interceptDelivery(
+        ConfigureRequest.class,
+        (receiver, request) ->
+            request.index() >= finalIndex && !receiver.equals(idOf(successor))
+                ? CompletableFuture.failedFuture(new IllegalStateException("blocked"))
+                : CompletableFuture.completedFuture(null));
+    final var fenced = onRaftThread(leader, () -> List.copyOf(configurationOf(leader).fenced()));
+    final var version = onRaftThread(leader, () -> configurationOf(leader).membershipVersion());
+    reconfigureAsync(leader, List.of(leader, successor, third), fenced, version + 1);
+    Awaitility.await("the successor has the final configuration but not its entry")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                onRaftThread(successor, () -> successor.getContext().getCurrentConfigurationIndex())
+                        == finalIndex
+                    && onRaftThread(successor, () -> successor.getContext().getLog().getLastIndex())
+                        == jointIndex);
+
+    // when the leader is lost and the successor takes over
+    leader.shutdown().join();
+    servers.remove(leader);
+    Awaitility.await("the successor leads")
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> successor.getRole() == Role.LEADER);
+
+    // then the removed member ends up on the committed fence list
+    final var removedFence = new FencedMember(idOf(removed), 0L);
+    Awaitility.await("the removal is committed with its fence")
+        .atMost(Duration.ofSeconds(15))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        onRaftThread(
+                            successor,
+                            () -> successor.getContext().getCluster().getCommittedConfiguration()))
+                    .satisfies(
+                        committed -> {
+                          assertThat(committed.index()).isGreaterThan(finalIndex);
+                          assertThat(committed.oldMembers()).isEmpty();
+                          assertThat(committed.fenced()).contains(removedFence);
+                        }));
+  }
+
   private ConfigureRequest fencingConfiguration(
       final RaftServer leader,
       final long index,

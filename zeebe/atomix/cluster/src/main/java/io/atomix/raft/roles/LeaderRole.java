@@ -784,7 +784,11 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     raft.checkThread();
     final var current = raft.getCluster().getConfiguration();
     final var future = new CompletableFuture<Void>();
-    configure(current.newMembers(), List.of(), current.fenced(), current.membershipVersion())
+    // The configuration is joint if the no-op of this leader restored a joint entry that its log
+    // had, while it held the final configuration in memory: leaving members need their fence then.
+    final var fenced =
+        raft.isSystemPartition() ? withLeavingMembersFenced(current) : current.fenced();
+    configure(current.newMembers(), List.of(), fenced, current.membershipVersion())
         .whenComplete(
             (index, error) -> {
               raft.checkThread();
