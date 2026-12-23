@@ -90,17 +90,13 @@ final class RecordIndexRouter {
   }
 
   static String versionFor(final Record<?> record) {
-    final var exporterVersion = VersionUtil.getVersionLowerCase();
+    final var exporterVersion = SemanticVersion.withoutPreReleaseSuffix(VersionUtil.getVersion());
     final var isNewer =
         SemanticVersion.parse(record.getBrokerVersion())
             .flatMap(
                 recordVersion ->
                     SemanticVersion.parse(exporterVersion)
-                        .map(
-                            version ->
-                                SemanticVersion.ALPHA_AND_RELEASE_CANDIDATE_COMPARATOR.compare(
-                                        recordVersion, version)
-                                    > 0))
+                        .map(version -> recordVersion.compareTo(version) > 0))
             .orElse(false);
     return isNewer ? exporterVersion : record.getBrokerVersion();
   }

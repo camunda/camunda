@@ -70,11 +70,14 @@ final class RecordIndexRouterTest {
 
     // then
     assertThat(index)
-        .isEqualTo("foo-bar_variable_" + VersionUtil.getVersionLowerCase() + "_2022-04-01");
+        .isEqualTo(
+            "foo-bar_variable_"
+                + SemanticVersion.withoutPreReleaseSuffix(VersionUtil.getVersion())
+                + "_2022-04-01");
   }
 
   @Test
-  void shouldReturnIndexOfOwnVersionForRecordOfNewerPreRelease() {
+  void shouldReturnIndexOfRecordVersionForOwnRecordOnPreRelease() {
     // given
     config.prefix = "foo-bar";
     final var record =
@@ -82,16 +85,38 @@ final class RecordIndexRouterTest {
             b ->
                 b.withValueType(ValueType.VARIABLE)
                     .withTimestamp(Instant.parse("2022-04-01T00:00:00Z").toEpochMilli())
-                    .withBrokerVersion("8.12.0-alpha1"));
+                    .withBrokerVersion("8.12.0"));
 
     try (final var version = Mockito.mockStatic(VersionUtil.class, Mockito.CALLS_REAL_METHODS)) {
-      version.when(VersionUtil::getVersionLowerCase).thenReturn("8.12.0-alpha1-rc1");
+      version.when(VersionUtil::getVersion).thenReturn("8.12.0-alpha1");
 
       // when
       final var index = router.indexFor(record);
 
       // then
-      assertThat(index).isEqualTo("foo-bar_variable_8.12.0-alpha1-rc1_2022-04-01");
+      assertThat(index).isEqualTo("foo-bar_variable_8.12.0_2022-04-01");
+    }
+  }
+
+  @Test
+  void shouldReturnIndexOfOwnVersionWithoutPreReleaseForRecordOfNewerVersion() {
+    // given
+    config.prefix = "foo-bar";
+    final var record =
+        recordFactory.generateRecord(
+            b ->
+                b.withValueType(ValueType.VARIABLE)
+                    .withTimestamp(Instant.parse("2022-04-01T00:00:00Z").toEpochMilli())
+                    .withBrokerVersion("8.13.0"));
+
+    try (final var version = Mockito.mockStatic(VersionUtil.class, Mockito.CALLS_REAL_METHODS)) {
+      version.when(VersionUtil::getVersion).thenReturn("8.12.0-alpha1");
+
+      // when
+      final var index = router.indexFor(record);
+
+      // then
+      assertThat(index).isEqualTo("foo-bar_variable_8.12.0_2022-04-01");
     }
   }
 

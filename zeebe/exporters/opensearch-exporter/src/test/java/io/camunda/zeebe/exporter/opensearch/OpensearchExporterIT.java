@@ -681,7 +681,8 @@ final class OpensearchExporterIT {
 
       // then
       final var document = testClient.getExportedDocumentFor(newerRecord);
-      assertThat(document.index()).contains("_" + VersionUtil.getVersionLowerCase() + "_");
+      assertThat(document.index())
+          .contains("_" + SemanticVersion.withoutPreReleaseSuffix(VersionUtil.getVersion()) + "_");
       assertThat(testClient.maybeGetIndexTemplate(ValueType.JOB, newerVersion)).isEmpty();
     }
 
