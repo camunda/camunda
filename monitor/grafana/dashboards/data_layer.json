@@ -1289,7 +1289,7 @@
                       "spec": {
                         "editorMode": "code",
                         "expr": "max by (namespace, index) (elasticsearch_indices_store_size_bytes_primary{namespace=~\"$namespace\", index=~\".*_\"}) \u003e 5 * 2^30",
-                        "legendFormat": "{{namespace}} / {{index}}",
+                        "legendFormat": "{{index}}",
                         "range": true
                       },
                       "version": "v0"
@@ -6740,7 +6740,7 @@
                       "spec": {
                         "editorMode": "code",
                         "expr": "sum by (namespace, name) (rate(elasticsearch_filesystem_io_stats_device_operations_count{namespace=~\"$namespace\"}[$__rate_interval]))",
-                        "legendFormat": "{{namespace}} / {{name}}",
+                        "legendFormat": "{{name}}",
                         "range": true
                       },
                       "version": "v0"
