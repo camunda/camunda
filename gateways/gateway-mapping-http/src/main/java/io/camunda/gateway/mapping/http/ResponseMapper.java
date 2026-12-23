@@ -369,7 +369,10 @@ public final class ResponseMapper {
                     .map(Object::toString)
                     .orElse(null))
             .size(internalMetadata.size())
-            .contentType(internalMetadata.contentType())
+            .contentType(
+                Optional.ofNullable(internalMetadata.contentType())
+                    .filter(contentType -> !contentType.isBlank())
+                    .orElse(MediaType.APPLICATION_OCTET_STREAM_VALUE))
             .customProperties(
                 Optional.ofNullable(internalMetadata.customProperties()).orElse(Map.of()))
             .processDefinitionId(internalMetadata.processDefinitionId())
