@@ -12,6 +12,7 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_TYPE_OVER_TIME_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
@@ -49,7 +50,8 @@ class AgentInsightsReportPickerExclusionIT extends AbstractBrokerlessZeebeCCSMIT
           TOOL_CALLS_HEATMAP_REPORT_ID,
           VERSION_TOKENS_PER_RUN_REPORT_ID,
           VERSION_DURATION_P50_REPORT_ID,
-          VERSION_INCIDENT_RATE_REPORT_ID);
+          VERSION_INCIDENT_RATE_REPORT_ID,
+          TOKENS_BY_TYPE_OVER_TIME_REPORT_ID);
 
   private ReportReader reportReader;
 

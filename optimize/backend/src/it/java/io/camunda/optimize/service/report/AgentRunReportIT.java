@@ -110,6 +110,9 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
           CACHE_WRITE_TOKENS,
           REASONING_TOKENS);
 
+  private static final List<ViewProperty> TOKEN_TYPES_OVER_TIME =
+      List.of(INPUT_TOKENS, OUTPUT_TOKENS, CACHE_READ_TOKENS, CACHE_WRITE_TOKENS);
+
   @BeforeEach
   void enablePhase2() {
     setAgenticPhase2Enabled(true);
@@ -461,6 +464,93 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldSumEachTokenTypePerEndDayWithTheSameDays() {
+    // given runs on two days in the range, a run before it, and a running run
+    final String processKey = uniqueKey();
+    persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
+    final OffsetDateTime recently = OffsetDateTime.now(ZoneOffset.UTC).minusHours(1);
+    final OffsetDateTime threeDaysAgo = recently.minusDays(3);
+    persistAgentRuns(
+        endedAt(completedRun(processKey, 1L), recently),
+        endedAt(completedRun(processKey, 2L), recently),
+        endedAt(completedRun(processKey, 4L), threeDaysAgo),
+        endedAt(completedRun(processKey, 8L), recently.minusDays(30)),
+        enrichedRunningRun(processKey, 100L));
+    final String reportId = createTokensByTypeOverTimeReport();
+
+    // when
+    final List<MeasureDto<?>> measures = evaluateMeasures(reportId, endedInLast(7, DateUnit.DAYS));
+
+    // then each token type sums the runs that ended on the day, and is zero on days without runs
+    assertThat(measures)
+        .extracting(MeasureDto::getProperty)
+        .containsExactlyElementsOf(TOKEN_TYPES_OVER_TIME);
+    assertThat(measures)
+        .allSatisfy(
+            measure -> {
+              final double factor = tokenFactor(measure.getProperty());
+              assertThat(mapData(measure))
+                  .hasSizeGreaterThan(2)
+                  .allSatisfy(
+                      day ->
+                          assertThat(day.getValue())
+                              .isEqualTo(
+                                  day.getKey().equals(dayKey(recently))
+                                      ? factor * 3
+                                      : day.getKey().equals(dayKey(threeDaysAgo))
+                                          ? factor * 4
+                                          : 0.0))
+                  .extracting(MapResultEntryDto::getKey)
+                  .contains(dayKey(threeDaysAgo), dayKey(recently));
+            });
+    // and every token type has the same days in the same order
+    assertThat(measures)
+        .extracting(measure -> dateKeys(measure))
+        .containsOnly(dateKeys(measures.get(0)));
+    assertThat(dateKeys(measures.get(0))).isSorted();
+  }
+
+  @Test
+  void shouldSumEachTokenTypePerEndWeek() {
+    // given runs in two different weeks of the range
+    final String processKey = uniqueKey();
+    persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
+    final OffsetDateTime recently = OffsetDateTime.now(ZoneOffset.UTC).minusHours(1);
+    final OffsetDateTime tenDaysAgo = recently.minusDays(10);
+    persistAgentRuns(
+        endedAt(completedRun(processKey, 1L), recently),
+        endedAt(completedRun(processKey, 2L), recently),
+        endedAt(completedRun(processKey, 4L), tenDaysAgo));
+    final String reportId = createTokensByTypeOverTimeReport();
+    final AdditionalProcessReportEvaluationFilterDto weekly = endedInLast(30, DateUnit.DAYS);
+    weekly.setGroupByDateUnit(AggregateByDateUnit.WEEK);
+
+    // when
+    final List<MeasureDto<?>> measures = evaluateMeasures(reportId, weekly);
+
+    // then
+    assertThat(measures).hasSameSizeAs(TOKEN_TYPES_OVER_TIME);
+    assertThat(measures)
+        .allSatisfy(
+            measure -> {
+              final double factor = tokenFactor(measure.getProperty());
+              assertThat(mapData(measure))
+                  .allSatisfy(
+                      week ->
+                          assertThat(parseKey(week.getKey()).getDayOfWeek())
+                              .isEqualTo(DayOfWeek.MONDAY));
+              assertThat(mapData(measure))
+                  .filteredOn(week -> week.getValue() != 0.0)
+                  .extracting(MapResultEntryDto::getKey, MapResultEntryDto::getValue)
+                  .containsExactly(
+                      tuple(weekKey(tenDaysAgo), factor * 4), tuple(weekKey(recently), factor * 3));
+            });
+    assertThat(measures)
+        .extracting(measure -> dateKeys(measure))
+        .containsOnly(dateKeys(measures.get(0)));
+  }
+
+  @Test
   void shouldRejectFiltersThatAgentRunsDoNotSupport() {
     // given
     final String processKey = uniqueKey();
@@ -568,6 +658,12 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     return createAgentRunReport(List.of(TOTAL_TOKENS), byDay, new AgentModelDistributedByDto());
   }
 
+  private String createTokensByTypeOverTimeReport() {
+    final EndDateGroupByDto byDay = new EndDateGroupByDto();
+    byDay.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
+    return createAgentRunReport(TOKEN_TYPES_OVER_TIME, byDay, new NoneDistributedByDto());
+  }
+
   private String saveReport(final ProcessReportDataDto data) {
     final String reportId = "agent-run-report-" + UUID.randomUUID();
     embeddedOptimizeExtension
@@ -580,6 +676,10 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
   @SuppressWarnings("unchecked")
   private static List<MapResultEntryDto> mapData(final MeasureDto<?> measure) {
     return (List<MapResultEntryDto>) measure.getData();
+  }
+
+  private static List<String> dateKeys(final MeasureDto<?> measure) {
+    return mapData(measure).stream().map(MapResultEntryDto::getKey).toList();
   }
 
   @SuppressWarnings("unchecked")

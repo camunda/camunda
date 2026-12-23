@@ -19,6 +19,7 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_TYPE_OVER_TIME_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_DURATION_P50_REPORT_ID;
@@ -114,6 +115,8 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
     final List<MeasureDto<?>> topModels = evaluateMeasures(TOP_MODELS_REPORT_ID, selection);
     final List<MeasureDto<?>> overTime =
         evaluateMeasures(TOKENS_BY_MODEL_OVER_TIME_REPORT_ID, selection);
+    final List<MeasureDto<?>> tokensByType =
+        evaluateMeasures(TOKENS_BY_TYPE_OVER_TIME_REPORT_ID, selection);
     final List<RawDataAgentDto> inventory = inventoryRows(selection);
 
     // then every agent run tile counts only the run of version 1 of the selected process
@@ -133,6 +136,9 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
         .extracting(AgentInsightsProcessFilterIT::sumOfMap)
         .isEqualTo(10.0);
     assertThat(overTime).singleElement().extracting(this::sumOfHyperMap).isEqualTo(10.0);
+    assertThat(tokensByType)
+        .extracting(AgentInsightsProcessFilterIT::sumOfMap)
+        .containsExactly(4.0, 3.0, 2.0, 1.0);
     assertThat(inventory)
         .extracting(RawDataAgentDto::getAgentId, RawDataAgentDto::getAgentInstances)
         .containsExactly(tuple(selectedKey + ":agent", 1L));
