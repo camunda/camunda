@@ -36,8 +36,8 @@ extensions.configure<SpotlessExtension> {
   isEnforceCheck = isCi
 
   // Markdown and kotlin mirror the spotless config of the root pom.xml, entry for entry and in the
-  // same order; the pom step mirrors what Maven does per module. Excludes go on the file tree
-  // rather than on targetExclude, which only filters after the walk.
+  // same order. Excludes go on the file tree rather than on targetExclude, which only filters
+  // after the walk.
   flexmark {
     target(
       fileTree(projectDir) {
@@ -78,11 +78,23 @@ extensions.configure<SpotlessExtension> {
     ktfmt(ktfmtVersion).googleStyle()
   }
 
+  // Maven runs the pom step once per module, so it formats every reactor POM without a recursive
+  // glob. Here the step is configured only on the root project, whose Spotless default target is
+  // just ./pom.xml; configuring it per Gradle project would still miss aggregator POMs.
+  // Walk the repo instead to cover the same POM set Maven formats.
   pom {
     target(
       fileTree(projectDir) {
         include("**/pom.xml")
-        exclude("**/build/**", "**/node_modules/**", "**/target/**")
+        exclude(
+          "**/build/**",
+          "**/node_modules/**",
+          "**/target/**",
+          // Test resources are test data, not build inputs; fixture POMs may be deliberately
+          // malformed or byte-sensitive. Maven's pom step only formats each module's own pom.xml,
+          // so it never reaches them.
+          "**/src/test/resources/**",
+        )
       }
     )
     targetExclude(
