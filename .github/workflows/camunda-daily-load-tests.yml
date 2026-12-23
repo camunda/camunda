@@ -150,7 +150,7 @@ jobs:
       # Column order of the Slack table, one "key:label" pair per run-variant matrix entry (a leg
       # missing here is dropped from the results). The key is the -<key> suffix of the leg's name.
       variant-order: 'es-grpc:Elasticsearch-gRPC es-rest:Elasticsearch-REST none-grpc:None-gRPC none-rest:None-REST os-rest:OpenSearch-REST pg-rest:PostgreSQL-REST'
-      # resolve-daily.py finds the benchmark by the prefix of this artifact name, keep it stable.
+      # resolve_daily.py finds the benchmark by the prefix of this artifact name, keep it stable.
       metrics-artifact-name: daily-load-test-metrics-${{ needs.benchmark-data.outputs.benchmark }}
       gcs-path: automated/daily/stress
       slack-title: Daily Load Test Results

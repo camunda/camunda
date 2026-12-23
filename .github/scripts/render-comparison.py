@@ -5,13 +5,14 @@ Invoked by the `Build comparison markdown` step of the `render-comparison`
 job in `.github/workflows/camunda-pr-load-test.yaml`.
 """
 
-import importlib.util
 import json
 import math
 import os
 import sys
 from datetime import datetime, timedelta
 from typing import Any
+
+import resolve_daily as _resolver
 
 
 # ---------- parsing ----------
@@ -109,20 +110,15 @@ def optimal_metrics(optimal: dict, storage_type: str) -> dict:
     }
 
 
-# Setups with a daily variant of their own run at the rate of that storage. resolve-daily.py
+# Setups with a daily variant of their own run at the rate of that storage. resolve_daily.py
 # defines them, so that both scripts agree on which daily a setup compares with.
-_resolver_spec = importlib.util.spec_from_file_location(
-    "resolve_daily", os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolve-daily.py")
-)
-_resolver = importlib.util.module_from_spec(_resolver_spec)
-_resolver_spec.loader.exec_module(_resolver)
 SETUPS_WITH_OWN_DAILY = _resolver.SETUPS_WITH_OWN_DAILY
 
 
 def rate_overrides(optimal: dict, storage_type: str, protocol: str = "rest") -> set:
     """Metrics that this storage type expects at another value than the daily run.
 
-    The daily run of the other storages uses the base values (see resolve-daily.py), so comparing
+    The daily run of the other storages uses the base values (see resolve_daily.py), so comparing
     these metrics with it would flag the different rate. A storage with a daily variant of its own
     runs at the same rate as that variant.
     """

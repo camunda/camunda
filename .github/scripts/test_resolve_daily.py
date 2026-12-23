@@ -1,10 +1,9 @@
-"""Unit tests for resolve-daily.py
+"""Unit tests for resolve_daily.py
 
 Run with:
     pytest .github/scripts/test_resolve_daily.py
 """
 
-import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -14,12 +13,7 @@ from unittest import mock
 import pytest
 import yaml
 
-# Load the hyphen-named module via importlib and register it so mock.patch works.
-_SCRIPT = os.path.join(os.path.dirname(__file__), "resolve-daily.py")
-_spec = importlib.util.spec_from_file_location("resolve_daily", _SCRIPT)
-r = importlib.util.module_from_spec(_spec)
-sys.modules["resolve_daily"] = r
-_spec.loader.exec_module(r)
+import resolve_daily as r
 
 
 def _utc(year: int, month: int, day: int, hour: int = 12, minute: int = 0) -> datetime:

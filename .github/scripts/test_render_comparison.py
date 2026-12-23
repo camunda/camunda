@@ -52,7 +52,7 @@ class TestDailyWindowStart:
 
     def test_matches_full_pr_anchor_math(self):
         # given: soak.started_at = 02:45:00, with WARMUP=900s and WINDOW=1800s.
-        #        resolve-daily.py sets anchor = soak_start + warmup + window = 03:30:00.
+        #        resolve_daily.py sets anchor = soak_start + warmup + window = 03:30:00.
         soak_start = "2026-07-01T02:45:00Z"
         warmup_s = 900
         window_s = 1800
@@ -131,7 +131,7 @@ class TestRateOverrides:
         assert "throughput-per-second" in rc.rate_overrides(self._optimal(), storage, "grpc")
 
     def test_setups_with_a_daily_variant_come_from_the_resolver(self):
-        # given: resolve-daily.py defines the daily variants, the renderer must not copy them
+        # given: resolve_daily.py defines the daily variants, the renderer must not copy them
         # when / then
         assert rc.SETUPS_WITH_OWN_DAILY is rc._resolver.SETUPS_WITH_OWN_DAILY
         assert rc.SETUPS_WITH_OWN_DAILY == {
