@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -57,6 +58,7 @@ final class BpmnBufferedMessageStartEventBehaviorTest {
   private static final DirectBuffer KEY = wrapString("key");
   private static final long PROCESS_DEFINITION_KEY = 10L;
   private static final long MESSAGE_KEY = 20L;
+  private static final long LATER_MESSAGE_KEY = 21L;
   private static final long HOLDER_KEY = 30L;
 
   private final StateWriter stateWriter = mock(StateWriter.class);
@@ -129,6 +131,23 @@ final class BpmnBufferedMessageStartEventBehaviorTest {
   }
 
   @Test
+  void shouldPickUpNextMessageByBusinessIdIfTenantHoldsLockOfFirst() {
+    // given - the older message's correlation key is locked, the later one's is free
+    bufferMessage(MESSAGE_KEY, "key");
+    bufferMessage(LATER_MESSAGE_KEY, "other-key");
+    messageState.lockCorrelationKey(TENANT_A, PROCESS, KEY, 1L);
+
+    // when
+    completeHolderOfBusinessId();
+
+    // then
+    verifyPickedUp(LATER_MESSAGE_KEY);
+    verify(stateWriter, never())
+        .appendFollowUpEvent(
+            eq(MESSAGE_KEY), eq(MessageStartProcessInstanceRequestIntent.REQUESTED), any());
+  }
+
+  @Test
   void shouldPickUpMessageWithoutCorrelationKeyByBusinessId() {
     // given
     bufferMessage("");
@@ -190,14 +209,22 @@ final class BpmnBufferedMessageStartEventBehaviorTest {
   }
 
   private void verifyPickedUp() {
+    verifyPickedUp(MESSAGE_KEY);
+  }
+
+  private void verifyPickedUp(final long messageKey) {
     verify(stateWriter)
         .appendFollowUpEvent(
-            eq(MESSAGE_KEY), eq(MessageStartProcessInstanceRequestIntent.REQUESTED), any());
+            eq(messageKey), eq(MessageStartProcessInstanceRequestIntent.REQUESTED), any());
   }
 
   private void bufferMessage(final String correlationKey) {
+    bufferMessage(MESSAGE_KEY, correlationKey);
+  }
+
+  private void bufferMessage(final long messageKey, final String correlationKey) {
     messageState.put(
-        MESSAGE_KEY,
+        messageKey,
         new MessageRecord()
             .setName(MESSAGE_NAME)
             .setCorrelationKey(correlationKey)
