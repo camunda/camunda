@@ -13,6 +13,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -24,6 +25,7 @@ import co.elastic.clients.elasticsearch._types.ErrorCause;
 import co.elastic.clients.elasticsearch._types.ErrorResponse;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.bulk.OperationType;
 import co.elastic.clients.elasticsearch.indices.DeleteIndexRequest;
@@ -36,6 +38,9 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.apache.http.entity.ContentType;
+import org.apache.http.entity.StringEntity;
+import org.elasticsearch.client.Response;
 import org.elasticsearch.client.RestClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -141,5 +146,39 @@ public class OptimizeElasticsearchClientTest {
     assertThatThrownBy(() -> underTest.doBulkRequest(bulkRequest, "process instances", true))
         .isInstanceOf(OptimizeRuntimeException.class)
         .hasMessageContaining("cluster_block_exception");
+  }
+
+  @Test
+  public void shouldParseSearchResponseLargerThanParssonDefaultLimit() throws IOException {
+    // given a response of ~17M characters, above the 15M default limit of the Parsson JSON provider
+    underTest =
+        new OptimizeElasticsearchClient(
+            restClient, objectMapper, elasticsearchClient, indexNameService);
+    final var payload = "x".repeat(100_000);
+    final var hits = new StringBuilder();
+    for (var i = 0; i < 170; i++) {
+      hits.append(i > 0 ? "," : "")
+          .append("{\"_index\":\"i\",\"_id\":\"")
+          .append(i)
+          .append("\",\"_score\":1.0,\"_source\":{\"payload\":\"")
+          .append(payload)
+          .append("\"}}");
+    }
+    final var body =
+        "{\"took\":1,\"timed_out\":false,\"_shards\":{\"total\":1,\"successful\":1,\"skipped\":0,"
+            + "\"failed\":0},\"hits\":{\"total\":{\"value\":170,\"relation\":\"eq\"},"
+            + "\"max_score\":1.0,\"hits\":["
+            + hits
+            + "]}}";
+    final Response ok = mock(Response.class, Answers.RETURNS_DEEP_STUBS);
+    when(ok.getEntity()).thenReturn(new StringEntity(body, ContentType.APPLICATION_JSON));
+    when(restClient.performRequest(any())).thenReturn(ok);
+    final var searchRequest = SearchRequest.of(r -> r.index("some-index"));
+
+    // when
+    final var response = underTest.search(searchRequest);
+
+    // then
+    assertThat(response.hits().hits()).hasSize(170);
   }
 }
