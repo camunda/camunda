@@ -161,19 +161,18 @@ public final class MessageStartCorrelationKeyLockStateTest {
   }
 
   @Test
-  void shouldReplaceHolderWhenLockedAgain() {
+  void shouldFailToLockAgainLikeOldLock() {
     // given
     messageState.lockCorrelationKey(TENANT_A, PROCESS, KEY, INSTANCE);
-    messageState.lockCorrelationKey(TENANT_A, PROCESS, KEY, OTHER_INSTANCE);
 
     // when
-    messageState.unlockCorrelationKey(TENANT_A, PROCESS, KEY, INSTANCE);
+    final var failure =
+        catchThrowable(
+            () -> messageState.lockCorrelationKey(TENANT_A, PROCESS, KEY, OTHER_INSTANCE));
 
-    // then - only the latest holder can release the lock
-    assertThat(messageState.isCorrelationKeyLocked(TENANT_A, PROCESS, KEY)).isTrue();
-
-    messageState.unlockCorrelationKey(TENANT_A, PROCESS, KEY, OTHER_INSTANCE);
-    assertThat(messageState.isCorrelationKeyLocked(TENANT_A, PROCESS, KEY)).isFalse();
+    // then - like the lock without a tenant, when consistency checks are on
+    assertThat(failure).isInstanceOf(ZeebeDbInconsistentException.class);
+    assertThat(storedLock("process", "key")).isEqualTo("{\"processInstanceKey\":1}");
   }
 
   @Test

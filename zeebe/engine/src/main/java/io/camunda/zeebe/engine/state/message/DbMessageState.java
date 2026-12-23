@@ -392,7 +392,7 @@ public final class DbMessageState implements MutableMessageState {
     // a lock read before may have left fields of a later version on the shared value
     correlationKeyLock.reset();
     correlationKeyLock.setProcessInstanceKey(processInstanceKey);
-    correlationKeyLockColumnFamily.upsert(
+    correlationKeyLockColumnFamily.insert(
         tenantAwareBpmnProcessIdCorrelationKey, correlationKeyLock);
   }
 
