@@ -402,10 +402,11 @@ public final class BpmnBufferedMessageStartEventBehavior {
           final var subscriptionRecord = subscription.getRecord();
           final var messageName = subscriptionRecord.getMessageNameBuffer();
 
-          messageState.visitMessages(
+          messageState.visitUncorrelatedMessages(
               subscriptionRecord.getTenantId(),
               messageName,
               correlationKey,
+              process.getBpmnProcessId(),
               storedMessage -> {
                 // correlate the first message with same correlation key that was not correlated
                 // yet. Additionally, when the feature is enabled, skip a buffered message whose
@@ -424,8 +425,6 @@ public final class BpmnBufferedMessageStartEventBehavior {
                 // (harmless under P_B's dedup, but wasteful); the registry's scheduler drives the
                 // retry under back-off until the message starts or its TTL expires.
                 if (storedMessage.getMessage().getDeadline() > clock.millis()
-                    && !messageState.existMessageCorrelation(
-                        storedMessage.getMessageKey(), process.getBpmnProcessId())
                     && !isBusinessIdAlreadyHeld(storedMessage, bpmnProcessId)
                     && !hasLivePendingAsk(storedMessage.getMessageKey(), process.getKey())) {
 
