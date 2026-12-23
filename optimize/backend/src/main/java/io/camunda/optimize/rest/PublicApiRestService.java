@@ -125,7 +125,13 @@ public class PublicApiRestService {
       // that the user gets an appropriate response.
       throw Optional.ofNullable(e.response().error().causedBy())
           .filter(pag -> pag.type().contains("search_context_missing_exception"))
-          .map(pag -> (Exception) new BadRequestException(pag.reason()))
+          .map(
+              pag -> {
+                log.debug("Export scroll rejected by the search engine: {}", pag.reason());
+                return (Exception)
+                    new BadRequestException(
+                        "The export scroll has expired or is invalid. Start the export again.");
+              })
           // In case the exception happened for another reason, just re-throw it as is
           .orElse(e);
     }
