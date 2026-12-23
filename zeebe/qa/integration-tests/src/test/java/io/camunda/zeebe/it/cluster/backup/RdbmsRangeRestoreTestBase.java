@@ -43,10 +43,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -882,22 +884,26 @@ abstract class RdbmsRangeRestoreTestBase implements ClockSupport {
 
   protected void completeJobs(final int expectedJobCount) {
     try (final var client = broker.newClientBuilder().build()) {
-      int tries = 10;
-      int remaining = expectedJobCount;
-      while (remaining > 0 && tries-- > 0) {
-        final var jobActivationResult =
-            client
-                .newActivateJobsCommand()
-                .jobType(JOB_TYPE)
-                .maxJobsToActivate(remaining)
-                .send()
-                .join();
-        remaining -= jobActivationResult.getJobs().size();
-        for (final var job : jobActivationResult.getJobs()) {
-          client.newCompleteCommand(job.getKey()).send().join();
-        }
-      }
-      assertThat(remaining).describedAs("all expected jobs were activated and completed").isZero();
+      final Set<Long> completedJobKeys = new HashSet<>();
+      await("all expected jobs were activated and completed")
+          .timeout(Duration.ofSeconds(60))
+          .ignoreExceptions()
+          .untilAsserted(
+              () -> {
+                final var jobs =
+                    client
+                        .newActivateJobsCommand()
+                        .jobType(JOB_TYPE)
+                        .maxJobsToActivate(expectedJobCount - completedJobKeys.size())
+                        .send()
+                        .join()
+                        .getJobs();
+                for (final var job : jobs) {
+                  client.newCompleteCommand(job.getKey()).send().join();
+                  completedJobKeys.add(job.getKey());
+                }
+                assertThat(completedJobKeys).hasSize(expectedJobCount);
+              });
     }
   }
 
@@ -1078,6 +1084,9 @@ abstract class RdbmsRangeRestoreTestBase implements ClockSupport {
 
   private void configureBroker(final Camunda cfg) {
     cfg.getSystem().setClockControlled(true);
+    // The gateway times out a long poll on the pinned clock, so an activation that finds no job
+    // would only return once the client's deadline expires.
+    cfg.getApi().getLongPolling().setEnabled(false);
     cfg.getCluster().setPartitionCount(PARTITION_COUNT);
     configureRdbms(cfg);
     // Filesystem backup store
