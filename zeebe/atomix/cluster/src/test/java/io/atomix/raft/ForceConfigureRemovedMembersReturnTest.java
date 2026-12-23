@@ -19,7 +19,6 @@ import static io.atomix.raft.cluster.RaftMember.Type.ACTIVE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
-import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.protocol.PollRequest;
@@ -154,17 +153,18 @@ final class ForceConfigureRemovedMembersReturnTest {
     logState("after partition");
   }
 
-  // a sample of the roles after a round can miss a leader that steps down in the same round
+  // A sample of the roles after a round can miss a leader that steps down in the same round. Role
+  // change listeners fire only after the initial entry commits, so they can miss it too.
   private void recordLeadershipOfRemovedMembers() {
     for (final int m : REMOVED) {
-      raft.getRaftContext(m)
-          .addRoleChangeListener(
-              (role, term) -> {
-                if (role == Role.LEADER && term > partitionTerm) {
-                  removedMemberWasLeader = true;
-                }
-              });
-      raft.runUntilDone(m);
+      final var context = raft.getRaftContext(m);
+      final var self = MemberId.from(String.valueOf(m));
+      context.addLeaderElectionListener(
+          leader -> {
+            if (leader.memberId().equals(self) && context.getTerm() > partitionTerm) {
+              removedMemberWasLeader = true;
+            }
+          });
     }
   }
 
