@@ -459,7 +459,8 @@ public final class BpmnBufferedMessageStartEventBehavior {
 
   /**
    * Returns {@code true} when a running instance of the process's tenant holds the correlation key.
-   * Locks without a tenant don't count, because their tenant is unknown.
+   * Locks without a tenant still block every tenant, but this pick-up never checked them, and still
+   * doesn't. Checking them belongs to https://github.com/camunda/camunda/issues/74445.
    */
   private boolean hasTenantLock(final DeployedProcess process, final DirectBuffer correlationKey) {
     return correlationKey.capacity() > 0
