@@ -24,8 +24,10 @@ import io.camunda.zeebe.msgpack.value.ObjectValue;
 import io.camunda.zeebe.msgpack.value.PackedValue;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
-import io.camunda.zeebe.protocol.record.intent.MessageIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -44,8 +46,7 @@ final class Fixtures {
     final var inputs = new TreeMap<String, Inputs>();
     for (final String name : Compatibility.classNames()) {
       final Class<?> type = Class.forName(name, false, Fixtures.class.getClassLoader());
-      if (!ObjectValue.class.isAssignableFrom(type)
-          || type.getSimpleName().equals("UnifiedRecordValue")) continue;
+      if (!ObjectValue.class.isAssignableFrom(type) || type == UnifiedRecordValue.class) continue;
       try {
         final byte[] defaults = seed(type, false, 0, null);
         final byte[] full = seed(type, true, 1, null);
@@ -125,6 +126,10 @@ final class Fixtures {
       throws Exception {
 
     switch (value) {
+      // The legacy holder declares an empty generic map. Use a concrete distributed command
+      // matching the value type and intent below so full fixtures exercise nested decoding.
+      case UnifiedRecordValue obj when full && obj.getClass() == UnifiedRecordValue.class ->
+          writeObject(w, new ProcessDefinitionSuspensionRecord(), true, n, null);
       case ObjectValue obj -> writeObject(w, obj, full, n, null);
       case ArrayValue<?> array -> {
         // Permission types are exported from a HashSet, so their JSON order varies across JVMs.
@@ -136,13 +141,14 @@ final class Fixtures {
         final Class<?> type = (Class<?>) field(EnumValue.class, e, "klass");
         final var constants = type.getEnumConstants();
         final var constant = (Enum<?>) constants[full && constants.length > 1 ? 1 : 0];
-        w.writeString(type == ValueType.class ? "MESSAGE" : constant.name());
+        w.writeString(
+            (type == ValueType.class ? ValueType.PROCESS_DEFINITION_SUSPENSION : constant).name());
       }
       case BooleanValue b -> w.writeBoolean(true);
       case IntegerValue i ->
           w.writeInteger(
               switch (key) {
-                case "intent" -> MessageIntent.PUBLISH.value();
+                case "intent" -> ProcessDefinitionSuspensionIntent.SUSPEND.value();
                 case "slotId" -> 1 + n % 4;
                 default -> full ? 65536 + n : n;
               });

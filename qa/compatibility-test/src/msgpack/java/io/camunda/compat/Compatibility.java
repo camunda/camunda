@@ -98,7 +98,15 @@ final class Compatibility {
           final var result = snapshot(value);
           final String defaultId = fixtureName + "#defaults";
           if (scenario.equals("reset")) {
-            check("reset", cases.required(defaultId), result);
+            final var defaults = cases.required(defaultId);
+            check("reset", defaults, result);
+            // Peer encoders write all known fields. Only the sparse input tests whether wrap
+            // clears omitted fields without an explicit reset by the caller.
+            if (value instanceof BufferReader reader) {
+              wrap(reader, seeds.dirty());
+              wrap(reader, seeds.defaults());
+              check("wrap with omitted fields", defaults, snapshot(reader));
+            }
           }
           final var field = result.has("semantic") ? "semantic" : "bytes";
           if (scenario.equals("full")
