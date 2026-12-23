@@ -40,6 +40,14 @@
   "logging.googleapis.com/labels": {
     "$resolver": "mdc"
   },
+  "logging.googleapis.com/trace": {
+    "$resolver": "mdc",
+    "key": "traceId"
+  },
+  "logging.googleapis.com/spanId": {
+    "$resolver": "mdc",
+    "key": "spanId"
+  },
   "threadContext": {
     "id": {
       "$resolver": "thread",
