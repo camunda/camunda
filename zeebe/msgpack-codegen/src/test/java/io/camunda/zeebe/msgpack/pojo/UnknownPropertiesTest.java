@@ -9,11 +9,62 @@ package io.camunda.zeebe.msgpack.pojo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
+import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import java.util.Arrays;
+import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
 final class UnknownPropertiesTest {
+
+  @Test
+  void shouldReleaseBorrowedInputOnClear() {
+    // given
+    final var input = new UnsafeBuffer(new byte[] {(byte) 0xa1, 'k', 1});
+    final var reader = new MsgPackReader().wrap(input, 0, input.capacity());
+    reader.skipBytes(reader.readStringLength());
+    final var unknown = new UnknownProperties();
+    unknown.readEntry(reader, 0);
+    final var output =
+        new UnsafeBuffer(new byte[input.capacity()]) {
+          private DirectBuffer entry;
+
+          @Override
+          public void putBytes(
+              final int index, final DirectBuffer source, final int offset, final int length) {
+            entry = source;
+            super.putBytes(index, source, offset, length);
+          }
+        };
+    unknown.write(new MsgPackWriter().wrap(output, 0));
+    input.putByte(2, (byte) 2);
+    assertThat(output.entry.getByte(2)).isEqualTo((byte) 2);
+
+    // when
+    unknown.clear();
+
+    // then
+    assertThat(output.entry.byteArray()).isNull();
+  }
+
+  @Test
+  void shouldReplaceExistingEntriesOnCopy() {
+    // given
+    final var target = new UnknownProperties();
+    target.append(new UnsafeBuffer(new byte[] {1, 2}), 0, 2);
+    target.append(new UnsafeBuffer(new byte[] {3, 4}), 0, 2);
+    final var source = new UnknownProperties();
+    source.append(new UnsafeBuffer(new byte[] {5, 6, 7}), 0, 3);
+
+    // when
+    target.copyFrom(source);
+
+    // then
+    assertThat(target.count()).isEqualTo(1);
+    assertThat(target.length()).isEqualTo(3);
+    assertThat(target).isEqualTo(source);
+  }
 
   @Test
   void shouldBeEqualToItself() {
