@@ -7,6 +7,7 @@
  */
 
 import {expect, test} from '@playwright/test';
+import {randomUUID} from 'crypto';
 import {
   assertInvalidArgument,
   assertStatusCode,
@@ -16,12 +17,19 @@ import {
 } from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {
+  activateJobToObtainAValidJobKey,
   createUser,
+  failJob,
   grantUserResourceAuthorization,
   getLast24HoursRange,
-  StatisticsJobItem,
 } from '@requestHelpers';
+import {extendedAssertionOptions} from 'utils/constants';
 import {cleanupUsers} from 'utils/usersCleanup';
+import {
+  cancelProcessInstance,
+  createSingleInstance,
+  deployWithSubstitutions,
+} from '../../../../utils/zeebeClient';
 
 test.describe.parallel('Get error metrics for a job type API Tests', () => {
   let userWithResourcesAuthorizationToSendRequest: {
@@ -56,74 +64,48 @@ test.describe.parallel('Get error metrics for a job type API Tests', () => {
   });
 
   test('Get error metrics for a job type - success', async ({request}) => {
-    let failedItems: string[] = [];
+    const runSuffix = randomUUID().slice(0, 8);
+    const processId = `jobApiProcess-errorMetrics-${runSuffix}`;
+    const jobType = `jobApiTaskType-errorMetrics-${runSuffix}`;
+    let processInstanceKey: string | undefined;
 
-    await test.step('General Search', async () => {
-      const generalSearchRes = await request.post(
-        buildUrl('/jobs/statistics/by-types'),
-        {
-          headers: jsonHeaders(),
-          data: {
-            filter: {
-              from: fromDate,
-              to: toDate,
-            },
-          },
-        },
-      );
-      await assertStatusCode(generalSearchRes, 200);
-      await validateResponse(
-        {
-          path: '/jobs/statistics/by-types',
-          method: 'POST',
-          status: '200',
-        },
-        generalSearchRes,
-      );
-      const responseBody = await generalSearchRes.json();
-      const receivedItems: StatisticsJobItem[] = responseBody.items;
-      for (const item of receivedItems) {
-        if (item.failed.count != 0) {
-          failedItems.push(item.jobType);
-        }
-      }
-
-      if (failedItems.length === 0) {
-        test.info().annotations.push({
-          type: 'blocked',
-          description:
-            'No failed jobs in the last 24 hours to verify the response with jobType filter',
+    try {
+      await test.step('Setup - Create a failed job with an empty errorMessage', async () => {
+        await deployWithSubstitutions('./resources/job_api_process.bpmn', {
+          jobApiProcess: processId,
+          jobApiTaskType: jobType,
         });
-        return;
-      }
-    });
+        const instance = await createSingleInstance(processId, 1);
+        processInstanceKey = instance.processInstanceKey;
+        const jobKey = await activateJobToObtainAValidJobKey(request, jobType);
+        await failJob(request, String(jobKey), 0, '');
+      });
 
-    await test.step('Get error metrics for a job type without error code and without errorMessage', async () => {
-      for (const statisticsJob of failedItems) {
-        const extendedSearchRes = await request.post(
-          buildUrl('/jobs/statistics/errors'),
-          {
+      await test.step('Get error metrics for a job type without error code and without errorMessage', async () => {
+        await expect(async () => {
+          const res = await request.post(buildUrl('/jobs/statistics/errors'), {
             headers: jsonHeaders(),
-            data: {
-              filter: {
-                from: fromDate,
-                to: toDate,
-                jobType: statisticsJob,
-              },
+            data: {filter: {from: fromDate, to: toDate, jobType}},
+          });
+          await assertStatusCode(res, 200);
+          await validateResponse(
+            {
+              path: '/jobs/statistics/errors',
+              method: 'POST',
+              status: '200',
             },
-          },
-        );
-        await assertStatusCode(extendedSearchRes, 200);
-        await validateResponse(
-          {
-            path: '/jobs/statistics/errors',
-            method: 'POST',
-            status: '200',
-          },
-          extendedSearchRes,
-        );
+            res,
+          );
+          const {items} = await res.json();
+          expect(items.length).toBeGreaterThan(0);
+          expect(items[0].errorMessage).toBe('');
+        }).toPass(extendedAssertionOptions);
+      });
+    } finally {
+      if (processInstanceKey) {
+        await cancelProcessInstance(processInstanceKey);
       }
-    });
+    }
   });
 
   test('Get error metrics for a job type without jobType - Bad Request', async ({
