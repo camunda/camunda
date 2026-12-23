@@ -666,7 +666,7 @@ public class RequestMapper {
 
   private static String resolveContentType(
       final @Nullable String metadataContentType, final Part file) {
-    if (metadataContentType != null && !metadataContentType.isBlank()) {
+    if (metadataContentType != null) {
       return metadataContentType;
     }
     final var partContentType = file.getContentType();
