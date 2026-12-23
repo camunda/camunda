@@ -32,6 +32,7 @@ public class ReportEvaluationExceptionMapper {
   public ResponseEntity<ErrorResponseDto> handleReportEvaluationException(
       final ReportEvaluationException reportEvaluationException) {
     LOG.info("Mapping ReportEvaluationException");
+    LOG.debug("Report evaluation failed", reportEvaluationException);
     final ErrorResponseDto errorResponseDto = getErrorResponseDto(reportEvaluationException);
     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
