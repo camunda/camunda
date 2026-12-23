@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.optimize.dto.optimize.rest.BackupRequestDto;
 import io.camunda.optimize.service.BackupService;
 import io.camunda.optimize.service.LocalizationService;
+import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.validation.BeanPropertyBindingResult;
@@ -76,6 +77,32 @@ class BackupRestServiceValidationErrorTest {
     // then
     assertThat(response.getBody().getDetailedMessage())
         .isEqualTo("must be greater than or equal to 0");
+  }
+
+  @Test
+  void shouldNotExposeCauseMessageWhenServerErrorWrapsAnotherException() {
+    // given
+    final OptimizeRuntimeException exception =
+        new OptimizeRuntimeException(new IllegalStateException("internal database detail"));
+
+    // when
+    final var response = underTest.handleServerException(exception);
+
+    // then
+    assertThat(response.getBody().getDetailedMessage()).isNull();
+    assertThat(response.getBody().getErrorCode()).isEqualTo("serverError");
+  }
+
+  @Test
+  void shouldKeepMessageWhenServerErrorHasNoCause() {
+    // given
+    final OptimizeRuntimeException exception = new OptimizeRuntimeException("Backup is locked");
+
+    // when
+    final var response = underTest.handleServerException(exception);
+
+    // then
+    assertThat(response.getBody().getDetailedMessage()).isEqualTo("Backup is locked");
   }
 
   private static MethodArgumentNotValidException validationFailure(
