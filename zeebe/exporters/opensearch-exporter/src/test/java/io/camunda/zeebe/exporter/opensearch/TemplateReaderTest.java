@@ -222,6 +222,7 @@ final class TemplateReaderTest {
             Map.entry(
                 "elementInstanceKey",
                 Property.builder().long_(LongNumberProperty.builder().build()).build()),
+            Map.entry("scopeBpmnElementType", Property.builder().keyword(k -> k).build()),
             Map.entry(
                 "source",
                 Property.builder()

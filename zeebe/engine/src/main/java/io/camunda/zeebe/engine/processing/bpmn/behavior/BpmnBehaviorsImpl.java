@@ -145,6 +145,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     variableBehavior =
         new VariableBehavior(
             processingState.getVariableState(),
+            processingState.getElementInstanceState(),
             writers.state(),
             conditionalBehavior,
             processingState.getKeyGenerator());

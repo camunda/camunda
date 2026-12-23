@@ -11,6 +11,7 @@ import io.camunda.zeebe.engine.state.instance.AwaitProcessInstanceResultMetadata
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.instance.RuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -35,6 +36,18 @@ public interface ElementInstanceState {
    * @return the state, or {@code null} if there is no such instance
    */
   @Nullable ProcessInstanceIntent getInstanceState(long key);
+
+  /**
+   * Returns the BPMN element type of the element instance with the given key, without creating an
+   * {@link ElementInstance}. Prefer it over {@link #getInstance(long)} when only the type is
+   * needed.
+   *
+   * <p>Do not call it from an {@code updateInstance(key, modifier)} modifier, both read through one
+   * shared value.
+   *
+   * @return the element type, or {@code null} if there is no such instance
+   */
+  @Nullable BpmnElementType getInstanceBpmnElementType(long key);
 
   List<ElementInstance> getChildren(long parentKey);
 

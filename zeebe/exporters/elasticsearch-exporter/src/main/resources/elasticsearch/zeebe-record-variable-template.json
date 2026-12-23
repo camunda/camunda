@@ -47,6 +47,9 @@
             "elementInstanceKey": {
               "type": "long"
             },
+            "scopeBpmnElementType": {
+              "type": "keyword"
+            },
             "source": {
               "enabled": false
             }

@@ -489,6 +489,18 @@ public final class DbElementInstanceState implements MutableElementInstanceState
     return instance == null ? null : instance.getState();
   }
 
+  /** Reads through the column family's shared value, like {@link #getInstanceState(long)}. */
+  @Override
+  public BpmnElementType getInstanceBpmnElementType(final long key) {
+    if (key < 0) {
+      // -1 marks "no instance" so we skip the lookup
+      return null;
+    }
+    elementInstanceKey.wrapLong(key);
+    final var instance = elementInstanceColumnFamily.get(elementInstanceKey);
+    return instance == null ? null : instance.getValue().getBpmnElementType();
+  }
+
   @Override
   public List<ElementInstance> getChildren(final long parentKey) {
     final List<ElementInstance> children = new ArrayList<>();

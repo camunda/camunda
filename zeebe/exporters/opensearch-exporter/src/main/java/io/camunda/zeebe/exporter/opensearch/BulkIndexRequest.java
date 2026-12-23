@@ -24,6 +24,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
+import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointRecordValue;
 import io.camunda.zeebe.util.SemanticVersion;
@@ -59,6 +60,7 @@ final class BulkIndexRequest {
           .addMixIn(DecisionEvaluationRecordValue.class, BusinessIdMixin.class)
           .addMixIn(ClusterVariableRecordValue.class, ClusterVariableMixin.class)
           .addMixIn(ProcessInstanceCreationRecordValue.class, ProcessInstanceCreationMixin.class)
+          .addMixIn(VariableRecordValue.class, VariableMixin.class)
           .addMixIn(StorageOrdinalRelated.class, StorageOrdinalMixin.class)
           .addMixIn(ProcessInstanceRecordValue.class, ProcessInstanceMixin.class)
           .addMixIn(CheckpointRecordValue.class, CheckpointMixin.class)
@@ -95,6 +97,7 @@ final class BulkIndexRequest {
   private static final String NUMBER_OF_PARTITIONS_PROPERTY = "numberOfPartitions";
   private static final String PROCESS_NAME_PROPERTY = "processName";
   private static final String CHECKPOINT_TIMESTAMP_PROPERTY = "checkpointTimestamp";
+  private static final String SCOPE_BPMN_ELEMENT_TYPE_PROPERTY = "scopeBpmnElementType";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;
@@ -262,6 +265,16 @@ final class BulkIndexRequest {
     @JsonIgnoreProperties({PROCESS_IDS_PROPERTY})
     abstract List<ProcessInstanceCreationRuntimeInstructionValue> getRuntimeInstructions();
   }
+
+  /**
+   * Strips the properties that the strict index of the previous version does not declare yet.
+   *
+   * <p>{@code scopeBpmnElementType} was added to the variable record template in this version. A
+   * record written by the previous version still serializes it with its default value, so it must
+   * be stripped. This mix-in shadows {@link StorageOrdinalMixin}, so it repeats its ignoral.
+   */
+  @JsonIgnoreProperties({STORAGE_ORDINAL_PROPERTY, SCOPE_BPMN_ELEMENT_TYPE_PROPERTY})
+  private static final class VariableMixin {}
 
   /**
    * The storage ordinal is only used to route a record's document to its storage location; it must

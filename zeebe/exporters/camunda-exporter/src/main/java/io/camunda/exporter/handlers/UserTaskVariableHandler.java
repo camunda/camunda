@@ -107,7 +107,7 @@ public class UserTaskVariableHandler
     processVariable.setJoin(joinRelationship);
     batchEntity.getVariables().add(processVariable);
 
-    if (record.getValue().getProcessInstanceKey() != record.getValue().getScopeKey()) {
+    if (isUserTaskLocalVariable(record.getValue())) {
       final TaskVariableEntity taskVariable = createVariableFromRecord(record);
       taskVariable.setId(
           ID_PATTERN.formatted(record.getValue().getScopeKey(), record.getValue().getName())
@@ -141,6 +141,19 @@ public class UserTaskVariableHandler
   @Override
   public String getIndexName() {
     return indexName;
+  }
+
+  /**
+   * Only variables scoped to a user task are searchable through the task's local variables. The
+   * fallback keeps the previous rule for records without a scope type, so an upgrade does not drop
+   * local variables from records written before the engine set it.
+   */
+  private static boolean isUserTaskLocalVariable(final VariableRecordValue value) {
+    return switch (value.getScopeBpmnElementType()) {
+      case USER_TASK -> true;
+      case UNSPECIFIED -> value.getProcessInstanceKey() != value.getScopeKey();
+      default -> false;
+    };
   }
 
   private TaskVariableEntity createVariableFromRecord(final Record<VariableRecordValue> record) {

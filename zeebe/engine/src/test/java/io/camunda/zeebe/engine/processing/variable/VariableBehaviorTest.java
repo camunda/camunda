@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.variable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.zeebe.el.ExpressionLanguage;
 import io.camunda.zeebe.el.ExpressionLanguageFactory;
@@ -23,8 +24,11 @@ import io.camunda.zeebe.engine.state.mutable.MutableVariableState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.engine.util.RecordingTypedEventWriter;
 import io.camunda.zeebe.engine.util.RecordingTypedEventWriter.RecordedEvent;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
@@ -78,7 +82,11 @@ final class VariableBehaviorTest {
     state = processingState.getVariableState();
     behavior =
         new VariableBehavior(
-            state, stateWriter, conditionalBehavior, processingState.getKeyGenerator());
+            state,
+            processingState.getElementInstanceState(),
+            stateWriter,
+            conditionalBehavior,
+            processingState.getKeyGenerator());
   }
 
   @Test
@@ -1143,5 +1151,193 @@ final class VariableBehaviorTest {
 
   private DirectBuffer packString(final String value) {
     return MsgPackUtil.encodeMsgPack(b -> b.packString(value));
+  }
+
+  @Test
+  void shouldStampUserTaskScopeTypeOnLocalVariable() {
+    // given
+    final long processInstanceKey = 1;
+    final long userTaskKey = 2;
+    final DirectBuffer variableValue = packString("bar");
+    final var elementInstanceState = processingState.getElementInstanceState();
+    elementInstanceState.newInstance(
+        processInstanceKey,
+        new ProcessInstanceRecord()
+            .setElementId("process")
+            .setBpmnProcessId("process")
+            .setProcessInstanceKey(processInstanceKey)
+            .setFlowScopeKey(-1L)
+            .setProcessDefinitionKey(1L)
+            .setBpmnElementType(BpmnElementType.PROCESS),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.newInstance(
+        elementInstanceState.getInstance(processInstanceKey),
+        userTaskKey,
+        new ProcessInstanceRecord()
+            .setElementId("userTask")
+            .setBpmnProcessId("process")
+            .setProcessInstanceKey(processInstanceKey)
+            .setFlowScopeKey(processInstanceKey)
+            .setProcessDefinitionKey(1L)
+            .setBpmnElementType(BpmnElementType.USER_TASK),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+
+    // when
+    behavior.setLocalVariable(
+        userTaskKey,
+        1,
+        processInstanceKey,
+        processInstanceKey,
+        0,
+        BufferUtil.wrapString("process"),
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        BufferUtil.wrapString("foo"),
+        variableValue,
+        0,
+        variableValue.capacity());
+
+    // then
+    assertThat(getFollowUpEvents())
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.intent).isEqualTo(VariableIntent.CREATED);
+              assertThat(event.value.getScopeKey()).isEqualTo(userTaskKey);
+              assertThat(event.value.getScopeBpmnElementType())
+                  .isEqualTo(BpmnElementType.USER_TASK);
+            });
+  }
+
+  @Test
+  void shouldLeaveScopeTypeUnspecifiedWhenScopeIsUnknown() {
+    // given
+    final long processInstanceKey = 1;
+    final long unknownScopeKey = 2;
+    final DirectBuffer variableValue = packString("bar");
+    state.createScope(processInstanceKey, VariableState.NO_PARENT);
+    state.createScope(unknownScopeKey, processInstanceKey);
+
+    // when
+    behavior.setLocalVariable(
+        unknownScopeKey,
+        1,
+        processInstanceKey,
+        processInstanceKey,
+        0,
+        BufferUtil.wrapString("process"),
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        BufferUtil.wrapString("foo"),
+        variableValue,
+        0,
+        variableValue.capacity());
+
+    // then
+    assertThat(getFollowUpEvents())
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.value.getScopeBpmnElementType())
+                    .isEqualTo(BpmnElementType.UNSPECIFIED));
+  }
+
+  @Test
+  void shouldStampUserTaskScopeTypeWhenMergingLocalDocument() throws VariableValidationException {
+    // given
+    final long processInstanceKey = 101;
+    final long subProcessKey = 102;
+    final long userTaskKey = 103;
+    createProcessWithUserTaskInSubProcess(processInstanceKey, subProcessKey, userTaskKey);
+
+    // when
+    behavior.mergeLocalDocument(
+        userTaskKey,
+        1,
+        processInstanceKey,
+        processInstanceKey,
+        0,
+        BufferUtil.wrapString("process"),
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        MsgPackUtil.asMsgPack(Map.of("a", 1, "b", 2)));
+
+    // then
+    assertThat(getFollowUpEvents())
+        .hasSize(2)
+        .allSatisfy(
+            event -> {
+              assertThat(event.intent).isEqualTo(VariableIntent.CREATED);
+              assertThat(event.value.getScopeKey()).isEqualTo(userTaskKey);
+              assertThat(event.value.getScopeBpmnElementType())
+                  .isEqualTo(BpmnElementType.USER_TASK);
+            });
+  }
+
+  @Test
+  void shouldStampEachScopeTypeWhenPropagatingDocument() throws VariableValidationException {
+    // given
+    final long processInstanceKey = 201;
+    final long subProcessKey = 202;
+    final long userTaskKey = 203;
+    createProcessWithUserTaskInSubProcess(processInstanceKey, subProcessKey, userTaskKey);
+    setVariable(211, userTaskKey, 1, "inTask", "old");
+    setVariable(212, subProcessKey, 1, "inSubProcess", "old");
+
+    // when
+    behavior.mergeDocument(
+        userTaskKey,
+        1,
+        processInstanceKey,
+        processInstanceKey,
+        0,
+        BufferUtil.wrapString("process"),
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        MsgPackUtil.asMsgPack(Map.of("inTask", "new", "inSubProcess", "new", "inProcess", "new")));
+
+    // then
+    assertThat(getFollowUpEvents())
+        .extracting(
+            event -> event.intent,
+            event -> event.value.getName(),
+            event -> event.value.getScopeKey(),
+            event -> event.value.getScopeBpmnElementType())
+        .containsExactlyInAnyOrder(
+            tuple(VariableIntent.UPDATED, "inTask", userTaskKey, BpmnElementType.USER_TASK),
+            tuple(
+                VariableIntent.UPDATED, "inSubProcess", subProcessKey, BpmnElementType.SUB_PROCESS),
+            tuple(
+                VariableIntent.CREATED, "inProcess", processInstanceKey, BpmnElementType.PROCESS));
+  }
+
+  private void createProcessWithUserTaskInSubProcess(
+      final long processInstanceKey, final long subProcessKey, final long userTaskKey) {
+    final var elementInstanceState = processingState.getElementInstanceState();
+    elementInstanceState.newInstance(
+        processInstanceKey,
+        elementRecord("process", processInstanceKey, -1L, BpmnElementType.PROCESS),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.newInstance(
+        elementInstanceState.getInstance(processInstanceKey),
+        subProcessKey,
+        elementRecord(
+            "subProcess", processInstanceKey, processInstanceKey, BpmnElementType.SUB_PROCESS),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.newInstance(
+        elementInstanceState.getInstance(subProcessKey),
+        userTaskKey,
+        elementRecord("userTask", processInstanceKey, subProcessKey, BpmnElementType.USER_TASK),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+  }
+
+  private static ProcessInstanceRecord elementRecord(
+      final String elementId,
+      final long processInstanceKey,
+      final long flowScopeKey,
+      final BpmnElementType elementType) {
+    return new ProcessInstanceRecord()
+        .setElementId(elementId)
+        .setBpmnProcessId("process")
+        .setProcessInstanceKey(processInstanceKey)
+        .setFlowScopeKey(flowScopeKey)
+        .setProcessDefinitionKey(1L)
+        .setBpmnElementType(elementType);
   }
 }
