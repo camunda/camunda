@@ -358,8 +358,8 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
           && isAwsNotFoundException(osException)) {
         return Optional.empty();
       } else {
-        LOG.error(e.getMessage());
-        throw new OptimizeRuntimeException(e.getMessage());
+        LOG.error("Could not get document from OpenSearch", e);
+        throw new OptimizeRuntimeException("Could not get document from OpenSearch", e);
       }
     }
   }
@@ -436,9 +436,8 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
     try {
       response = openSearchClient.updateByQuery(request);
       if (failOnVersionConflicts && response.failures() != null && !response.failures().isEmpty()) {
-        final String message = "update by query contained failures: " + response.failures();
-        LOG.error(message);
-        throw new OptimizeByQueryFailureException(message);
+        LOG.error("Update by query contained failures: {}", response.failures());
+        throw new OptimizeByQueryFailureException("Update by query contained failures");
       }
       status = response.updated();
     } catch (final IOException e) {
