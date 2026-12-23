@@ -19,6 +19,7 @@ package io.atomix.raft.storage.log;
 import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
+import io.camunda.zeebe.journal.CorruptedJournalException.MissingRecord;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
 import java.util.NoSuchElementException;
@@ -29,15 +30,35 @@ import java.util.NoSuchElementException;
  */
 public class RaftLogUncommittedReader implements RaftLogReader {
   private final JournalReader journalReader;
+  private final RaftLog log;
+  private final boolean failOnMissingEntry;
   private final RaftEntrySerializer serializer = new RaftEntrySBESerializer();
 
-  RaftLogUncommittedReader(final JournalReader journalReader) {
+  RaftLogUncommittedReader(final RaftLog log, final JournalReader journalReader) {
+    this(log, journalReader, false);
+  }
+
+  RaftLogUncommittedReader(
+      final RaftLog log, final JournalReader journalReader, final boolean failOnMissingEntry) {
+    this.log = log;
     this.journalReader = journalReader;
+    this.failOnMissingEntry = failOnMissingEntry;
   }
 
   @Override
   public boolean hasNext() {
-    return journalReader.hasNext();
+    final var hasNext = journalReader.hasNext();
+    if (hasNext || !failOnMissingEntry) {
+      return hasNext;
+    }
+    final var index = getNextIndex();
+    if (!log.isWithinBounds(index)) {
+      return false;
+    }
+
+    log.failIfEntryIsMissing(index);
+    // The entry survived compaction, but the reader's previous segment did not.
+    return journalReader.seek(index) == index && journalReader.hasNext();
   }
 
   @Override
@@ -59,7 +80,12 @@ public class RaftLogUncommittedReader implements RaftLogReader {
 
   @Override
   public long seek(final long index) {
-    return journalReader.seek(index);
+    try {
+      return journalReader.seek(index);
+    } catch (final MissingRecord e) {
+      checkMissingRecord(e);
+      return e.index();
+    }
   }
 
   public long getNextIndex() {
@@ -68,7 +94,19 @@ public class RaftLogUncommittedReader implements RaftLogReader {
 
   @Override
   public long seekToLast() {
-    return journalReader.seekToLast();
+    try {
+      return journalReader.seekToLast();
+    } catch (final MissingRecord e) {
+      checkMissingRecord(e);
+      return journalReader.seekToLast();
+    }
+  }
+
+  private void checkMissingRecord(final MissingRecord failure) {
+    if (!failOnMissingEntry) {
+      throw failure;
+    }
+    log.failIfEntryIsMissing(failure.index());
   }
 
   @Override

@@ -70,7 +70,19 @@ public final class RaftLog implements Closeable {
    * @return the reader
    */
   public RaftLogReader openUncommittedReader() {
-    return new RaftLogUncommittedReader(journal.openReader());
+    return new RaftLogUncommittedReader(this, journal.openReader());
+  }
+
+  public RaftLogReader openUncommittedReplicationReader() {
+    return newReplicationReader();
+  }
+
+  public RaftLogReader openCommittedReplicationReader() {
+    return new RaftLogCommittedReader(this, newReplicationReader());
+  }
+
+  private RaftLogUncommittedReader newReplicationReader() {
+    return new RaftLogUncommittedReader(this, journal.openReader(), true);
   }
 
   /**
@@ -79,7 +91,8 @@ public final class RaftLog implements Closeable {
    * @return the reader
    */
   public RaftLogReader openCommittedReader() {
-    return new RaftLogCommittedReader(this, new RaftLogUncommittedReader(journal.openReader()));
+    return new RaftLogCommittedReader(
+        this, new RaftLogUncommittedReader(this, journal.openReader()));
   }
 
   /**
@@ -91,7 +104,7 @@ public final class RaftLog implements Closeable {
    */
   public RaftLogReader openCommittedReaderFailingOnMissingEntries() {
     return new RaftLogCommittedReader(
-        this, new RaftLogUncommittedReader(journal.openReader()), true);
+        this, new RaftLogUncommittedReader(this, journal.openReader()), true);
   }
 
   /**
@@ -100,7 +113,7 @@ public final class RaftLog implements Closeable {
    * @throws CorruptedJournalException when the log should contain a committed entry up to the
    *     index, but cannot return it; the failure names the first such entry
    */
-  public void failIfCommittedEntryIsMissing(final long index) {
+  void failIfCommittedEntryIsMissing(final long index) {
     final var missingIndex = findMissingEntry(index);
     if (missingIndex.isPresent() && missingIndex.getAsLong() <= commitIndex) {
       throw missingCommittedEntry(missingIndex.getAsLong());
@@ -118,7 +131,7 @@ public final class RaftLog implements Closeable {
    * @throws CorruptedJournalException when the log should contain an entry up to the index, but
    *     cannot return it; the failure names the first such entry
    */
-  public void failIfEntryIsMissing(final long index) {
+  void failIfEntryIsMissing(final long index) {
     final var missingIndex = findMissingEntry(index);
     if (missingIndex.isPresent()) {
       throw missingEntry(missingIndex.getAsLong());
@@ -149,11 +162,13 @@ public final class RaftLog implements Closeable {
       } catch (final MissingRecord e) {
         return OptionalLong.of(e.index());
       }
-      final long firstIndex = getFirstIndex();
-      return firstIndex > 0 && firstIndex <= index && index <= getLastIndex()
-          ? OptionalLong.of(index)
-          : OptionalLong.empty();
+      return isWithinBounds(index) ? OptionalLong.of(index) : OptionalLong.empty();
     }
+  }
+
+  boolean isWithinBounds(final long index) {
+    final var firstIndex = getFirstIndex();
+    return firstIndex > 0 && firstIndex <= index && index <= getLastIndex();
   }
 
   private CorruptedJournalException missingEntry(final long index) {

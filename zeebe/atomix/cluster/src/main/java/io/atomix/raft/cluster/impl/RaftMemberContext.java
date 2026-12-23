@@ -24,11 +24,11 @@ import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
-import io.atomix.raft.storage.log.RaftLogReplicationReader;
 import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotChunkReader;
 import java.nio.ByteBuffer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -158,12 +158,7 @@ public final class RaftMemberContext {
 
   private void openReader(final RaftLog log) {
     readerFailure = null;
-    final var logReader = newReader(log);
-    reader =
-        logReader == null
-            ? null
-            : new RaftLogReplicationReader(
-                log, logReader, member.getType() == RaftMember.Type.PASSIVE);
+    reader = newReader(log::openCommittedReplicationReader, log::openUncommittedReplicationReader);
     if (reader != null) {
       try {
         resetReaderAtEndOfLog(reader);
@@ -175,10 +170,11 @@ public final class RaftMemberContext {
     }
   }
 
-  private RaftLogReader newReader(final RaftLog log) {
+  private RaftLogReader newReader(
+      final Supplier<RaftLogReader> committed, final Supplier<RaftLogReader> uncommitted) {
     return switch (member.getType()) {
-      case PASSIVE -> log.openCommittedReader();
-      case PROMOTABLE, ACTIVE -> log.openUncommittedReader();
+      case PASSIVE -> committed.get();
+      case PROMOTABLE, ACTIVE -> uncommitted.get();
       case INACTIVE -> {
         LoggerFactory.getLogger(RaftMemberContext.class)
             .error("Cannot open log reader for inactive member");
@@ -681,7 +677,7 @@ public final class RaftMemberContext {
 
     // Get the remaining log bytes after the snapshot with a temporary reader to avoid disrupting
     // the current reader
-    try (final var lagReader = newReader(log)) {
+    try (final var lagReader = newReader(log::openCommittedReader, log::openUncommittedReader)) {
       if (lagReader == null) {
         return;
       }

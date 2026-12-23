@@ -40,6 +40,8 @@ import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 final class RaftMemberContextTest {
 
@@ -133,7 +135,7 @@ final class RaftMemberContextTest {
     when(reader.seek(anyLong())).thenAnswer(invocation -> invocation.getArgument(0));
     when(reader.bytesUntilEnd()).thenReturn(4321L);
     final var log = mock(RaftLog.class);
-    when(log.openUncommittedReader()).thenReturn(reader);
+    when(log.openUncommittedReplicationReader()).thenReturn(reader);
 
     final var context = newContext();
     context.openReplicationContext(log);
@@ -154,7 +156,7 @@ final class RaftMemberContextTest {
     when(reader.seek(anyLong())).thenAnswer(invocation -> invocation.getArgument(0));
     when(reader.bytesUntilEnd()).thenReturn(500L);
     final var log = mock(RaftLog.class);
-    when(log.openUncommittedReader()).thenReturn(reader);
+    when(log.openUncommittedReplicationReader()).thenReturn(reader);
 
     final var context = newContext();
     context.openReplicationContext(log);
@@ -179,7 +181,8 @@ final class RaftMemberContextTest {
     when(replicationReader.next()).thenReturn(currentEntry);
     when(lagReader.bytesUntilEnd()).thenReturn(42L);
     final var log = mock(RaftLog.class);
-    when(log.openUncommittedReader()).thenReturn(replicationReader, lagReader);
+    when(log.openUncommittedReplicationReader()).thenReturn(replicationReader);
+    when(log.openUncommittedReader()).thenReturn(lagReader);
     final var snapshot = mock(PersistedSnapshot.class);
     when(snapshot.getIndex()).thenReturn(10L);
     when(snapshot.getTotalSizeInBytes()).thenReturn(1_000L);
@@ -212,7 +215,8 @@ final class RaftMemberContextTest {
     final var lagReader = mock(RaftLogReader.class);
     when(lagReader.bytesUntilEnd()).thenReturn(42L);
     final var log = mock(RaftLog.class);
-    when(log.openUncommittedReader()).thenReturn(replicationReader, lagReader);
+    when(log.openUncommittedReplicationReader()).thenReturn(replicationReader);
+    when(log.openUncommittedReader()).thenReturn(lagReader);
     final var snapshot = mock(PersistedSnapshot.class);
     when(snapshot.getIndex()).thenReturn(10L);
     when(snapshot.getTotalSizeInBytes()).thenReturn(1_000L);
@@ -395,7 +399,7 @@ final class RaftMemberContextTest {
     final var firstReader = mock(RaftLogReader.class);
     final var secondReader = mock(RaftLogReader.class);
     final var log = mock(RaftLog.class);
-    when(log.openUncommittedReader()).thenReturn(firstReader, secondReader);
+    when(log.openUncommittedReplicationReader()).thenReturn(firstReader, secondReader);
     final var context = newContext();
     context.openReplicationContext(log);
 
@@ -412,7 +416,7 @@ final class RaftMemberContextTest {
   void shouldClearAckedAppendWhenReplicationContextReopens() {
     // given
     final var log = mock(RaftLog.class);
-    when(log.openUncommittedReader()).thenReturn(mock(RaftLogReader.class));
+    when(log.openUncommittedReplicationReader()).thenReturn(mock(RaftLogReader.class));
     final var context = newContext();
     context.appendSucceeded();
 
@@ -463,8 +467,9 @@ final class RaftMemberContextTest {
         .hasMessageContaining("read the committed entry at index 4");
   }
 
-  @Test
-  void shouldContinueReplicatingWhenTheSegmentOfTheReaderIsCompacted() {
+  @ParameterizedTest
+  @EnumSource(names = {"ACTIVE", "PROMOTABLE", "PASSIVE"})
+  void shouldContinueReplicatingWhenTheSegmentOfTheReaderIsCompacted(final Type type) {
     // given - a healthy log of several segments, all of it committed
     raftLog =
         RaftLog.builder(meterRegistry)
@@ -480,7 +485,7 @@ final class RaftMemberContextTest {
     }
     raftLog.setCommitIndex(8);
 
-    final var member = new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now());
+    final var member = new DefaultRaftMember(MemberId.from("1"), type, Instant.now());
     final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
     context.openReplicationContext(raftLog);
     context.reset(1);
@@ -498,8 +503,9 @@ final class RaftMemberContextTest {
         .isZero();
   }
 
-  @Test
-  void shouldNotFailWhenTheEntriesAfterTheReaderAreCompacted() {
+  @ParameterizedTest
+  @EnumSource(names = {"ACTIVE", "PROMOTABLE", "PASSIVE"})
+  void shouldNotFailWhenTheEntriesAfterTheReaderAreCompacted(final Type type) {
     // given - a healthy log of several segments, all of it committed
     raftLog =
         RaftLog.builder(meterRegistry)
@@ -515,7 +521,7 @@ final class RaftMemberContextTest {
     }
     raftLog.setCommitIndex(8);
 
-    final var member = new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now());
+    final var member = new DefaultRaftMember(MemberId.from("1"), type, Instant.now());
     final var context = new RaftMemberContext(member, mock(RaftClusterContext.class), 1);
     context.openReplicationContext(raftLog);
     context.reset(1);
@@ -578,8 +584,7 @@ final class RaftMemberContextTest {
 
   @Test
   void shouldFailResetForAPassiveMemberAcrossAMissingCommittedEntry() throws IOException {
-    // given - the committed reader of a PASSIVE member stops at entry 4 without failing, and the
-    // member's next index is beyond the commit index, so no later read would notice
+    // given - the reset crosses a committed gap on its way beyond the commit index
     setupLog();
     raftLog.setCommitIndex(6);
 
