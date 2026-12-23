@@ -134,7 +134,8 @@ public abstract class OpenSearchRetryOperation extends OpenSearchSyncOperation {
 
   private void checkForErrors(final GetTasksResponse taskResponse) {
     if (taskResponse.error() != null) {
-      throw new OptimizeRuntimeException(taskResponse.error().reason());
+      LOG.error("OpenSearch task failed: {}", taskResponse.error().reason());
+      throw new OptimizeRuntimeException("An OpenSearch task failed");
     }
   }
 
@@ -144,7 +145,9 @@ public abstract class OpenSearchRetryOperation extends OpenSearchSyncOperation {
       final List<BulkByScrollFailure> failures = response.failures();
       final ErrorCause reason = failures.getFirst().reason();
       final ErrorCause cause = failures.getFirst().cause();
-      throw new OptimizeRuntimeException(reason != null ? reason.reason() : cause.reason());
+      LOG.error(
+          "OpenSearch bulk task failed: {}", reason != null ? reason.reason() : cause.reason());
+      throw new OptimizeRuntimeException("An OpenSearch bulk task failed");
     }
   }
 
