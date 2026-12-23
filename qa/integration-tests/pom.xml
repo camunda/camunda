@@ -6,7 +6,7 @@
   <parent>
     <groupId>io.camunda</groupId>
     <artifactId>camunda-qa</artifactId>
-    <version>8.7.49-SNAPSHOT</version>
+    <version>8.7.49</version>
   </parent>
 
   <artifactId>camunda-qa-integration-tests</artifactId>
