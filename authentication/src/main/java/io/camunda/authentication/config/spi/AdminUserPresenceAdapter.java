@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
 
@@ -28,9 +29,9 @@ import org.springframework.core.env.Environment;
  * Host-supplied {@link AdminUserPresencePort}. Mirrors the presence check formerly performed by the
  * host {@code AdminUserCheckFilter}: an admin is considered provisioned when either the configured
  * admin role carries a non-empty member list of any type (users, groups, clients, mapping rules) in
- * the initialization config, or the admin role has at least one member of any type in the live
- * store. This matches the rule the initial admin setup endpoint enforces, so the UI is never
- * redirected to a setup page that would reject the request.
+ * the initialization config or a configured group has the admin role, or the admin role has at
+ * least one member of any type in the live store. This matches the rule the initial admin setup
+ * endpoint enforces, so the UI is never redirected to a setup page that would reject the request.
  *
  * <p>Errors raised while consulting the live store (e.g. secondary storage outage) are logged and
  * answered as {@code true} so the library's setup-redirect filter does not block traffic during
@@ -40,6 +41,7 @@ public class AdminUserPresenceAdapter implements AdminUserPresencePort {
 
   private static final Logger LOG = LoggerFactory.getLogger(AdminUserPresenceAdapter.class);
   private static final String ADMIN_ROLE_ID = DefaultRole.ADMIN.getId();
+  private static final String ROOT_INITIALIZATION = "camunda.security.initialization";
   private static final String PT_INITIALIZATION_TEMPLATE =
       "camunda.physical-tenants.%s.security.initialization";
 
@@ -56,21 +58,14 @@ public class AdminUserPresenceAdapter implements AdminUserPresencePort {
     final var binder = Binder.get(environment);
     physicalTenantsWithConfiguredAdmin =
         PhysicalTenantConfigUtil.discover(environment).stream()
-            .filter(
-                id ->
-                    binder
-                        .bind(
-                            PT_INITIALIZATION_TEMPLATE.formatted(id),
-                            InitializationConfiguration.class)
-                        .map(AdminUserPresenceAdapter::configuresAdmin)
-                        .orElse(false))
+            .filter(id -> configuresAdmin(binder, id))
             .collect(Collectors.toUnmodifiableSet());
   }
 
   @Override
   public boolean adminUserExists() {
     final var physicalTenantId = PhysicalTenantContext.current();
-    // The root initialization seeds only the default tenant; the others never inherit it.
+    // The root initialization alone seeds only the default tenant.
     final var hasConfiguredAdminUser =
         DEFAULT_PHYSICAL_TENANT_ID.equals(physicalTenantId)
             ? configuresAdmin(initializationConfiguration)
@@ -92,8 +87,26 @@ public class AdminUserPresenceAdapter implements AdminUserPresencePort {
     }
   }
 
+  /**
+   * A tenant that declares an initialization is seeded from it layered over the root one, as {@code
+   * PhysicalTenantResolver} binds them, so an admin the tenant does not override comes from the
+   * root.
+   */
+  private static boolean configuresAdmin(final Binder binder, final String physicalTenantId) {
+    final var tenantInitialization = PT_INITIALIZATION_TEMPLATE.formatted(physicalTenantId);
+    if (!binder.bind(tenantInitialization, InitializationConfiguration.class).isBound()) {
+      return false;
+    }
+    final var resolved = Bindable.ofInstance(new InitializationConfiguration());
+    binder.bind(ROOT_INITIALIZATION, resolved);
+    binder.bind(tenantInitialization, resolved);
+    return configuresAdmin(resolved.getValue().get());
+  }
+
   private static boolean configuresAdmin(final InitializationConfiguration initialization) {
-    return initialization.getDefaultRoles().getOrDefault(ADMIN_ROLE_ID, Map.of()).values().stream()
-        .anyMatch(members -> !members.isEmpty());
+    final var adminRole = initialization.getDefaultRoles().getOrDefault(ADMIN_ROLE_ID, Map.of());
+    return adminRole.values().stream().anyMatch(members -> !members.isEmpty())
+        || initialization.getGroups().stream()
+            .anyMatch(group -> group.roles() != null && group.roles().contains(ADMIN_ROLE_ID));
   }
 }
