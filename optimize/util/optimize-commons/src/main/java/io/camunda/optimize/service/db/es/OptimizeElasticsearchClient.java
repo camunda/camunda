@@ -150,6 +150,8 @@ import org.springframework.context.ApplicationContext;
 public class OptimizeElasticsearchClient extends DatabaseClient {
 
   private static final Logger LOG = LoggerFactory.getLogger(OptimizeElasticsearchClient.class);
+  private static final JacksonJsonpMapper SEARCH_RESPONSE_JSONP_MAPPER =
+      new JacksonJsonpMapper(OPTIMIZE_MAPPER);
   private Rest5Client restClient;
   private final ObjectMapper objectMapper;
   private ElasticsearchClient esClient;
@@ -847,7 +849,12 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
       return SearchResponse.of(
           s -> {
             try {
-              return s.withJson(new StringReader(OPTIMIZE_MAPPER.writeValueAsString(map)));
+              // Parsing via the default JsonProvider (Parsson) caps a response at 15M characters
+              return s.withJson(
+                  SEARCH_RESPONSE_JSONP_MAPPER
+                      .jsonProvider()
+                      .createParser(new StringReader(OPTIMIZE_MAPPER.writeValueAsString(map))),
+                  SEARCH_RESPONSE_JSONP_MAPPER);
             } catch (final JsonProcessingException e) {
               throw new RuntimeException(e);
             }
