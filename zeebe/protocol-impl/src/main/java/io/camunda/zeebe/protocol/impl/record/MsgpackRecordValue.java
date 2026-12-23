@@ -106,6 +106,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A record value of the log: serializable to and from msgpack, recyclable and convertible to JSON.
@@ -144,6 +145,17 @@ public interface MsgpackRecordValue extends RecordValue, BufferReader, BufferWri
   @JsonIgnore
   default ValueType valueType() {
     return ClassToValueType.MAP.get(getClass());
+  }
+
+  /**
+   * A missing record has type {@link ValueType#NULL_VAL}. Only a present but untyped record, such
+   * as an empty embedded map, uses the fallback type.
+   */
+  public static ValueType valueTypeOf(
+      final @Nullable MsgpackRecordValue value, final ValueType fallbackType) {
+    return value == null
+        ? ValueType.NULL_VAL
+        : Objects.requireNonNullElse(value.valueType(), fallbackType);
   }
 
   public static Stream<MsgpackRecordValue> allRecords() {

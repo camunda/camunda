@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 @MsgpackObject
 public final class CommandDistributionRecord extends MsgpackBufferValue<CommandDistributionRecord>
@@ -117,11 +118,12 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
   }
 
   @Override
-  public MsgpackRecordValue getCommandValue() {
+  public @Nullable MsgpackRecordValue getCommandValue() {
     return decodeCommand(valueType, commandValue);
   }
 
-  static MsgpackRecordValue decodeCommand(final ValueType type, final DirectBuffer bytes) {
+  static @Nullable MsgpackRecordValue decodeCommand(
+      final ValueType type, final DirectBuffer bytes) {
     if (type != ValueType.NULL_VAL
         && !EmbeddedRecordValues.EMPTY_MAP.equals(bytes)
         && !DISTRIBUTABLE_TYPES.contains(type)) {
@@ -130,8 +132,11 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
     return EmbeddedRecordValues.decode(type, bytes);
   }
 
-  public CommandDistributionRecord setCommandValue(final MsgpackRecordValue commandValue) {
+  /** Snapshots the command and its type. A null command clears both. */
+  public CommandDistributionRecord setCommandValue(
+      final @Nullable MsgpackRecordValue commandValue) {
     this.commandValue = EmbeddedRecordValues.encode(commandValue);
+    valueType = MsgpackRecordValue.valueTypeOf(commandValue, valueType);
     return this;
   }
 

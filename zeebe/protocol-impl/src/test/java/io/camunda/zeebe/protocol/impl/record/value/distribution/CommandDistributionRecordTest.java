@@ -31,8 +31,7 @@ final class CommandDistributionRecordTest {
   private static Stream<Arguments> embeddedValues() {
     final var type = ValueType.PROCESS_DEFINITION_SUSPENSION;
     final var intent = ProcessDefinitionSuspensionIntent.SUSPEND;
-    final var distribution =
-        new CommandDistributionRecord().setPartitionId(1).setValueType(type).setIntent(intent);
+    final var distribution = new CommandDistributionRecord().setPartitionId(1).setIntent(intent);
     final var buffered = new BufferedCommandRecord().setValueType(type).setIntent(intent);
     final var hook = new CommandDistributionHook().setTrigger(Trigger.ALL_COMPLETED);
     final var nested = new NestedRecord().setValueType(type).setIntent(intent);
@@ -95,22 +94,55 @@ final class CommandDistributionRecordTest {
   }
 
   @Test
-  void shouldReadBackDistributedProcessDefinitionSuspensionCommand() {
+  void shouldDeriveTypeFromCommandWhenReusingRecord() {
     // given
     final var record =
         new CommandDistributionRecord()
-            .setValueType(ValueType.PROCESS_DEFINITION_SUSPENSION)
-            .setIntent(ProcessDefinitionSuspensionIntent.SUSPEND)
-            .setCommandValue(new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(123L));
+            .setValueType(ValueType.TENANT)
+            .setIntent(ProcessDefinitionSuspensionIntent.SUSPEND);
 
     // when
-    final var commandValue = record.getCommandValue();
+    record.setCommandValue(new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(123L));
 
     // then
-    assertThat(commandValue)
+    assertThat(record.getValueType()).isEqualTo(ValueType.PROCESS_DEFINITION_SUSPENSION);
+    assertThat(record.getCommandValue())
         .isInstanceOfSatisfying(
             ProcessDefinitionSuspensionRecord.class,
             suspension -> assertThat(suspension.getProcessDefinitionKey()).isEqualTo(123L));
+  }
+
+  @Test
+  void shouldClearCommandAndValueTypeWhenSettingNull() {
+    // given
+    final var record = new CommandDistributionRecord().setPartitionId(1);
+    final var empty = BufferUtil.createCopy(record);
+    record.setCommandValue(new ProcessDefinitionSuspensionRecord().setProcessDefinitionKey(123L));
+
+    // when
+    record.setCommandValue(null);
+
+    // then
+    assertThat(record.getValueType()).isEqualTo(ValueType.NULL_VAL);
+    assertThat(record.getCommandValue()).isNull();
+    assertThat(BufferUtil.createCopy(record)).isEqualTo(empty);
+  }
+
+  @Test
+  void shouldKeepTypeWhenCopyingAnEmptyCommand() {
+    // given
+    final var record =
+        new CommandDistributionRecord()
+            .setPartitionId(1)
+            .setValueType(ValueType.PROCESS_DEFINITION_SUSPENSION)
+            .setIntent(ProcessDefinitionSuspensionIntent.SUSPEND);
+
+    // when
+    final var copy = new CommandDistributionRecord().wrap(record);
+
+    // then
+    assertThat(copy.getValueType()).isEqualTo(ValueType.PROCESS_DEFINITION_SUSPENSION);
+    assertThat(BufferUtil.createCopy(copy)).isEqualTo(BufferUtil.createCopy(record));
   }
 
   @Test
