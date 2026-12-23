@@ -419,7 +419,7 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
   }
 
   @Test
@@ -441,7 +441,7 @@ final class RaftMemberContextTest {
     raftLog.setCommitIndex(4);
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
   }
 
   @Test
@@ -533,7 +533,7 @@ final class RaftMemberContextTest {
     // when / then - the failure is not lost when the reset was called from a response handler
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
     assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
         .isEqualTo(1);
   }
@@ -551,7 +551,7 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(() -> context.reset(5))
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
     assertThatThrownBy(context::hasNextEntry).isInstanceOf(CorruptedJournalException.class);
     assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
         .isEqualTo(1);
@@ -572,7 +572,7 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(() -> context.reset(9))
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
   }
 
   @Test
@@ -596,7 +596,7 @@ final class RaftMemberContextTest {
     // then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
   }
 
   @Test
@@ -633,7 +633,7 @@ final class RaftMemberContextTest {
     // then - the heartbeat's read fails instead
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
     assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
         .isEqualTo(1);
   }
@@ -774,7 +774,7 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
 
     assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
         .isEqualTo(1);
@@ -795,7 +795,9 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 4");
+        .hasMessageContaining("read the committed entry at index 4");
+    assertThat(meterRegistry.get("zeebe.raft.log.missing.committed.entries").counter().count())
+        .isEqualTo(1);
   }
 
   @Test
@@ -813,7 +815,7 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 1");
+        .hasMessageContaining("read the committed entry at index 1");
   }
 
   @Test
@@ -831,7 +833,7 @@ final class RaftMemberContextTest {
     // when / then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 9");
+        .hasMessageContaining("read the committed entry at index 9");
   }
 
   @Test
