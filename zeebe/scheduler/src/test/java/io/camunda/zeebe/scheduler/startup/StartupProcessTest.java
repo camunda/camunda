@@ -346,13 +346,12 @@ class StartupProcessTest {
       await().until(shutdownFuture::isDone);
 
       assertThat(startupFuture.isCompletedExceptionally()).isTrue();
+      // callers treat a StartupProcessShutdownException as an abort, not as a failed startup
       assertThatThrownBy(startupFuture::join)
           .isInstanceOf(ExecutionException.class)
           .cause()
-          .isInstanceOf(StartupProcessException.class)
-          .hasSuppressedException(
-              new StartupProcessStepException(
-                  "InterruptibleStartupStep", new InterruptedException()));
+          .isInstanceOf(StartupProcessShutdownException.class)
+          .hasCauseInstanceOf(InterruptedException.class);
 
       assertThat(shutdownFuture.join()).isSameAs(SHUTDOWN_CONTEXT);
 

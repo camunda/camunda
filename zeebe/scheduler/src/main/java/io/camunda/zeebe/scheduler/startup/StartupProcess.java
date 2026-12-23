@@ -76,6 +76,7 @@ public final class StartupProcess<CONTEXT> {
   private Map<String, String> loggingContext = Map.of();
   private StartupStep<CONTEXT> ongoingStartupStep;
   private ActorFuture<CONTEXT> ongoingStartupStepFuture;
+  private InterruptedException startupStepInterruption;
 
   /**
    * Constructs the startup process
@@ -211,7 +212,10 @@ public final class StartupProcess<CONTEXT> {
                 (completedAt - before) / 1e6);
             ongoingStartupStep = null;
             ongoingStartupStepFuture = null;
-            if (error != null) {
+            // only the exact interruption is an abort; other errors stay startup failures
+            if (error != null && error == startupStepInterruption) {
+              abortStartupForShutdownSynchronized(startupFuture, stepToStart, error);
+            } else if (error != null) {
               completeStartupFutureExceptionallySynchronized(startupFuture, stepToStart, error);
             } else {
               proceedWithStartupSynchronized(
@@ -219,6 +223,18 @@ public final class StartupProcess<CONTEXT> {
             }
           });
     }
+  }
+
+  private void abortStartupForShutdownSynchronized(
+      final ActorFuture<CONTEXT> startupFuture,
+      final StartupStep<CONTEXT> stepToStart,
+      final Throwable interruption) {
+    final var message =
+        "Aborting startup process because shutdown interrupted step " + stepToStart.getName();
+    setCustomMDC();
+    logger.info(message);
+    clearCustomMDC();
+    startupFuture.completeExceptionally(new StartupProcessShutdownException(message, interruption));
   }
 
   private void completeStartupFutureExceptionallySynchronized(
@@ -253,12 +269,13 @@ public final class StartupProcess<CONTEXT> {
             "Interrupting ongoing startup step {} due to shutdown request",
             ongoingStartupStep.getName());
         clearCustomMDC();
+        startupStepInterruption =
+            new InterruptedException(
+                "Interrupting ongoing startup step "
+                    + ongoingStartupStep.getName()
+                    + " due to shutdown request");
         try {
-          ongoingStartupStepFuture.completeExceptionally(
-              new InterruptedException(
-                  "Interrupting ongoing startup step "
-                      + ongoingStartupStep.getName()
-                      + " due to shutdown request"));
+          ongoingStartupStepFuture.completeExceptionally(startupStepInterruption);
         } catch (final Exception e) {
           logger.warn(
               "Failed to interrupt ongoing startup step {} due to shutdown request",
