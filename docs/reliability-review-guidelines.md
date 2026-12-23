@@ -19,6 +19,9 @@ hypothesis worth a test, not a measured result.
 - [3. Failure scenarios](#3-failure-scenarios)
 - [4. Timeouts and deadlines](#4-timeouts-and-deadlines)
 - [5. Threads, capacity and shared resources](#5-threads-capacity-and-shared-resources)
+- [6. Connection and stream lifecycle](#6-connection-and-stream-lifecycle)
+- [7. Configuration defaults](#7-configuration-defaults)
+- [8. Observability of failures](#8-observability-of-failures)
 - [Sources](#sources)
 
 ## 1. Scope
@@ -179,6 +182,165 @@ lined up, even on threads that serve nothing else.
 - **Does not apply when:** the items must be processed in order, and that ordering is documented.
 - **Sources:** [*Release It!*][release-it], Blocked Threads anti-pattern; Dean and Barroso,
   [*The tail at scale*][tail-at-scale].
+
+## 6. Connection and stream lifecycle
+
+Connections, streams and scheduled tasks start, end and restart many times in a long-running
+system. These rules cover how code behaves at each of those points, from an unexpected ending to an
+orderly shutdown.
+
+### 6.1 Recover from every way a connection or stream can end
+
+Long-lived connections, streams and long polls can end for many reasons: the server closes them, an
+idle or age limit is reached, a keepalive fails, the instance is replaced. When the cause is
+temporary, the client recovers without a restart, and no such ending leaves it in a state from which
+it stops trying. When the cause is permanent, such as rejected credentials, revoked authorization or
+an incompatible configuration, retrying cannot help: the client stops and reports the reason.
+
+- **Look for:** a new way for a connection or stream to end for a temporary cause without a matching
+  recovery path; recovery that depends on a callback that some ends do not trigger; states the
+  component can enter but never leave on its own.
+- **Failure scenario:** in scenarios [S1 (Rolling restart)](#s1-rolling-restart) or
+  [S7 (Long uptime)](#s7-long-uptime), a stream ends in a way the code did not expect. The component
+  stays connected but idle, or stops working altogether, until someone restarts it.
+- **Does not apply when:** the end is final by design, such as an explicit close by the user, or the
+  cause is permanent and the client reports it instead of retrying.
+- **Sources:** gRPC proposal A9, [*Server-side connection management*][grpc-a9]; gRPC,
+  [*Keepalive*][grpc-keepalive] guide.
+
+### 6.2 Expect endpoints to change during restarts
+
+During a rolling restart, the addresses behind a service change. A client that resolved them
+earlier may try addresses where nothing is listening anymore.
+
+- **Look for:** addresses resolved once and kept; no re-resolution after connection failures.
+- **Failure scenario:** in scenario [S1 (Rolling restart)](#s1-rolling-restart), the client keeps
+  trying addresses of instances that no longer exist, and requests fail or wait until it reaches one
+  that is running.
+- **Does not apply when:** the client connects through a stable virtual address, and something
+  else routes only to running instances.
+- **Sources:** Kubernetes documentation, [*Pod lifecycle*][k8s-pod-lifecycle] (termination) and
+  [*Service*][k8s-service] (headless Services).
+
+### 6.3 Schedule periodic work exactly once
+
+Restarts, reconnects and recoveries do not schedule the same periodic task again while an earlier
+instance of it is still scheduled.
+
+- **Look for:** `schedule` calls in a start, resume or recover path without cancelling or checking
+  the previous task; listeners registered again on every reconnect.
+- **Failure scenario:** in scenario [S7 (Long uptime)](#s7-long-uptime), each recovery adds another
+  copy of the task. After many recoveries the work runs many times as often as intended.
+- **Does not apply when:** the task is idempotent and cheap, and running it more often is
+  harmless.
+- **Sources:** [*Release It!*][release-it], Steady State pattern.
+
+### 6.4 Shut down in order
+
+On shutdown, a component stops accepting new work first, then finishes or hands back the work in
+flight, then closes its connections.
+
+- **Look for:** connections closed before in-flight requests complete; no drain period; work in
+  flight that is neither completed nor returned when the component stops.
+- **Failure scenario:** in scenario [S1 (Rolling restart)](#s1-rolling-restart), every restart fails
+  the requests in flight, and work that was taken but not finished waits for a timeout before anyone
+  else can take it.
+- **Does not apply when:** the in-flight work is safe to drop and is retried elsewhere at once.
+- **Sources:** Kubernetes documentation, [*Pod lifecycle*][k8s-pod-lifecycle] (termination of pods).
+
+## 7. Configuration defaults
+
+A default is a decision made for every deployment that does not override it. These rules cover
+changing one, keeping the settings of the two sides of a connection compatible, and rejecting bad
+values early.
+
+### 7.1 Treat a changed default as a behavior change
+
+A new or changed default changes the behavior of every installation that does not set the value.
+Its effect on all components that depend on it is reviewed like a code change.
+
+- **Look for:** a changed default value in `defaults.yaml`, a configuration class or a client
+  builder, without a description of who is affected; a changed default for a timeout, interval or
+  limit; an option that was off by default being turned on.
+- **Failure scenario:** in the scenario that the changed setting governs, a default that is right
+  for one problem changes the behavior of clients and long-running calls that nobody checked. A
+  timeout default plays out in [S2 (Slow dependency)](#s2-slow-dependency) or
+  [S3 (Network partition)](#s3-network-partition), a keepalive default in
+  [S1 (Rolling restart)](#s1-rolling-restart) or [S7 (Long uptime)](#s7-long-uptime), and a limit or
+  an interval in [S4 (Overload)](#s4-overload) or
+  [S6 (Many clients or connections)](#s6-many-clients-or-connections). An option that is newly on by
+  default plays out in the scenario of the behavior it enables, such as a reconnect option in
+  [S5 (Recovery after an outage)](#s5-recovery-after-an-outage). Tests with few clients do not show
+  it, and the regression appears only under real load.
+- **Does not apply when:** the default changes nothing that callers, peers or the component's own
+  failure handling can observe, such as a default log format.
+- **Sources:** Google SRE book, [*Addressing cascading failures*][sre-cascading] (changes to limits
+  and settings); AWS Builders' Library,
+  [*Timeouts, retries, and backoff with jitter*][aws-timeouts].
+
+### 7.2 Keep settings on both sides compatible
+
+Settings that the client and the server both have (keepalive intervals, message size limits,
+connection limits) work together. Timeouts are covered by rule 4.2.
+
+- **Look for:** a client setting changed without checking the server's matching setting, or the
+  other way around; keepalive pings more frequent than the server permits.
+- **Failure scenario:** in scenarios
+  [S6 (Many clients or connections)](#s6-many-clients-or-connections) or
+  [S7 (Long uptime)](#s7-long-uptime), the server closes connections it considers misbehaving, or
+  rejects messages and connections beyond its own limits.
+- **Does not apply when:** the setting is local and the other side has no counterpart, or it is a
+  timeout, which rule 4.2 covers.
+- **Sources:** gRPC, [*Keepalive*][grpc-keepalive] guide; gRPC proposal A9,
+  [*Server-side connection management*][grpc-a9].
+
+### 7.3 Validate configured values at the edges
+
+Durations, sizes and counts are checked for zero, negative and very large values, and for values
+that overflow when added to a timestamp or multiplied.
+
+- **Look for:** durations converted to deadlines without a bound; `Duration.ZERO` or a maximum
+  value with an undocumented meaning; sizes and counts used without a range check.
+- **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), an operator raises
+  a timeout so that slow calls can finish. A value meant as "no limit" overflows into a deadline in
+  the past, and every call fails at once. A value of zero turns a limit off, or blocks everything.
+- **Does not apply when:** the configuration layer already validates the value, and the check is
+  covered by a test.
+- **Sources:** Java SE [`java.time.Duration`][java-duration] documentation.
+
+## 8. Observability of failures
+
+A failure that nobody can see cannot be diagnosed, or even confirmed. These rules cover what to
+count and log when requests are rejected or fail, without flooding the logs when it happens at
+scale.
+
+### 8.1 Count rejections and errors where they happen
+
+The metrics that count successful requests also count rejected and failed ones, under a label with a
+small fixed set of values, such as the outcome or the rejection reason, so that an operator can tell
+overload apart from failure and from idleness.
+
+- **Look for:** early returns or rejections that skip the metrics the normal path records; errors
+  counted under a generic label; a label whose value comes from the request, such as an ID or an
+  error message; a new failure path without a metric.
+- **Failure scenario:** in scenario [S4 (Overload)](#s4-overload), the metrics show no load and no
+  errors while every request is rejected, and operators look in the wrong place.
+- **Does not apply when:** a metric for that path already exists elsewhere and is documented.
+- **Sources:** Google SRE book, [*Monitoring distributed systems*][sre-monitoring].
+
+### 8.2 Rate-limit logs on paths that run for every failure
+
+Logging on a path that runs once per failed or rejected item is rate limited or aggregated.
+
+- **Look for:** `warn` or `error` logs in a per-item failure or rejection path; stack traces
+  logged for expected conditions. In the broker and gateway, prefer the existing
+  `ThrottledLogger`, held per instance.
+- **Failure scenario:** in scenario [S4 (Overload)](#s4-overload), logging floods the output, costs
+  CPU and I/O when the system has least to spare, and hides the first message that explained the
+  cause.
+- **Does not apply when:** the path runs at most a few times, such as during startup.
+- **Sources:** Google SRE book, [*Monitoring distributed systems*][sre-monitoring];
+  [*Release It!*][release-it], Steady State pattern.
 
 ## Sources
 
