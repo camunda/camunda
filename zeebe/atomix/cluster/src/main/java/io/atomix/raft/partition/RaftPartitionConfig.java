@@ -66,6 +66,7 @@ public class RaftPartitionConfig {
   private int snapshotChunkSize = DEFAULT_SNAPSHOT_CHUNK_SIZE;
   private boolean receiveOnLegacySubject = DEFAULT_RECEIVE_ON_LEGACY_SUBJECT;
   private long promotionLagThreshold = DEFAULT_PROMOTION_LAG_THRESHOLD;
+  private boolean systemPartition;
 
   /**
    * Returns the Raft leader election timeout.
@@ -318,6 +319,19 @@ public class RaftPartitionConfig {
     this.promotionLagThreshold = promotionLagThreshold;
   }
 
+  public boolean isSystemPartition() {
+    return systemPartition;
+  }
+
+  /**
+   * Marks the partition as the system partition. Only the system partition appends a configuration
+   * entry when its first leader is elected, so that a configuration index above 0 shows that the
+   * partition exists. The data partitions keep their behavior.
+   */
+  public void setSystemPartition(final boolean systemPartition) {
+    this.systemPartition = systemPartition;
+  }
+
   @Override
   public String toString() {
     return "RaftPartitionConfig{"
@@ -329,6 +343,8 @@ public class RaftPartitionConfig {
         + maxAppendsPerFollower
         + ", maxAppendBatchSize="
         + maxAppendBatchSize
+        + ", systemPartition="
+        + systemPartition
         + ", priorityElectionEnabled="
         + priorityElectionEnabled
         + ", requestTimeout="

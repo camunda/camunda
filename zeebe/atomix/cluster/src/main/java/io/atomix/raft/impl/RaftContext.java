@@ -550,6 +550,11 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         .orElse(null);
   }
 
+  /** True for the system partition, whose first leader appends a configuration entry. */
+  public boolean isSystemPartition() {
+    return partitionConfig.isSystemPartition();
+  }
+
   public int getMaxAppendBatchSize() {
     return partitionConfig.getMaxAppendBatchSize();
   }
