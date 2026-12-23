@@ -25,6 +25,17 @@ public interface MessageState {
       DirectBuffer correlationKey,
       MessageVisitor visitor);
 
+  /**
+   * Like {@link #visitMessages}, but leaves out the messages already correlated to {@code
+   * bpmnProcessId}, without loading them.
+   */
+  void visitUncorrelatedMessages(
+      final String tenantId,
+      DirectBuffer name,
+      DirectBuffer correlationKey,
+      DirectBuffer bpmnProcessId,
+      MessageVisitor visitor);
+
   StoredMessage getMessage(long messageKey);
 
   /**
