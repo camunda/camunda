@@ -9,6 +9,9 @@ package io.camunda.zeebe.engine.state.message;
 
 import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.engine.metrics.MessageCorrelationMetricsDoc;
@@ -20,6 +23,7 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.util.MsgPackUtil;
+import java.time.Duration;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
@@ -126,10 +130,11 @@ public final class MessageStateTest {
 
     // when
     final List<StoredMessage> messages = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("correlationKey"),
+        wrapString("process"),
         messages::add);
 
     // then
@@ -151,10 +156,11 @@ public final class MessageStateTest {
 
     // when
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("correlationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     // then
@@ -187,27 +193,38 @@ public final class MessageStateTest {
   }
 
   @Test
-  void shouldVisitMessagesUntilStop() {
+  void shouldLoadOnlyTheFirstUncorrelatedMessageAfterALongCorrelatedPrefix() {
     // given
-    final var message = createMessage("name", "correlationKey");
-    messageState.put(1L, message);
-
-    final var message2 = createMessage("name", "correlationKey");
-    messageState.put(2L, message2);
+    final var processId = wrapString("process");
+    final long ttl = Duration.ofDays(30).toMillis();
+    final var message =
+        createMessage("name", "correlationKey")
+            .setTimeToLive(ttl)
+            .setDeadline(InstantSource.system().millis() + ttl);
+    final long firstUncorrelatedKey = 1_001L;
+    for (long key = 1; key < firstUncorrelatedKey; key++) {
+      messageState.put(key, message);
+      messageState.putMessageCorrelation(key, processId);
+    }
+    messageState.put(firstUncorrelatedKey, message);
+    messageState.put(firstUncorrelatedKey + 1, message);
+    final var state = spy(messageState);
 
     // when
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
-        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+    state.visitUncorrelatedMessages(
+        DEFAULT_TENANT,
         wrapString("name"),
         wrapString("correlationKey"),
+        processId,
         m -> {
           keys.add(m.getMessageKey());
           return false;
         });
 
     // then
-    assertThat(keys).hasSize(1).contains(1L);
+    assertThat(keys).containsExactly(firstUncorrelatedKey);
+    verify(state).getMessage(anyLong());
   }
 
   @Test
@@ -218,10 +235,11 @@ public final class MessageStateTest {
 
     // when
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("otherName"),
         wrapString("correlationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     // then
@@ -236,10 +254,11 @@ public final class MessageStateTest {
 
     // when
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("otherCorrelationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     // then
@@ -411,10 +430,11 @@ public final class MessageStateTest {
 
     // and
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("correlationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     assertThat(keys).isEmpty();
@@ -452,10 +472,11 @@ public final class MessageStateTest {
 
     // and
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("correlationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     assertThat(keys).isEmpty();
@@ -481,10 +502,11 @@ public final class MessageStateTest {
 
     // and
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("correlationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     assertThat(keys).isEmpty();
@@ -524,10 +546,11 @@ public final class MessageStateTest {
 
     // and
     final List<Long> keys = new ArrayList<>();
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         TenantOwned.DEFAULT_TENANT_IDENTIFIER,
         wrapString("name"),
         wrapString("correlationKey"),
+        wrapString("process"),
         m -> keys.add(m.getMessageKey()));
 
     assertThat(keys).hasSize(1).contains(1L);
