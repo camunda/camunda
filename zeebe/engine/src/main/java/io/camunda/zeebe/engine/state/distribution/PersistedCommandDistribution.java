@@ -18,7 +18,6 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.util.ProjectionOf;
 import io.camunda.zeebe.util.buffer.BufferUtil;
-import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.util.Optional;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -34,7 +33,7 @@ public final class PersistedCommandDistribution
   /** The empty msgpack map, the stored command value while there is none. */
   private static final DirectBuffer EMPTY_MAP = new UnsafeBuffer(new byte[] {(byte) 0x80});
 
-  private static final DirectBuffer EMPTY_AUTH_INFO = encode(AuthInfo.EMPTY);
+  private static final DirectBuffer EMPTY_AUTH_INFO = BufferUtil.createCopy(AuthInfo.EMPTY);
 
   DirectBuffer queueId = Decoding.EMPTY;
   @Nullable ValueType valueType;
@@ -59,7 +58,7 @@ public final class PersistedCommandDistribution
     valueType = commandDistributionRecord.getValueType();
     intent = commandDistributionRecord.getIntent().value();
     commandValue = EmbeddedRecordValues.encode(commandDistributionRecord.getCommandValue());
-    authInfo = encode(commandDistributionRecord.getAuthInfo());
+    authInfo = BufferUtil.createCopy(commandDistributionRecord.getAuthInfo());
 
     return this;
   }
@@ -110,12 +109,6 @@ public final class PersistedCommandDistribution
 
   public AuthInfo getAuthInfo() {
     return AuthInfo.decode(authInfo, 0, authInfo.capacity());
-  }
-
-  private static DirectBuffer encode(final BufferWriter value) {
-    final var bytes = new UnsafeBuffer(new byte[value.getLength()]);
-    value.write(bytes, 0);
-    return bytes;
   }
 
   @Override
