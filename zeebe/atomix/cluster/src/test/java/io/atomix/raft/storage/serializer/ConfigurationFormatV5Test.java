@@ -374,6 +374,36 @@ final class ConfigurationFormatV5Test {
     assertThat(read).isEqualTo(messages);
   }
 
+  @Test
+  void shouldKeepThatARequestIsAFencedNoticeOnTheWire() {
+    // given
+    final var members =
+        List.<RaftMember>of(new DefaultRaftMember(MemberId.from("0"), Type.ACTIVE, UPDATED, 4L));
+    final var fenced = List.of(new FencedMember(MemberId.from("2"), 1L));
+    final var notice =
+        ConfigureRequest.builder()
+            .withTerm(8)
+            .withConfigurationTerm(8)
+            .withLeader(MemberId.from("0"))
+            .withIndex(12)
+            .withTime(1_700_000_000_456L)
+            .withNewMembers(new ArrayList<>(members))
+            .withOldMembers(new ArrayList<>())
+            .withFenced(fenced)
+            .withMembershipVersion(42L)
+            .withCommitted(true)
+            .build();
+
+    // when
+    final var read =
+        RaftNamespaces.RAFT_PROTOCOL.<ConfigureRequest>deserialize(
+            RaftNamespaces.RAFT_PROTOCOL.serialize(notice));
+
+    // then it is still a notice of the committed configuration, not an ordinary configuration
+    assertThat(read.committed()).isTrue();
+    assertThat(read).isEqualTo(notice);
+  }
+
   /**
    * The .conf file of a configuration with member 0 and fenced member 2, after the version byte.
    */
@@ -417,6 +447,7 @@ final class ConfigurationFormatV5Test {
     assertThat(configure.newMembers()).extracting(m -> m.memberId().id()).containsExactly("0", "1");
     assertThat(configure.fenced()).isEmpty();
     assertThat(configure.membershipVersion()).isZero();
+    assertThat(configure.committed()).isFalse();
     assertThat(reconfigure.members())
         .extracting(m -> m.memberId().id())
         .containsExactlyInAnyOrder("0", "1");
