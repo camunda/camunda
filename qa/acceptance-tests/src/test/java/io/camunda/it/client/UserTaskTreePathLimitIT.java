@@ -11,6 +11,7 @@ import static io.camunda.it.util.TestHelper.waitForUserTask;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.client.api.search.response.UserTask;
 import io.camunda.client.api.search.response.Variable;
 import io.camunda.qa.util.multidb.MultiDbTest;
@@ -213,6 +214,50 @@ class UserTaskTreePathLimitIT {
     assertThat(value).isEqualTo("\"level2\"");
   }
 
+  // ---------------------------------------------------------------- element instance search
+
+  /**
+   * Endpoint: {@code POST /v2/element-instances/search} with the filter {@code
+   * elementInstanceScopeKey} (the immediate children of an element instance).
+   *
+   * <p>Searches the children of the innermost sub-process, which contain the user task. With 2
+   * nested sub-processes the path fits and the task is returned, on both stores.
+   */
+  @Test
+  void elementInstanceScopeSearchReturnsChildren_succeeds() {
+    final var task = startAndWaitForTask(2);
+
+    final var children = childElementIds(task, "level2");
+
+    assertThat(children).contains("task");
+  }
+
+  /**
+   * Endpoint: {@code POST /v2/element-instances/search} with the filter {@code
+   * elementInstanceScopeKey}.
+   *
+   * <p>Same assertion as above with 3 nested sub-processes. The search finds the parent, then looks
+   * for children whose stored tree path starts with the parent's path. The path of the user task is
+   * cut, so it no longer starts with the parent's path:
+   *
+   * <ul>
+   *   <li>Elasticsearch: HTTP 200, but the user task is missing from the children (assertion
+   *       fails).
+   *   <li>RDBMS (H2): not affected, this fallback exists only in the Elasticsearch/OpenSearch
+   *       reader, so the test passes.
+   * </ul>
+   */
+  @Test
+  void elementInstanceScopeSearchReturnsChildren_fails() {
+    assertTreePathLimitIsConfigured();
+
+    final var task = startAndWaitForTask(3);
+
+    final var children = childElementIds(task, "level3");
+
+    assertThat(children).contains("task");
+  }
+
   // ---------------------------------------------------------------- helpers
 
   /**
@@ -309,6 +354,28 @@ class UserTaskTreePathLimitIT {
         .filter(v -> v.getName().equals(name))
         .map(Variable::getValue)
         .collect(Collectors.joining(","));
+  }
+
+  /** Element ids of the immediate children of the element instance with the given element id. */
+  private static List<String> childElementIds(final UserTask task, final String scopeElementId) {
+    final long scopeKey =
+        camundaClient
+            .newElementInstanceSearchRequest()
+            .filter(
+                f -> f.processInstanceKey(task.getProcessInstanceKey()).elementId(scopeElementId))
+            .send()
+            .join()
+            .singleItem()
+            .getElementInstanceKey();
+    return camundaClient
+        .newElementInstanceSearchRequest()
+        .filter(f -> f.elementInstanceScopeKey(scopeKey))
+        .send()
+        .join()
+        .items()
+        .stream()
+        .map(ElementInstance::getElementId)
+        .toList();
   }
 
   private static List<String> includeVariablesNames(final UserTask task, final int depth) {
