@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.state.distribution;
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
+import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
 import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
@@ -57,7 +58,7 @@ public final class PersistedCommandDistribution
     }
     valueType = commandDistributionRecord.getValueType();
     intent = commandDistributionRecord.getIntent().value();
-    commandValue = encode(commandDistributionRecord.getCommandValue());
+    commandValue = EmbeddedRecordValues.encode(commandDistributionRecord.getCommandValue());
     authInfo = encode(commandDistributionRecord.getAuthInfo());
 
     return this;
