@@ -34,6 +34,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -113,7 +114,13 @@ public class BackupRestService {
                 localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
                 Optional.ofNullable(exception.getFieldError())
                     .map(FieldError::getDefaultMessage)
-                    .orElse(exception.getMessage())));
+                    .orElse(globalErrorMessage(exception))));
+  }
+
+  private static String globalErrorMessage(final MethodArgumentNotValidException exception) {
+    return Optional.ofNullable(exception.getGlobalError())
+        .map(ObjectError::getDefaultMessage)
+        .orElse(null);
   }
 
   @ExceptionHandler(BadRequestException.class)
