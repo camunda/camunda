@@ -30,7 +30,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 public class CamundaProcessTestExtensionIT {
 
   @RegisterExtension
-  private CamundaProcessTestExtension extension = new CamundaProcessTestExtension();
+  private CamundaProcessTestExtension extension =
+      new CamundaProcessTestExtension().withCamundaVersion("8.7-SNAPSHOT");
 
   // to be injected
   private ZeebeClient client;
