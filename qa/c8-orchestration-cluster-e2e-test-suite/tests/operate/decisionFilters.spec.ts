@@ -201,11 +201,12 @@ test.describe('Decision Filters', () => {
           name: `View process instance ${failedProcessInstanceKey}`,
         }),
       ).toBeVisible({timeout: 30_000});
+      // This instance has two rows until the name filter applies, one after.
       await expect(
         operateDecisionsPage.decisionInstancesList.getByRole('link', {
           name: `View process instance ${evaluatedProcessInstanceKey}`,
         }),
-      ).toBeVisible({timeout: 30_000});
+      ).toHaveCount(1, {timeout: 30_000});
       totalCount = await operateDecisionsPage.decisionInstancesList
         .getByRole('row')
         .count();
