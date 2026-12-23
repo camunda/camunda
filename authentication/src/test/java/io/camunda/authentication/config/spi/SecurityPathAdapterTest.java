@@ -123,7 +123,34 @@ class SecurityPathAdapterTest {
             "/admin/setup",
             "/assets",
             "/custom.css",
-            "/favicon.ico");
+            "/favicon.ico",
+            "/physical-tenants/default/login",
+            "/physical-tenants/default/logout",
+            "/physical-tenants/default/sso-callback",
+            "/physical-tenants/default/post-logout",
+            "/physical-tenants/default/admin/setup",
+            "/physical-tenants/default/assets",
+            "/physical-tenants/default/custom.css",
+            "/physical-tenants/default/favicon.ico");
+  }
+
+  @Test
+  void shouldExposeAdminFilterBypassPathsUnderConfiguredPhysicalTenants() {
+    // given
+    final var environment =
+        new MockEnvironment().withProperty("camunda.physical-tenants.tenanta.name", "Tenant A");
+
+    // when
+    final var paths = SecurityPathAdapter.fromEnvironment(environment).adminFilterBypassPaths();
+
+    // then
+    assertThat(paths)
+        .contains(
+            "/admin/setup",
+            "/physical-tenants/tenanta/admin/setup",
+            "/physical-tenants/tenanta/login",
+            "/physical-tenants/tenanta/assets")
+        .doesNotContain("/physical-tenants/unknown/admin/setup");
   }
 
   @Test
