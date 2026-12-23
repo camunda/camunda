@@ -75,17 +75,23 @@ if [ "${DATABASE_MODE}" = "h2" ]; then
   # Mirrors c8-orchestration-cluster-e2e-tests-on-demand.yml's
   # "Start Camunda with H2/RDBMS" step exactly -- no container, one
   # in-memory H2 instance, built from the currently-checked-out source.
-  echo "=== Building Camunda distribution (this mirrors the on-demand workflow's RDBMS job and takes several minutes) ==="
-  (cd "${REPO_ROOT}" && ./mvnw install -Dquickly -T1C)
+  # VERIFY_DIST_DIR holds a distribution tarball built elsewhere from the same
+  # commit, for a caller without the Maven login the build needs.
+  dist_dir="${VERIFY_DIST_DIR:-}"
+  if [ -z "${dist_dir}" ]; then
+    echo "=== Building Camunda distribution (this mirrors the on-demand workflow's RDBMS job and takes several minutes) ==="
+    (cd "${REPO_ROOT}" && ./mvnw install -Dquickly -T1C)
+    dist_dir="${REPO_ROOT}/dist/target"
+  fi
 
   mkdir -p "${REPO_ROOT}/dev-dist"
-  exploded="${REPO_ROOT}/dist/target/camunda-zeebe"
+  exploded="${dist_dir}/camunda-zeebe"
   if [ -d "${exploded}/bin" ]; then
     cp -a "${exploded}/." "${REPO_ROOT}/dev-dist/"
   else
-    tarball=$(find "${REPO_ROOT}/dist/target" -maxdepth 1 -name 'camunda-zeebe-*.tar.gz' | head -1)
+    tarball=$(find "${dist_dir}" -maxdepth 1 -name 'camunda-zeebe-*.tar.gz' | head -1)
     if [ -z "${tarball}" ]; then
-      echo "::error::No dist build output found under ${REPO_ROOT}/dist/target" >&2
+      echo "::error::No dist build output found under ${dist_dir}" >&2
       exit 1
     fi
     tar xzf "${tarball}" --strip-components=1 -C "${REPO_ROOT}/dev-dist"
