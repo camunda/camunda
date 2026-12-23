@@ -158,12 +158,14 @@ test.describe('Decision Filters', () => {
   });
 
   test('Failed filter shows only failed instances', async ({
+    page,
     operateDecisionsPage,
   }) => {
     let totalCount: number;
 
     await test.step('Filter by decision name to scope to test instances', async () => {
       await operateDecisionsPage.selectDecisionName('Invoice Classification');
+      await page.waitForURL(/name=invoiceClassification/);
     });
 
     await test.step('Get total row count with both filters active', async () => {
