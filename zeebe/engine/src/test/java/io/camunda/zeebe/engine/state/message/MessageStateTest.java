@@ -162,6 +162,31 @@ public final class MessageStateTest {
   }
 
   @Test
+  void shouldVisitOnlyMessagesNotCorrelatedToProcess() {
+    // given
+    final var message = createMessage("name", "correlationKey");
+    messageState.put(1L, message);
+    messageState.put(2L, message);
+    messageState.put(3L, message);
+    messageState.put(4L, message);
+    messageState.putMessageCorrelation(1L, wrapString("process"));
+    messageState.putMessageCorrelation(2L, wrapString("otherProcess"));
+    messageState.putMessageCorrelation(3L, wrapString("process"));
+
+    // when
+    final List<Long> keys = new ArrayList<>();
+    messageState.visitUncorrelatedMessages(
+        TenantOwned.DEFAULT_TENANT_IDENTIFIER,
+        wrapString("name"),
+        wrapString("correlationKey"),
+        wrapString("process"),
+        m -> keys.add(m.getMessageKey()));
+
+    // then
+    assertThat(keys).containsExactly(2L, 4L);
+  }
+
+  @Test
   void shouldVisitMessagesUntilStop() {
     // given
     final var message = createMessage("name", "correlationKey");

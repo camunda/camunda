@@ -27,6 +27,17 @@ public interface MessageState {
       MessageVisitor visitor);
 
   /**
+   * Like {@link #visitMessages}, but leaves out the messages already correlated to {@code
+   * bpmnProcessId}, without loading them.
+   */
+  void visitUncorrelatedMessages(
+      final String tenantId,
+      DirectBuffer name,
+      DirectBuffer correlationKey,
+      DirectBuffer bpmnProcessId,
+      MessageVisitor visitor);
+
+  /**
    * Visits buffered messages that carry the given {@code businessId} (within the tenant), in
    * message-key (publish) order. Only messages that were published with a business id are indexed,
    * so this never visits a business-id-less message. Used to re-drive a same-partition
