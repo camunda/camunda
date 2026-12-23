@@ -13,8 +13,10 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.camunda.zeebe.msgpack.value.BaseValue;
@@ -47,6 +49,9 @@ public class RecordGoldenFilesTest {
 
   private static final ObjectMapper OBJECT_MAPPER =
       new ObjectMapper()
+          .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+          .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+          .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
           .enable(SerializationFeature.INDENT_OUTPUT)
           .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
 
@@ -178,24 +183,23 @@ public class RecordGoldenFilesTest {
       final Map<String, PropertySchema> sourceProps,
       final Path goldenFile) {
 
-    for (final var entry : sourceProps.entrySet()) {
-      final var key = entry.getKey();
-      final var source = entry.getValue();
-      if (!goldenProps.containsKey(key)) {
-        LOG.error("New property {} on {} detected.", key, record.simpleName());
-        warnAboutGoldenFileChanges();
-        printGoldenFileInstructions(goldenFile, sourceProps);
-
-        if (!source.hasDefault()) {
-          fail(
-              "New property %s on %s does not have a default value. To maintain backward compatibility, either add a default value or remove the property."
-                  .formatted(key, record.simpleName()));
-        }
+    final var newKeys =
+        sourceProps.keySet().stream().filter(key -> !goldenProps.containsKey(key)).toList();
+    if (newKeys.isEmpty()) {
+      return;
+    }
+    warnAboutGoldenFileChanges();
+    for (final var key : newKeys) {
+      if (!sourceProps.get(key).hasDefault()) {
         fail(
-            "New property %s on %s detected. Update the golden file %s to reflect this change."
-                .formatted(key, record.simpleName(), goldenFile));
+            "New property %s on %s does not have a default value. To maintain backward compatibility, either add a default value or remove the property.",
+            key, record.simpleName());
       }
     }
+    printGoldenFileInstructions(goldenFile, sourceProps);
+    fail(
+        "New properties %s on %s detected. Update the golden file %s to reflect this change.",
+        newKeys, record.simpleName(), goldenFile);
   }
 
   // --------------------------------------------------------------------------
@@ -454,6 +458,49 @@ public class RecordGoldenFilesTest {
   }
 
   @Test
+  void shouldRejectIncompleteOrDuplicateGoldenProperties() {
+    // given
+    final var property = "\"id\":{\"type\":\"long\",\"hasDefault\":true}";
+
+    // when - then
+    assertThatThrownBy(() -> fromJson("{" + property + "," + property + "}"))
+        .isInstanceOf(UncheckedIOException.class);
+    assertThatThrownBy(() -> fromJson("{\"id\":{\"type\":\"long\"}}"))
+        .isInstanceOf(UncheckedIOException.class);
+  }
+
+  @Test
+  void shouldRejectUnsupportedPropertyInitializers() {
+    // given
+    final var source = "private final LongProperty id = createIdProperty();";
+
+    // when - then
+    assertThatThrownBy(() -> extractSchema(source, "TestRecord", name -> null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("property 'id' in TestRecord");
+  }
+
+  @Test
+  void shouldResolveConstructorAssignmentsInTheirOwnClass() {
+    // given
+    final var source =
+        """
+        private final LongProperty id;
+        Outer() { id = new LongProperty("outer"); }
+        static class Inner {
+          private final LongProperty id;
+          Inner() { id = new LongProperty("inner"); }
+        }
+        """;
+
+    // when
+    final var schema = extractSchema(source, "Outer", name -> null);
+
+    // then
+    assertThat(schema).containsOnlyKeys("outer", "Inner.inner");
+  }
+
+  @Test
   void shouldNormalizeLogicalTypesAndIgnoreUnkeyedFields() {
     // given
     final var source =
@@ -503,7 +550,7 @@ public class RecordGoldenFilesTest {
     final var source =
         """
         private final EnumProperty<ValueType> enumNoDefault =
-            new EnumProperty<>("enumNoDefault", ValueType.class);
+            new EnumProperty<>("enumNoDefault", ValueType.class /*, ValueType.NULL_VAL */);
         private final EnumProperty<ValueType> enumWithDefault =
             new EnumProperty<>("enumWithDefault", ValueType.class, ValueType.NULL_VAL);
         private final DocumentProperty docProp = new DocumentProperty("doc");
@@ -556,16 +603,16 @@ public class RecordGoldenFilesTest {
         """
         private final LongProperty keyProp = new LongProperty("key", -1L);
         """;
-    final var enumWithoutDefault =
-        golden
-            + """
-            private final EnumProperty<ValueType> typeProp =
-                new EnumProperty<>("type", ValueType.class);
-            """;
     final var documentWithImplicitDefault =
         golden
             + """
             private final DocumentProperty variablesProp = new DocumentProperty("variables");
+            """;
+    final var enumWithoutDefault =
+        documentWithImplicitDefault
+            + """
+            private final EnumProperty<ValueType> typeProp =
+                new EnumProperty<>("type", ValueType.class);
             """;
     final var record = new RegisteredRecord(Path.of("TestRecord.java"), "TestRecord");
 

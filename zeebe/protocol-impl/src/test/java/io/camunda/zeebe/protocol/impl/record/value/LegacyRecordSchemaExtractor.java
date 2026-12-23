@@ -39,6 +39,9 @@ final class LegacyRecordSchemaExtractor {
           "new\\s+([\\w.]+Property)(?:\\s*<[^>]*>)?\\s*\\((.*?)\\)(?:\\.\\w+\\([^)]*\\))*",
           Pattern.DOTALL);
 
+  private static final Pattern BLOCK_COMMENT_PATTERN =
+      Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
+
   // Pattern to match individual top-level constructor arguments. It matches quoted strings,
   // simple angle-bracket generics, single-level parenthesis groups, or other tokens, each
   // followed by an optional comma or end of input. This allows counting top-level args.
@@ -97,12 +100,19 @@ final class LegacyRecordSchemaExtractor {
       final var name = matcher.group(2).trim();
       final var initGroup = matcher.group(3);
 
-      final var initializer = initGroup != null ? initGroup : constructorAssignment(src, name);
+      final var scopePrefix = scopePrefixAt(nestedScopes, matcher.start());
+      final var initializer =
+          initGroup != null
+              ? initGroup
+              : constructorAssignment(src, name, nestedScopes, scopePrefix);
       if (!isPropertyInitializer(initializer)) {
+        if (type.split("<", 2)[0].trim().endsWith("Property")) {
+          throw new IllegalStateException(
+              "Cannot extract initializer for property '%s' in %s".formatted(name, recordName));
+        }
         continue;
       }
 
-      final var scopePrefix = scopePrefixAt(nestedScopes, matcher.start());
       final var key = scopePrefix + extractKey(initializer, name, recordName, src, classSources);
 
       putUnique(
@@ -225,12 +235,18 @@ final class LegacyRecordSchemaExtractor {
   /**
    * Returns the initializer of a final field assigned in the constructor, or null if there is none.
    */
-  private static String constructorAssignment(final String src, final String name) {
+  private static String constructorAssignment(
+      final String src, final String name, final List<Scope> scopes, final String scopePrefix) {
     final var matcher =
         Pattern.compile(
                 CONSTRUCTOR_ASSIGNMENT_TEMPLATE.formatted(Pattern.quote(name)), Pattern.DOTALL)
             .matcher(src);
-    return matcher.find() ? matcher.group(1) : null;
+    while (matcher.find()) {
+      if (scopePrefixAt(scopes, matcher.start()).equals(scopePrefix)) {
+        return matcher.group(1);
+      }
+    }
+    return null;
   }
 
   /** Returns the resolved serialized key of a property initializer, failing if unresolvable. */
@@ -347,7 +363,8 @@ final class LegacyRecordSchemaExtractor {
       }
 
       final int requiredArgs = "EnumProperty".equals(simpleType) ? 3 : 2;
-      final var argMatcher = CTOR_ARG_PATTERN.matcher(args);
+      final var uncommentedArgs = BLOCK_COMMENT_PATTERN.matcher(args).replaceAll(" ");
+      final var argMatcher = CTOR_ARG_PATTERN.matcher(uncommentedArgs);
       int count = 0;
       while (argMatcher.find()) {
         final var token = argMatcher.group().trim();
