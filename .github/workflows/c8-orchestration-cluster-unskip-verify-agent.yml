@@ -65,9 +65,6 @@ defaults:
 jobs:
   agent:
     name: Verify and repair (${{ inputs.cell }})
-    # Not ubuntu-latest: it is rolling to 26.04, which the suite's pinned
-    # Playwright cannot install chromium on ("Playwright does not support
-    # chromium on ubuntu26.04-x64"). Revisit when the suite bumps Playwright.
     runs-on: ubuntu-26.04
     # 120 (not 90): the api-h2 cell builds a full Camunda distribution from
     # source, exactly as c8-orchestration-cluster-e2e-tests-on-demand.yml's own
@@ -168,7 +165,12 @@ jobs:
 
       - name: Install suite dependencies
         working-directory: ${{ env.SUITE_DIR }}
-        run: npm ci --ignore-scripts
+        # stable/8.7-8.9 lock Playwright releases that cannot install Chromium on
+        # Ubuntu 26.04: move Playwright only (main's locked version), so every other
+        # package stays as the branch locks it.
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --ignore-scripts @playwright/test@1.65.2
 
       # Ask Playwright which of the scope's specs actually run in this
       # dimension: `playwright.config.ts` selects tests/tasklist/v1/** in v1
