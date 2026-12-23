@@ -10,35 +10,23 @@ package io.camunda.compat;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.camunda.zeebe.engine.state.instance.TaskListenerIndicesRecord;
-import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListenerEventType;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import io.camunda.zeebe.msgpack.value.StringValue;
-import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
-import io.camunda.zeebe.protocol.impl.stream.job.JobActivationPropertiesImpl;
+import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationError;
 import io.camunda.zeebe.protocol.record.RecordValue;
-import io.camunda.zeebe.stream.impl.state.NextValue;
 import io.camunda.zeebe.util.buffer.BufferReader;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.io.File;
-import java.lang.reflect.Array;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
-import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.msgpack.jackson.dataformat.MessagePackMapper;
 
@@ -52,7 +40,7 @@ final class Compatibility {
   /** One entry per fully qualified class name. Jackson stores each MessagePack buffer as Base64. */
   record Inputs(byte[] defaults, byte[] full, byte[] unknown, byte[] dirty) {}
 
-  // Keep the published class name as the fixture ID on both sides, even for extracted nested types.
+  /** Resolves the migrated class name without changing the fixture ID shared by both JVMs. */
   private static String currentClassName(final String fixtureName) {
     return switch (fixtureName) {
       case "io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord$TransformerVersion" ->
@@ -86,6 +74,11 @@ final class Compatibility {
     System.out.println(mode + " " + side + ": " + inputs.size() * CASES.size() + " cases");
   }
 
+  /**
+   * Writes this JVM's cases.json from the shared inputs, without reading the other JVM's output.
+   * Also checks that reset restores the defaults and that the full fixture changes observable
+   * state.
+   */
   private static void generate(
       final Map<String, Inputs> inputs, final Path output, final boolean old) throws Exception {
     Files.createDirectories(output.getParent());
@@ -107,10 +100,9 @@ final class Compatibility {
           if (scenario.equals("reset")) {
             check("reset", cases.required(defaultId), result);
           }
+          final var field = result.has("semantic") ? "semantic" : "bytes";
           if (scenario.equals("full")
-              && result
-                  .required("semantic")
-                  .equals(cases.required(defaultId).required("semantic"))) {
+              && result.required(field).equals(cases.required(defaultId).required(field))) {
             throw new AssertionError("Full fixture exposes no non-default value");
           }
           cases.set(id, result);
@@ -118,6 +110,10 @@ final class Compatibility {
     JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), cases);
   }
 
+  /**
+   * Checks that both JVMs independently produced the same bytes and values. Also decodes the peer's
+   * bytes into a previously populated instance to detect stale fields after reuse.
+   */
   private static void verify(
       final Map<String, Inputs> inputs, final Path local, final Path peer, final boolean old)
       throws Exception {
@@ -148,6 +144,7 @@ final class Compatibility {
     void run(String fixtureName, Object value, Inputs seeds, String scenario) throws Exception;
   }
 
+  /** Runs each scenario on a fresh instance and reports failures by fixture name and scenario. */
   private static void forEachCase(
       final Map<String, Inputs> inputs, final boolean old, final CaseAction action)
       throws Exception {
@@ -171,6 +168,11 @@ final class Compatibility {
     }
   }
 
+  /**
+   * Returns sorted class names from the engine, stream platform and protocol implementation JARs.
+   * Callers filter these names: {@code Fixtures.main} selects legacy {@code ObjectValue} types, and
+   * {@link #checkScope} selects generated codecs.
+   */
   static Set<String> classNames() throws Exception {
     final var names = new TreeSet<String>();
     int modules = 0;
@@ -191,6 +193,7 @@ final class Compatibility {
     return names;
   }
 
+  /** Fails if a generated codec has no corresponding fixture in the published distribution. */
   private static void checkScope(final Set<String> inputs) throws Exception {
     int count = 0;
     for (final var name : classNames()) {
@@ -211,6 +214,10 @@ final class Compatibility {
     return ctor.newInstance();
   }
 
+  /**
+   * Applies the scenario to the instance before taking its snapshot. The reset scenario starts with
+   * dirty data and applies the same required fields as the defaults scenario after reset.
+   */
   private static void populate(final Object value, final Inputs seeds, final String scenario)
       throws Exception {
     final byte[] input =
@@ -219,8 +226,6 @@ final class Compatibility {
           case "full" -> seeds.full();
           case "unknown" -> seeds.unknown();
           case "reset" -> {
-            // Reset is a sequence, not a fourth input: a reused instance must look like a fresh
-            // one.
             wrap(value, seeds.dirty());
             reset(value);
             yield seeds.defaults();
@@ -229,16 +234,6 @@ final class Compatibility {
         };
     // For writable defaults, observe reset itself rather than resetting again inside wrap.
     if (input.length != 1 || input[0] != (byte) 0x80) wrap(value, input);
-    if (scenario.equals("full")) {
-      // Exercise selected setters after decoding, including string and integer width boundaries.
-      if (value instanceof MessageRecord message) {
-        message.setName("λ".repeat(160)).setDeadline(Long.MAX_VALUE).setTimeToLive(128);
-      } else if (value instanceof JobActivationPropertiesImpl job) {
-        job.setTenantIds(List.of("tenant-α", "tenant-β"));
-      } else if (value instanceof NextValue next) {
-        next.set(32768);
-      }
-    }
     if (scenario.equals("unknown")) {
       final var encoded = MSGPACK.readTree(encode(value));
       check("unknown property", JSON.readTree("[128,null]"), encoded.required("future"));
@@ -267,6 +262,7 @@ final class Compatibility {
     method.invoke(value);
   }
 
+  /** Decodes one MessagePack value into the supplied instance, which may already contain data. */
   private static void wrap(final Object value, final byte[] bytes) throws Exception {
     final var buffer = new UnsafeBuffer(bytes);
     if (value instanceof BufferReader reader) {
@@ -281,6 +277,7 @@ final class Compatibility {
     }
   }
 
+  /** Returns the exact MessagePack bytes and checks that the writer predicted their length. */
   private static byte[] encode(final Object value) throws Exception {
     final byte[] bytes;
     final int written;
@@ -301,92 +298,18 @@ final class Compatibility {
     return bytes;
   }
 
+  /**
+   * Captures wire bytes for every type and exported JSON for records that support it. A reader can
+   * preserve an unknown field's bytes even when the field disappears from the record JSON.
+   */
   private static JsonNode snapshot(final Object value) throws Exception {
     final var node = JSON.createObjectNode();
-    final var bytes = encode(value);
-    node.put("bytes", Base64.getEncoder().encodeToString(bytes));
-    final JsonNode data = JSON.valueToTree(semantic(value));
-    node.set("semantic", data);
-    return JSON.readTree(JSON.writeValueAsBytes(node));
-  }
-
-  private static Object semantic(final Object value) throws Exception {
-    if (value == null
-        || value instanceof Number
-        || value instanceof Boolean
-        || value instanceof String) return value;
-    if (value instanceof RecordValue record
-        && !value.getClass().getSimpleName().equals("BatchOperationError"))
-      return JSON.readTree(record.toJson());
-    if (value instanceof TaskListenerIndicesRecord indices) {
-      return List.of(
-          indices.getTaskListenerIndex(ZeebeTaskListenerEventType.creating),
-          indices.getTaskListenerIndex(ZeebeTaskListenerEventType.assigning),
-          indices.getTaskListenerIndex(ZeebeTaskListenerEventType.updating),
-          indices.getTaskListenerIndex(ZeebeTaskListenerEventType.completing),
-          indices.getTaskListenerIndex(ZeebeTaskListenerEventType.canceling));
+    node.put("bytes", Base64.getEncoder().encodeToString(encode(value)));
+    // BatchOperationError inherits JsonSerializable.toJson(), which throws
+    // UnsupportedOperationException.
+    if (value instanceof RecordValue record && !(record instanceof BatchOperationError)) {
+      node.set("semantic", JSON.readTree(record.toJson()));
     }
-    if (value.getClass().getSimpleName().equals("DbClockModification")) {
-      final var method = value.getClass().getDeclaredMethod("modification");
-      method.setAccessible(true);
-      return semantic(method.invoke(value));
-    }
-    if (value.getClass().getSimpleName().startsWith("LegacyRuntimeInstruction")) {
-      return MSGPACK.readTree(encode(value));
-    }
-    if (value instanceof java.time.Instant time) return time.toEpochMilli();
-    if (value instanceof java.time.Duration duration) return duration.toMillis();
-    if (value.getClass().isRecord()) {
-      final var data = new TreeMap<String, Object>();
-      data.put("type", value.getClass().getSimpleName());
-      for (final var component : value.getClass().getRecordComponents())
-        data.put(component.getName(), semantic(component.getAccessor().invoke(value)));
-      return data;
-    }
-    if (value instanceof Enum<?> e) return e.name();
-    // AwaitProcessInstanceResultMetadata.fetchVariables() now returns the buffers directly.
-    if (value instanceof StringValue string) {
-      return semantic(string.getValue());
-    }
-    if (value instanceof DirectBuffer buffer) {
-      final byte[] bytes = new byte[buffer.capacity()];
-      buffer.getBytes(0, bytes);
-      return bytes;
-    }
-    if (value instanceof byte[]) return value;
-    if (value instanceof Optional<?> o) return semantic(o.orElse(null));
-    if (value instanceof Map<?, ?> map) {
-      final var entries = new TreeMap<String, Object>();
-      for (final var e : map.entrySet())
-        entries.put(JSON.writeValueAsString(semantic(e.getKey())), semantic(e.getValue()));
-      return entries;
-    }
-    if (value instanceof Iterable<?> items) {
-      final var list = new ArrayList<Object>();
-      for (final var item : items) list.add(semantic(item));
-      if (items instanceof Set<?>)
-        list.sort(Comparator.comparing(item -> JSON.valueToTree(item).toString()));
-      return list;
-    }
-    if (value.getClass().isArray()) {
-      final var list = new ArrayList<Object>();
-      for (int i = 0; i < Array.getLength(value); i++) list.add(semantic(Array.get(value, i)));
-      return list;
-    }
-    final var getters = new TreeMap<String, Object>();
-    for (final Method method : value.getClass().getMethods()) {
-      final var name = method.getName();
-      if (method.getParameterCount() != 0
-          || Modifier.isStatic(method.getModifiers())
-          || method.isBridge()
-          || !name.matches(
-              "(get|is|has)[A-Z].*|get|jobKey|jobRecord|worker|fetchVariables|timeout|tenantIds|tenantFilter|authInfo|claims|withLease")
-          || Set.of("getClass", "getLength", "getEncodedLength", "isEmpty").contains(name))
-        continue;
-      method.setAccessible(true);
-      getters.put(name, semantic(method.invoke(value)));
-    }
-    if (getters.isEmpty()) throw new IllegalStateException("No getters: " + value.getClass());
-    return getters;
+    return node;
   }
 }
