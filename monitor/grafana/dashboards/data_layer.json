@@ -1288,8 +1288,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (index) (elasticsearch_indices_store_size_bytes_primary{cluster=~\"$cluster\", namespace=~\"$namespace\", index=~\".*_\"}) \u003e 5 * 2^30",
-                        "legendFormat": "{{index}}",
+                        "expr": "max by (namespace, index) (elasticsearch_indices_store_size_bytes_primary{namespace=~\"$namespace\", index=~\".*_\"}) \u003e 5 * 2^30",
+                        "legendFormat": "{{namespace}} / {{index}}",
                         "range": true
                       },
                       "version": "v0"
@@ -6739,8 +6739,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (rate(elasticsearch_filesystem_io_stats_device_operations_count{cluster=~\"$cluster\", namespace=~\"$namespace\"}[$__rate_interval]))",
-                        "legendFormat": "{{name}}",
+                        "expr": "sum by (namespace, name) (rate(elasticsearch_filesystem_io_stats_device_operations_count{namespace=~\"$namespace\"}[$__rate_interval]))",
+                        "legendFormat": "{{namespace}} / {{name}}",
                         "range": true
                       },
                       "version": "v0"
