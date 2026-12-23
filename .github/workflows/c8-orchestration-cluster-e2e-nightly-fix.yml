@@ -437,6 +437,7 @@ jobs:
       id-token: write # Vault JWT login
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      job_id: ${{ job.check_run_id }}
     steps:
       - name: Checkout the base commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -455,12 +456,17 @@ jobs:
       - name: Build Camunda distribution
         run: ./mvnw install -Dquickly -T1C -PskipFrontendBuild
 
+      # -Dquickly skips the assembly, so there is only the exploded directory.
+      # A tarball keeps the launch scripts' execute bits through the artifact.
+      - name: Package the distribution
+        run: tar czf dist/target/camunda-zeebe-h2.tar.gz -C dist/target camunda-zeebe
+
       - name: Upload the distribution
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-fix-h2-dist
-          path: dist/target/camunda-zeebe-*.tar.gz
+          path: dist/target/camunda-zeebe-h2.tar.gz
           # As long as nightly-fix-inputs, so a re-run of verify still finds both.
           retention-days: 3
           overwrite: true
@@ -1738,6 +1744,7 @@ jobs:
         uses: ./.github/actions/observe-build-status
         with:
           job_name: "c8-orchestration-cluster-e2e-nightly-fix/h2-dist"
+          job_id: ${{ needs.h2-dist.outputs.job_id }}
           build_status: ${{ needs.h2-dist.result }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}

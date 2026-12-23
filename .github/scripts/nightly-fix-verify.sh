@@ -82,8 +82,12 @@ for id in "${fix_ids[@]}"; do
   checked[$id]=1
 done
 
+# A branch that tracks its own verify-environment scripts gets them back from the
+# checkout, so main's are copied over them again.
+tooling_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/qa/c8-orchestration-cluster-e2e-test-suite/scripts"
 reset_base() {
-  git -C "$repo" checkout -q -- . && git -C "$repo" clean -fdq -- "$suite"
+  git -C "$repo" checkout -q -- . && git -C "$repo" clean -fdq -- "$suite" \
+    && cp "$tooling_scripts/start-verify-env.sh" "$tooling_scripts/stop-verify-env.sh" "$suite/scripts/"
 }
 
 # Status of each named test in the last report: passed, failed, flaky or missing.
