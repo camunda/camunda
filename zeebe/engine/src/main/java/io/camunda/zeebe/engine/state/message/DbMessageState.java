@@ -397,6 +397,28 @@ public final class DbMessageState implements MutableMessageState {
   }
 
   @Override
+  public void visitUncorrelatedMessages(
+      final String tenantId,
+      final DirectBuffer name,
+      final DirectBuffer correlationKey,
+      final DirectBuffer bpmnProcessId,
+      final MessageVisitor visitor) {
+    tenantIdKey.wrapString(tenantId);
+    messageName.wrapBuffer(name);
+    this.correlationKey.wrapBuffer(correlationKey);
+
+    nameCorrelationMessageColumnFamily.whileEqualPrefix(
+        nameAndCorrelationKey,
+        (compositeKey, nil) -> {
+          final long messageKey = compositeKey.second().inner().getValue();
+          if (existMessageCorrelation(messageKey, bpmnProcessId)) {
+            return true;
+          }
+          return visitor.visit(getMessage(messageKey));
+        });
+  }
+
+  @Override
   public StoredMessage getMessage(final long messageKey) {
     this.messageKey.wrapLong(messageKey);
     return messageColumnFamily.get(this.messageKey);
