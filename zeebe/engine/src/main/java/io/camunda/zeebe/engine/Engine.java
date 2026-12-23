@@ -189,6 +189,9 @@ public class Engine implements EngineProcessor {
   @Override
   public ProcessingResult process(
       final TypedRecord record, final ProcessingResultBuilder processingResultBuilder) {
+    // A batch retry calls process() again without onProcessingError, so drop what an aborted
+    // attempt left behind.
+    jobState.activatableJobsTracker().takeUncommittedDelta();
     try (final var scope = new ProcessingResultBuilderScope(processingResultBuilder)) {
       processCommand(record, processingResultBuilder);
       publishActivatableJobsDelta(processingResultBuilder);
