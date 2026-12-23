@@ -53,13 +53,14 @@ final class BrokerStopBeforeRaftReadyIT {
     broker0.start();
     final var partitionManager =
         broker0.bean(Broker.class).getBrokerContext().getPartitionManager();
-    // the Raft partition exists before the Raft bootstrap step starts, the Zeebe partition after
+    // the Raft bootstrap step stores the Raft partition before it bootstraps Raft; a later step
+    // creates the Zeebe partition
     Awaitility.await("Raft bootstrap step runs")
         .atMost(Duration.ofMinutes(1))
         .until(() -> !partitionManager.getRaftPartitions().isEmpty());
     assertThat(partitionManager.getZeebePartitions()).isEmpty();
 
-    // the broker start resets the log configuration, so capture only after it
+    // the broker start resets the log configuration, so start the capture after it
     try (final var partitionLogs = LogCapturer.capturing(PartitionManagerImpl.class, Level.INFO)) {
       // when
       broker0.stop();

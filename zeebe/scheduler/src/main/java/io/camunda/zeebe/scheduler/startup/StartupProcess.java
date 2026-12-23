@@ -44,8 +44,10 @@ import org.slf4j.MDC;
  *   <li>If the exceptions is related to a certain step, it is wrapped in a {@code
  *       StartupProcessStepException}, which is then added as suppressed exception to a {@code
  *       StartupProcessException}, which is returned by the future
- *   <li>If the exception is not related to a step (e.g. startup is aborted due to concurrent
- *       shutdown), this is propagated as a plain {@code StartupProcessException}
+ *   <li>If a shutdown aborts the startup, the future completes with a {@code
+ *       StartupProcessShutdownException}. This occurs when the shutdown starts between two steps,
+ *       or when it interrupts an interruptible step. In the second case, the interruption is the
+ *       cause.
  *   <li>{@code}IllegalStateExceptions are not propagated via the future but thrown directly to the
  *       caller
  * </ul>
