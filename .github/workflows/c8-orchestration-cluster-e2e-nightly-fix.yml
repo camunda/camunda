@@ -522,11 +522,14 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
         # stable/8.7-8.9 lock Playwright releases that cannot install Chromium on
-        # Ubuntu 26.04: move Playwright only (main's locked version), so every other
-        # package stays as the branch locks it.
+        # Ubuntu 26.04: raise anything older than 1.65.2, and only Playwright, so
+        # every other package stays as the branch locks it.
         run: |
           npm ci
-          npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          installed="$(node -p "require('@playwright/test/package.json').version")"
+          if ! printf '%s\n' 1.65.2 "$installed" | sort -V -C; then
+            npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          fi
           npx playwright install --with-deps chromium
 
       # Fails the job if the sandbox the tests run in is open, or if a

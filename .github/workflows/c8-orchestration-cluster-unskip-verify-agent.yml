@@ -166,11 +166,14 @@ jobs:
       - name: Install suite dependencies
         working-directory: ${{ env.SUITE_DIR }}
         # stable/8.7-8.9 lock Playwright releases that cannot install Chromium on
-        # Ubuntu 26.04: move Playwright only (main's locked version), so every other
-        # package stays as the branch locks it.
+        # Ubuntu 26.04: raise anything older than 1.65.2, and only Playwright, so
+        # every other package stays as the branch locks it.
         run: |
           npm ci --ignore-scripts
-          npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          installed="$(node -p "require('@playwright/test/package.json').version")"
+          if ! printf '%s\n' 1.65.2 "$installed" | sort -V -C; then
+            npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          fi
 
       # Ask Playwright which of the scope's specs actually run in this
       # dimension: `playwright.config.ts` selects tests/tasklist/v1/** in v1
