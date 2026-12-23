@@ -109,6 +109,7 @@ import java.util.stream.Collectors;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -635,7 +636,7 @@ public class RequestMapper {
 
     if (metadata == null) {
       return new DocumentMetadataModel(
-          file.getContentType(),
+          resolveContentType(null, file),
           file.getSubmittedFileName(),
           null,
           file.getSize(),
@@ -651,8 +652,7 @@ public class RequestMapper {
     }
     final var fileName =
         Optional.ofNullable(metadata.getFileName()).orElse(file.getSubmittedFileName());
-    final var contentType =
-        Optional.ofNullable(metadata.getContentType()).orElse(file.getContentType());
+    final var contentType = resolveContentType(metadata.getContentType(), file);
 
     return new DocumentMetadataModel(
         contentType,
@@ -662,6 +662,18 @@ public class RequestMapper {
         metadata.getProcessDefinitionId(),
         keyToLongOrNull(metadata.getProcessInstanceKey()),
         metadata.getCustomProperties());
+  }
+
+  private static String resolveContentType(
+      final @Nullable String metadataContentType, final Part file) {
+    if (metadataContentType != null && !metadataContentType.isBlank()) {
+      return metadataContentType;
+    }
+    final var partContentType = file.getContentType();
+    if (partContentType != null && !partContentType.isBlank()) {
+      return partContentType;
+    }
+    return MediaType.APPLICATION_OCTET_STREAM_VALUE;
   }
 
   private static DeployResourcesRequest createDeployResourceRequest(
