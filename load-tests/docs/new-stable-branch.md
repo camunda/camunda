@@ -46,7 +46,6 @@ lives only on `main` (see [On `main`](#on-main) below). In
   with `target-version: $VERSION_FOLDER`. Pass the image tag of the build jobs and the inputs of
   the branch workflow.
 - Remove the inputs that the called workflow does not have.
-- Delete `.github/scripts/load-test-install-camunda-platform.sh`.
 
 **Example:** [PR #72767](https://github.com/camunda/camunda/pull/72767):
 [the `uses:` block](https://github.com/camunda/camunda/blob/cf96c3a9ecfc47be777abe6c36d66f8fd58f15ef/.github/workflows/camunda-load-test.yml#L401-L425)

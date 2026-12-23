@@ -67,22 +67,22 @@ on:
         type: string
         default: ""
         required: false
-        description: Docker Hub orchestration tag, passed to the install script
+        description: Docker Hub orchestration tag, passed to loadtestctl install
       optimize-image-tag:
         type: string
         default: ""
         required: false
-        description: Optimize tag, passed to the install script
+        description: Optimize tag, passed to loadtestctl install
       identity-image-tag:
         type: string
         default: ""
         required: false
-        description: Identity tag, passed to the install script
+        description: Identity tag, passed to loadtestctl install
       connectors-image-tag:
         type: string
         default: ""
         required: false
-        description: Connectors tag, passed to the install script
+        description: Connectors tag, passed to loadtestctl install
       metrics-exporter-built:
         description: Whether the metrics exporter image was built with the image tag
         type: boolean
@@ -243,6 +243,19 @@ jobs:
             ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
           done
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # A ref from before `loadtestctl install` existed (an older branch or tag) cannot install
+      # itself; the install step below falls back to the command from main.
+      - name: Check out loadtestctl from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: .loadtestctl-main
+          persist-credentials: false
+          sparse-checkout: load-tests/loadtestctl
+
       - name: Install latest Camunda Platform
         shell: bash --noprofile --norc -exo pipefail {0}
         env:
@@ -250,13 +263,14 @@ jobs:
           CALCULATED_IMAGE_TAG: ${{ inputs.image-tag }}
           HAS_ORCHESTRATION_TAG: ${{ inputs.orchestration-image-tag != '' }}
           METRICS_EXPORTER_BUILT: ${{ inputs.metrics-exporter-built }}
+          REF: ${{ inputs.ref }}
         run: |-
           if [[ "${HAS_ORCHESTRATION_TAG}" == "true" ]]; then
             RESOLVED_IMAGE_REGISTRY=docker.io
             CAMUNDA_REPO=camunda/camunda
             OPTIMIZE_REPO=camunda/optimize
           else
-            # The installer takes the registry host and the image repositories separately:
+            # loadtestctl install takes the registry host and the image repositories separately:
             #   registry.camunda.cloud/team-zeebe -> registry.camunda.cloud
             #                                        team-zeebe/camunda
             #                                        team-zeebe/optimize
@@ -265,28 +279,28 @@ jobs:
             OPTIMIZE_REPO="${IMAGE_REPOSITORY#*/}/optimize"
           fi
 
-          # Only pass the option when set: the installer comes from `inputs.ref`, and a ref from
-          # before the option existed rejects it as an unknown argument.
-          profile_args=()
-          if [[ -n "${PHYSICAL_TENANT_PROFILES}" ]]; then
-            profile_args=(--physical-tenant-profiles "${PHYSICAL_TENANT_PROFILES}")
+          loadtestctl=load-tests/loadtestctl/loadtestctl
+          if ! "${loadtestctl}" install --help >/dev/null 2>&1; then
+            echo "::notice::${REF} has no loadtestctl install, using the one from main"
+            loadtestctl=.loadtestctl-main/load-tests/loadtestctl/loadtestctl
           fi
 
           install_namespace() {
             local namespace="$1"
             shift
-            .github/scripts/load-test-install-camunda-platform.sh \
-              "${namespace}" \
-              "${INSTALL_TARGET}" \
-              "${CALCULATED_IMAGE_TAG}" \
-              "${IMAGE_REPOSITORY}" \
-              "${RESOLVED_IMAGE_REGISTRY}" \
-              "${CAMUNDA_REPO}" \
-              "${OPTIMIZE_REPO}" \
-              "${ENABLE_OPTIMIZE}" \
-              "${METRICS_EXPORTER_BUILT}" \
-              "${ENABLE_CHAOS}" \
-              "${PHYSICAL_TENANT_COUNT}" \
+            "${loadtestctl}" install "${namespace}" \
+              --setup-dir "${GITHUB_WORKSPACE}/load-tests/setup" \
+              --target "${INSTALL_TARGET}" \
+              --image-tag "${CALCULATED_IMAGE_TAG}" \
+              --image-repository "${IMAGE_REPOSITORY}" \
+              --image-registry "${RESOLVED_IMAGE_REGISTRY}" \
+              --camunda-repository "${CAMUNDA_REPO}" \
+              --optimize-repository "${OPTIMIZE_REPO}" \
+              --enable-optimize "${ENABLE_OPTIMIZE}" \
+              --metrics-exporter-built "${METRICS_EXPORTER_BUILT}" \
+              --chaos "${ENABLE_CHAOS}" \
+              --physical-tenant-count "${PHYSICAL_TENANT_COUNT}" \
+              --physical-tenant-profiles "${PHYSICAL_TENANT_PROFILES}" \
               --optimize-tag "${OPTIMIZE_IMAGE_TAG}" \
               --orchestration-tag "${ORCHESTRATION_IMAGE_TAG}" \
               --identity-tag "${IDENTITY_IMAGE_TAG}" \
@@ -294,7 +308,6 @@ jobs:
               --platform-helm-values "${PLATFORM_HELM_ARGS}" \
               --load-test-setup-helm-values "${LOAD_TEST_SETUP_HELM_ARGS}" \
               --scenario "${SCENARIO}" \
-              "${profile_args[@]}" \
               "$@"
           }
 
