@@ -23,6 +23,7 @@ import io.camunda.optimize.service.LocalizationService;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import io.camunda.optimize.service.exceptions.evaluation.ReportEvaluationException;
+import io.camunda.optimize.service.exceptions.evaluation.TooManyBucketsException;
 import io.camunda.optimize.service.security.AuthCookieService;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
@@ -211,6 +212,47 @@ class GenericExceptionMapperTest {
     assertThat(response.getBody().getDetailedMessage()).isEqualTo("name: must not be blank");
   }
 
+  @Test
+  void shouldNameTheMissingRequiredParameter() throws Exception {
+    // given / when / then
+    mvc.perform(get("/typed"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errorCode").value("badRequestError"))
+        .andExpect(jsonPath("$.detailedMessage").value("Missing required parameter 'number'"));
+  }
+
+  @Test
+  void shouldRejectUnsupportedMethodWithMethodNotAllowed() throws Exception {
+    // given / when / then
+    mvc.perform(get("/string"))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(
+            jsonPath("$.detailedMessage")
+                .value("HTTP method 'GET' is not supported for this endpoint"));
+  }
+
+  @Test
+  void shouldRejectUnsupportedContentTypeWithUnsupportedMediaType() throws Exception {
+    // given / when / then
+    mvc.perform(post("/dto").contentType(MediaType.TEXT_PLAIN).content("x"))
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(
+            jsonPath("$.detailedMessage").value("Content type 'text/plain' is not supported"));
+  }
+
+  @Test
+  void shouldNotExposeDatabaseMessageWhenReportHasTooManyBuckets() throws Exception {
+    // given / when
+    final var result = mvc.perform(post("/too-many-buckets"));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errorCode").value("tooManyBuckets"));
+    assertThat(result.andReturn().getResponse().getContentAsString())
+        .doesNotContain("raw database error");
+  }
+
   private MockMvc buildMvc() {
     when(localizationService.getDefaultLocaleMessageForApiErrorCode(anyString()))
         .thenReturn("localized");
@@ -305,6 +347,13 @@ class GenericExceptionMapperTest {
       throw new ReportEvaluationException(
           new AuthorizedReportDefinitionResponseDto(null, RoleType.EDITOR),
           new OptimizeValidationException("incomplete"));
+    }
+
+    @PostMapping("/too-many-buckets")
+    void tooManyBuckets() {
+      throw new TooManyBucketsException(
+          new AuthorizedReportDefinitionResponseDto(null, RoleType.EDITOR),
+          new IllegalStateException("raw database error from io.camunda.optimize.Internal"));
     }
 
     @GetMapping("/typed")

@@ -26,7 +26,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -96,6 +99,42 @@ public class GenericExceptionMapper {
                 BAD_REQUEST_ERROR_CODE,
                 localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
                 "Invalid value '" + exception.getValue() + "' for '" + exception.getName() + "'"));
+  }
+
+  @ExceptionHandler(MissingServletRequestParameterException.class)
+  public ResponseEntity<ErrorResponseDto> handleMissingServletRequestParameterException(
+      final MissingServletRequestParameterException exception) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                BAD_REQUEST_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
+                "Missing required parameter '" + exception.getParameterName() + "'"));
+  }
+
+  @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+  public ResponseEntity<ErrorResponseDto> handleHttpRequestMethodNotSupportedException(
+      final HttpRequestMethodNotSupportedException exception) {
+    return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                GENERIC_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(GENERIC_ERROR_CODE),
+                "HTTP method '" + exception.getMethod() + "' is not supported for this endpoint"));
+  }
+
+  @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+  public ResponseEntity<ErrorResponseDto> handleHttpMediaTypeNotSupportedException(
+      final HttpMediaTypeNotSupportedException exception) {
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                GENERIC_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(GENERIC_ERROR_CODE),
+                "Content type '" + exception.getContentType() + "' is not supported"));
   }
 
   @ExceptionHandler(Throwable.class)
