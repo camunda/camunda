@@ -141,6 +141,10 @@ safe-outputs:
     max: 1
     allowed-events: [COMMENT, REQUEST_CHANGES]
     supersede-older-reviews: true
+  # Fail closed: no review is posted unless the threat scan of the agent's output passes. By default
+  # gh-aw only warns about a detected threat and still posts the review.
+  threat-detection:
+    continue-on-error: false
 ---
 
 # API design review of a pull request
