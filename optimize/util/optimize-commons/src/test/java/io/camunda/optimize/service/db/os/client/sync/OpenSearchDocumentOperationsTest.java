@@ -8,11 +8,13 @@
 package io.camunda.optimize.service.db.os.client.sync;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.camunda.optimize.service.db.schema.OptimizeIndexNameService;
+import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import java.io.IOException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.Script;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
+import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.UpdateByQueryRequest;
 import org.opensearch.client.opensearch.core.UpdateByQueryResponse;
 
@@ -38,6 +41,19 @@ class OpenSearchDocumentOperationsTest {
     when(indexNameService.getOptimizeIndexAliasForIndex(any(String.class)))
         .thenAnswer(i -> i.getArgument(0));
     documentOperations = new OpenSearchDocumentOperations(openSearchClient, indexNameService);
+  }
+
+  @Test
+  void shouldKeepDatabaseErrorTextOutOfTheExceptionMessageOfGetRequest() throws IOException {
+    // given
+    final IOException databaseError = new IOException("raw connection error from opensearch");
+    when(openSearchClient.get(any(GetRequest.class), any(Class.class))).thenThrow(databaseError);
+
+    // when / then
+    assertThatThrownBy(() -> documentOperations.getRequest("test-index", "id-1", Object.class))
+        .isInstanceOf(OptimizeRuntimeException.class)
+        .hasMessageNotContaining("raw connection error")
+        .hasCause(databaseError);
   }
 
   @Test
