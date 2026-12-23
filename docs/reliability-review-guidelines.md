@@ -22,6 +22,8 @@ hypothesis worth a test, not a measured result.
 - [6. Connection and stream lifecycle](#6-connection-and-stream-lifecycle)
 - [7. Configuration defaults](#7-configuration-defaults)
 - [8. Observability of failures](#8-observability-of-failures)
+- [9. Retries, backoff and reconnects](#9-retries-backoff-and-reconnects)
+- [10. Overload and work amplification](#10-overload-and-work-amplification)
 - [Sources](#sources)
 
 ## 1. Scope
@@ -341,6 +343,164 @@ Logging on a path that runs once per failed or rejected item is rate limited or 
 - **Does not apply when:** the path runs at most a few times, such as during startup.
 - **Sources:** Google SRE book, [*Monitoring distributed systems*][sre-monitoring];
   [*Release It!*][release-it], Steady State pattern.
+
+## 9. Retries, backoff and reconnects
+
+A retry turns a short failure into more load on the part that already failed. These rules cover
+how, how often and what to retry, and how to keep many clients from retrying together.
+
+### 9.1 Back off exponentially, with a cap and jitter
+
+Retries and reconnect attempts wait longer after each failure, up to a maximum, with randomness
+added so that clients do not retry in step.
+
+- **Look for:** fixed retry delays; retry or reconnect loops without any delay; exponential
+  backoff without jitter; backoff that is never reset after a success, or reset too early.
+- **Failure scenario:** in scenario [S5 (Recovery after an outage)](#s5-recovery-after-an-outage), a
+  dependency comes back and every client retries at the same moment, overloading it again. With
+  fixed delays, the clients stay in step after every attempt.
+- **Does not apply when:** the operation is triggered by a user or caller who gets the error
+  back, and nothing retries automatically.
+- **Sources:** AWS Architecture Blog, [*Exponential backoff and jitter*][aws-backoff-jitter]; gRPC,
+  [*Connection backoff protocol*][grpc-backoff].
+
+### 9.2 Retry only what can succeed, and only a bounded number of times
+
+Errors are sorted into kinds, and each kind is handled on purpose: a transient failure may be
+retried, a permanent one is reported, an overload signal is handled under rule 9.3. Retries stop
+after a limit.
+
+- **Look for:** a catch-all that retries every exception; retries of validation or permission
+  errors; retry loops without a maximum number of attempts or total time; error handling that
+  treats different causes the same way when they need different responses.
+- **Failure scenario:** in scenario
+  [S6 (Many clients or connections)](#s6-many-clients-or-connections), a request that can never
+  succeed is retried forever by many clients, using threads and connections and adding load, while
+  the callers never learn why it failed.
+- **Does not apply when:** the retry is the explicit, documented contract of the operation, for
+  example a background loop that must keep trying. Then only the limit on attempts is waived: the
+  loop follows rules 9.1 and 9.3 and still reports a failure that retrying cannot fix.
+- **Sources:** AWS Builders' Library, [*Timeouts, retries, and backoff with jitter*][aws-timeouts];
+  gRPC proposal A6, [*Client retries*][grpc-a6].
+
+### 9.3 Do not retry into overload
+
+When the system signals that it is overloaded, clients and the gateway reduce the load they send
+instead of sending the same requests again. Retries happen in one layer only.
+
+- **Look for:** retries on backpressure or resource-exhausted responses without backoff; a retry
+  in a layer that calls another layer which also retries; no retry budget or token bucket for
+  automatic retries.
+- **Failure scenario:** in scenario [S4 (Overload)](#s4-overload), every rejected request comes back
+  again at once. Retries in two layers multiply: three attempts in each of two layers send up to
+  nine requests for one call. The overload lasts longer, or never ends.
+- **Does not apply when:** the retry goes to a different, healthy target, and the overload signal
+  is specific to the first one.
+- **Sources:** Google SRE book, [*Addressing cascading failures*][sre-cascading] and
+  [*Handling overload*][sre-overload]; AWS Builders' Library,
+  [*Timeouts, retries, and backoff with jitter*][aws-timeouts].
+
+### 9.4 Retry only idempotent or deduplicated work
+
+An operation that may be retried, or delivered twice, leaves the system in the same state whether
+it runs once or twice. The response may differ: a duplicate that is detected and rejected is fine.
+
+- **Look for:** automatic retries of commands that create or change state without a request ID or
+  other deduplication that the server enforces for the whole retry window (a business ID stops a
+  duplicate process instance only when uniqueness enforcement is on and the first instance is
+  still active); retries after a timeout, where the first attempt may still have succeeded.
+- **Failure scenario:** in scenario [S2 (Slow dependency)](#s2-slow-dependency), a request times out
+  on the client but succeeds on the server. The retry runs it a second time and creates a duplicate.
+- **Does not apply when:** the server rejects the second attempt as a duplicate, the operation is
+  idempotent by design, or the failure guarantees that the request never ran, such as a refused
+  connection or a rejection before processing.
+- **Sources:** AWS Builders' Library,
+  [*Making retries safe with idempotent APIs*][aws-idempotent-apis]; gRPC proposal A6,
+  [*Client retries*][grpc-a6] (transparent retries).
+
+### 9.5 Spread out work that would otherwise happen in step
+
+Work that many clients, connections or instances start at the same time, because of a shared timer,
+a restart or one shared event, is spread out with jitter, as the Raft election timeout is.
+
+- **Look for:** fixed-interval timers that start at the same moment on every instance; caches,
+  tokens or connections that all expire after the same fixed duration; many components reacting
+  to one event at the same moment.
+- **Failure scenario:** in scenario
+  [S6 (Many clients or connections)](#s6-many-clients-or-connections), thousands of clients refresh,
+  reconnect or poll in the same second. The load arrives in spikes, and latency rises for everyone
+  during each spike.
+- **Does not apply when:** the participants are few and fixed, and doing the work at the same time
+  cannot overload a dependency or disturb coordination between them.
+- **Sources:** AWS Architecture Blog, [*Exponential backoff and jitter*][aws-backoff-jitter]; AWS
+  Builders' Library, [*Timeouts, retries, and backoff with jitter*][aws-timeouts].
+
+## 10. Overload and work amplification
+
+When demand exceeds capacity, a system has to slow down on purpose instead of collapsing. These
+rules cover limiting queues, not adding work while the system is unhealthy, rejecting early, and
+the backlog after recovery.
+
+### 10.1 Bound queues and buffers
+
+Every queue, buffer and in-memory backlog has a limit, and it is clear what happens when the limit
+is reached: reject, drop, or block the producer.
+
+- **Look for:** unbounded queues, lists or maps that grow with load; executors with unbounded work
+  queues; buffering of responses or requests without a size limit.
+- **Failure scenario:** in scenarios [S2 (Slow dependency)](#s2-slow-dependency) or
+  [S4 (Overload)](#s4-overload), the queue keeps growing. Memory runs out, or items wait so long
+  that they time out before they are processed and all the work done on them is wasted.
+- **Does not apply when:** the size is bounded by something else that is enforced, such as a
+  limit on in-flight requests that caps how many items can wait.
+- **Sources:** AWS Builders' Library,
+  [*Avoiding insurmountable queue backlogs*][aws-queue-backlogs]; [*Release It!*][release-it], Back
+  Pressure pattern.
+
+### 10.2 Do not do more work per request when the system is unhealthy
+
+Failure handling does not multiply the load: rejecting, failing or retrying an item costs less
+than processing it, not more.
+
+- **Look for:** failure handling that makes additional remote calls or fans out; fallbacks that
+  call another, more expensive path; error handling whose cost grows with the number of failures.
+- **Failure scenario:** in scenario [S4 (Overload)](#s4-overload), every rejection triggers more
+  requests to the cluster that is already overloaded. The extra load keeps it overloaded after the
+  original cause is gone, which is how a short spike becomes a long outage.
+- **Does not apply when:** the extra work is constant per failure and much cheaper than the
+  original request, and it is needed for correctness.
+- **Sources:** Google SRE book, [*Addressing cascading failures*][sre-cascading]; Bronson et al.,
+  [*Metastable failures in distributed systems*][metastable-bronson]; AWS Builders' Library,
+  [*Avoiding fallback in distributed systems*][aws-fallback].
+
+### 10.3 Reject early, cheaply and with a reason
+
+When work must be refused, it is refused before expensive processing starts, with a response that
+tells the caller it is an overload condition.
+
+- **Look for:** limits checked after the work is done; overload reported as a generic error;
+  rejections that are hard to tell apart from bugs.
+- **Failure scenario:** in scenario [S4 (Overload)](#s4-overload), the cluster spends its capacity
+  on requests it rejects at the end, and clients cannot tell that they should back off.
+- **Does not apply when:** the check needs the result of the work, and the work is cheap.
+- **Sources:** AWS Builders' Library, [*Using load shedding to avoid overload*][aws-load-shedding];
+  Google SRE book, [*Handling overload*][sre-overload].
+
+### 10.4 Plan for the backlog after recovery
+
+When a dependency comes back, the work that piled up does not all arrive at once, and new work is
+not stuck behind old work that has already timed out.
+
+- **Look for:** catch-up loops that process a backlog without a rate limit; old items processed
+  before new ones when the old ones are probably expired; no way to drop work that is no longer
+  useful.
+- **Failure scenario:** in scenario [S5 (Recovery after an outage)](#s5-recovery-after-an-outage),
+  the backlog overloads the dependency again right after it recovers, and the system never gets back
+  to normal.
+- **Does not apply when:** the backlog is small and bounded by rule 10.1.
+- **Sources:** AWS Builders' Library,
+  [*Avoiding insurmountable queue backlogs*][aws-queue-backlogs]; Huang et al.,
+  [*Metastable failures in the wild*][metastable-huang].
 
 ## Sources
 
