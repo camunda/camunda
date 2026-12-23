@@ -171,7 +171,8 @@ public class OptimizeOpenSearchClientTest {
 
     // when / then
     assertThatThrownBy(() -> OptimizeOpenSearchClient.validateTaskResponse(taskResponse))
-        .isInstanceOf(OptimizeByQueryFailureException.class);
+        .isInstanceOf(OptimizeByQueryFailureException.class)
+        .hasMessageNotContaining("version_conflict_engine_exception");
   }
 
   @Test

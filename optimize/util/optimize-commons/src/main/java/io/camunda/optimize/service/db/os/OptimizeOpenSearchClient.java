@@ -193,7 +193,9 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   public static void validateTaskResponse(final GetTasksResponse taskResponse) {
     if (taskResponse.error() != null) {
       LOG.error("An Opensearch task failed with error: {}", taskResponse.error());
-      // ErrorCause has no toString() override; toJsonString() serializes every field.
+      // ErrorCause has no toString() override; toJsonString() serializes every field. The message
+      // is not sent to clients: waitUntilTaskIsFinished wraps it in a cause. The text must stay
+      // because ExceptionUtil detects a missing instance index from it.
       throw new OptimizeRuntimeException(taskResponse.error().toJsonString());
     }
 
@@ -201,7 +203,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
       final List<BulkByScrollFailure> failures = taskResponse.response().failures();
       if (failures != null && !failures.isEmpty()) {
         LOG.error("Opensearch task contains failures: {}", failures);
-        throw new OptimizeByQueryFailureException(failures.toString());
+        throw new OptimizeByQueryFailureException("An OpenSearch task contains failures");
       }
     }
   }
