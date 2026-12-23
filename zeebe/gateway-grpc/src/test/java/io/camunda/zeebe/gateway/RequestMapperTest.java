@@ -35,6 +35,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class RequestMapperTest {
 
@@ -394,6 +396,27 @@ public class RequestMapperTest {
       // when/then - should throw exception
       assertThatThrownBy(() -> RequestMapper.toActivateJobsRequest(grpcRequest))
           .hasMessageContaining("multi-tenancy is disabled");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1, -100})
+    public void shouldRejectNonPositiveMaxJobsToActivate(final int maxJobsToActivate) {
+      // given
+      final var grpcRequest =
+          ActivateJobsRequest.newBuilder()
+              .setType("test-job")
+              .setWorker("test-worker")
+              .setMaxJobsToActivate(maxJobsToActivate)
+              .setTimeout(5000L)
+              .addTenantIds("tenant-a")
+              .build();
+
+      // when/then
+      assertThatThrownBy(() -> RequestMapper.toActivateJobsRequest(grpcRequest))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "Expected to activate job batch with max jobs to activate to be greater than zero, but it was '%d'"
+                  .formatted(maxJobsToActivate));
     }
 
     @Test
