@@ -19,10 +19,15 @@ public interface MessageState {
 
   DirectBuffer getProcessInstanceCorrelationKey(long processInstanceKey);
 
-  void visitMessages(
+  /**
+   * Visits matching buffered messages in publish order until the visitor returns false. Messages
+   * already correlated to {@code bpmnProcessId} are skipped without loading their payloads.
+   */
+  void visitUncorrelatedMessages(
       final String tenantId,
       DirectBuffer name,
       DirectBuffer correlationKey,
+      DirectBuffer bpmnProcessId,
       MessageVisitor visitor);
 
   StoredMessage getMessage(long messageKey);

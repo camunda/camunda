@@ -106,15 +106,14 @@ public final class BpmnBufferedMessageStartEventBehavior {
           final var subscriptionRecord = subscription.getRecord();
           final var messageName = subscriptionRecord.getMessageNameBuffer();
 
-          messageState.visitMessages(
+          messageState.visitUncorrelatedMessages(
               subscriptionRecord.getTenantId(),
               messageName,
               correlationKey,
+              process.getBpmnProcessId(),
               storedMessage -> {
                 // correlate the first message with same correlation key that was not correlated yet
-                if (storedMessage.getMessage().getDeadline() > clock.millis()
-                    && !messageState.existMessageCorrelation(
-                        storedMessage.getMessageKey(), process.getBpmnProcessId())) {
+                if (storedMessage.getMessage().getDeadline() > clock.millis()) {
 
                   // correlate the first published message across all message start events
                   // - using the message key to decide which message was published before
