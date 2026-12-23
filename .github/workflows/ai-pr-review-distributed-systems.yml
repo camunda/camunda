@@ -1,0 +1,83 @@
+# description: Automated pull request reviews for Distributed Systems.
+# test location: zeebe (modules listed below)
+# type: CI Helper
+# owner: @camunda/zeebe-distributed-platform
+---
+name: AI PR Review (Distributed Systems)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths:
+      - "zeebe/backup-stores/**"
+      - "zeebe/cluster-behavior/**"
+      - "zeebe/cluster-gossip/**"
+      - "zeebe/journal/**"
+      - "zeebe/metadata-store/**"
+      - "zeebe/scheduler/**"
+
+# Unrelated labels must not cancel a review in progress.
+concurrency:
+  group: >-
+    ${{ github.event.action == 'labeled' && github.event.label.name != 'ai-review'
+        && format('ai-pr-review-ignored-{0}', github.run_id)
+        || format('ai-pr-review-{0}-{1}', github.workflow, github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+permissions: {}
+
+env:
+  TEST_OWNER: "@camunda/zeebe-distributed-platform"
+
+jobs:
+  review:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ai-review'
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+      statuses: read
+      id-token: write # Vault JWT login in the config job, not the agent job.
+    uses: camunda/pr-review-agent/.github/workflows/pr-review.yml@3ff9e310d34487469344d33359a0b009ee7824eb # v2.2.0
+    with:
+      config: distributed-systems
+      force_shadow_mode: true
+      vault_auth_method: jwt
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+  observe-review-status:
+    name: Observe build status
+    needs: review
+    if: always() && needs.review.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: ai-pr-review-distributed-systems
+          build_status: ${{ needs.review.result }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}

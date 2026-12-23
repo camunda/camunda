@@ -1,0 +1,52 @@
+# Team configuration for ai-pr-review-distributed-systems.yml, read from the default branch.
+schema_version: 1
+shadow_mode: true
+
+vault:
+  anthropic_api_key:
+    path: secret/data/products/camunda/ci/ai-pr-review
+    field: DISTRIBUTED_SYSTEMS_ANTHROPIC_API_KEY
+
+agent:
+  model: claude-opus-5-5
+  timeout_minutes: 15
+
+triggers:
+  opt_in_label: ai-review
+  review_drafts: false
+  skip_authors:
+    - renovate[bot]
+    - dependabot[bot]
+  max_auto_reviews: 3
+
+policy:
+  rubric:
+    from: repo
+    path: .github/pr-review-agent/distributed-systems-rubric.md
+  skills:
+    - from: repo
+      path: AGENTS.md
+  instructions: |
+    - The review covers zeebe/backup-stores/, zeebe/cluster-behavior/,
+      zeebe/cluster-gossip/, zeebe/journal/, zeebe/metadata-store/ and zeebe/scheduler/.
+      Review the whole change for interactions, but focus comments on these modules.
+      If any file is outside these roots, require human review of the PR.
+    - Give the author actionable feedback even when policy requires a peer. Omit nits,
+      praise and speculative hardening. Do not repeat the same issue in the summary.
+
+escalation:
+  rules:
+    - reason: review controls
+      paths: ["CODEOWNERS", ".codeowners", ".github/actions/*", ".agents/skills/*", "*/AGENTS.md", "*/CLAUDE.md"]
+    - reason: architectural decisions
+      paths: ["docs/adr/*", "*/docs/adr/*"]
+    - reason: protocol schemas
+      paths: ["*.proto", "*.sbe.xml"]
+    - reason: journal and cluster behaviour encoding
+      paths:
+        - "zeebe/journal/src/main/java/io/camunda/zeebe/journal/file/SegmentDescriptor*"
+        - "zeebe/journal/src/main/java/io/camunda/zeebe/journal/record/*Serializer*"
+        - "zeebe/cluster-behavior/encoding/src/main/*"
+
+notifications:
+  capture_alert_mentions: ["@camunda/ple"]
