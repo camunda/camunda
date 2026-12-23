@@ -42,10 +42,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EntityImportService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(EntityImportService.class);
 
   private final ReportImportService reportImportService;
   private final DashboardImportService dashboardImportService;
@@ -154,10 +158,9 @@ public class EntityImportService {
       }
       return exportDtos;
     } catch (final JsonProcessingException e) {
+      LOG.debug("Could not parse the provided import file", e);
       throw new OptimizeImportFileInvalidException(
-          "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos."
-              + " Error:"
-              + e.getMessage());
+          "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos.");
     }
   }
 
