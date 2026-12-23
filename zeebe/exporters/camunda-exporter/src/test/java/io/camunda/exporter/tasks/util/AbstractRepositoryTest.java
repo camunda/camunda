@@ -83,10 +83,8 @@ public abstract class AbstractRepositoryTest {
                     } ]
                   }
                 }, {
-                  "term" : {
-                    "joinRelation" : {
-                      "value" : "variable"
-                    }
+                  "terms" : {
+                    "joinRelation" : [ "variable" ]
                   }
                 } ]
               }
@@ -108,10 +106,8 @@ public abstract class AbstractRepositoryTest {
                   }
                 } ],
                 "must_not" : [ {
-                  "term" : {
-                    "joinRelation" : {
-                      "value" : "processInstance"
-                    }
+                  "terms" : {
+                    "joinRelation" : [ "processInstance" ]
                   }
                 } ]
               }
@@ -134,10 +130,8 @@ public abstract class AbstractRepositoryTest {
                   }
                 } ],
                 "must_not" : [ {
-                  "term" : {
-                    "joinRelation" : {
-                      "value" : "processInstance"
-                    }
+                  "terms" : {
+                    "joinRelation" : [ "processInstance" ]
                   }
                 } ]
               }
@@ -159,10 +153,8 @@ public abstract class AbstractRepositoryTest {
                   }
                 } ],
                 "must_not" : [ {
-                  "term" : {
-                    "joinRelation" : {
-                      "value" : "processInstance"
-                    }
+                  "terms" : {
+                    "joinRelation" : [ "processInstance" ]
                   }
                 } ]
               }
@@ -184,13 +176,40 @@ public abstract class AbstractRepositoryTest {
                     } ]
                   }
                 }, {
-                  "term" : {
-                    "joinRelation" : {
-                      "value" : "processInstance"
-                    }
+                  "terms" : {
+                    "joinRelation" : [ "processInstance" ]
                   }
                 } ],
                 "must_not" : [ {
+                  "terms" : {
+                    "piKey" : [ "1", "2" ]
+                  }
+                } ]
+              }
+            }"""),
+        Arguments.of(
+            FilterByKeysQuery.of("rpiKey", List.of("1", "2"))
+                .exclusions(
+                    Map.of("joinRelation", List.of("processInstance", "activity", "variable")))
+                .excludingKeys("piKey", List.of("1", "2")),
+            """
+            {
+              "bool" : {
+                "filter" : [ {
+                  "bool" : {
+                    "minimum_should_match" : "1",
+                    "should" : [ {
+                      "terms" : {
+                        "rpiKey" : [ "1", "2" ]
+                      }
+                    } ]
+                  }
+                } ],
+                "must_not" : [ {
+                  "terms" : {
+                    "joinRelation" : [ "processInstance", "activity", "variable" ]
+                  }
+                }, {
                   "terms" : {
                     "piKey" : [ "1", "2" ]
                   }

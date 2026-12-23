@@ -863,8 +863,8 @@ public class ProcessInstanceArchiverJobIT extends ArchiverJobIT<ProcessInstanceA
 
   private static boolean isRootsMove(final FilterByKeysQuery<String> filter) {
     return filter != null
-        && ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION.equals(
-            filter.inclusionFilters().get(ListViewTemplate.JOIN_RELATION))
+        && List.of(ListViewTemplate.PROCESS_INSTANCE_JOIN_RELATION)
+            .equals(filter.inclusionFilters().get(ListViewTemplate.JOIN_RELATION))
         && filter.excludedKeysByField().isEmpty();
   }
 

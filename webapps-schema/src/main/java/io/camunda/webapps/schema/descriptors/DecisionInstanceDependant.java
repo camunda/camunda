@@ -7,6 +7,7 @@
  */
 package io.camunda.webapps.schema.descriptors;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -29,9 +30,10 @@ public interface DecisionInstanceDependant extends IndexTemplateDescriptor {
    * Returns additional filter criteria when archiving dependant documents. This is useful when only
    * a subset of documents for a given decision instance key should be archived.
    *
-   * @return a map of field names to values that must match for a document to be archived
+   * @return a map of field names to accepted values; a document is archived only if, for every
+   *     field in the map, its value is one of the listed values
    */
-  default Map<String, String> getDecisionDependantFilters() {
+  default Map<String, List<String>> getDecisionDependantFilters() {
     return Map.of();
   }
 }
