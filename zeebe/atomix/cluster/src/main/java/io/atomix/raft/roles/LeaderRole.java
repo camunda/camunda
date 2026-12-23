@@ -598,7 +598,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     // joint one that fences them, as a leaving voter still counts for the old quorum in the joint
     // phase. Every leader that ends a joint phase does this, also one that did not start it.
     final var joint = raft.getCluster().getConfiguration();
-    final var fenced = raft.isSystemPartition() ? withLeavingMembersFenced(joint) : joint.fenced();
+    final var fenced = withLeavingMembersFenced(joint);
     configure(updatedMembers, List.of(), fenced, joint.membershipVersion())
         .whenComplete(
             (leftJointConsensusIndex, leftJointConsensusError) -> {
@@ -626,12 +626,16 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   }
 
   /**
-   * The fence list of the configuration that ends the joint phase: the fence list of the joint
-   * configuration, and each member that is in its old members but not in its new members, with its
-   * incarnation. The replaced incarnation of a member is such a member, as the new members have the
-   * member with another incarnation.
+   * The fence list of the configuration that ends the joint phase. Outside the system partition it
+   * is the fence list of the joint configuration. In the system partition it is that list, and each
+   * member that is in the old members but not in the new members, with its incarnation. The
+   * replaced incarnation of a member is such a member, as the new members have the member with
+   * another incarnation.
    */
-  private static Collection<FencedMember> withLeavingMembersFenced(final Configuration joint) {
+  private Collection<FencedMember> withLeavingMembersFenced(final Configuration joint) {
+    if (!raft.isSystemPartition()) {
+      return joint.fenced();
+    }
     final var fenced = new LinkedHashSet<>(joint.fenced());
     for (final var old : joint.oldMembers()) {
       final var stays =
@@ -786,8 +790,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     final var future = new CompletableFuture<Void>();
     // The configuration is joint if the no-op of this leader restored a joint entry that its log
     // had, while it held the final configuration in memory: leaving members need their fence then.
-    final var fenced =
-        raft.isSystemPartition() ? withLeavingMembersFenced(current) : current.fenced();
+    final var fenced = withLeavingMembersFenced(current);
     configure(current.newMembers(), List.of(), fenced, current.membershipVersion())
         .whenComplete(
             (index, error) -> {

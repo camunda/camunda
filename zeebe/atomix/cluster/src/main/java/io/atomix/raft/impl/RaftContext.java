@@ -526,11 +526,6 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     fencedListeners.add(listener);
   }
 
-  /** Removes a fenced listener. */
-  public void removeFencedListener(final Runnable listener) {
-    fencedListeners.remove(listener);
-  }
-
   public boolean isFenced() {
     return fenced;
   }

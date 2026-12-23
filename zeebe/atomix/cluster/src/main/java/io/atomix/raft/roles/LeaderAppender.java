@@ -25,6 +25,7 @@ import io.atomix.raft.RaftException.AppendFailureException;
 import io.atomix.raft.RaftException.CommitFailedException;
 import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.cluster.impl.RaftMemberContext;
@@ -51,7 +52,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -336,30 +336,35 @@ final class LeaderAppender {
     final var now = System.currentTimeMillis();
     final var interval = raft.getHeartbeatInterval().toMillis();
     final var local = raft.getCluster().getLocalMember().memberId();
-    final var targets = new LinkedHashSet<MemberId>();
-    committed.fenced().forEach(fenced -> targets.add(fenced.memberId()));
-    targets.remove(local);
+    final var targets =
+        committed.fenced().stream()
+            .map(FencedMember::memberId)
+            .filter(member -> !member.equals(local))
+            .distinct()
+            .toList();
+    if (targets.isEmpty()) {
+      return;
+    }
+    final var request =
+        ConfigureRequest.builder()
+            .withTerm(raft.getTerm())
+            .withConfigurationTerm(committed.term())
+            .withLeader(raft.getLeader().memberId())
+            .withIndex(committed.index())
+            .withTime(committed.time())
+            .withNewMembers(committed.newMembers())
+            .withOldMembers(committed.oldMembers())
+            .withFenced(committed.fenced())
+            .withMembershipVersion(committed.membershipVersion())
+            .withCommitted(true)
+            .build();
+    request.stampIncarnation(raft.getLocalIncarnation());
     for (final var target : targets) {
       final var last = lastFencedNotice.get(target);
       if (last != null && now - last < interval) {
         continue;
       }
       lastFencedNotice.put(target, now);
-      final var leader = raft.getLeader();
-      final var request =
-          ConfigureRequest.builder()
-              .withTerm(raft.getTerm())
-              .withConfigurationTerm(committed.term())
-              .withLeader(leader.memberId())
-              .withIndex(committed.index())
-              .withTime(committed.time())
-              .withNewMembers(committed.newMembers())
-              .withOldMembers(committed.oldMembers())
-              .withFenced(committed.fenced())
-              .withMembershipVersion(committed.membershipVersion())
-              .withCommitted(true)
-              .build();
-      request.stampIncarnation(raft.getLocalIncarnation());
       LOGGER.trace("Sending the fenced notice {} to {}", request, target);
       raft.getProtocol()
           .configure(target, request)
