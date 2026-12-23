@@ -22,7 +22,7 @@ spec:
 
   instances: 1
   enablePDB: false # disable PDB since we only have a single instance
-  imageName: europe-west1-docker.pkg.dev/camunda-benchmark/ghcrio/cloudnative-pg/postgresql:18.4
+  imageName: europe-west1-docker.pkg.dev/camunda-benchmark/ghcrio/cloudnative-pg/postgresql:18.6
 
   resources:
     limits:
