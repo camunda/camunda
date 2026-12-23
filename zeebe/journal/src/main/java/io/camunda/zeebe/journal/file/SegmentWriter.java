@@ -249,9 +249,11 @@ final class SegmentWriter {
     final int nextEntryOffset = startPosition + frameLength + metadataLength + recordLength;
     invalidateNextEntry(nextEntryOffset);
 
-    final var record =
-        updateLastWrittenEntry(startPosition, frameLength, metadataLength, recordLength);
+    final var record = readWrittenEntry(startPosition, frameLength, metadataLength, recordLength);
+    // a seek takes every index up to the last one for a readable record, so the record must be
+    // readable before its index becomes the last one
     FrameUtil.writeVersion(buffer, startPosition);
+    updateLastWrittenEntry(record, startPosition);
 
     final int appendedBytes = frameLength + metadataLength + recordLength;
     buffer.position(startPosition + appendedBytes);
@@ -259,7 +261,7 @@ final class SegmentWriter {
     return record;
   }
 
-  private JournalRecord updateLastWrittenEntry(
+  private JournalRecord readWrittenEntry(
       final int startPosition,
       final int frameLength,
       final int metadataLength,
@@ -268,17 +270,18 @@ final class SegmentWriter {
     final var data = serializer.readData(writeBuffer, startPosition + frameLength + metadataLength);
     verifyNoIndexGap(data.index(), getNextIndex());
 
-    lastEntry =
-        new PersistedJournalRecord(
-            metadata,
-            data,
-            new UnsafeBuffer(
-                writeBuffer, startPosition + frameLength + metadataLength, recordLength),
-            frameLength + metadataLength + recordLength);
-    updateLastAsqn(lastEntry.asqn());
-    index.index(lastEntry, startPosition);
+    return new PersistedJournalRecord(
+        metadata,
+        data,
+        new UnsafeBuffer(writeBuffer, startPosition + frameLength + metadataLength, recordLength),
+        frameLength + metadataLength + recordLength);
+  }
+
+  private void updateLastWrittenEntry(final JournalRecord record, final int startPosition) {
+    lastEntry = record;
+    updateLastAsqn(record.asqn());
+    index.index(record, startPosition);
     lastEntryPosition = startPosition;
-    return lastEntry;
   }
 
   private void updateLastAsqn(final long asqn) {

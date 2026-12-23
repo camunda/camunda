@@ -152,8 +152,10 @@ class RaftLogCommittedReaderMissingEntryTest {
     // when
     reader.seek(5);
 
-    // then
-    assertThatThrownBy(reader::hasNext).isInstanceOf(CorruptedJournalException.class);
+    // then - the first missing entry is reported, not the one sought
+    assertThatThrownBy(reader::hasNext)
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4 (commit index 6)");
   }
 
   @Test
@@ -189,6 +191,45 @@ class RaftLogCommittedReaderMissingEntryTest {
     assertThatThrownBy(() -> reader.seekToAsqn(5))
         .isInstanceOf(CorruptedJournalException.class)
         .hasMessageContaining("committed entry at index 4 (commit index 6)");
+  }
+
+  @Test
+  void shouldFailWhenSeekingToAsqnJumpsToAZeroedCommittedEntry() throws IOException {
+    // given - every entry is indexed, so the seek jumps to the zeroed entry instead of walking
+    reader.close();
+    raftLog.close();
+    raftLog =
+        RaftLog.builder(meterRegistry)
+            .withDirectory(directory.toFile())
+            .withName("test")
+            .withMaxSegmentSize(SEGMENT_SIZE)
+            .withJournalIndexDensity(1)
+            .withMetaStore(new InMemory())
+            .build();
+    reader = raftLog.openCommittedReaderFailingOnMissingEntries();
+    appendEntries(3);
+    zeroEntriesAppendedBy(() -> appendEntries(3));
+    raftLog.setCommitIndex(6);
+
+    // when - then
+    assertThatThrownBy(() -> reader.seekToAsqn(6))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("committed entry at index 4 (commit index 6)");
+    assertThat(missingCommittedEntries()).isOne();
+  }
+
+  @Test
+  void shouldNotHideAnEntryThatFailsItsChecksumWhenSeeking() throws IOException {
+    // given - entry 4 is not missing, but corrupted
+    appendEntries(3);
+    corruptLastByteOfEntriesAppendedBy(() -> appendEntries(1));
+    appendEntries(2);
+    raftLog.setCommitIndex(6);
+
+    // when - then
+    assertThatThrownBy(() -> reader.seek(6))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("checksum");
   }
 
   @Test
@@ -534,6 +575,18 @@ class RaftLogCommittedReaderMissingEntryTest {
     final long until = endOfData(segment);
     assertThat(until).isGreaterThan(from);
     zero(segment, from, until);
+  }
+
+  private void corruptLastByteOfEntriesAppendedBy(final Runnable append) throws IOException {
+    final var segment = onlySegment();
+    append.run();
+    final long lastByte = endOfData(segment) - 1;
+    try (final var channel =
+        FileChannel.open(segment, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      final var current = ByteBuffer.allocate(1);
+      channel.read(current, lastByte);
+      channel.write(ByteBuffer.wrap(new byte[] {(byte) (current.get(0) == 1 ? 2 : 1)}), lastByte);
+    }
   }
 
   private static void zero(final Path segment, final long from, final long until)
