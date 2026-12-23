@@ -37,6 +37,8 @@ import org.msgpack.jackson.dataformat.MessagePackMapper;
 
 // Runs only against the published distribution. Discover actual declared keys, including properties
 // with no public setter. Neither implementation's encoder supplies the shared test inputs.
+// ProtocolFactory generates protocol records, but state getters also need domain-specific values
+// such as valid permission names and positive partition counts.
 final class Fixtures {
   private static final MessagePackMapper MSGPACK = new MessagePackMapper();
 
@@ -59,7 +61,9 @@ final class Fixtures {
       }
     }
     System.out.println("Discovered " + inputs.size() + " types");
-    if (inputs.size() != 220) throw new AssertionError("Incomplete fixture set");
+    if (inputs.size() != 220) {
+      throw new AssertionError("Expected 220 fixture types, found " + inputs.size());
+    }
     new ObjectMapper().writeValue(Path.of(args[0], Compatibility.INPUT_FILE).toFile(), inputs);
   }
 
@@ -95,6 +99,8 @@ final class Fixtures {
                 .filter(
                     p ->
                         full
+                            // PersistedRoutingInfo defaults to -1, but getMessageCorrelation()
+                            // requires a positive partition count even in the defaults fixture.
                             || p.getKey().toString().equals("hashModPartitionCount")
                             || !p.hasValue()
                             || p instanceof ObjectProperty<?>)
