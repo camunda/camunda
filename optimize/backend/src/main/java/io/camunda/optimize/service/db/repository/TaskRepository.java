@@ -96,6 +96,8 @@ public abstract class TaskRepository {
     }
     if (taskResponse.getError() != null) {
       LOG.error("A database task failed with error: {}", taskResponse.getError());
+      // The message is not sent to clients: waitUntilTaskIsFinished wraps it in a cause. The text
+      // must stay because ExceptionUtil detects a missing instance index from it.
       throw new OptimizeRuntimeException(taskResponse.getError().toString());
     }
 
@@ -103,7 +105,7 @@ public abstract class TaskRepository {
       final List<Object> failures = taskResponse.getResponseDetails().getFailures();
       if (failures != null && !failures.isEmpty()) {
         LOG.error("A database task contained failures: {}", failures);
-        throw new OptimizeRuntimeException(failures.toString());
+        throw new OptimizeRuntimeException("A database task contained failures");
       }
     }
   }

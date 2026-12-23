@@ -240,7 +240,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
       final List<String> failures = taskResponse.response().failures();
       if (failures != null && !failures.isEmpty()) {
         LOG.error("Opensearch task contains failures: {}", failures);
-        throw new OptimizeRuntimeException(failures.toString());
+        throw new OptimizeRuntimeException("An OpenSearch task contains failures");
       }
     }
   }
