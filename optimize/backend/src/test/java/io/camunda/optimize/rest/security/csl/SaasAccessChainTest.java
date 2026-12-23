@@ -266,8 +266,8 @@ class SaasAccessChainTest {
   }
 
   /**
-   * The organization role rules as the operator configures them: owners and admins in the admin
-   * role, support agents and analysts with access only.
+   * The organization role rules as the operator configures them, each with direct grants: owners
+   * and admins on optimize and optimize-admin, support agents and analysts on optimize only.
    */
   private static String[] organizationRoleRules() {
     final var claimName =
@@ -287,15 +287,20 @@ class SaasAccessChainTest {
       properties.add(path + "claim-name=" + claimName);
       properties.add(path + "claim-value=" + rule.getValue());
     }
-    properties.add(prefix + "default-roles.admin.mapping-rules[0]=owner-role-mapping-rule");
-    properties.add(prefix + "default-roles.admin.mapping-rules[1]=admin-role-mapping-rule");
-    final var accessOnly = List.of("support-agent-role-mapping-rule", "analyst-role-mapping-rule");
-    for (int i = 0; i < accessOnly.size(); i++) {
+    final var grants =
+        List.of(
+            List.of("owner-role-mapping-rule", "optimize"),
+            List.of("owner-role-mapping-rule", "optimize-admin"),
+            List.of("admin-role-mapping-rule", "optimize"),
+            List.of("admin-role-mapping-rule", "optimize-admin"),
+            List.of("support-agent-role-mapping-rule", "optimize"),
+            List.of("analyst-role-mapping-rule", "optimize"));
+    for (int i = 0; i < grants.size(); i++) {
       final var authorization = prefix + "authorizations[" + i + "].";
       properties.add(authorization + "owner-type=MAPPING_RULE");
-      properties.add(authorization + "owner-id=" + accessOnly.get(i));
+      properties.add(authorization + "owner-id=" + grants.get(i).get(0));
       properties.add(authorization + "resource-type=COMPONENT");
-      properties.add(authorization + "resource-id=optimize");
+      properties.add(authorization + "resource-id=" + grants.get(i).get(1));
       properties.add(authorization + "permissions[0]=ACCESS");
     }
     return properties.toArray(String[]::new);
