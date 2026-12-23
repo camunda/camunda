@@ -37,13 +37,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * A region with two of four replicas is lost and force-removed. Its members keep running with
- * entries that the survivors do not have. Then the network comes back. The removed members must not
- * become leader, and the survivors must keep their forced configuration.
+ * The cluster loses a region with two of four replicas, and the survivors force-remove its members.
+ * These members continue to run with entries that the survivors do not have. Then the network comes
+ * back. The removed members must not become leader, and the survivors must keep their forced
+ * configuration.
  *
  * <p>When the removed members return before the survivors elect a leader, they have the same term
- * and a longer log. Only the non-member check in {@code AbstractRole#shouldAcceptRequest} then
- * stops the survivors from voting for them.
+ * and a longer log. Then only the non-member check in {@code AbstractRole#shouldAcceptRequest}
+ * prevents a vote of the survivors for them.
  */
 final class ForceConfigureRemovedMembersReturnTest {
 
@@ -61,8 +62,8 @@ final class ForceConfigureRemovedMembersReturnTest {
 
   @BeforeEach
   void setUp() throws Exception {
-    // The step-down check of an isolated leader uses the wall clock, which the test does not
-    // control. A short timeout lets the leader step down after its failed heartbeats.
+    // The step-down check of an isolated leader uses the wall clock. The test does not control the
+    // wall clock. A short timeout lets the leader step down after its failed heartbeats.
     raft =
         new ControllableRaftContexts(
             4, config -> config.setMaxQuorumResponseTimeout(Duration.ofMillis(1)));
@@ -131,7 +132,7 @@ final class ForceConfigureRemovedMembersReturnTest {
     assertThat(raft.hasCommittedAllEntries()).isTrue();
     assertThat(raft.getRaftContext(1).getCommitIndex()).isGreaterThan(5);
 
-    // the network to the survivors fails; the leader keeps appending without a quorum
+    // the network to the survivors fails; the leader continues to append without a quorum
     dropAll(List.of(0, 1, 2, 3));
     for (int i = 0; i < UNCOMMITTED_ENTRIES; i++) {
       raft.clientAppendOnLeader();
@@ -194,7 +195,7 @@ final class ForceConfigureRemovedMembersReturnTest {
         .describedAs("member 1 sent a poll before the survivors")
         .isGreaterThan(pollsBefore);
     for (int i = 0; i < 10; i++) {
-      // deliver requests and responses without time passing, so no request times out
+      // deliver requests and responses, but do not advance the time, so no request times out
       raft.runUntilDone();
       raft.processAllMessage();
       raft.runUntilDone();
