@@ -390,46 +390,6 @@ test.describe.serial('Process Instance Migration', () => {
     });
   });
 
-  // Skipped (https://github.com/camunda/camunda/issues/54020): on 8.8 the target
-  // diagram orderProcessMigration_v_2.bpmn has no ad hoc sub-process to map to.
-  test.skip('Migrated ad hoc sub processes', async ({
-    page,
-    operateFiltersPanelPage,
-    operateProcessesPage,
-  }) => {
-    const targetBpmnProcessId = testProcesses.processV2.bpmnProcessId;
-    const targetVersion = testProcesses.processV2.version.toString();
-
-    await test.step('Navigate to processes page', async () => {
-      await operateFiltersPanelPage.selectProcess(targetBpmnProcessId);
-      await operateFiltersPanelPage.selectVersion(targetVersion);
-
-      await expect(operateProcessesPage.resultsText.first()).toBeVisible({
-        timeout: 30000,
-      });
-    });
-
-    const tasksToVerify = ['TaskI', 'TaskJ', 'TaskK'];
-    for (const taskId of tasksToVerify) {
-      await test.step(`Verify ${taskId} instances`, async () => {
-        await page.goto(
-          `operate/processes?active=true&incidents=true&processDefinitionId=${targetBpmnProcessId}&processDefinitionVersion=${targetVersion}&elementId=${taskId}`,
-        );
-
-        await waitForAssertion({
-          assertion: async () => {
-            await expect(page.getByText('6 results')).toBeVisible({
-              timeout: 30000,
-            });
-          },
-          onFailure: async () => {
-            await page.reload();
-          },
-        });
-      });
-    }
-  });
-
   test('Migrated ai agent task and ad hoc sub processes', async ({
     page,
     operateFiltersPanelPage,
