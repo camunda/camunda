@@ -32,6 +32,8 @@ public class JsonReportResultExportService {
 
   private static final Logger LOG =
       org.slf4j.LoggerFactory.getLogger(JsonReportResultExportService.class);
+  private static final String SCROLL_EXPIRED_MESSAGE =
+      "The export scroll has expired or is invalid. Start the export again.";
   private final PlainReportEvaluationHandler reportEvaluationHandler;
   private final ReportService reportService;
 
@@ -97,7 +99,11 @@ public class JsonReportResultExportService {
                 assert pag.type() != null;
                 return pag.type().contains(SEARCH_CONTEXT_MISSING_EXCEPTION_TYPE);
               })
-          .map(pag -> (Exception) new BadRequestException(pag.reason()))
+          .map(
+              pag -> {
+                LOG.debug("Export scroll rejected by the search engine: {}", pag.reason());
+                return (Exception) new BadRequestException(SCROLL_EXPIRED_MESSAGE);
+              })
           // In case the exception happened for another reason, just return it as is
           .orElse(e);
     } else if (e instanceof final OpenSearchException openSearchExc) {
@@ -107,7 +113,11 @@ public class JsonReportResultExportService {
                 assert pag.type() != null;
                 return pag.type().contains(SEARCH_CONTEXT_MISSING_EXCEPTION_TYPE);
               })
-          .map(pag -> (Exception) new BadRequestException(pag.reason()))
+          .map(
+              pag -> {
+                LOG.debug("Export scroll rejected by the search engine: {}", pag.reason());
+                return (Exception) new BadRequestException(SCROLL_EXPIRED_MESSAGE);
+              })
           // In case the exception happened for another reason, just return it as is
           .orElse(e);
     } else {
