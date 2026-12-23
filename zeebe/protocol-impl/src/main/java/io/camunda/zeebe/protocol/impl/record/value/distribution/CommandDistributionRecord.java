@@ -52,7 +52,6 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
           ValueType.GLOBAL_LISTENER_BATCH,
           ValueType.GLOBAL_LISTENER,
           ValueType.COMMAND_DISTRIBUTION);
-  private static final DirectBuffer EMPTY_AUTH_INFO = BufferUtil.createCopy(AuthInfo.EMPTY);
 
   final RequiredInt partitionId = new RequiredInt();
   DirectBuffer queueId = Decoding.EMPTY;
@@ -62,8 +61,7 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
   @Raw(map = true)
   DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
 
-  @Raw(map = true)
-  DirectBuffer authInfo = EMPTY_AUTH_INFO;
+  AuthInfo authInfo = AuthInfo.EMPTY;
 
   long startTime = -1L;
 
@@ -218,11 +216,11 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
 
   @JsonIgnoreProperties
   public AuthInfo getAuthInfo() {
-    return AuthInfo.decode(authInfo, 0, authInfo.capacity());
+    return authInfo;
   }
 
   public CommandDistributionRecord setAuthInfo(final AuthInfo authInfo) {
-    this.authInfo = BufferUtil.createCopy(authInfo);
+    this.authInfo = java.util.Objects.requireNonNull(authInfo);
     return this;
   }
 

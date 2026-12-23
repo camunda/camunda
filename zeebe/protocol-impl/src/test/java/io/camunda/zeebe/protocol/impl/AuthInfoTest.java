@@ -539,6 +539,45 @@ final class AuthInfoTest {
     }
 
     @Test
+    void shouldRejectMalformedClaimsWhenReadingTheDistributionRecord() {
+      // given
+      final var bytes =
+          new UnsafeBuffer(
+              MsgPackConverter.convertToMsgPack(
+                  Map.of("partitionId", 1, "authInfo", Map.of("claims", 42))));
+      final var record = new CommandDistributionRecord();
+
+      // when / then
+      assertThatThrownBy(() -> record.wrap(bytes))
+          .cause()
+          .hasMessageContaining("authInfo")
+          .hasCauseInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldPreserveUnknownAuthInfoBytesWhenCopyingAndRewritingTheDistributionRecord() {
+      // given
+      final var legacy = new LegacyDistributionRecord();
+      legacy.partitionId.setValue(1);
+      legacy.authInfo.getValue().set(LegacyFormat.JWT, Map.of("unknown", "value"));
+      legacy.authInfo.getValue().authData.setValue("legacy");
+      final var expected = encode(legacy.authInfo.getValue());
+      final var record = new CommandDistributionRecord();
+      record.wrap(encode(legacy));
+
+      // when
+      final var copy = new CommandDistributionRecord();
+      copy.copyFrom(record);
+      record.reset();
+      final var decoded = new CommandDistributionRecord();
+      decoded.wrap(BufferUtil.createCopy(copy));
+
+      // then
+      assertThat(encode(decoded.getAuthInfo())).isEqualTo(expected);
+      assertThat(record.getAuthInfo()).isEqualTo(AuthInfo.EMPTY);
+    }
+
+    @Test
     void shouldReadAuthInfoEmbeddedByPreviousVersion() {
       // given
       final var legacy = new LegacyDistributionRecord();

@@ -33,8 +33,6 @@ public final class PersistedCommandDistribution
   /** The empty msgpack map, the stored command value while there is none. */
   private static final DirectBuffer EMPTY_MAP = new UnsafeBuffer(new byte[] {(byte) 0x80});
 
-  private static final DirectBuffer EMPTY_AUTH_INFO = BufferUtil.createCopy(AuthInfo.EMPTY);
-
   DirectBuffer queueId = Decoding.EMPTY;
   @Nullable ValueType valueType;
   int intent = Intent.NULL_VAL;
@@ -42,8 +40,7 @@ public final class PersistedCommandDistribution
   @Raw(map = true)
   DirectBuffer commandValue = EMPTY_MAP;
 
-  @Raw(map = true)
-  DirectBuffer authInfo = EMPTY_AUTH_INFO;
+  AuthInfo authInfo = AuthInfo.EMPTY;
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -58,7 +55,7 @@ public final class PersistedCommandDistribution
     valueType = commandDistributionRecord.getValueType();
     intent = commandDistributionRecord.getIntent().value();
     commandValue = EmbeddedRecordValues.encode(commandDistributionRecord.getCommandValue());
-    authInfo = BufferUtil.createCopy(commandDistributionRecord.getAuthInfo());
+    authInfo = commandDistributionRecord.getAuthInfo();
 
     return this;
   }
@@ -108,7 +105,7 @@ public final class PersistedCommandDistribution
   }
 
   public AuthInfo getAuthInfo() {
-    return AuthInfo.decode(authInfo, 0, authInfo.capacity());
+    return authInfo;
   }
 
   @Override
