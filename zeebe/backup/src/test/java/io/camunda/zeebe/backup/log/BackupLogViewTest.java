@@ -109,6 +109,13 @@ final class BackupLogViewTest {
         .toList();
   }
 
+  private void putSiblings(final int count) {
+    final var sibling = segment(H0, entries(5, 5, 1, 0));
+    for (int i = 0; i < count; i++) {
+      memory.put(new BackupSegmentKey(LOG_ID, H0, 5, "%012x".formatted(i)).key(), sibling);
+    }
+  }
+
   private String putCorrupt(final UUID historyId, final long lastIndex, final String rand) {
     final var key = new BackupSegmentKey(LOG_ID, historyId, lastIndex, rand).key();
     memory.put(key, new byte[256]);
@@ -874,6 +881,55 @@ final class BackupLogViewTest {
     }
 
     @Test
+    void shouldReportOnlyTheInvalidObjectAtTheLastGapOfAWindow() {
+      // given - two gaps in [1, 40], separated by a valid segment
+      final var earlier = putCorrupt(H0, 10, FIRST);
+      put(memory, H0, entries(11, 11, 10, 0));
+      final var later = putCorrupt(H0, 30, FIRST);
+      put(memory, H0, entries(31, 31, 10, 0));
+      put(memory, H0, entries(41, 41, 40, 0));
+
+      // when / then
+      assertThatThrownBy(() -> view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 5))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("entry 30 is missing")
+          .hasMessageContaining(later)
+          .hasMessageNotContaining(earlier);
+    }
+
+    @Test
+    void shouldDropAnUncachedErrorBeforeTheLastGap() {
+      // given - the corrupt sibling sorts after the full cache and expires at index 6
+      putSiblings(SegmentListing.MAX_CACHED_PROBES);
+      putCorrupt(H0, 5, LAST);
+      put(memory, H0, entries(31, 31, 10, 0));
+      put(memory, H0, entries(41, 41, 40, 0));
+
+      // when / then - the gap before index 31 is not corruption
+      assertThat(view(Runnable::run, 1_000).hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 5))
+          .isFalse();
+    }
+
+    @Test
+    void shouldRediscoverALaterUncachedErrorWhenTheFirstExpires() {
+      // given
+      putSiblings(SegmentListing.MAX_CACHED_PROBES);
+      final var earlier = putCorrupt(H0, 5, LAST);
+      final var later = putCorrupt(H0, 30, FIRST);
+      put(memory, H0, entries(31, 31, 10, 0));
+      put(memory, H0, entries(41, 41, 40, 0));
+
+      // when / then
+      assertThatThrownBy(
+              () -> view(Runnable::run, 1_000).hasContiguousCoverageBackTo(LOG_ID, H0, 1, 80, 5))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining("entry 30 is missing")
+          .hasMessageContaining(later)
+          .hasMessageNotContaining(earlier);
+      assertThat(store.getRangesByKey().get(later)).isEqualTo(2);
+    }
+
+    @Test
     void shouldNotCoverPastRecordPositionsMissingWithinAWindow() {
       // given - the records of entries 11 to 20 start at position 21, so positions 11 to 20 are
       // missing; the walk lists entries 1 to 20 in one window
@@ -1023,6 +1079,25 @@ final class BackupLogViewTest {
       // then
       assertThat(keys(covering)).containsExactlyElementsOf(keys.subList(2, 8));
       assertThat(keys(fromStart)).containsExactlyElementsOf(keys);
+    }
+
+    @Test
+    void shouldProbeAGappedWindowOnceAndResumeAtTheEarliestStart() {
+      // given - [1, 40] has several gaps and a rollup starting before an earlier key
+      put(store, H0, entries(5, 5, 1, 0));
+      put(store, H0, entries(15, 15, 1, 0));
+      put(store, H0, entries(35, 35, 1, 0));
+      final var rollup = put(store, H0, entries(31, 31, 10, 0), FIRST);
+      put(store, H0, entries(31, 31, 10, 0), LAST);
+      final var last = put(store, H0, entries(41, 41, 40, 0));
+
+      // when
+      final var covering = view(Runnable::run, 10).segmentsCoveringBackTo(LOG_ID, H0, 80, 1);
+
+      // then - the last object is also examined for a possible bridge in the second window
+      assertThat(keys(covering)).containsExactly(rollup, last);
+      assertThat(store.listCalls()).isEqualTo(2);
+      assertThat(store.getRangesByKey()).containsEntry(last, 2).containsEntry(rollup, 1);
     }
 
     @Test
@@ -1276,6 +1351,49 @@ final class BackupLogViewTest {
 
       // then
       assertThat(position).hasValue(60);
+    }
+
+    @Test
+    void shouldProbeEachObjectOnlyOnceAcrossGapsBeforeTheAnchor() {
+      // given
+      putEveryTenEntriesExcept(100, 10, 30, 50);
+
+      // when
+      final var position = view().contiguousPositionFrom(LOG_ID, H0, 1, 65, 100);
+
+      // then - seven objects in four pages
+      assertThat(position).hasValue(100);
+      assertThat(store.listCalls()).isEqualTo(4);
+      assertThat(store.getRangesByKey().values()).hasSize(7).containsOnly(1);
+    }
+
+    @Test
+    void shouldNotRelistWhenTheEarliestUncachedStartProvesAGap() {
+      // given - the run ends at the anchor, before the first uncached segment
+      putSiblings(SegmentListing.MAX_CACHED_PROBES);
+      final var later = put(memory, H0, entries(15, 15, 1, 0));
+
+      // when
+      final var position = view(Runnable::run, 1_000).contiguousPositionFrom(LOG_ID, H0, 1, 5, 15);
+
+      // then
+      assertThat(position).isEmpty();
+      assertThat(store.getRangesByKey().get(later)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRelistWhenOnlyAnUncachedRollupCanContinueTheRun() {
+      // given - siblings fill the cache; the rollup starts before the last cached object
+      putSiblings(SegmentListing.MAX_CACHED_PROBES - 1);
+      put(memory, H0, entries(15, 15, 1, 0));
+      final var rollup = put(memory, H0, entries(6, 6, 15, 0));
+
+      // when
+      final var position = view(Runnable::run, 1_000).contiguousPositionFrom(LOG_ID, H0, 1, 5, 20);
+
+      // then
+      assertThat(position).hasValue(20);
+      assertThat(store.getRangesByKey().get(rollup)).isEqualTo(2);
     }
 
     @Test

@@ -23,8 +23,8 @@ import java.util.concurrent.RejectedExecutionException;
 /**
  * Probes listed {@code .seg} objects by opening their tail: one {@code getRange} of up to 16 KiB
  * returns the footer together with the metadata block, which {@link BackupSegment#open} only
- * fetches separately if it does not fit. The opened {@link BackupSegment} is kept, so selecting an
- * object and reading it never fetches its tail twice.
+ * fetches separately if it does not fit. Only the key and verified footer are kept for selection
+ * and streaming, not the frame metadata or the range fetcher.
  *
  * <p>Probes run on the given executor, so the tails of several objects are fetched in parallel.
  * Awaiting a probe that the executor has not started yet runs it on the awaiting thread, so a busy
@@ -71,11 +71,11 @@ final class SegmentProber {
       segment.verifyIdentity(listed.key(), logId);
     } catch (final IOException e) {
       return new Probe.Invalid(
-          listed,
+          listed.key().lastIndex(),
           new BackupLogException(
               "Segment %s is corrupt or unreadable: %s".formatted(key, e.getMessage()), e));
     }
-    return new Probe.Valid(listed, segment);
+    return new Probe.Valid(key, segment.footer());
   }
 
   /** A listed canonical segment key of one log and history. */
@@ -84,26 +84,20 @@ final class SegmentProber {
   /** The outcome of probing one listed object. */
   sealed interface Probe {
 
-    Listed listed();
-
     /** The object opened with its footer matching its key and its metadata naming the log. */
-    record Valid(Listed listed, BackupSegment segment) implements Probe {
-
-      BackupSegmentFooter footer() {
-        return segment.footer();
-      }
+    record Valid(String key, BackupSegmentFooter footer) implements Probe {
 
       long firstIndex() {
-        return segment.footer().indices().first();
+        return footer.indices().first();
       }
 
       UploadedSegment uploaded() {
-        return new UploadedSegment(listed.object().key(), segment.footer());
+        return new UploadedSegment(key, footer);
       }
     }
 
     /** The object is corrupt, belongs to another log, or was deleted, as {@code error} tells. */
-    record Invalid(Listed listed, BackupLogException error) implements Probe {}
+    record Invalid(long lastIndex, BackupLogException error) implements Probe {}
   }
 
   /** A probe started on the executor, awaited at most once. */

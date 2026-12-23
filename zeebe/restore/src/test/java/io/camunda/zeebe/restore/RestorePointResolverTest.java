@@ -1816,6 +1816,32 @@ final class RestorePointResolverTest {
   }
 
   @Test
+  void shouldSkipOldCheckpointsWhenContinuingTheLatestRange() {
+    // given - only the final backup and marker are in the range
+    final List<CheckpointEntry> entries = new ArrayList<>();
+    for (int id = 1; id < 2_000; id++) {
+      entries.add(marker(id, id, day(id)));
+    }
+    entries.add(
+        entry(2_000, 2_000, day(2_000), CheckpointType.SCHEDULED_BACKUP, OptionalLong.of(1)));
+    entries.add(marker(2_001, 2_001, day(2_001)));
+    final var checkpoints = new CountingCheckpoints(entries);
+    final var meta = metadata(1, checkpoints, List.of(new RangeEntry(2_000, 2_000)));
+
+    // when
+    final var continues =
+        RestorePointResolver.hasMarkerAfterLatestRangeTakenWith(meta, TAIL_PARTITION_COUNT);
+    final var result =
+        RestorePointResolver.resolve(
+            List.of(meta), null, null, null, Map.of(1, tail(2_000, 2_001)));
+
+    // then
+    assertThat(continues).isTrue();
+    assertThat(result.globalCheckpointId()).isEqualTo(2_001);
+    assertThat(checkpoints.reads()).isLessThan(100);
+  }
+
+  @Test
   void shouldOnlyFindAMarkerAfterTheLatestRangeTakenWithTheBackupsPartitionCount() {
     // given
     final var t1 = Instant.parse("2025-01-01T00:00:00Z");
