@@ -59,7 +59,16 @@ public class UserTaskTools {
 
   @CamundaMcpTool(
       description =
-          "Search for user tasks. " + VARIABLE_FILTER_FORMAT_NOTE + " " + EVENTUAL_CONSISTENCY_NOTE,
+          "Search for user tasks. Name variables in `includeVariables` to return them with each"
+              + " user task in `variables`. Each value is a preview: when `isTruncated` is true"
+              + " the value is cut and is not valid JSON; to get the full value, call"
+              + " `searchUserTaskVariables` with the `userTaskKey`, a `name` filter and"
+              + " `truncateValues` false. "
+              + VARIABLE_VALUE_RETURN_FORMAT
+              + " "
+              + VARIABLE_FILTER_FORMAT_NOTE
+              + " "
+              + EVENTUAL_CONSISTENCY_NOTE,
       annotations = @McpAnnotations(readOnlyHint = true))
   public CallToolResult searchUserTasks(
       @McpToolParamsUnwrapped @Valid final UserTaskSearchQuery query) {
@@ -83,7 +92,10 @@ public class UserTaskTools {
   }
 
   @CamundaMcpTool(
-      description = "Get user task by key. " + EVENTUAL_CONSISTENCY_NOTE,
+      description =
+          "Get user task by key. The `variables` list is always empty: use `searchUserTasks` with"
+              + " `includeVariables`, or `searchUserTaskVariables`. "
+              + EVENTUAL_CONSISTENCY_NOTE,
       annotations = @McpAnnotations(readOnlyHint = true))
   public CallToolResult getUserTask(
       @McpToolParam(description = USER_TASK_KEY_DESCRIPTION)
