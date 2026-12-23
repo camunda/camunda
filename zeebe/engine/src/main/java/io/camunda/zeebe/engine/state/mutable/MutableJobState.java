@@ -134,17 +134,4 @@ public interface MutableJobState extends JobState {
 
   /** Removes from the {@code JOB_BACKOFF} column family. */
   void removeJobBackoff(long job, long backoff);
-
-  /**
-   * Starts tracking the net change of activatable job entries. Until this is called, no write reads
-   * the activatable column families for tracking, so replay on followers costs nothing extra.
-   */
-  void enableActivatableJobsTracking();
-
-  /**
-   * Returns the net change of activatable job entries since the previous call, and resets it to
-   * zero. Always 0 while tracking is not enabled. The change is not committed yet: the caller must
-   * apply it only once the transaction that made the writes is committed.
-   */
-  long takeActivatableJobsDelta();
 }

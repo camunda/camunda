@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.state.immutable;
 
 import io.camunda.security.core.authz.TenantAccess;
+import io.camunda.zeebe.engine.state.instance.ActivatableJobsTracker;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import java.util.List;
 import java.util.function.BiFunction;
@@ -59,6 +60,9 @@ public interface JobState {
    * @return the number of activatable job entries of all tenants
    */
   long countActivatableJobs();
+
+  /** Tracks the uncommitted change of activatable job entries for the activatable jobs gauge. */
+  ActivatableJobsTracker activatableJobsTracker();
 
   /**
    * Visits every job key indexed under the given process instance, in key order. Not guaranteed to

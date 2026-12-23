@@ -168,7 +168,7 @@ public class Engine implements EngineProcessor {
               public void onRecovered(final ReadonlyStreamProcessorContext context) {
                 clock.applyModification(clockState.getModification());
                 activatableJobsMetrics.setActivatableJobs(jobState.countActivatableJobs());
-                jobState.enableActivatableJobsTracking();
+                jobState.activatableJobsTracker().enable();
               }
             }));
     recordProcessorContext.addLifecycleListeners(typedRecordProcessors.getLifecycleListeners());
@@ -249,7 +249,7 @@ public class Engine implements EngineProcessor {
       final TypedRecord record,
       final ProcessingResultBuilder processingResultBuilder) {
     // The failed command's writes were rolled back, so the delta it left must not be published.
-    jobState.takeActivatableJobsDelta();
+    jobState.activatableJobsTracker().takeUncommittedDelta();
 
     try (final var scope = new ProcessingResultBuilderScope(processingResultBuilder)) {
 
@@ -281,7 +281,7 @@ public class Engine implements EngineProcessor {
   }
 
   private void publishActivatableJobsDelta(final ProcessingResultBuilder processingResultBuilder) {
-    final long delta = jobState.takeActivatableJobsDelta();
+    final long delta = jobState.activatableJobsTracker().takeUncommittedDelta();
     if (delta != 0) {
       // The post-commit task keeps the change of a rolled-back batch out of the gauge.
       processingResultBuilder.appendPostCommitTask(() -> activatableJobsMetrics.add(delta));

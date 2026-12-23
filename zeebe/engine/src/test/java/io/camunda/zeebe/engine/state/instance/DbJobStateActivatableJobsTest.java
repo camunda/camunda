@@ -59,53 +59,53 @@ final class DbJobStateActivatableJobsTest {
 
     // then
     assertThat(jobState.countActivatableJobs()).isEqualTo(1);
-    assertThat(jobState.takeActivatableJobsDelta()).isZero();
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isZero();
   }
 
   @Test
   void shouldCountNewActivatableJob() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
 
     // when
     createActivatable(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(1);
-    assertThat(jobState.takeActivatableJobsDelta()).isZero();
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isZero();
   }
 
   @Test
   void shouldNotCountTheSameJobTwice() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     createActivatable(1L, record);
-    jobState.takeActivatableJobsDelta();
+    jobState.activatableJobsTracker().takeUncommittedDelta();
 
     // when
     jobState.makeJobActivatableByPriority(
         record.getTypeBuffer(), 1L, record.getTenantId(), record.getPriority());
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isZero();
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isZero();
     assertThat(jobState.countActivatableJobs()).isEqualTo(1);
   }
 
   @Test
   void shouldCountActivation() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     createActivatable(1L, record);
-    jobState.takeActivatableJobsDelta();
+    jobState.activatableJobsTracker().takeUncommittedDelta();
 
     // when
     jobState.activate(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(-1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(-1);
     assertThat(jobState.countActivatableJobs()).isZero();
   }
 
@@ -113,32 +113,32 @@ final class DbJobStateActivatableJobsTest {
   @SuppressWarnings("deprecation")
   void shouldCountLegacyCreateAndRemoval() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
 
     // when
     jobState.create(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(1);
 
     // when
     jobState.activate(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(-1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(-1);
     assertThat(jobState.countActivatableJobs()).isZero();
   }
 
   @Test
   void shouldCountOnceWhenLegacyColumnFamilyIsDrained() {
     // given: a scan over the empty legacy column family flips it to drained
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     jobState.forEachActivatableJobs(
         record.getTypeBuffer(), List.of(TenantOwned.DEFAULT_TENANT_IDENTIFIER), (key, job) -> true);
     createActivatable(1L, record);
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(1);
     // a leftover legacy entry for the same job: only a drained flag that took effect skips it
     seedLegacyEntry(1L, record);
 
@@ -146,7 +146,7 @@ final class DbJobStateActivatableJobsTest {
     jobState.activate(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(-1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(-1);
   }
 
   private void seedLegacyEntry(final long key, final JobRecord record) {
@@ -170,38 +170,38 @@ final class DbJobStateActivatableJobsTest {
   @Test
   void shouldNotChangeOnPriorityUpdate() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     createActivatable(1L, record);
-    jobState.takeActivatableJobsDelta();
+    jobState.activatableJobsTracker().takeUncommittedDelta();
 
     // when
     jobState.updateJobPriority(1L, 5);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isZero();
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isZero();
     assertThat(jobState.countActivatableJobs()).isEqualTo(1);
   }
 
   @Test
   void shouldCountSecretParkingAndResolution() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     createActivatable(1L, record);
-    jobState.takeActivatableJobsDelta();
+    jobState.activatableJobsTracker().takeUncommittedDelta();
 
     // when
     jobState.parkForSecretResolution(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(-1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(-1);
 
     // when
     jobState.makeActivatableAfterSecretResolution(1L);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(1);
     assertThat(jobState.countActivatableJobs()).isEqualTo(1);
   }
 
@@ -209,17 +209,17 @@ final class DbJobStateActivatableJobsTest {
   @SuppressWarnings("deprecation")
   void shouldCountFailWithRetriesAndFailWithoutRetries() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     jobState.create(1L, record);
-    jobState.takeActivatableJobsDelta();
+    jobState.activatableJobsTracker().takeUncommittedDelta();
 
     // when: a failure with retries left makes the job activatable again, but it is still there
     record.setRetries(1);
     jobState.fail(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isZero();
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isZero();
     assertThat(jobState.countActivatableJobs()).isEqualTo(1);
 
     // when: a failure without retries removes the job from the activatable index
@@ -227,14 +227,14 @@ final class DbJobStateActivatableJobsTest {
     jobState.fail(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(-1);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(-1);
     assertThat(jobState.countActivatableJobs()).isZero();
   }
 
   @Test
   void shouldNotCountRemovalOfAMissingEntry() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final JobRecord record = newJobRecord(randomType(), TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     jobState.insertJobRecordActivatable(1L, record);
 
@@ -242,7 +242,7 @@ final class DbJobStateActivatableJobsTest {
     jobState.makeJobNotActivatable(1L, record);
 
     // then
-    assertThat(jobState.takeActivatableJobsDelta()).isZero();
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isZero();
     assertThat(jobState.countActivatableJobs()).isZero();
   }
 
@@ -250,7 +250,7 @@ final class DbJobStateActivatableJobsTest {
   @SuppressWarnings("deprecation")
   void shouldCountJobsOfEveryTenantAndBothIndexes() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final String type = randomType();
     final JobRecord legacyRecord = newJobRecord(type, TenantOwned.DEFAULT_TENANT_IDENTIFIER, 0);
     final JobRecord defaultTenantRecord =
@@ -264,13 +264,13 @@ final class DbJobStateActivatableJobsTest {
 
     // then
     assertThat(jobState.countActivatableJobs()).isEqualTo(3);
-    assertThat(jobState.takeActivatableJobsDelta()).isEqualTo(3);
+    assertThat(jobState.activatableJobsTracker().takeUncommittedDelta()).isEqualTo(3);
   }
 
   @Test
   void shouldMatchTheIndexAfterAMixOfTransitions() {
     // given
-    jobState.enableActivatableJobsTracking();
+    jobState.activatableJobsTracker().enable();
     final Random random = new Random(42);
     final List<String> types = List.of(randomType(), randomType());
     final List<String> tenants = List.of(TenantOwned.DEFAULT_TENANT_IDENTIFIER, OTHER_TENANT);
@@ -310,7 +310,7 @@ final class DbJobStateActivatableJobsTest {
           records.remove(key);
         }
       }
-      trackedDelta += jobState.takeActivatableJobsDelta();
+      trackedDelta += jobState.activatableJobsTracker().takeUncommittedDelta();
     }
 
     // then
