@@ -15,6 +15,7 @@ import {jsonHeaders} from 'utils/http';
 
 // Exposed at module level so tests can scope assertions to instances created by this spec.
 let failedProcessInstanceKey: string;
+let evaluatedProcessInstanceKey: string;
 
 test.beforeAll(async ({request}) => {
   await deploy([
@@ -27,10 +28,11 @@ test.beforeAll(async ({request}) => {
   failedProcessInstanceKey = failedInstance.processInstanceKey;
 
   // Valid inputs → decision evaluates successfully → EVALUATED decision instance
-  await createSingleInstance('invoice', 1, {
+  const evaluatedInstance = await createSingleInstance('invoice', 1, {
     amount: 500,
     invoiceCategory: 'Misc',
   });
+  evaluatedProcessInstanceKey = evaluatedInstance.processInstanceKey;
 
   // Poll until the FAILED decision instance for OUR specific process instance is indexed.
   // Scoping by processInstanceKey prevents a false-positive from parallel tests'
@@ -44,6 +46,27 @@ test.beforeAll(async ({request}) => {
             filter: {
               state: 'FAILED',
               processInstanceKey: failedProcessInstanceKey,
+            },
+          },
+        });
+        if (response.status() !== 200) return 0;
+        const result = await response.json();
+        return result.page?.totalItems ?? 0;
+      },
+      {timeout: 60_000, intervals: [2_000, 5_000]},
+    )
+    .toBeGreaterThanOrEqual(1);
+
+  // The evaluated instance must be indexed too, or unchecking Evaluated changes nothing.
+  await expect
+    .poll(
+      async () => {
+        const response = await request.post('/v2/decision-instances/search', {
+          headers: jsonHeaders(),
+          data: {
+            filter: {
+              state: 'EVALUATED',
+              processInstanceKey: evaluatedProcessInstanceKey,
             },
           },
         });
@@ -178,13 +201,24 @@ test.describe('Decision Filters', () => {
           name: `View process instance ${failedProcessInstanceKey}`,
         }),
       ).toBeVisible({timeout: 30_000});
+      await expect(
+        operateDecisionsPage.decisionInstancesList.getByRole('link', {
+          name: `View process instance ${evaluatedProcessInstanceKey}`,
+        }),
+      ).toBeVisible({timeout: 30_000});
       totalCount = await operateDecisionsPage.decisionInstancesList
         .getByRole('row')
         .count();
     });
 
     await test.step('Uncheck Evaluated filter', async () => {
-      await operateDecisionsPage.clickEvaluatedCheckbox();
+      // A late name navigation can still revert the click, so retry until the URL holds it.
+      await expect(async () => {
+        if (await operateDecisionsPage.evaluatedCheckbox.isChecked()) {
+          await operateDecisionsPage.clickEvaluatedCheckbox();
+        }
+        await expect(page).not.toHaveURL(/evaluated=true/, {timeout: 5_000});
+      }).toPass({timeout: 30_000});
       await expect(operateDecisionsPage.evaluatedCheckbox).not.toBeChecked();
     });
 
@@ -201,6 +235,11 @@ test.describe('Decision Filters', () => {
         .getByRole('row')
         .count();
       expect(failedCount).toBeLessThan(totalCount);
+      await expect(
+        operateDecisionsPage.decisionInstancesList.getByRole('link', {
+          name: `View process instance ${evaluatedProcessInstanceKey}`,
+        }),
+      ).toHaveCount(0);
     });
   });
 });
