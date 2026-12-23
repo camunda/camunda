@@ -22,6 +22,7 @@ import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.collection.CollectionService;
 import io.camunda.optimize.service.entities.dashboard.DashboardImportService;
 import io.camunda.optimize.service.entities.report.ReportImportService;
+import io.camunda.optimize.service.exceptions.OptimizeImportFileInvalidException;
 import io.camunda.optimize.service.security.AuthorizedCollectionService;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,18 @@ public class EntityImportServiceTest {
     // when / then
     assertThatThrownBy(() -> underTest.importEntities(NON_EXISTENT_COLLECTION_ID, entities))
         .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  public void shouldNotExposeParserDetailsWhenImportBodyIsNotAnExportList() {
+    // given
+    final String bodyThatIsNotAList = "{}";
+
+    // when / then
+    assertThatThrownBy(() -> underTest.readExportDtoOrFailIfInvalid(bodyThatIsNotAList))
+        .isInstanceOf(OptimizeImportFileInvalidException.class)
+        .hasMessage(
+            "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos.");
   }
 
   @Test
