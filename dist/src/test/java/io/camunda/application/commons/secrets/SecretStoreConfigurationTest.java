@@ -69,6 +69,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
 import org.awaitility.Awaitility;
@@ -1352,6 +1353,86 @@ class SecretStoreConfigurationTest {
     // then
     assertThat(registries.forPhysicalTenant("pt1")).isSameAs(registry);
     assertThat(signInFailureTenants(backend)).containsExactly("pt1");
+  }
+
+  @Test
+  void shouldCountASignInFailureOfAStoreThatFailsWhileItIsBuilt() {
+    // given an azure store that counts a failed sign-in during startup, before its meters are
+    // published, and a second series that was registered but never counted
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    final var storeCounter = new AtomicReference<Counter>();
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              final var registry = invocation.<MeterRegistry>getArgument(3);
+              final var failures =
+                  Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                      .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                      .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                      .register(registry);
+              failures.increment();
+              Counter.builder("camunda.secret.test.never.counted").register(registry);
+              storeCounter.set(failures);
+              return azureStore();
+            });
+
+    // when the stores are built and published
+    try (final var registries =
+        CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry)) {
+
+      // then the backend shows the failure counted before publish, and nothing for the series that
+      // was never counted
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(1.0);
+      assertThat(backend.get("camunda.secret.test.never.counted").counter().count()).isZero();
+
+      // and later failures keep adding to it, without counting the first one again
+      storeCounter.get().increment();
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(2.0);
+    }
+  }
+
+  @Test
+  void shouldCountASignInFailureOfAReplacementStoreThatFailsWhileItIsBuilt() {
+    // given a tenant whose store counts one failed sign-in every time it is built
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3))
+                  .increment();
+              return azureStore();
+            });
+    try (final var registries =
+        CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry)) {
+
+      // when its stores are replaced
+      registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets());
+
+      // then the backend shows the replacement's failure, not the replaced store's nor a sum
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(1.0);
+    }
+  }
+
+  private static double signInFailures(
+      final MeterRegistry meterRegistry, final String physicalTenantId) {
+    return meterRegistry
+        .get(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+        .tag(PartitionKeyNames.PHYSICAL_TENANT.asString(), physicalTenantId)
+        .counter()
+        .count();
   }
 
   private static List<String> signInFailureTenants(final MeterRegistry meterRegistry) {

@@ -39,6 +39,8 @@ import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMetho
 import io.camunda.zeebe.shared.management.ActorClockService;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
@@ -779,12 +781,32 @@ public class SecretStoreConfiguration {
         resources.addMeterRegistry(registry);
         resources.onPublish(
             () -> {
+              // Micrometer gives the added registry zero-valued meters and does not replay what
+              // was counted before, so the staged counts are carried over. Read before the add, a
+              // count made in between is lost; read after, it would be counted twice. Stores are
+              // built before this runs, so neither is expected. Gauges and function meters read
+              // live and need no carrying over.
+              final var staged = stagedCounts(staging);
               registry.add(meterRegistry);
+              staged.forEach(
+                  (id, count) ->
+                      registry.counter(id.getName(), id.getTagsAsIterable()).increment(count));
               registry.remove(staging);
             });
         tenantMeterRegistry = registry;
       }
       return tenantMeterRegistry;
+    }
+
+    private static Map<Meter.Id, Double> stagedCounts(final MeterRegistry staging) {
+      final Map<Meter.Id, Double> counts = new LinkedHashMap<>();
+      staging.forEachMeter(
+          meter -> {
+            if (meter instanceof final Counter counter && counter.count() > 0) {
+              counts.put(counter.getId(), counter.count());
+            }
+          });
+      return counts;
     }
   }
 }
