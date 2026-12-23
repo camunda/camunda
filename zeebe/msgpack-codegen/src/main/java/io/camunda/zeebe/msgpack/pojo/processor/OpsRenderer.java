@@ -109,7 +109,7 @@ final class OpsRenderer {
             e.get());
       }
       case NESTED -> "    target.$field.reset();\n";
-      case STRING, BINARY, RAW, RAW_MAP, DOCUMENT, JAVA_STRING, ENUM ->
+      case STRING, BINARY, RAW, RAW_MAP, DOCUMENT, JAVA_STRING, ENUM, VALUE ->
           p.inPlace()
               ? "    target.$field.wrap(DEFAULTS.$field);\n"
               : "    target.$field = MsgpackOps.requireDefault(DEFAULTS.$field, \"$field\", \"$pojo\");\n";
@@ -132,7 +132,15 @@ final class OpsRenderer {
     for (final var p : m.properties()) {
       final var statements =
           switch (p.type()) {
-            case LONG, INT, BOOLEAN, BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
+            case LONG,
+                INT,
+                BOOLEAN,
+                BOXED_BOOLEAN,
+                BOXED_LONG,
+                BOXED_INT,
+                JAVA_STRING,
+                ENUM,
+                VALUE ->
                 "    target.$field = source.$field;\n";
             case REQUIRED_LONG, REQUIRED_INT, STRING, BINARY, RAW, RAW_MAP, DOCUMENT -> {
               if (p.presence() == Presence.HOLDER) {
@@ -182,7 +190,7 @@ final class OpsRenderer {
       final var differs =
           switch (p.type()) {
             case LONG, INT, BOOLEAN, ENUM -> "a.$field != b.$field";
-            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING ->
+            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, VALUE ->
                 "!java.util.Objects.equals(a.$field, b.$field)";
             case REQUIRED_LONG, REQUIRED_INT -> "a.$field.get() != b.$field.get()";
             case STRING, BINARY, RAW, RAW_MAP, DOCUMENT ->
@@ -275,7 +283,7 @@ final class OpsRenderer {
                 case STRING, JAVA_STRING -> "    StringValue.writeJSON(sb, $value);\n";
                 case BINARY, DOCUMENT -> "    BinaryValue.writeJSON(sb, $value);\n";
                 case RAW, RAW_MAP -> "    PackedValue.writeJSON(sb, $value);\n";
-                case ENUM ->
+                case ENUM, VALUE ->
                     "    StringValue.writeJSON(sb, java.util.Objects.toString(v.$field, null));\n";
                 case NESTED ->
                     p.pojo()
@@ -341,7 +349,7 @@ final class OpsRenderer {
             case REQUIRED_LONG ->
                 "(v.$field.isSet() ? java.lang.Long.hashCode(v.$field.get()) : -1)";
             case REQUIRED_INT -> "(v.$field.isSet() ? v.$field.get() : -1)";
-            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM ->
+            case BOXED_BOOLEAN, BOXED_LONG, BOXED_INT, JAVA_STRING, ENUM, VALUE ->
                 "java.util.Objects.hashCode(v.$field)";
             case STRING, BINARY, RAW, RAW_MAP, DOCUMENT ->
                 p.presence() == Presence.HOLDER
