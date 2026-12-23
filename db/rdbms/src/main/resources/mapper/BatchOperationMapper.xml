@@ -63,7 +63,8 @@
     ACTOR_ID,
     OPERATIONS_TOTAL_COUNT,
     OPERATIONS_FAILED_COUNT,
-    OPERATIONS_COMPLETED_COUNT)
+    OPERATIONS_COMPLETED_COUNT,
+    HISTORY_CLEANUP_DATE)
     VALUES (#{batchOperationKey},
     #{state},
     #{operationType},
@@ -73,7 +74,8 @@
     #{actorId},
     #{operationsTotalCount},
     #{operationsFailedCount},
-    #{operationsCompletedCount})
+    #{operationsCompletedCount},
+    #{historyCleanupDate, jdbcType=TIMESTAMP})
     ON CONFLICT (BATCH_OPERATION_KEY) DO NOTHING
   </insert>
 
@@ -89,7 +91,8 @@
     ACTOR_ID,
     OPERATIONS_TOTAL_COUNT,
     OPERATIONS_FAILED_COUNT,
-    OPERATIONS_COMPLETED_COUNT)
+    OPERATIONS_COMPLETED_COUNT,
+    HISTORY_CLEANUP_DATE)
     VALUES (#{batchOperationKey},
     #{state},
     #{operationType},
@@ -99,7 +102,8 @@
     #{actorId},
     #{operationsTotalCount},
     #{operationsFailedCount},
-    #{operationsCompletedCount})
+    #{operationsCompletedCount},
+    #{historyCleanupDate, jdbcType=TIMESTAMP})
     ON DUPLICATE KEY UPDATE BATCH_OPERATION_KEY = BATCH_OPERATION_KEY
   </insert>
 
@@ -115,7 +119,8 @@
     ACTOR_ID,
     OPERATIONS_TOTAL_COUNT,
     OPERATIONS_FAILED_COUNT,
-    OPERATIONS_COMPLETED_COUNT)
+    OPERATIONS_COMPLETED_COUNT,
+    HISTORY_CLEANUP_DATE)
     VALUES (#{batchOperationKey},
     #{state},
     #{operationType},
@@ -125,7 +130,8 @@
     #{actorId},
     #{operationsTotalCount},
     #{operationsFailedCount},
-    #{operationsCompletedCount})
+    #{operationsCompletedCount},
+    #{historyCleanupDate, jdbcType=TIMESTAMP})
     ON DUPLICATE KEY UPDATE BATCH_OPERATION_KEY = BATCH_OPERATION_KEY
   </insert>
 
@@ -145,7 +151,8 @@
       ACTOR_ID,
       OPERATIONS_TOTAL_COUNT,
       OPERATIONS_FAILED_COUNT,
-      OPERATIONS_COMPLETED_COUNT)
+      OPERATIONS_COMPLETED_COUNT,
+      HISTORY_CLEANUP_DATE)
       VALUES (#{batchOperationKey},
       #{state},
       #{operationType},
@@ -155,7 +162,8 @@
       #{actorId},
       #{operationsTotalCount},
       #{operationsFailedCount},
-      #{operationsCompletedCount});
+      #{operationsCompletedCount},
+      #{historyCleanupDate, jdbcType=TIMESTAMP});
     END TRY
     BEGIN CATCH
       IF ERROR_NUMBER() != 2627 -- Violation of primary key (duplicate key)
@@ -172,7 +180,8 @@
     INSERT /*+ IGNORE_ROW_ON_DUPKEY_INDEX(${prefix}BATCH_OPERATION (BATCH_OPERATION_KEY)) */
     INTO ${prefix}BATCH_OPERATION
     (BATCH_OPERATION_KEY, STATE, OPERATION_TYPE, START_DATE, END_DATE, ACTOR_TYPE, ACTOR_ID,
-    OPERATIONS_TOTAL_COUNT, OPERATIONS_FAILED_COUNT, OPERATIONS_COMPLETED_COUNT)
+    OPERATIONS_TOTAL_COUNT, OPERATIONS_FAILED_COUNT, OPERATIONS_COMPLETED_COUNT,
+    HISTORY_CLEANUP_DATE)
     VALUES (#{batchOperationKey},
     #{state},
     #{operationType},
@@ -182,7 +191,8 @@
     #{actorId},
     #{operationsTotalCount},
     #{operationsFailedCount},
-    #{operationsCompletedCount})
+    #{operationsCompletedCount},
+    #{historyCleanupDate, jdbcType=TIMESTAMP})
   </insert>
 
   <insert id="createIfNotExists"
@@ -198,14 +208,16 @@
     CAST(#{actorId} AS VARCHAR) AS ACTOR_ID,
     CAST(#{operationsTotalCount} AS INTEGER) AS OPERATIONS_TOTAL_COUNT,
     CAST(#{operationsFailedCount} AS INTEGER) AS OPERATIONS_FAILED_COUNT,
-    CAST(#{operationsCompletedCount} AS INTEGER) AS OPERATIONS_COMPLETED_COUNT) source
+    CAST(#{operationsCompletedCount} AS INTEGER) AS OPERATIONS_COMPLETED_COUNT,
+    CAST(#{historyCleanupDate} AS TIMESTAMP) AS HISTORY_CLEANUP_DATE) source
     ON (target.BATCH_OPERATION_KEY = source.BATCH_OPERATION_KEY)
     WHEN NOT MATCHED THEN
     INSERT (BATCH_OPERATION_KEY, STATE, OPERATION_TYPE, START_DATE, END_DATE, ACTOR_TYPE, ACTOR_ID,
-    OPERATIONS_TOTAL_COUNT, OPERATIONS_FAILED_COUNT, OPERATIONS_COMPLETED_COUNT)
+    OPERATIONS_TOTAL_COUNT, OPERATIONS_FAILED_COUNT, OPERATIONS_COMPLETED_COUNT,
+    HISTORY_CLEANUP_DATE)
     VALUES (source.BATCH_OPERATION_KEY, source.STATE, source.OPERATION_TYPE, source.START_DATE,
     source.END_DATE, source.ACTOR_TYPE, source.ACTOR_ID, source.OPERATIONS_TOTAL_COUNT,
-    source.OPERATIONS_FAILED_COUNT, source.OPERATIONS_COMPLETED_COUNT)
+    source.OPERATIONS_FAILED_COUNT, source.OPERATIONS_COMPLETED_COUNT, source.HISTORY_CLEANUP_DATE)
   </insert>
 
   <insert id="insertItems"
@@ -641,6 +653,13 @@
     UPDATE ${prefix}BATCH_OPERATION
     SET HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
     WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
+  </update>
+
+  <update id="updateUnsetHistoryCleanupDate">
+    UPDATE ${prefix}BATCH_OPERATION
+    SET HISTORY_CLEANUP_DATE = #{historyCleanupDate, jdbcType=TIMESTAMP}
+    WHERE BATCH_OPERATION_KEY = #{batchOperationKey}
+      AND HISTORY_CLEANUP_DATE IS NULL
   </update>
 
   <delete id="cleanupHistory">

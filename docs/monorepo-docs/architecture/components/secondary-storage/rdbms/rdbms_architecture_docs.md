@@ -339,6 +339,17 @@ Most objects are marked for history cleanup when their process instance is finis
 canceled). BatchOperation objects are an exception to that, they are marked when the batch is
 finished.
 
+The audit log entries of a batch operation have no `historyCleanupDate`. Only partition 1 writes
+them, but every partition exports the cancel, and dating them from several exporters deadlocks. The
+history cleanup of the partition that wrote them deletes them once their batch operation is gone and
+they are older than the longest batch operation retention.
+
+Every partition inserts a batch operation when it exports the creation, if it is missing. A partition
+that is behind by more than the retention can therefore recreate one that was already deleted. It
+inserts it with a `historyCleanupDate`, because the lead partition will not date it again. If the
+creation itself reached the partition late, it looks recent and gets no date; the partition then sets
+a missing date when it exports the cancel.
+
 #### 5.2.3 Component Liquibase & MyBatis
 
 ##### Database-Specific Configurations

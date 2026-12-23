@@ -90,7 +90,7 @@ public class AuditLogWriter extends ProcessInstanceDependant implements RdbmsWri
     scheduleEntityRelatedAuditLogsHistoryCleanupTime(entityKey, entityType, historyCleanupDate);
   }
 
-  public void scheduleEntityRelatedAuditLogsHistoryCleanupTime(
+  private void scheduleEntityRelatedAuditLogsHistoryCleanupTime(
       final String entityKey,
       final AuditLogEntityType entityType,
       final OffsetDateTime historyCleanupDate) {
@@ -122,6 +122,10 @@ public class AuditLogWriter extends ProcessInstanceDependant implements RdbmsWri
       final int partitionId, final OffsetDateTime cleanupDate, final int limit) {
     return mapper.cleanupHistory(
         new HistoryCleanupMapper.CleanupHistoryDto(partitionId, cleanupDate, limit));
+  }
+
+  public int deleteByKeys(final List<String> auditLogKeys) {
+    return mapper.deleteByKeys(auditLogKeys);
   }
 
   private Duration resolveRetentionTime(final HistoryDeletionTypeDbModel historyDeletionType) {
