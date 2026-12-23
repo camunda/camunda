@@ -30,7 +30,8 @@ class NonAdditiveSchemaChangesTest {
         "added-object-field.json",
         "added-multi-field.json",
         "added-analysis-setting.json",
-        "added-alias.json"
+        "added-alias.json",
+        "added-analyzer-named-like-tokenizer.json"
       })
   void shouldAllowAdditiveChange(final String currentIndex) throws IOException {
     assertThat(changesTo(currentIndex)).isEmpty();
@@ -172,6 +173,14 @@ class NonAdditiveSchemaChangesTest {
         .containsExactly(
             "added parameter index/settings/index/analysis/analyzer/default/type"
                 + " to existing index/settings/index/analysis/analyzer/default");
+  }
+
+  @Test
+  void shouldReportAddedDefaultSearchQuotedAnalyzer() throws IOException {
+    assertThat(changesTo("added-default-search-quoted-analyzer.json"))
+        .containsExactly(
+            "added parameter index/settings/index/analysis/analyzer/default_search_quoted/type"
+                + " to existing index/settings/index/analysis/analyzer/default_search_quoted");
   }
 
   @Test

@@ -49,22 +49,22 @@ public final class NonAdditiveSchemaChanges {
       Set.of(
           ANALYSIS + "/analyzer/default",
           ANALYSIS + "/analyzer/default_search",
-          ANALYSIS + "/analyzer/default_search_quote");
+          ANALYSIS + "/analyzer/default_search_quoted");
 
   /**
-   * The parameters that refer to an analysis definition by name. A definition that the previous
-   * schema refers to exists already, even if it wasn't declared: declaring it replaces the built-in
-   * one, e.g. a {@code lowercase} filter.
+   * The parameters that refer to an analysis definition by name, with the kind they refer to. A
+   * definition that the previous schema refers to exists already, even if it wasn't declared:
+   * declaring it replaces the built-in one, e.g. a {@code lowercase} filter.
    */
-  private static final Set<String> ANALYSIS_REFERENCES =
-      Set.of(
-          "analyzer",
-          "search_analyzer",
-          "search_quote_analyzer",
-          "normalizer",
-          "tokenizer",
-          "filter",
-          "char_filter");
+  private static final Map<String, String> ANALYSIS_REFERENCES =
+      Map.of(
+          "analyzer", "analyzer",
+          "search_analyzer", "analyzer",
+          "search_quote_analyzer", "analyzer",
+          "normalizer", "normalizer",
+          "tokenizer", "tokenizer",
+          "filter", "filter",
+          "char_filter", "char_filter");
 
   /** The keys under which fields are nested: object fields and multi-fields. */
   private static final Set<String> FIELD_CONTAINERS = Set.of("properties", "fields");
@@ -165,12 +165,15 @@ public final class NonAdditiveSchemaChanges {
     if (!definition.substring(definition.indexOf('/')).startsWith(ANALYSIS + "/")) {
       return false;
     }
-    final var name = definition.substring(definition.lastIndexOf('/') + 1);
+    final var segments = definition.split("/");
+    final var kind = segments[segments.length - 2];
+    final var name = segments[segments.length - 1];
     return leaves.entrySet().stream()
         .filter(
             leaf ->
-                ANALYSIS_REFERENCES.contains(
-                    leaf.getKey().substring(leaf.getKey().lastIndexOf('/') + 1)))
+                kind.equals(
+                    ANALYSIS_REFERENCES.get(
+                        leaf.getKey().substring(leaf.getKey().lastIndexOf('/') + 1))))
         .anyMatch(leaf -> refersTo(leaf.getValue(), name));
   }
 
