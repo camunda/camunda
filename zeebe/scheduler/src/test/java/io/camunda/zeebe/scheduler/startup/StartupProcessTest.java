@@ -13,9 +13,12 @@ import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -357,6 +360,67 @@ class StartupProcessTest {
 
       // verify that the step was interrupted
       assertThat(step1.shutdownCalled).isTrue();
+    }
+
+    @Test
+    void shouldReportStepFailureWhenNonInterruptibleStepFailsDuringShutdown() {
+      // given
+      final var stepFuture = new TestActorFuture<Object>();
+      when(mockStep1.getName()).thenReturn("NonInterruptibleStep");
+      when(mockStep1.startup(STARTUP_CONTEXT)).thenReturn(stepFuture);
+      when(mockStep1.shutdown(any())).thenReturn(completedFuture(SHUTDOWN_CONTEXT));
+
+      final var sut = new StartupProcess<>(List.of(mockStep1, mockStep2));
+      final var startupFuture = sut.startup(TEST_CONCURRENCY_CONTROL, STARTUP_CONTEXT);
+      final var shutdownFuture = sut.shutdown(TEST_CONCURRENCY_CONTROL, SHUTDOWN_CONTEXT);
+
+      // when
+      stepFuture.completeExceptionally(testException1);
+
+      // then
+      assertStartupFailedWith(startupFuture, testException1);
+      assertThat(shutdownFuture.join()).isSameAs(SHUTDOWN_CONTEXT);
+    }
+
+    @Test
+    void shouldReportStepFailureWhenInterruptFailsAndStepFailsLater() {
+      // given
+      final var stepFuture = spy(new TestActorFuture<Object>());
+      doThrow(new IllegalStateException("interrupt failed"))
+          .doCallRealMethod()
+          .when(stepFuture)
+          .completeExceptionally(any(Throwable.class));
+      when(mockStep1.getName()).thenReturn("InterruptibleStep");
+      when(mockStep1.isInterruptible()).thenReturn(true);
+      when(mockStep1.startup(STARTUP_CONTEXT)).thenReturn(stepFuture);
+      when(mockStep1.shutdown(any())).thenReturn(completedFuture(SHUTDOWN_CONTEXT));
+
+      final var sut = new StartupProcess<>(List.of(mockStep1, mockStep2));
+      final var startupFuture = sut.startup(TEST_CONCURRENCY_CONTROL, STARTUP_CONTEXT);
+      final var shutdownFuture = sut.shutdown(TEST_CONCURRENCY_CONTROL, SHUTDOWN_CONTEXT);
+
+      // when
+      // the same type as the interruption, but the step created it
+      final var stepError = new InterruptedException("step failed");
+      stepFuture.completeExceptionally(stepError);
+
+      // then
+      assertStartupFailedWith(startupFuture, stepError);
+      assertThat(shutdownFuture.join()).isSameAs(SHUTDOWN_CONTEXT);
+    }
+
+    private static void assertStartupFailedWith(
+        final ActorFuture<?> startupFuture, final Throwable stepError) {
+      assertThatThrownBy(startupFuture::join)
+          .isInstanceOf(ExecutionException.class)
+          .cause()
+          .isInstanceOf(StartupProcessException.class)
+          .satisfies(
+              error ->
+                  assertThat(error.getSuppressed())
+                      .singleElement()
+                      .extracting(Throwable::getCause)
+                      .isSameAs(stepError));
     }
   }
 
