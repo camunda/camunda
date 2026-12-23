@@ -333,14 +333,32 @@ final class MsgpackObjectProcessorTest {
     value.reset();
 
     // when
-    codec.codec().read(new MsgPackReader().wrap(input, 3, message.length), value);
-    input.setMemory(0, input.capacity(), (byte) 0);
+    final var reader = new MsgPackReader().wrap(input, 3, message.length);
+    codec.codec().read(reader, value);
+    input.wrap(new byte[message.length]);
+    reader.wrap(input, 0, message.length);
 
     // then
     assertThat(codec.write(value)).isEqualTo(message);
     assertThat(value)
         .hasToString(
             "{\"k\":0,\"u\":\"[packed value (length=2)]\",\"u\":\"[packed value (length=1)]\"}");
+  }
+
+  @Test
+  void shouldBorrowInterleavedUnknownEntries() throws Exception {
+    // given {"u":1,"k":0,"u":2}, with only "k" known
+    final var message = HexFormat.of().parseHex("83a17501a16b00a17502");
+    final var codec = codecOf("int k;");
+    final var value = codec.newInstance();
+    codec.read(value, message);
+
+    // when
+    message[3] = 3;
+    message[9] = 4;
+
+    // then the known field is written first, followed by both borrowed entries in input order
+    assertThat(codec.write(value)).isEqualTo(HexFormat.of().parseHex("83a16b00a17503a17504"));
   }
 
   @Test

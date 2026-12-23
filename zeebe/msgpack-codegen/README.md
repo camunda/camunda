@@ -147,7 +147,9 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   `"***"` instead of its value, also when its POJO is nested in another one (a nested
   `UnpackedObject` only masks at the top level). The stored format is not affected.
 - Keys of a newer version that this class does not declare are unknown properties. The class keeps
-  them in `UnknownProperties`, and the codec writes them back. Thus a read-modify-write by an older
+  them in `UnknownProperties` as views of the encoded key/value pairs, even when known keys
+  separate them. As with buffer fields, use `copyFrom` before reusing the input bytes if the
+  value must outlive them. The codec writes the entries back, so a read-modify-write by an older
   version does not drop them. `UnpackedObject` also keeps them. By default, a `@MsgpackObject` must
   have exactly one `final` field of the type `UnknownProperties`. The processor finds this field by
   its type. Compilation fails if the class has no such field, more than one, or one that is not

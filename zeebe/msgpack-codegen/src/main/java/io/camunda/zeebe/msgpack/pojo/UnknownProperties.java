@@ -11,32 +11,46 @@ import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.PackedValue;
+import java.util.ArrayList;
+import java.util.List;
 import org.agrona.DirectBuffer;
-import org.agrona.ExpandableArrayBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 
 /** The encoded key/value entries of properties a {@link MsgpackObject} does not declare. */
 public final class UnknownProperties {
-  private final ExpandableArrayBuffer entries = new ExpandableArrayBuffer(0);
+  private final List<UnsafeBuffer> entries = new ArrayList<>(0);
   private int count;
   private int length;
 
-  /** The reader is at the value; retain the original encoding of both key and value. */
+  /**
+   * Borrows the encoded key and value until the input bytes are reused, like other buffer fields.
+   */
   public void readEntry(final MsgPackReader reader, final int entryStart) {
     reader.skipValue();
-    append(reader.getBuffer(), entryStart, reader.getOffset() - entryStart);
+    final int entryLength = reader.getOffset() - entryStart;
+    nextEntry().wrap(reader.getBuffer(), entryStart, entryLength);
+    length += entryLength;
+  }
+
+  private UnsafeBuffer nextEntry() {
+    if (count == entries.size()) {
+      entries.add(new UnsafeBuffer(0, 0));
+    }
+    return entries.get(count++);
   }
 
   public void write(final MsgPackWriter writer) {
-    if (!isEmpty()) {
-      writer.writeRaw(entries, 0, length);
+    for (int i = 0; i < count; i++) {
+      writer.writeRaw(entries.get(i));
     }
   }
 
   /** Appends one already encoded key/value entry. The bytes are copied. */
   public void append(final DirectBuffer source, final int offset, final int entryLength) {
-    entries.putBytes(length, source, offset, entryLength);
+    final var bytes = new byte[entryLength];
+    source.getBytes(offset, bytes);
+    nextEntry().wrap(bytes);
     length += entryLength;
-    count++;
   }
 
   /** Replaces the entries by a copy of the ones of {@code other}. */
@@ -44,9 +58,11 @@ public final class UnknownProperties {
     if (other == this) {
       return;
     }
-    entries.putBytes(0, other.entries, 0, other.length);
-    length = other.length;
-    count = other.count;
+    clear();
+    for (int i = 0; i < other.count; i++) {
+      final var entry = other.entries.get(i);
+      append(entry, 0, entry.capacity());
+    }
   }
 
   @Override
@@ -59,8 +75,8 @@ public final class UnknownProperties {
         || length != other.length) {
       return false;
     }
-    for (int i = 0; i < length; i++) {
-      if (entries.getByte(i) != other.entries.getByte(i)) {
+    for (int i = 0; i < count; i++) {
+      if (!entries.get(i).equals(other.entries.get(i))) {
         return false;
       }
     }
@@ -70,8 +86,11 @@ public final class UnknownProperties {
   @Override
   public int hashCode() {
     int hash = count;
-    for (int i = 0; i < length; i++) {
-      hash = 31 * hash + entries.getByte(i);
+    for (int i = 0; i < count; i++) {
+      final var entry = entries.get(i);
+      for (int j = 0; j < entry.capacity(); j++) {
+        hash = 31 * hash + entry.getByte(j);
+      }
     }
     return hash;
   }
@@ -87,13 +106,15 @@ public final class UnknownProperties {
     if (isEmpty()) {
       return;
     }
-    final var reader = new MsgPackReader().wrap(entries, 0, length);
+    final var reader = new MsgPackReader();
     for (int i = 0; i < count; i++) {
+      final var entry = entries.get(i);
+      reader.wrap(entry, 0, entry.capacity());
       if (builder.length() > start) {
         builder.append(',');
       }
       final int keyLength = reader.readStringLength();
-      final String key = entries.getStringWithoutLengthUtf8(reader.getOffset(), keyLength);
+      final String key = entry.getStringWithoutLengthUtf8(reader.getOffset(), keyLength);
       reader.skipBytes(keyLength);
       final int valueStart = reader.getOffset();
       reader.skipValue();
@@ -112,6 +133,9 @@ public final class UnknownProperties {
   }
 
   public void clear() {
+    for (int i = 0; i < count; i++) {
+      entries.get(i).wrap(0, 0);
+    }
     count = 0;
     length = 0;
   }
