@@ -19,8 +19,10 @@ import static io.atomix.raft.cluster.RaftMember.Type.ACTIVE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.impl.ReconfigurationHelper;
+import io.atomix.raft.protocol.PollRequest;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -51,6 +53,7 @@ final class ForceConfigureRemovedMembersReturnTest {
   private static final List<Integer> SURVIVORS = List.of(0, 2);
   private static final List<Integer> REMOVED = List.of(1, 3);
   private static final int UNCOMMITTED_ENTRIES = 50;
+  private static final Duration STEP_DOWN_DEADLINE = Duration.ofSeconds(10);
 
   @TempDir Path directory;
   private ControllableRaftContexts raft;
@@ -131,21 +134,38 @@ final class ForceConfigureRemovedMembersReturnTest {
 
     // the network to the survivors fails; the leader keeps appending without a quorum
     dropAll(List.of(0, 1, 2, 3));
-    for (int i = 0; i < 200; i++) {
-      if (i < UNCOMMITTED_ENTRIES) {
-        raft.clientAppendOnLeader();
-      }
+    for (int i = 0; i < UNCOMMITTED_ENTRIES; i++) {
+      raft.clientAppendOnLeader();
+      runOnly(REMOVED, true);
+      dropAll(SURVIVORS);
+    }
+    // the step-down needs wall-clock time to pass, so a fixed number of rounds can be too short
+    final long deadline = System.nanoTime() + STEP_DOWN_DEADLINE.toNanos();
+    while (removedMemberIsLeader() && System.nanoTime() < deadline) {
       runOnly(REMOVED, true);
       dropAll(SURVIVORS);
     }
     final var removedLeader = raft.getRaftContext(1);
     assertThat(removedLeader.getLog().getLastIndex()).isGreaterThan(removedLeader.getCommitIndex());
-    assertThat(REMOVED.stream().noneMatch(m -> raft.getRaftContext(m).isLeader()))
-        .describedAs("the isolated leader stepped down")
-        .isTrue();
+    assertThat(removedMemberIsLeader()).describedAs("the isolated leader stepped down").isFalse();
     partitionTerm =
         REMOVED.stream().mapToLong(m -> raft.getRaftContext(m).getTerm()).max().orElseThrow();
+    recordLeadershipOfRemovedMembers();
     logState("after partition");
+  }
+
+  // a sample of the roles after a round can miss a leader that steps down in the same round
+  private void recordLeadershipOfRemovedMembers() {
+    for (final int m : REMOVED) {
+      raft.getRaftContext(m)
+          .addRoleChangeListener(
+              (role, term) -> {
+                if (role == Role.LEADER && term > partitionTerm) {
+                  removedMemberWasLeader = true;
+                }
+              });
+      raft.runUntilDone(m);
+    }
   }
 
   private CompletableFuture<Void> forceConfigureSurvivors() {
@@ -163,7 +183,16 @@ final class ForceConfigureRemovedMembersReturnTest {
   }
 
   private void removedMemberCampaignsFirst() {
-    raft.tickElectionTimeout(1);
+    // with priority election, member 1 lowers its target priority on the first timeouts
+    final var protocol = raft.getServerProtocol(1);
+    final long pollsBefore = polls(protocol.getSentRequests());
+    for (int i = 0; i < 10 && polls(protocol.getSentRequests()) == pollsBefore; i++) {
+      raft.tickElectionTimeout(1);
+      raft.runUntilDone(1);
+    }
+    assertThat(polls(protocol.getSentRequests()))
+        .describedAs("member 1 sent a poll before the survivors")
+        .isGreaterThan(pollsBefore);
     for (int i = 0; i < 10; i++) {
       // deliver requests and responses without time passing, so no request times out
       raft.runUntilDone();
@@ -171,10 +200,10 @@ final class ForceConfigureRemovedMembersReturnTest {
       raft.runUntilDone();
     }
     raft.assertAtMostOneLeader();
-    removedMemberWasLeader |=
-        REMOVED.stream()
-            .map(raft::getRaftContext)
-            .anyMatch(c -> c.isLeader() && c.getTerm() > partitionTerm);
+  }
+
+  private static long polls(final List<?> requests) {
+    return requests.stream().filter(PollRequest.class::isInstance).count();
   }
 
   private void reconnect() {
@@ -185,10 +214,6 @@ final class ForceConfigureRemovedMembersReturnTest {
       REMOVED.forEach(raft::tickElectionTimeout);
       raft.tickHeartbeatTimeout();
       raft.assertAtMostOneLeader();
-      removedMemberWasLeader |=
-          REMOVED.stream()
-              .map(raft::getRaftContext)
-              .anyMatch(c -> c.isLeader() && c.getTerm() > partitionTerm);
     }
     logState("after return");
   }
@@ -201,6 +226,10 @@ final class ForceConfigureRemovedMembersReturnTest {
           .describedAs("configuration of survivor %d", m)
           .containsExactlyInAnyOrder("0", "2");
     }
+  }
+
+  private boolean removedMemberIsLeader() {
+    return REMOVED.stream().anyMatch(m -> raft.getRaftContext(m).isLeader());
   }
 
   private boolean survivorIsLeader() {
