@@ -15,7 +15,7 @@ public class TooManyBucketsException extends ReportEvaluationException {
 
   public TooManyBucketsException(
       final AuthorizedReportDefinitionResponseDto reportDefinition, final Exception e) {
-    super(reportDefinition, e);
+    super(reportDefinition, "The report evaluation exceeded the maximum number of buckets", e);
   }
 
   @Override
