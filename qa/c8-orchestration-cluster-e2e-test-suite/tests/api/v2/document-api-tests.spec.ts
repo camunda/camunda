@@ -551,58 +551,59 @@ test.describe.parallel('Document API Tests', () => {
     }
   });
 
+  test('Get Document Falls Back To Octet Stream For An Unparseable Content Type', async ({
+    request,
+  }) => {
+    const document = await uploadDocument(request, 'not-a-media-type');
+
+    await expect(async () => {
+      const res = await getDocumentContent(request, document);
+
+      await assertStatusCode(res, 200);
+      expect(res.headers()['content-type']).toContain(
+        'application/octet-stream',
+      );
+      expect(res.headers()['content-disposition']).toBe('attachment');
+      expect(res.headers()['content-security-policy']).toBe(SANDBOX_CSP);
+    }).toPass(defaultAssertionOptions);
+  });
+
   test('Get Document Falls Back To Octet Stream Without A Usable Content Type', async ({
     request,
   }) => {
-    await test.step('an unparseable content type is neutralised', async () => {
-      const document = await uploadDocument(request, 'not-a-media-type');
+    // Skipped due to bug #74437: https://github.com/camunda/camunda/issues/74437
+    // Only the RDBMS jobs run the gateway with response validation, which turns
+    // the null contentType of this upload into a 500.
+    test.skip(
+      process.env.DATABASE === 'RDBMS',
+      'Skipped due to bug #74437: https://github.com/camunda/camunda/issues/74437',
+    );
 
-      await expect(async () => {
-        const res = await getDocumentContent(request, document);
-
-        await assertStatusCode(res, 200);
-        expect(res.headers()['content-type']).toContain(
-          'application/octet-stream',
-        );
-        expect(res.headers()['content-disposition']).toBe('attachment');
-        expect(res.headers()['content-security-policy']).toBe(SANDBOX_CSP);
-      }).toPass(defaultAssertionOptions);
+    // Hand-built: Playwright always labels a part, which would store the
+    // literal octet-stream and leave the null-content-type branch untested.
+    const fileName = generateUniqueId();
+    const raw = CREATE_RAW_MULTIPART_WITHOUT_PART_CONTENT_TYPE(fileName);
+    const created = await request.post(buildUrl('/documents'), {
+      headers: {...defaultHeaders(), 'Content-Type': raw.contentType},
+      data: raw.body,
     });
+    await assertStatusCode(created, 201);
+    const body = await created.json();
+    expect(body.metadata.contentType).toBeNull();
 
-    // The RDBMS jobs run the gateway with response validation enabled. It
-    // answers 500 to this upload, because the API spec declares
-    // metadata.contentType as non-nullable, so no document can be read back.
-    if (process.env.DATABASE === 'RDBMS') {
-      return;
-    }
-
-    await test.step('a document stored with no content type at all is neutralised', async () => {
-      // Hand-built: Playwright always labels a part, which would store the
-      // literal octet-stream and leave the null-content-type branch untested.
-      const fileName = generateUniqueId();
-      const raw = CREATE_RAW_MULTIPART_WITHOUT_PART_CONTENT_TYPE(fileName);
-      const created = await request.post(buildUrl('/documents'), {
-        headers: {...defaultHeaders(), 'Content-Type': raw.contentType},
-        data: raw.body,
+    await expect(async () => {
+      const res = await getDocumentContent(request, {
+        documentId: body.documentId,
+        contentHash: body.contentHash,
       });
-      await assertStatusCode(created, 201);
-      const body = await created.json();
-      expect(body.metadata.contentType).toBeNull();
 
-      await expect(async () => {
-        const res = await getDocumentContent(request, {
-          documentId: body.documentId,
-          contentHash: body.contentHash,
-        });
-
-        await assertStatusCode(res, 200);
-        expect(res.headers()['content-type']).toContain(
-          'application/octet-stream',
-        );
-        expect(res.headers()['content-disposition']).toBe('attachment');
-        expect(res.headers()['content-security-policy']).toBe(SANDBOX_CSP);
-      }).toPass(defaultAssertionOptions);
-    });
+      await assertStatusCode(res, 200);
+      expect(res.headers()['content-type']).toContain(
+        'application/octet-stream',
+      );
+      expect(res.headers()['content-disposition']).toBe('attachment');
+      expect(res.headers()['content-security-policy']).toBe(SANDBOX_CSP);
+    }).toPass(defaultAssertionOptions);
   });
 
   test('Get Document Ignores Accept When Choosing The Disposition', async ({
