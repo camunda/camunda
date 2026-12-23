@@ -54,7 +54,8 @@ tasks.named<ProcessResources>("processResources") {
       "io.camunda.process.test.camundaDockerImageName" to "camunda/camunda",
       "io.camunda.process.test.camundaDockerImageVersion" to project.version.toString(),
       "io.camunda.process.test.connectorsDockerImageName" to "camunda/connectors-bundle",
-      "io.camunda.process.test.connectorsDockerImageVersion" to project.version.toString(),
+      "io.camunda.process.test.connectorsDockerImageVersion" to
+        libs.versions.camunda.process.test.connectors.docker.image.get(),
     ),
   )
   from(generateGitProperties.map { it.outputFile })

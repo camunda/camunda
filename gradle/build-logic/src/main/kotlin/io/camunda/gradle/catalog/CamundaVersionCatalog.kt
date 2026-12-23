@@ -13,8 +13,15 @@ fun VersionCatalogBuilder.camundaCatalog(
   optimizePomVersion: (String) -> String,
   starterPomVersion: (String) -> String,
   langchain4jVersion: String,
+  cptConnectorsDockerImageVersion: String,
 ) {
-  catalogVersions(pomVersion, optimizePomVersion, starterPomVersion, langchain4jVersion)
+  catalogVersions(
+    pomVersion,
+    optimizePomVersion,
+    starterPomVersion,
+    langchain4jVersion,
+    cptConnectorsDockerImageVersion,
+  )
   catalogParentVersions(pomVersion, optimizePomVersion)
   catalogDatabaseLibraries()
   catalogSpringBootLibraries()
