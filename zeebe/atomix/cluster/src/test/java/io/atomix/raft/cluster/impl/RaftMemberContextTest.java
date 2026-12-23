@@ -390,6 +390,25 @@ final class RaftMemberContextTest {
   }
 
   @Test
+  void shouldCloseTheLogReaderWhenReplicationContextReopensOrCloses() {
+    // given
+    final var firstReader = mock(RaftLogReader.class);
+    final var secondReader = mock(RaftLogReader.class);
+    final var log = mock(RaftLog.class);
+    when(log.openUncommittedReader()).thenReturn(firstReader, secondReader);
+    final var context = newContext();
+    context.openReplicationContext(log);
+
+    // when
+    context.openReplicationContext(log);
+    context.close();
+
+    // then
+    verify(firstReader).close();
+    verify(secondReader).close();
+  }
+
+  @Test
   void shouldClearAckedAppendWhenReplicationContextReopens() {
     // given
     final var log = mock(RaftLog.class);
