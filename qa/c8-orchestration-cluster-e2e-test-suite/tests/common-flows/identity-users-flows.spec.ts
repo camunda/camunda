@@ -217,6 +217,8 @@ test.describe('Identity User Flows', () => {
     });
 
     await test.step(`Logout, login with demo and delete the created authorization`, async () => {
+      // The new user can still be signed in here, and then no login form shows.
+      await page.context().clearCookies();
       await identityAuthorizationsPage.navigateToAuthorizations();
       await loginPage.login('demo', 'demo');
       await expect(page).toHaveURL(relativizePath(Paths.authorizations()));
