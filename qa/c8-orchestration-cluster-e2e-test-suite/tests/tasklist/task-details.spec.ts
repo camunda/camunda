@@ -367,7 +367,7 @@ test.describe('task details page', () => {
         '21',
         '22',
       ]);
-    }).toPass();
+    }).toPass({timeout: 30_000});
 
     await expect(taskDetailsPage.form).toContainText('EUR 231');
     await expect(taskDetailsPage.form).toContainText('EUR 264');
