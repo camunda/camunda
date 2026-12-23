@@ -572,6 +572,40 @@ final class RaftFencingTest {
   }
 
   @Test
+  void shouldRecoverWhenALeaderConfiguresAMemberOfAHigherTerm() {
+    // given a leader with one reachable follower, whose term is higher than the term of the
+    // leader, while the third member is unavailable
+    final var cluster = startCluster(true);
+    final var leader = awaitLeader(cluster);
+    final var followers = followersOf(cluster, leader);
+    final var follower = followers.getFirst();
+    final var unavailable = followers.getLast();
+    unavailable.shutdown().join();
+    servers.remove(unavailable);
+    final var higherTerm = onRaftThread(leader, leader::getTerm) + 5;
+    onRaftThread(
+        follower,
+        () -> {
+          follower.getContext().setTerm(higherTerm);
+          return null;
+        });
+
+    // when the leader has a new configuration, which needs the follower for its quorum
+    final var reconfigured = reconfigureAsync(leader, cluster, List.of(), 1L);
+
+    // then the follower takes the configuration, or the leader learns the higher term and the
+    // cluster elects a leader of that term
+    Awaitility.await("the cluster recovers")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        (reconfigured.isDone() && reconfigured.join().status() == Status.OK)
+                            || onRaftThread(leader, leader::getTerm) >= higherTerm)
+                    .isTrue());
+  }
+
+  @Test
   void shouldRejectAFenceThatALeaderOfAnEarlierTermSendsLate() {
     // given a fence that the leader appended but never sent, and a successor of a later term
     final var cluster = startCluster(true);

@@ -12,12 +12,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.impl.RaftNamespaces;
 import io.atomix.raft.protocol.ConfigureRequest;
+import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.ForceConfigureRequest;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
@@ -402,6 +404,30 @@ final class ConfigurationFormatV5Test {
     // then it is still a notice of the committed configuration, not an ordinary configuration
     assertThat(read.committed()).isTrue();
     assertThat(read).isEqualTo(notice);
+  }
+
+  @Test
+  void shouldCarryTheTermOfAConfigureResponse() {
+    // given a rejection by a member of a later term, and a response that has no term
+    final var rejection =
+        ConfigureResponse.builder()
+            .withStatus(RaftResponse.Status.ERROR)
+            .withError(RaftError.Type.ILLEGAL_MEMBER_STATE, "stale")
+            .withTerm(6L)
+            .build();
+    final var withoutTerm = new ConfigureResponse(RaftResponse.Status.OK, null);
+
+    // when
+    final var rejectionRead =
+        RaftNamespaces.RAFT_PROTOCOL.<ConfigureResponse>deserialize(
+            RaftNamespaces.RAFT_PROTOCOL.serialize(rejection));
+    final var withoutTermRead =
+        RaftNamespaces.RAFT_PROTOCOL.<ConfigureResponse>deserialize(
+            RaftNamespaces.RAFT_PROTOCOL.serialize(withoutTerm));
+
+    // then the leader can learn the term, and a response without it reads as 0
+    assertThat(rejectionRead.term()).isEqualTo(6L);
+    assertThat(withoutTermRead.term()).isZero();
   }
 
   /**

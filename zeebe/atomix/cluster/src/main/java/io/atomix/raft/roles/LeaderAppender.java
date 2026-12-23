@@ -1079,6 +1079,18 @@ final class LeaderAppender {
       final long timestamp) {
     if (response.status() == RaftResponse.Status.OK) {
       handleConfigureResponseOk(member, request, response);
+    } else if (response.term() > raft.getTerm()) {
+      // The member rejected the configuration of an earlier term. Retrying it never sends an
+      // append that would tell this leader about the term, so it has to step down here.
+      LOGGER.warn(
+          "Received error configure response with higher term ({} > {}) from {}, implying there is a new leader, transitioning to follower",
+          response.term(),
+          raft.getTerm(),
+          member.getMember());
+      raft.setTerm(response.term());
+      raft.setLeader(null);
+      raft.transition(RaftServer.Role.FOLLOWER);
+      return;
     }
 
     // In the event of a configure response error, simply do nothing and await the next heartbeat.

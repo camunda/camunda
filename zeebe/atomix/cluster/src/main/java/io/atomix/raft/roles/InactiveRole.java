@@ -90,6 +90,7 @@ public class InactiveRole extends AbstractRole {
                       RaftError.Type.ILLEGAL_MEMBER_STATE,
                       "Expected a configuration of term %d or later, but it is of term %d"
                           .formatted(raft.getTerm(), request.term()))
+                  .withTerm(raft.getTerm())
                   .build()));
     }
     updateTermAndLeader(request.term(), request.leader());
