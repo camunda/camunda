@@ -1353,8 +1353,13 @@ public class DrainingProcessDefinitionTest {
         engine.resourceDeletion().withResourceKey(v2Key).expectRejection().delete();
     engine.message().withName(MESSAGE_START_NAME).withCorrelationKey("key").publish();
 
-    // then - the failed deletion is rejected and v2 still receives the message
+    // then - the rejection names the timer that failed and v2 still receives the message
     assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.PROCESSING_ERROR);
+    assertThat(rejection.getRejectionReason())
+        .startsWith(
+            "Expected to delete process definition `%d`, but failed to create a timer"
+                .formatted(v2Key))
+        .contains("but was 'NULL'");
     assertThat(
             RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
                 .withBpmnProcessId(processId)
