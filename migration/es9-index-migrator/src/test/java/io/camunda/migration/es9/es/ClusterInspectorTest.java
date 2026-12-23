@@ -10,9 +10,11 @@ package io.camunda.migration.es9.es;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
 import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
 import co.elastic.clients.elasticsearch.indices.IndexSettings;
@@ -20,19 +22,138 @@ import co.elastic.clients.elasticsearch.indices.stats.ShardRouting;
 import co.elastic.clients.elasticsearch.indices.stats.ShardRoutingState;
 import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
+import co.elastic.clients.elasticsearch.snapshot.SnapshotStatusRequest;
+import co.elastic.clients.elasticsearch.snapshot.SnapshotStatusResponse;
+import co.elastic.clients.elasticsearch.snapshot.Status;
+import co.elastic.clients.elasticsearch.tasks.ListRequest;
+import co.elastic.clients.elasticsearch.tasks.ListResponse;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
+import co.elastic.clients.util.ObjectBuilder;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentMatchers;
 
 final class ClusterInspectorTest {
+
+  @Test
+  void shouldNameTheRunningSnapshotsByRepositoryAndSnapshot() throws IOException {
+    // given
+    final var client = mock(ElasticsearchClient.class, RETURNS_DEEP_STUBS);
+    final var running = mock(Status.class);
+    when(running.repository()).thenReturn("repo");
+    when(running.snapshot()).thenReturn("snap-1");
+    final var response = mock(SnapshotStatusResponse.class);
+    when(response.snapshots()).thenReturn(List.of(running));
+    when(client
+            .snapshot()
+            .status(
+                ArgumentMatchers
+                    .<Function<SnapshotStatusRequest.Builder, ObjectBuilder<SnapshotStatusRequest>>>
+                        any()))
+        .thenReturn(response);
+
+    // when
+    final var snapshots = new ClusterInspector(client, new Retrier()).runningSnapshots();
+
+    // then
+    assertThat(snapshots).containsExactly("repo/snap-1");
+  }
+
+  @Test
+  void shouldCountAForeignChildTaskWhoseParentIsNotInTheListing() throws IOException {
+    // given: the parent is of another action, so the listing holds only the child
+    final var inspector =
+        inspectorListing(
+            task(
+                "n1:5",
+                "indices:data/write/update/byquery",
+                "n1:1",
+                Map.of("X-Opaque-Id", "other")));
+
+    // when
+    final var tasks = inspector.foreignWriteTasks();
+
+    // then
+    assertThat(tasks).containsExactly("indices:data/write/update/byquery n1:5");
+  }
+
+  @Test
+  void shouldNotCountTheReindexTasksOfThisMigratorNorTheirSlices() throws IOException {
+    // given
+    final var inspector =
+        inspectorListing(
+            task(
+                "n1:6",
+                "indices:data/write/reindex",
+                null,
+                Map.of("X-Opaque-Id", "es9-migration-a")),
+            task(
+                "n1:7",
+                "indices:data/write/reindex",
+                "n1:6",
+                Map.of("X-Opaque-Id", "es9-migration-a")));
+
+    // when
+    final var tasks = inspector.foreignWriteTasks();
+
+    // then
+    assertThat(tasks).isEmpty();
+  }
+
+  @Test
+  void shouldCountATaskWithoutAnOpaqueId() throws IOException {
+    // given
+    final var inspector =
+        inspectorListing(task("n1:8", "indices:data/write/reindex", null, Map.of()));
+
+    // when
+    final var tasks = inspector.foreignWriteTasks();
+
+    // then
+    assertThat(tasks).containsExactly("indices:data/write/reindex n1:8");
+  }
+
+  private static ClusterInspector inspectorListing(final String... tasks) throws IOException {
+    final var json = "{\"nodes\":{\"n1\":{\"tasks\":{" + String.join(",", tasks) + "}}}}";
+    final var mapper = new JacksonJsonpMapper();
+    final ListResponse listing;
+    try (final var parser = mapper.jsonProvider().createParser(new StringReader(json))) {
+      listing = ListResponse._DESERIALIZER.deserialize(parser, mapper);
+    }
+    final var client = mock(ElasticsearchClient.class, RETURNS_DEEP_STUBS);
+    when(client
+            .tasks()
+            .list(
+                ArgumentMatchers.<Function<ListRequest.Builder, ObjectBuilder<ListRequest>>>any()))
+        .thenReturn(listing);
+    return new ClusterInspector(client, new Retrier());
+  }
+
+  private static String task(
+      final String id,
+      final String action,
+      final @Nullable String parent,
+      final Map<String, String> headers) {
+    final var parentField = parent == null ? "" : ",\"parent_task_id\":\"" + parent + "\"";
+    final var headerFields =
+        headers.entrySet().stream()
+            .map(e -> "\"" + e.getKey() + "\":\"" + e.getValue() + "\"")
+            .collect(Collectors.joining(","));
+    return """
+    "%s":{"node":"n1","id":%s,"type":"transport","action":"%s","start_time_in_millis":0,"running_time_in_nanos":0,"cancellable":true%s,"headers":{%s}}\
+    """
+        .formatted(id, id.substring(3), action, parentField, headerFields);
+  }
 
   @Test
   void shouldAcceptAnAnswerFromEveryShard() {

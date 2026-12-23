@@ -469,6 +469,36 @@ public final class ClusterInspector {
         .map(ShardSequenceNumber::maxSeqNo);
   }
 
+  /** The names of the snapshots that are running now. */
+  public List<String> runningSnapshots() throws IOException {
+    return retrier
+        .call("list the running snapshots", () -> client.snapshot().status(s -> s))
+        .snapshots()
+        .stream()
+        .map(s -> s.repository() + "/" + s.snapshot())
+        .toList();
+  }
+
+  /**
+   * The reindex and by-query tasks that run now and that this migrator did not start, such as the
+   * ones Optimize leaves behind in Elasticsearch after its pod is gone. Our own reindex tasks, and
+   * their slices, carry an {@code X-Opaque-Id} that starts with {@code es9-migration-}. A child
+   * task counts too: its parent may be a task of another action that the listing does not include.
+   */
+  public List<String> foreignWriteTasks() throws IOException {
+    final var listing =
+        TaskLister.list(client, retrier, "list the write tasks", "*reindex", "*byquery");
+    return listing.nodes().values().stream()
+        .flatMap(node -> node.tasks().values().stream())
+        .filter(
+            task -> {
+              final var opaqueId = task.headers().get(TaskLister.OPAQUE_ID_HEADER);
+              return opaqueId == null || !opaqueId.startsWith(TaskLister.OPAQUE_ID_PREFIX);
+            })
+        .map(task -> task.action() + " " + task.node() + ":" + task.id())
+        .toList();
+  }
+
   /** Whether {@code _migration/system_features} has anything left to migrate. */
   public boolean systemFeaturesNeedMigration() throws IOException {
     return retrier.call("read the system features", this::readSystemFeaturesNeedMigration);

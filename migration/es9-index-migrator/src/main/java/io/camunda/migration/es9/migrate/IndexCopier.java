@@ -21,6 +21,7 @@ import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
+import io.camunda.migration.es9.es.Retrier.Attempt;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
@@ -190,7 +191,7 @@ public final class IndexCopier {
     LOG.info("removed the marker of {}", source);
   }
 
-  private boolean withRedo(final String source, final Attempt first) throws IOException {
+  private boolean withRedo(final String source, final Attempt<Boolean> first) throws IOException {
     if (first.run()) {
       return true;
     }
@@ -558,10 +559,5 @@ public final class IndexCopier {
     TypeMapping mappings() {
       return Objects.requireNonNull(state.mappings());
     }
-  }
-
-  @FunctionalInterface
-  private interface Attempt {
-    boolean run() throws IOException;
   }
 }
