@@ -170,7 +170,7 @@ class GenericExceptionMapperTest {
     final ReportEvaluationExceptionMapper reportEvaluation = new ReportEvaluationExceptionMapper();
     ReflectionTestUtils.setField(reportEvaluation, "localizationService", localizationService);
 
-    // generic is listed first on purpose: @Order, not registration order, decides the mapper
+    // Precedence comes from @Order, not from the order listed here.
     return MockMvcBuilders.standaloneSetup(new TestController())
         .setControllerAdvice(
             new JsonExceptionMapper(),
