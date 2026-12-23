@@ -66,6 +66,8 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   buffer field instead of `PackedValue`, which can write zero bytes after reset. The processor
   rejects `PackedValue` and its subclasses as fields or list elements. Declare the specific legacy
   type rather than `BaseValue` so the processor can check this.
+  For embedded records, `@Raw(map = true)` checks the map header and string keys on read
+  without decoding the fields. Unlike `@Document`, it stores the map without a binary header.
 - List elements must be non-null at every nesting level. The processor rejects `@Nullable`
   on element types.
 - `@Document` replaces `DocumentProperty`. The codec stores the document as a msgpack binary that

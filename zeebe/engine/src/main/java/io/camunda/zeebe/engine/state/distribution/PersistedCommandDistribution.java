@@ -39,9 +39,11 @@ public final class PersistedCommandDistribution
   @Nullable ValueType valueType;
   int intent = Intent.NULL_VAL;
 
-  @Raw DirectBuffer commandValue = EMPTY_MAP;
+  @Raw(map = true)
+  DirectBuffer commandValue = EMPTY_MAP;
 
-  @Raw DirectBuffer authInfo = EMPTY_AUTH_INFO;
+  @Raw(map = true)
+  DirectBuffer authInfo = EMPTY_AUTH_INFO;
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 

@@ -57,8 +57,13 @@ public final class CommandDistributionRecord extends MsgpackBufferValue<CommandD
   DirectBuffer queueId = Decoding.EMPTY;
   ValueType valueType = ValueType.NULL_VAL;
   int intent = Intent.NULL_VAL;
-  @Raw DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
-  @Raw DirectBuffer authInfo = EMPTY_AUTH_INFO;
+
+  @Raw(map = true)
+  DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+
+  @Raw(map = true)
+  DirectBuffer authInfo = EMPTY_AUTH_INFO;
+
   long startTime = -1L;
 
   // Only set on STARTED; persisted in COMMAND_DISTRIBUTION_HOOKS; not exported.

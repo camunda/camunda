@@ -24,7 +24,10 @@ public final class CommandDistributionHook extends MsgpackBufferValue<CommandDis
   @Nullable Trigger trigger;
   ValueType valueType = ValueType.NULL_VAL;
   int intent = Intent.NULL_VAL;
-  @Raw DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+
+  @Raw(map = true)
+  DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+
   final UnknownProperties unknownProperties = new UnknownProperties();
 
   public Trigger getTrigger() {

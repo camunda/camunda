@@ -1,10 +1,10 @@
 {
   "authInfo" : {
-    "type" : "raw",
+    "type" : "map",
     "hasDefault" : true
   },
   "commandValue" : {
-    "type" : "raw",
+    "type" : "map",
     "hasDefault" : true
   },
   "completionDeferred" : {

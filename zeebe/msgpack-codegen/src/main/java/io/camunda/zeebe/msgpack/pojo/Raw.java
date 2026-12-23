@@ -18,4 +18,7 @@ import java.lang.annotation.Target;
  */
 @Retention(RetentionPolicy.CLASS)
 @Target(ElementType.FIELD)
-public @interface Raw {}
+public @interface Raw {
+  /** Require a map with string keys on read, as for an embedded record. */
+  boolean map() default false;
+}

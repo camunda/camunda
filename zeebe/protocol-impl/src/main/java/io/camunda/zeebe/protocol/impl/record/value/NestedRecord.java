@@ -22,7 +22,10 @@ public final class NestedRecord extends MsgpackBufferValue<NestedRecord>
     implements NestedRecordValue {
   ValueType valueType = ValueType.NULL_VAL;
   int intent = Intent.NULL_VAL;
-  @Raw DirectBuffer recordValue = EmbeddedRecordValues.EMPTY_MAP;
+
+  @Raw(map = true)
+  DirectBuffer recordValue = EmbeddedRecordValues.EMPTY_MAP;
+
   final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override

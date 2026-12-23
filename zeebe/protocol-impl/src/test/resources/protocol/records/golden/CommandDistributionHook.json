@@ -1,6 +1,6 @@
 {
   "commandValue" : {
-    "type" : "raw",
+    "type" : "map",
     "hasDefault" : true
   },
   "intent" : {

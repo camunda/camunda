@@ -28,7 +28,10 @@ public final class BufferedCommandRecord extends MsgpackBufferValue<BufferedComm
   long commandKey = -1;
   ValueType valueType = ValueType.NULL_VAL;
   int intent = Intent.NULL_VAL;
-  @Raw DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+
+  @Raw(map = true)
+  DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
+
   int storageOrdinal = 0;
   final UnknownProperties unknownProperties = new UnknownProperties();
 

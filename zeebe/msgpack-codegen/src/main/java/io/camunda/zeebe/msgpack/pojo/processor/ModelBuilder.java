@@ -240,7 +240,8 @@ final class ModelBuilder {
   /** Validates a stored field and describes it; {@code keys} collects the keys of the class. */
   private Property propertyOf(final Element field, final Set<String> keys) {
     final var fieldName = field.getSimpleName().toString();
-    final var raw = field.getAnnotation(Raw.class) != null;
+    final var rawAnnotation = field.getAnnotation(Raw.class);
+    final var raw = rawAnnotation != null;
     final var binary = field.getAnnotation(Binary.class) != null;
     final var document = field.getAnnotation(Document.class) != null;
     if (raw && binary || document && (raw || binary)) {
@@ -272,7 +273,11 @@ final class ModelBuilder {
             "Field %s: raw, binary and document require a DirectBuffer, UnsafeBuffer or RequiredBuffer field"
                 .formatted(fieldName));
       }
-      kind = raw ? Type.RAW : binary ? Type.BINARY : Type.DOCUMENT;
+      if (rawAnnotation != null) {
+        kind = rawAnnotation.map() ? Type.RAW_MAP : Type.RAW;
+      } else {
+        kind = binary ? Type.BINARY : Type.DOCUMENT;
+      }
     }
     final var inPlace = isType(mirror, UNSAFE_BUFFER);
     final var presence = presenceOf(field, kind, inPlace);

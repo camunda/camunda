@@ -25,7 +25,8 @@ public final class RawCommandHolder extends MsgpackBufferValue<RawCommandHolder>
 
   int intent = -1;
 
-  @Raw DirectBuffer commandValue = EMPTY_MAP;
+  @Raw(map = true)
+  DirectBuffer commandValue = EMPTY_MAP;
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
