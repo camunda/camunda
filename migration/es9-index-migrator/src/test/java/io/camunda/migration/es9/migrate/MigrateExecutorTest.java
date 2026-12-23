@@ -15,6 +15,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.migration.es9.classify.IndexClassifier;
@@ -23,18 +24,22 @@ import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.MarkerScan;
+import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
 import io.camunda.migration.es9.es.SupersededException;
 import io.camunda.migration.es9.model.Group;
 import io.camunda.migration.es9.model.IndexInfo;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -47,6 +52,11 @@ final class MigrateExecutorTest {
   private final Fence fence = mock(Fence.class);
   private final MigrateExecutor executor =
       new MigrateExecutor(inspector, deleter, classifier, copier, fence);
+
+  @BeforeEach
+  void noHold() throws IOException {
+    when(fence.state()).thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, null, Map.of()));
+  }
 
   @Test
   void shouldCopySmallestIndicesOfTheGroupFirst() {
@@ -113,6 +123,24 @@ final class MigrateExecutorTest {
   }
 
   @Test
+  void shouldTouchNothingWhileAHoldIsSet() throws IOException {
+    // given
+    when(fence.state())
+        .thenReturn(new StateDoc("token", "job", StateDoc.RUNNING, "swap_conflict: x", Map.of()));
+    classified(classification("obsolete", 5, Action.DELETE, Group.OC));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result)
+        .isEqualTo(
+            new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with("swap_conflict: x")));
+    verifyNoInteractions(copier, deleter, inspector);
+    verify(fence, never()).write(any());
+  }
+
+  @Test
   void shouldBeDoneWhenThereIsNothingToMigrate() throws IOException {
     // given
     classified();
@@ -143,6 +171,79 @@ final class MigrateExecutorTest {
     order.verify(deleter).deleteIndex("obsolete");
     order.verify(copier).copy("small");
     order.verify(copier).copy("big");
+  }
+
+  @Test
+  void shouldResumeInterruptedCopiesBeforeCopyingAnythingElse() throws IOException {
+    // given: "gone" lost its source mid-swap, "small" still has one next to its temporary copy
+    classified(
+        classification("big", 1000, Action.COPY, Group.OC),
+        classification("small", 1, Action.COPY, Group.OC));
+    markers(
+        new MarkerScan(
+            Set.of(),
+            List.of(tmpCopy("gone", true), tmpCopy("small", true), tmpCopy("optimize-x", false))));
+    inGroup(Group.OC, "gone", "small");
+    inGroup(Group.OPTIMIZE, "optimize-x");
+    when(copier.copy(anyString())).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    final var order = inOrder(copier);
+    order.verify(copier).copy("gone");
+    order.verify(copier).copy("small");
+    order.verify(copier).copy("big");
+    verify(copier, never()).copy("optimize-x");
+    verifyNoMoreInteractions(copier);
+  }
+
+  @Test
+  void shouldResumeAnIndexWhoseCloneFinishedButStillCarriesTheMarker() throws IOException {
+    // given: no temporary copy is left, only the marker on the rewritten index
+    classified();
+    markers(new MarkerScan(Set.of("finished"), List.of()));
+    inGroup(Group.OC, "finished");
+    when(copier.copy("finished")).thenReturn(true);
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verify(copier).copy("finished");
+  }
+
+  @Test
+  void shouldLeaveATemporaryCopyWithoutAReadableMarkerToTheCleanup() throws IOException {
+    // given
+    classified();
+    markers(new MarkerScan(Set.of(), List.of(new TmpMarked("es9-migration-tmp-foreign", null))));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.Done());
+    verifyNoInteractions(copier);
+  }
+
+  @Test
+  void shouldStopWithTheReasonOfAHoldAndCopyNothingElse() throws IOException {
+    // given
+    classified(
+        classification("first", 1, Action.COPY, Group.OC),
+        classification("second", 2, Action.COPY, Group.OC));
+    when(copier.copy("first")).thenThrow(new HoldException("swap_conflict: first changed"));
+
+    // when
+    final var result = executor.run(Group.OC);
+
+    // then
+    assertThat(result).isEqualTo(new ModeResult.NeedsHumanUnclean("swap_conflict: first changed"));
+    verify(copier, never()).copy("second");
   }
 
   @Test
@@ -203,7 +304,7 @@ final class MigrateExecutorTest {
             classification("other-group", 1, Action.DELETE, Group.OPTIMIZE));
 
     // when
-    final var result = executor.cleanup(Group.OC, classified);
+    final var result = executor.cleanup(Group.OC, classified, Set.of());
 
     // then
     assertThat(result.indices()).containsExactly("obsolete");
@@ -211,6 +312,22 @@ final class MigrateExecutorTest {
     verify(deleter, never()).deleteIndex("kept");
     verify(deleter, never()).deleteIndex("other-group");
     verify(inspector, never()).streamsWithPre8Backing(any());
+  }
+
+  @Test
+  void shouldNotDeleteTheSourceOfAnInterruptedCopy() throws IOException {
+    // given: the source is on the cleanup list, and a copy of it was left half done
+    final var classified =
+        List.of(
+            classification("interrupted", 1, Action.DELETE, Group.OC),
+            classification("obsolete", 1, Action.DELETE, Group.OC));
+
+    // when
+    final var result = executor.cleanup(Group.OC, classified, Set.of("interrupted"));
+
+    // then
+    assertThat(result.indices()).containsExactly("obsolete");
+    verify(deleter, never()).deleteIndex("interrupted");
   }
 
   @Test
@@ -227,7 +344,7 @@ final class MigrateExecutorTest {
     when(classifier.isDeletableStream("mystery")).thenReturn(false);
 
     // when
-    final var result = executor.cleanup(Group.OPTIMIZE, classified);
+    final var result = executor.cleanup(Group.OPTIMIZE, classified, Set.of());
 
     // then
     assertThat(result.streams()).containsExactly("ilm-history-5");
@@ -246,7 +363,7 @@ final class MigrateExecutorTest {
     when(inspector.streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"))).thenReturn(Set.of());
 
     // when
-    executor.cleanup(Group.OPTIMIZE, classified);
+    executor.cleanup(Group.OPTIMIZE, classified, Set.of());
 
     // then
     verify(inspector).streamsWithPre8Backing(Set.of(".ds-ilm-history-5-1"));
@@ -261,6 +378,23 @@ final class MigrateExecutorTest {
       when(classifier.classify(classification.index())).thenReturn(classification);
     }
     when(inspector.streamsWithPre8Backing(any())).thenReturn(Set.of());
+    markers(new MarkerScan(Set.of(), List.of()));
+  }
+
+  private void markers(final MarkerScan scan) throws IOException {
+    when(inspector.markers()).thenReturn(scan);
+  }
+
+  private void inGroup(final Group group, final String... indices) {
+    for (final var index : indices) {
+      when(classifier.groupOf(index)).thenReturn(group);
+    }
+  }
+
+  private static TmpMarked tmpCopy(final String source, final boolean swapStarted) {
+    return new TmpMarked(
+        "es9-migration-tmp-" + source,
+        new TmpCopy.Marker(source, Map.of("0", 1L), true, swapStarted));
   }
 
   private static Classification classification(

@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import co.elastic.clients.transport.rest5_client.low_level.ResponseException;
@@ -35,6 +36,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,6 +47,7 @@ import org.springframework.core.env.StandardEnvironment;
 final class IndexOperationsTest {
 
   private static final ObjectMapper JSON = new ObjectMapper();
+  private static final IndexOperations.Precondition NO_PRECONDITION = () -> {};
   private static final String HEALTH =
       """
       {"cluster_name":"c","status":"%s","timed_out":%s,"number_of_nodes":1,
@@ -133,7 +136,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, TASK.formatted(true, ""));
 
     // when
-    operations().reindex("source", "tmp");
+    operations().reindex("source", "tmp", NO_PRECONDITION);
 
     // then
     assertThat(elasticsearch.requests("GET /_tasks/n:1")).isEqualTo(3);
@@ -146,7 +149,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 500, error("illegal_state_exception"));
 
     // when / then
-    assertThatThrownBy(() -> operations().reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(ResponseException.class);
   }
 
@@ -160,7 +163,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, failed);
 
     // when / then
-    assertThatThrownBy(() -> operations().reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("the reindex of source failed");
   }
@@ -173,7 +176,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("GET /_tasks/n:1", 200, failed);
 
     // when / then
-    assertThatThrownBy(() -> operations().reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("the reindex of source failed");
   }
@@ -186,7 +189,8 @@ final class IndexOperationsTest {
         "GET /_tasks/n:1", 200, TASK.formatted(true, "\"response\":{\"failures\":[]},"));
 
     // when / then
-    assertThatCode(() -> operations().reindex("source", "tmp")).doesNotThrowAnyException();
+    assertThatCode(() -> operations().reindex("source", "tmp", NO_PRECONDITION))
+        .doesNotThrowAnyException();
   }
 
   @Test
@@ -198,7 +202,7 @@ final class IndexOperationsTest {
         "GET /_tasks/n:1", 200, TASK.formatted(true, "\"response\":{\"failures\":[]},"));
 
     // when / then
-    assertThatCode(() -> operations(fastRetries()).reindex("source", "tmp"))
+    assertThatCode(() -> operations(fastRetries()).reindex("source", "tmp", NO_PRECONDITION))
         .doesNotThrowAnyException();
     assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(2);
   }
@@ -209,9 +213,65 @@ final class IndexOperationsTest {
     elasticsearch.answer("POST /_reindex", 504, error("gateway_timeout_exception"));
 
     // when / then
-    assertThatThrownBy(() -> operations(fastRetries()).reindex("source", "tmp"))
+    assertThatThrownBy(() -> operations(fastRetries()).reindex("source", "tmp", NO_PRECONDITION))
         .isInstanceOf(IOException.class);
     assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotStartTheReindexOnARetryAfterATakeover() {
+    // given: the first request is rejected, and the pod is superseded while it backs off
+    elasticsearch.answer("POST /_reindex", 503, error("unavailable_shards_exception"));
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
+
+    // when / then
+    assertThatThrownBy(
+            () -> operations(fastRetries()).reindex("source", "tmp", takenOverOnTheSecondAttempt))
+        .hasMessageContaining("superseded");
+    assertThat(elasticsearch.requests("POST /_reindex")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotCreateTheIndexOnARetryAfterATakeover() {
+    // given: the first request is rejected, and the pod is superseded while it backs off
+    elasticsearch.answer("PUT /tmp", 503, error("unavailable_shards_exception"));
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                operations(fastRetries())
+                    .create("tmp", "{}", TypeMapping.of(m -> m), takenOverOnTheSecondAttempt))
+        .hasMessageContaining("superseded");
+    assertThat(elasticsearch.requests("PUT /tmp")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotWriteTheMarkerOnARetryAfterATakeover() {
+    // given: the first write is rejected, and the pod is superseded while it backs off
+    elasticsearch.answer("PUT /idx/_mapping", 503, error("unavailable_shards_exception"));
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
+
+    // when / then
+    assertThatThrownBy(
+            () -> operations(fastRetries()).writeMeta("idx", Map.of(), takenOverOnTheSecondAttempt))
+        .hasMessageContaining("superseded");
+    assertThat(elasticsearch.requests("PUT /idx/_mapping")).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotWriteASettingOnARetryAfterATakeover() {
+    // given: the first write is rejected, and the pod is superseded while it backs off
+    elasticsearch.answer("PUT /idx/_settings", 503, error("unavailable_shards_exception"));
+    final var takenOverOnTheSecondAttempt = takenOverOnTheSecondAttempt();
+
+    // when / then
+    assertThatThrownBy(
+            () ->
+                operations(fastRetries())
+                    .putSetting("idx", "index.blocks.write", "true", takenOverOnTheSecondAttempt))
+        .hasMessageContaining("superseded");
+    assertThat(elasticsearch.requests("PUT /idx/_settings")).isEqualTo(1);
   }
 
   @Test
@@ -221,7 +281,7 @@ final class IndexOperationsTest {
     elasticsearch.answer("PUT /idx/_settings", 200, "{\"acknowledged\":true}");
 
     // when
-    operations(fastRetries()).putSetting("idx", "index.blocks.write", "true");
+    operations(fastRetries()).putSetting("idx", "index.blocks.write", "true", NO_PRECONDITION);
 
     // then
     assertThat(elasticsearch.requests("PUT /idx/_settings")).isEqualTo(2);
@@ -238,6 +298,24 @@ final class IndexOperationsTest {
 
     // then
     assertThat(elasticsearch.requests("POST /idx/_refresh")).isEqualTo(2);
+  }
+
+  @Test
+  void shouldNotTakeAnIncompleteTaskListingForNoRunningReindex() {
+    // given: a node did not answer, so its task may be missing from the listing
+    elasticsearch.answer(
+        "GET /_tasks",
+        200,
+        "{\"node_failures\":[{\"type\":\"failed_node_exception\",\"reason\":\"gone\","
+            + "\"node_id\":\"n2\"}],\"nodes\":{}}");
+
+    // when / then
+    assertThatThrownBy(() -> operations(fastRetries()).findReindexTask("source"))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("incomplete")
+        .hasMessageContaining("node failures: [")
+        .hasMessageContaining("task failures: [");
+    assertThat(elasticsearch.requests("GET /_tasks")).isGreaterThan(1);
   }
 
   @Test
@@ -277,6 +355,16 @@ final class IndexOperationsTest {
     return operations(retrier, Clock.systemUTC());
   }
 
+  /** A pod that is superseded while it backs off: the first attempt passes, the second does not. */
+  private static IndexOperations.Precondition takenOverOnTheSecondAttempt() {
+    final var attempts = new AtomicInteger();
+    return () -> {
+      if (attempts.incrementAndGet() == 2) {
+        throw new IllegalStateException("superseded");
+      }
+    };
+  }
+
   private IndexOperations operations(final Clock clock) {
     return operations(new Retrier(), clock);
   }
@@ -314,6 +402,49 @@ final class IndexOperationsTest {
     final var writer = new StringWriter();
     reader.transferTo(writer);
     return writer.toString();
+  }
+
+  @Test
+  void shouldFindTheRunningReindexOfASourceByItsOpaqueIdAndNotItsSlices() throws IOException {
+    // given: the parent task, one of its slices, and the reindex of another index
+    elasticsearch.answer(
+        "GET /_tasks",
+        200,
+        tasks(
+            task(11, "es9-migration-source", null),
+            task(12, "es9-migration-source", "n1:11"),
+            task(13, "es9-migration-other", null)));
+
+    // when
+    final var found = operations().findReindexTask("source");
+
+    // then
+    assertThat(found).contains("n1:11");
+  }
+
+  @Test
+  void shouldFindNoReindexWhenNoneRunsForTheSource() throws IOException {
+    // given
+    elasticsearch.answer("GET /_tasks", 200, tasks(task(13, "es9-migration-other", null)));
+
+    // when / then
+    assertThat(operations().findReindexTask("source")).isEmpty();
+  }
+
+  private static String tasks(final String... tasks) {
+    return "{\"nodes\":{\"n1\":{\"name\":\"n1\",\"tasks\":{%s}}}}"
+        .formatted(String.join(",", tasks));
+  }
+
+  private static String task(final int id, final String opaqueId, final String parent) {
+    final var parentField = parent == null ? "" : "\"parent_task_id\":\"" + parent + "\",";
+    return """
+    "n1:%d":{"node":"n1","id":%d,"type":"transport",
+    "action":"indices:data/write/reindex","start_time_in_millis":0,
+    "running_time_in_nanos":0,"cancellable":true,
+    %s"headers":{"X-Opaque-Id":"%s"}}
+    """
+        .formatted(id, id, parentField, opaqueId);
   }
 
   @ParameterizedTest
