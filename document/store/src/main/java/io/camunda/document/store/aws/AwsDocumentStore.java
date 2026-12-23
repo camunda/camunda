@@ -296,6 +296,11 @@ public class AwsDocumentStore implements DocumentStore {
 
   private Either<DocumentError, Void> deleteDocumentInternal(final String documentId) {
     try {
+      // S3 DeleteObject also succeeds for a missing key, so it cannot report not found itself
+      if (getDocumentInfo(documentId) == null) {
+        return Either.left(new DocumentNotFound(documentId));
+      }
+
       client.deleteObject(
           DeleteObjectRequest.builder().bucket(bucketName).key(resolveKey(documentId)).build());
 
