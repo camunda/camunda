@@ -644,17 +644,19 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldFailReadingAfterOpeningReplicationAcrossAMissingCommittedEntry() throws IOException {
+  void shouldFailOpeningReplicationAcrossAMissingCommittedEntry() throws IOException {
     // given - the reader starts at the end of the log, beyond the zeroed committed entries
     setupLog();
     raftLog.setCommitIndex(6);
     zeroRange();
     final var context = newContext();
 
-    // when - opened while the leader starts, where a failure would be lost with the start
-    context.openReplicationContext(raftLog);
+    // when
+    assertThatThrownBy(() -> context.openReplicationContext(raftLog))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("read the committed entry at index 4");
 
-    // then - the heartbeat's read fails instead
+    // then
     assertThatThrownBy(context::hasNextEntry)
         .isInstanceOf(CorruptedJournalException.class)
         .hasMessageContaining("read the committed entry at index 4");
@@ -663,8 +665,7 @@ final class RaftMemberContextTest {
   }
 
   @Test
-  void shouldFailReadingAfterOpeningReplicationAcrossAMissingEntryThatIsNotCommitted()
-      throws IOException {
+  void shouldFailOpeningReplicationAcrossAMissingEntryThatIsNotCommitted() throws IOException {
     // given
     setupLog();
     raftLog.setCommitIndex(3);
@@ -672,7 +673,9 @@ final class RaftMemberContextTest {
     final var context = newContext();
 
     // when
-    context.openReplicationContext(raftLog);
+    assertThatThrownBy(() -> context.openReplicationContext(raftLog))
+        .isInstanceOf(CorruptedJournalException.class)
+        .hasMessageContaining("uncommitted entry at index 4");
 
     // then
     assertThatThrownBy(context::hasNextEntry)

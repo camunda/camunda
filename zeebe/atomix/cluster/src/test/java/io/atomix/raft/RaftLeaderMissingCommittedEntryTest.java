@@ -8,18 +8,22 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.raft.RaftServer.Role;
+import io.camunda.zeebe.journal.CorruptedJournalException.MissingRecord;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * Regression test for https://github.com/camunda/camunda/issues/69499: a leader whose committed
@@ -27,7 +31,22 @@ import org.junit.Test;
  */
 public class RaftLeaderMissingCommittedEntryTest {
 
-  @Rule public RaftRule raftRule = RaftRule.withBootstrappedNodes(3);
+  private final RaftRule raftRule = RaftRule.withBootstrappedNodes(3);
+
+  @BeforeEach
+  void setUp() throws Throwable {
+    raftRule.temporaryFolder.create();
+    raftRule.before();
+  }
+
+  @AfterEach
+  void tearDown() {
+    try {
+      raftRule.after();
+    } finally {
+      raftRule.temporaryFolder.delete();
+    }
+  }
 
   @Test
   public void shouldStepAsideWhenACommittedEntryIsMissingFromTheLeadersLog() throws Exception {
@@ -117,14 +136,47 @@ public class RaftLeaderMissingCommittedEntryTest {
     assertThat(activeSegment(follower)).isEqualTo(segment);
     zeroUntilEndOfFile(segment, zeroFrom);
 
+    electAndExpectFailure(leader, follower);
+  }
+
+  @Test
+  void shouldStepAsideWhenSeekingTheLastApplicationEntryCrossesAGap() throws Exception {
+    // given - only the application seek crosses the gap immediately before indexed entry 100
+    final var lastIndex = raftRule.appendEntries(3);
+    final var leader = raftRule.getLeader().orElseThrow();
+    final var follower = raftRule.getFollower().orElseThrow();
+    final var log = follower.getContext().getLog();
+    awaitWritten(follower, raftRule.appendEntries(Math.toIntExact(98 - lastIndex)));
+    final var segment = activeSegment(follower);
+    final var zeroFrom = endOfData(segment);
+    awaitWritten(follower, raftRule.appendEntry());
+    final var zeroUntil = endOfData(segment);
+    awaitWritten(follower, raftRule.appendEntries(2));
+    zeroRange(segment, zeroFrom, zeroUntil);
+    try (final var reader = log.openUncommittedReader()) {
+      assertThat(reader.seekToLast()).isEqualTo(101);
+      assertThatThrownBy(() -> reader.seekToAsqn(Long.MAX_VALUE)).isInstanceOf(MissingRecord.class);
+    }
+
+    electAndExpectFailure(leader, follower);
+  }
+
+  private void electAndExpectFailure(final RaftServer leader, final RaftServer follower)
+      throws Exception {
+    // The next leader can reconfigure the inactive member as a follower before the handoff returns.
+    final var roles = new CopyOnWriteArrayList<Role>();
+    follower.addRoleChangeListener((role, term) -> roles.add(role));
+
     // when - the follower is elected, and opens the replication to the others at the end of its log
     leader
         .handOffLeadershipTo(follower.cluster().getLocalMember().memberId())
         .get(30, TimeUnit.SECONDS);
 
     // then - it fails instead of leading without a heartbeat, and another member leads
-    Awaitility.await("elected member with the corrupted log becomes inactive")
-        .until(follower::getRole, role -> role == Role.INACTIVE);
+    Awaitility.await("elected member reports corruption and becomes inactive")
+        .until(
+            () ->
+                roles.contains(Role.INACTIVE) && follower.getContext().getHealthReport().isDead());
     Awaitility.await("another member leads")
         .untilAsserted(
             () -> assertThat(raftRule.getLeader()).isPresent().get().isNotSameAs(follower));
@@ -154,8 +206,13 @@ public class RaftLeaderMissingCommittedEntryTest {
 
   /** Writes through the file, so the journal that has the segment mapped sees the zeros. */
   private static void zeroUntilEndOfFile(final Path segment, final long from) throws IOException {
+    zeroRange(segment, from, Files.size(segment));
+  }
+
+  private static void zeroRange(final Path segment, final long from, final long until)
+      throws IOException {
     try (final var channel = FileChannel.open(segment, StandardOpenOption.WRITE)) {
-      final var zeros = ByteBuffer.allocate(Math.toIntExact(channel.size() - from));
+      final var zeros = ByteBuffer.allocate(Math.toIntExact(until - from));
       while (zeros.hasRemaining()) {
         channel.write(zeros, from + zeros.position());
       }

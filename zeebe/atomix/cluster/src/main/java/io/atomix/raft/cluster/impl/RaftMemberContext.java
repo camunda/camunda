@@ -55,9 +55,7 @@ public final class RaftMemberContext {
   private int failures;
   private long failureTime;
   private volatile RaftLogReader reader;
-  // A reset is also called while handling a response, and the reader opened while the leader
-  // starts, where a failure would only complete a future. Kept to fail the next read for the
-  // member, which the heartbeat does on the Raft thread.
+  // A response handler can capture the failure in a future, so also fail the next read.
   private CorruptedJournalException readerFailure;
   private SnapshotChunkReader snapshotChunkReader;
   private IndexedRaftLogEntry currentEntry;
@@ -166,6 +164,7 @@ public final class RaftMemberContext {
         readerFailure = e;
         currentEntry = null;
         nextIndex = 0;
+        throw e;
       }
     }
   }
