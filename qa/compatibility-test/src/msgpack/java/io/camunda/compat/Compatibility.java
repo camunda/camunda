@@ -89,7 +89,6 @@ final class Compatibility {
   private static void generate(
       final Map<String, Inputs> inputs, final Path output, final boolean old) throws Exception {
     Files.createDirectories(output.getParent());
-    Files.deleteIfExists(output);
     if (!old) {
       final var currentTypes = new TreeSet<String>();
       inputs.keySet().forEach(name -> currentTypes.add(currentClassName(name)));

@@ -85,10 +85,15 @@ fun run(name: String, runner: FileCollection, main: String, vararg arguments: St
     jvmArgs("--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED")
   }
 
+val cleanFixtures = tasks.register<Delete>("cleanMsgpackFixtures") {
+  delete(work.resolve("inputs.json"), work.resolve("old"), work.resolve("new"))
+}
+
 // Only files cross JVM boundaries under build/msgpack/:
 //   Fixtures (old only) -> inputs.json -> both generators -> {old,new}/cases.json
 // Each verifier needs both outputs: its own for comparison and its peer's for cross-decoding.
 val fixtures = run("msgpackFixtures", oldRunner, "Fixtures")
+fixtures.configure { dependsOn(cleanFixtures) }
 val generateOld = run("generateOldMsgpack", oldRunner, "Compatibility", "generate", "old")
 val generateNew = run("generateNewMsgpack", newRunner, "Compatibility", "generate", "new")
 generateOld.configure { dependsOn(fixtures) }
