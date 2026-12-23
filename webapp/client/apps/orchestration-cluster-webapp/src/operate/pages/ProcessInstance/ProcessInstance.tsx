@@ -28,7 +28,6 @@ import {useModificationController} from './useProcessInstanceModification';
 import {useModificationLeaveBlocker} from './useModificationLeaveBlocker';
 import {ProcessInstanceHelperModal} from './ProcessInstanceHelperModal';
 import {useProcessInstance} from './processInstance.queries';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {
 	getProcessInstanceTabPath,
 	hasProcessInstanceSelection,
@@ -58,7 +57,7 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 		processInstanceId,
 		disabled: !isModificationModeEnabled || isUnauthorized || isNotFound,
 	});
-	const isVariableHistoryOpen = ENABLE_VARIABLE_HISTORY && search.variableHistory !== undefined && isVariablesTab;
+	const isVariableHistoryOpen = search.variableHistory !== undefined && isVariablesTab;
 	const previousSelection = useRef({
 		processInstanceId,
 		hasSelection: hasProcessInstanceSelection(search),

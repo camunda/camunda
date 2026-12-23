@@ -6,7 +6,6 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {useProcessInstanceModification} from './useProcessInstanceModification';
 import {useProcessInstancePage} from './useProcessInstancePage';
 import {useVariableHistoryContext} from './useVariableHistoryContext';
@@ -17,7 +16,7 @@ function useVariableListScope() {
 	const {search} = useProcessInstancePage();
 	const {isModificationModeEnabled} = useProcessInstanceModification();
 	const {origin} = useVariableHistoryContext();
-	const isHistoryOpen = ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled && search.variableHistory !== undefined;
+	const isHistoryOpen = !isModificationModeEnabled && search.variableHistory !== undefined;
 	const isOriginScopeActive = origin !== null && isHistoryOpen && origin.variableKey === search.variableHistory;
 
 	return {

@@ -250,9 +250,7 @@ function createRenderVariables({
 		search = '',
 		state = 'COMPLETED',
 	}: {search?: string; state?: ProcessInstance['state']} = {}) {
-		const searchParams = new URLSearchParams(search);
-		searchParams.set('enableVariableHistory', 'true');
-		const initialEntry = `${initialEntryBase}/${PROCESS_INSTANCE_ID}/variables?${searchParams.toString()}`;
+		const initialEntry = `${initialEntryBase}/${PROCESS_INSTANCE_ID}/variables${search}`;
 
 		function Variables() {
 			const routeSearch = useRouterState({select: (routerState) => routerState.location.search});

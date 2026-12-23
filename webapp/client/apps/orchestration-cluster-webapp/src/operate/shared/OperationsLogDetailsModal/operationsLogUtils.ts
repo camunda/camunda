@@ -103,12 +103,8 @@ function mapToCellEntityKeyData(
 	}
 }
 
-function getVariableHistoryLink(t: TFunction, item: AuditLog, isVariableHistoryEnabled: boolean) {
-	if (
-		item.entityType !== 'VARIABLE' ||
-		!isVariableHistoryEnabled ||
-		!isValidProcessInstanceKey(item.processInstanceKey)
-	) {
+function getVariableHistoryLink(t: TFunction, item: AuditLog) {
+	if (item.entityType !== 'VARIABLE' || !isValidProcessInstanceKey(item.processInstanceKey)) {
 		return null;
 	}
 

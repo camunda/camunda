@@ -8,7 +8,6 @@
 
 import {useContext} from 'react';
 import {useRouterState} from '@tanstack/react-router';
-import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {VariableHistoryContext} from './VariableHistoryContext';
 import {useProcessInstancePage} from './useProcessInstancePage';
 
@@ -25,7 +24,7 @@ function useVariableHistoryDiagramPreview(isModificationModeEnabled: boolean) {
 	const context = useContext(VariableHistoryContext);
 	const {search} = useProcessInstancePage();
 	const isVariablesTab = useRouterState({select: (state) => state.location.pathname.endsWith('/variables')});
-	return ENABLE_VARIABLE_HISTORY && !isModificationModeEnabled && isVariablesTab && search.variableHistory !== undefined
+	return !isModificationModeEnabled && isVariablesTab && search.variableHistory !== undefined
 		? context?.previewElementId
 		: undefined;
 }
