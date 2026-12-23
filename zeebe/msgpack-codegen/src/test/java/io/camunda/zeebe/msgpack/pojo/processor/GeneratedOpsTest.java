@@ -122,7 +122,6 @@ final class GeneratedOpsTest {
             "sample.DirectBuffer",
             "package sample;\n"
                 + "import io.camunda.zeebe.msgpack.pojo.*;\n"
-                + "import io.camunda.zeebe.msgpack.pojo.*;\n"
                 + InMemoryCompiler.pojoClass(
                     "DirectBuffer",
                     "long key = 42L; final UnknownProperties unknown = new UnknownProperties();"));

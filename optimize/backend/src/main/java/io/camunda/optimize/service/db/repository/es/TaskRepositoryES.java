@@ -262,10 +262,9 @@ public class TaskRepositoryES extends TaskRepository {
 
   private void throwOnFailures(final List<BulkByPaginatedSearchFailure> failures) {
     if (failures != null && !failures.isEmpty()) {
-      final String message =
-          "A synchronous delete/update by query task contained failures: " + failures;
-      LOG.error(message);
-      throw new OptimizeByQueryFailureException(message);
+      LOG.error("A synchronous delete/update by query task contained failures: {}", failures);
+      throw new OptimizeByQueryFailureException(
+          "A synchronous delete/update by query task contained failures");
     }
   }
 }

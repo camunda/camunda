@@ -47,6 +47,7 @@ import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.DecisionEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.GroupIntent;
 import io.camunda.zeebe.protocol.record.intent.UserIntent;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.ClusterActuator;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
@@ -65,7 +66,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -611,20 +614,49 @@ public class ScaleUpPartitionsTest {
     final var targetPartitionCount = PARTITIONS_COUNT + 1;
     final var variableProvider = new CorrelationKeyVariableProvider();
 
-    final var correlationKeyProvider = new CorrelationKeyVariableProvider();
     // Start some instances before scaling by publishing messages
     testCase.startProcessInstances(
         camundaClient, PARTITIONS_COUNT * 5, variableProvider.supplier(correlationKeyVariable));
 
+    // Correlation keys grow with every publish, so the ones above this mark belong to instances
+    // started after scaling
+    final var lastKeyBeforeScaling = variableProvider.messageId.get();
+
     // when
     executeScaling(targetPartitionCount);
 
-    // Start instances after scaling by publishing messages
-    testCase.startProcessInstances(
-        camundaClient, targetPartitionCount * 5, variableProvider.supplier(correlationKeyVariable));
+    // Start instances after scaling until every expected partition received a command. For
+    // signals this is the partition that took the broadcast, so the exporter check below is what
+    // proves an instance started there.
+    // Message correlation keeps hashing onto the original partitions while scaling up, so message
+    // start events never create instances on the new partition. A signal is broadcast to all
+    // partitions.
+    final var lastExpectedPartition =
+        testCase == TestCase.MESSAGE ? PARTITIONS_COUNT : targetPartitionCount;
+    final var expectedPartitions = IntStream.rangeClosed(1, lastExpectedPartition).boxed().toList();
+    final var partitionsReached = new HashSet<Integer>();
+    for (int i = 0; i < 200 && !partitionsReached.containsAll(expectedPartitions); i++) {
+      partitionsReached.addAll(
+          testCase.startProcessInstances(
+              camundaClient, 1, variableProvider.supplier(correlationKeyVariable)));
+    }
 
     // then - verify that message start events work and intermediate messages can be correlated
-    correlationKeyProvider.correlateAllMessages(camundaClient, continueMessageName);
+    assertThat(partitionsReached).containsExactlyInAnyOrderElementsOf(expectedPartitions);
+    for (final var partitionId : expectedPartitions) {
+      assertThat(
+              RecordingExporter.variableRecords(VariableIntent.CREATED)
+                  .withPartitionId(partitionId)
+                  .withName(correlationKeyVariable)
+                  .filter(record -> record.getValue().getBpmnProcessId().equals(processId))
+                  .filter(
+                      record ->
+                          Integer.parseInt(record.getValue().getValue()) > lastKeyBeforeScaling)
+                  .findAny())
+          .describedAs("a process instance is started on partition %d after scaling", partitionId)
+          .isPresent();
+    }
+    variableProvider.correlateAllMessages(camundaClient, continueMessageName);
   }
 
   private void executeScaling(final int desiredPartitionCount) {
@@ -893,35 +925,42 @@ public class ScaleUpPartitionsTest {
       };
     }
 
-    void startProcessInstances(
+    /** Returns the partitions that handled the commands, decoded from the response keys. */
+    Set<Integer> startProcessInstances(
         final CamundaClient camundaClient,
         final int count,
         final Supplier<Map<String, Object>> correlationKeyProvider) {
+      final var partitions = new HashSet<Integer>();
       switch (this) {
         case MESSAGE -> {
           for (int i = 0; i < count; i++) {
             final var variables = correlationKeyProvider.get();
-            camundaClient
-                .newPublishMessageCommand()
-                .messageName(messageName())
-                .correlationKey(variables.keySet().iterator().next())
-                .variables(variables)
-                .send()
-                .join();
+            final var response =
+                camundaClient
+                    .newPublishMessageCommand()
+                    .messageName(messageName())
+                    .correlationKey(String.valueOf(variables.get(correlationKeyVariable())))
+                    .variables(variables)
+                    .send()
+                    .join();
+            partitions.add(Protocol.decodePartitionId(response.getMessageKey()));
           }
         }
         case SIGNAL -> {
           for (int i = 0; i < count; i++) {
-            camundaClient
-                .newBroadcastSignalCommand()
-                .signalName(messageName())
-                .variables(correlationKeyProvider.get())
-                .send()
-                .join();
+            final var response =
+                camundaClient
+                    .newBroadcastSignalCommand()
+                    .signalName(messageName())
+                    .variables(correlationKeyProvider.get())
+                    .send()
+                    .join();
+            partitions.add(Protocol.decodePartitionId(response.getKey()));
           }
         }
         default -> throw new IllegalArgumentException("Invalid enum case " + this);
       }
+      return partitions;
     }
   }
 }

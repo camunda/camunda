@@ -30,6 +30,7 @@ enum Type {
   BINARY(false, true),
   DOCUMENT(false, true),
   ENUM(false, true),
+  VALUE(false, true),
   /**
    * A {@code java.util.List}, or an agrona {@code IntArrayList} or {@code LongArrayList}, whose
    * elements are described by a {@link ListElement}.

@@ -21,17 +21,37 @@ setup() {
   # the list-maintained-branches output is not sorted
   export MAINTAINED_BRANCHES='["stable/8.9","main","stable/8.10","stable/8.8"]'
 
-  # bq: picks the fixture by the column the query selects, logs the query parameters
+  # bq: picks the fixture by the column the query selects, logs the query parameters. Fails every
+  # call when fixtures/bq-<query>.fail exists, only the next call for bq-<query>.fail-once, with
+  # the error on stdout as bq does.
   cat > bin/bq <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" | grep -E '^--(parameter|max_rows)=' >> "${FIXTURES}/bq-parameters.txt"
 query="${*: -1}"
 case "$query" in
-  *user_reason*) echo '[{"number_of_all_jobs":"6"}]' ;;
-  *number_of_all_jobs*) echo '[{"number_of_all_jobs":"2000"}]' ;;
-  *tests_on_branch*) cat "${FIXTURES}/top-tests.json" ;;
+  *user_reason*) key=flaky-jobs ;;
+  *number_of_all_jobs*) key=all-jobs ;;
+  *tests_on_branch*) key=top-tests ;;
   *) echo "unexpected query: $query" >&2; exit 1 ;;
 esac
+if [ -f "${FIXTURES}/bq-${key}.fail-once" ]; then
+  rm "${FIXTURES}/bq-${key}.fail-once"
+  echo "BigQuery error in query operation: backendError (${key})"; exit 1
+fi
+if [ -f "${FIXTURES}/bq-${key}.fail" ]; then
+  echo "BigQuery error in query operation: backendError (${key})"; exit 1
+fi
+case "$key" in
+  flaky-jobs) echo '[{"number_of_all_jobs":"6"}]' ;;
+  all-jobs) echo '[{"number_of_all_jobs":"2000"}]' ;;
+  top-tests) cat "${FIXTURES}/top-tests.json" ;;
+esac
+EOF
+
+  # sleep: logs the delay instead of waiting
+  cat > bin/sleep <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >> "${FIXTURES}/sleeps.txt"
 EOF
 
   # gh issue list --search <s>: prints the issue number listed for <s> in fixtures/issues.tsv
@@ -454,6 +474,63 @@ in:title FooIT AND (label:kind/flake OR in:title flaky)" ]
   # then
   [[ "$output" == *"::warning::gh issue lookup failed for FooIT"* ]]
   [[ "$(block 0 0)" == *"• 1x \`FooIT.shouldFoo\`"$'\n'* ]]
+}
+
+@test "should retry a failed BigQuery query and log its error" {
+  # given
+  top_tests "main|io.camunda.it.FooIT|shouldFoo|1|1|101:1:job"
+  touch fixtures/bq-top-tests.fail-once
+
+  # when
+  build flaky
+
+  # then
+  [[ "$output" == *"::warning::bq query failed (attempt 1/3): BigQuery error in query operation: backendError (top-tests)"* ]]
+  [[ "$output" != *"attempt 2/3"* ]]
+  [ "$(cat fixtures/sleeps.txt)" = "10" ]
+  [[ "$(block 0 2)" == *"• 1x \`FooIT.shouldFoo\`"* ]]
+}
+
+@test "should fail with the BigQuery error after 3 failed attempts" {
+  # given
+  touch fixtures/bq-top-tests.fail
+
+  # when
+  run bash "$BUILD" flaky "$MESSAGES"
+
+  # then
+  [ "$status" -ne 0 ]
+  [ "$(grep -c 'BigQuery error in query operation: backendError (top-tests)' <<< "$output")" -eq 3 ]
+  [[ "$output" == *"::error::bq query failed after 3 attempts"* ]]
+  [[ "$output" != *"parse error"* ]]
+  [ "$(paste -sd, fixtures/sleeps.txt)" = "10,20" ]
+  [ ! -f "$MESSAGES" ]
+}
+
+@test "should fail without messages when the all jobs header query fails" {
+  # given
+  touch fixtures/bq-all-jobs.fail
+
+  # when
+  run bash "$BUILD" flaky "$MESSAGES"
+
+  # then
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"backendError (all-jobs)"* ]]
+  [ ! -f "$MESSAGES" ]
+}
+
+@test "should fail without messages when the flaky jobs header query fails" {
+  # given
+  touch fixtures/bq-flaky-jobs.fail
+
+  # when
+  run bash "$BUILD" flaky "$MESSAGES"
+
+  # then
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"backendError (flaky-jobs)"* ]]
+  [ ! -f "$MESSAGES" ]
 }
 
 @test "should reject an unknown mode or a missing output file" {

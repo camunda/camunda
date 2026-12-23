@@ -131,6 +131,7 @@ public final class RaftPartitionFactory {
     partitionConfig.setMaxAppendsPerFollower(
         brokerCfg.getExperimental().getMaxAppendsPerFollower());
     partitionConfig.setPriorityElectionEnabled(settings.priorityElectionEnabled());
+    partitionConfig.setSystemPartition(settings.systemPartition());
     partitionConfig.setElectionTimeout(settings.electionTimeout());
     partitionConfig.setHeartbeatInterval(settings.heartbeatInterval());
     partitionConfig.setRequestTimeout(brokerCfg.getExperimental().getRaft().getRequestTimeout());
@@ -202,5 +203,15 @@ public final class RaftPartitionFactory {
       long logSegmentSize,
       Duration electionTimeout,
       Duration heartbeatInterval,
-      boolean priorityElectionEnabled) {}
+      boolean priorityElectionEnabled,
+      boolean systemPartition) {
+
+    public PartitionSettings(
+        final long logSegmentSize,
+        final Duration electionTimeout,
+        final Duration heartbeatInterval,
+        final boolean priorityElectionEnabled) {
+      this(logSegmentSize, electionTimeout, heartbeatInterval, priorityElectionEnabled, false);
+    }
+  }
 }
