@@ -52,10 +52,11 @@ public final class MessageCorrelator {
 
     final var isMessageCorrelated = new MutableBoolean(false);
 
-    messageState.visitMessages(
+    messageState.visitUncorrelatedMessages(
         subscriptionRecord.getTenantId(),
         subscriptionRecord.getMessageNameBuffer(),
         subscriptionRecord.getCorrelationKeyBuffer(),
+        subscriptionRecord.getBpmnProcessIdBuffer(),
         storedMessage -> {
           // correlate the first message which is not correlated to the process instance yet
           final var isCorrelated =
@@ -74,11 +75,7 @@ public final class MessageCorrelator {
     final long messageKey = storedMessage.getMessageKey();
     final var message = storedMessage.getMessage();
 
-    final boolean isCorrelatable =
-        message.getDeadline() > clock.millis()
-            && !messageState.existMessageCorrelation(
-                messageKey, subscriptionRecord.getBpmnProcessIdBuffer());
-    if (!isCorrelatable) {
+    if (message.getDeadline() <= clock.millis()) {
       return false;
     }
 
