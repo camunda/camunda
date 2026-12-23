@@ -16,6 +16,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordV
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @JsonIgnoreProperties({
@@ -31,7 +32,7 @@ public final class ProcessInstanceModificationVariableInstruction
     extends MsgpackBufferValue<ProcessInstanceModificationVariableInstruction>
     implements ProcessInstanceModificationVariableInstructionValue {
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer elementId = Decoding.EMPTY;
   final UnknownProperties unknownProperties = new UnknownProperties();
@@ -52,7 +53,7 @@ public final class ProcessInstanceModificationVariableInstruction
   }
 
   public ProcessInstanceModificationVariableInstruction setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

@@ -43,7 +43,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
 
   @Binary DirectBuffer decisionOutput = NIL_VALUE;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer bpmnProcessId = Decoding.EMPTY;
   long processDefinitionKey = -1L;
@@ -274,7 +274,7 @@ public final class DecisionEvaluationRecord extends MsgpackBufferValue<DecisionE
   }
 
   public DecisionEvaluationRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

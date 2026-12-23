@@ -107,7 +107,7 @@ public final class PersistedBatchOperation extends MsgpackBufferValue<PersistedB
    * authentication claims of the user which has created the batch operation. This authentication is
    * used for querying the relevant itemKeys.
    */
-  @Document DirectBuffer authentication = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer authentication = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   /**
    * The partition ids that are part of the batch operation. This is used to track which partitions
@@ -267,7 +267,7 @@ public final class PersistedBatchOperation extends MsgpackBufferValue<PersistedB
   }
 
   public PersistedBatchOperation setAuthentication(final DirectBuffer authentication) {
-    this.authentication = DocumentValue.normalize(authentication);
+    this.authentication.wrap(DocumentValue.normalize(authentication));
     return this;
   }
 

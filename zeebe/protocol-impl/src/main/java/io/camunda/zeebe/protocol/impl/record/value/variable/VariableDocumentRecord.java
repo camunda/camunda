@@ -17,6 +17,7 @@ import io.camunda.zeebe.protocol.record.value.VariableDocumentRecordValue;
 import io.camunda.zeebe.protocol.record.value.VariableDocumentUpdateSemantic;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -27,7 +28,7 @@ public final class VariableDocumentRecord extends MsgpackBufferValue<VariableDoc
   final RequiredLong scopeKey = new RequiredLong();
   VariableDocumentUpdateSemantic updateSemantics = VariableDocumentUpdateSemantic.PROPAGATE;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   int storageOrdinal = 0;
   final UnknownProperties unknownProperties = new UnknownProperties();
@@ -78,7 +79,7 @@ public final class VariableDocumentRecord extends MsgpackBufferValue<VariableDoc
   }
 
   public VariableDocumentRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

@@ -36,7 +36,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   DirectBuffer inputExpression = Decoding.EMPTY;
 
-  @Document DirectBuffer input = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer input = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final List<JobSecretReference> secretReferences = new ArrayList<>();
   long requestTimeout = 0L;
@@ -44,7 +44,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
   DirectBuffer worker = Decoding.EMPTY;
   ProbeOutcome outcome = ProbeOutcome.UNSPECIFIED;
 
-  @Document DirectBuffer data = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer data = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer message = Decoding.EMPTY;
   ProbeEndReason endReason = ProbeEndReason.UNSPECIFIED;
@@ -86,7 +86,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
   }
 
   public ProbeRecord setInput(final DirectBuffer input) {
-    this.input = DocumentValue.normalize(input);
+    this.input.wrap(DocumentValue.normalize(input));
     return this;
   }
 
@@ -186,7 +186,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
   }
 
   public ProbeRecord setData(final DirectBuffer data) {
-    this.data = DocumentValue.normalize(data);
+    this.data.wrap(DocumentValue.normalize(data));
     return this;
   }
 
@@ -195,7 +195,7 @@ public final class ProbeRecord extends MsgpackBufferValue<ProbeRecord>
    * is built from that command must reset it, so the data never reaches an exported event.
    */
   public ProbeRecord resetData() {
-    data = DocumentValue.EMPTY_DOCUMENT;
+    data.wrap(DocumentValue.EMPTY_DOCUMENT);
     return this;
   }
 

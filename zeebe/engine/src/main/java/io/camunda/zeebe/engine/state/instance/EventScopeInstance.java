@@ -62,12 +62,12 @@ public final class EventScopeInstance extends MsgpackBufferValue<EventScopeInsta
   }
 
   public EventScopeInstance addInterruptingElementId(final DirectBuffer elementId) {
-    interruptingElementIds.add(elementId);
+    interruptingElementIds.add(new UnsafeBuffer(elementId));
     return this;
   }
 
   public EventScopeInstance addBoundaryElementId(final DirectBuffer elementId) {
-    boundaryElementIds.add(elementId);
+    boundaryElementIds.add(new UnsafeBuffer(elementId));
     return this;
   }
 

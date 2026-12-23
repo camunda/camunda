@@ -37,7 +37,7 @@ public final class MessageSubscriptionRecord extends MsgpackBufferValue<MessageS
   boolean interrupting = true;
   DirectBuffer bpmnProcessId = Decoding.EMPTY;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   DirectBuffer businessId = Decoding.EMPTY;
@@ -218,7 +218,7 @@ public final class MessageSubscriptionRecord extends MsgpackBufferValue<MessageS
   }
 
   public MessageSubscriptionRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

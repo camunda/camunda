@@ -38,7 +38,7 @@ public final class ProcessInstanceCreationRecord
   long processInstanceKey = -1L;
   int version = -1;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final List<DirectBuffer> fetchVariables = new ArrayList<>();
   final List<ProcessInstanceCreationStartInstruction> startInstructions = new ArrayList<>();
@@ -198,7 +198,7 @@ public final class ProcessInstanceCreationRecord
   }
 
   public ProcessInstanceCreationRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

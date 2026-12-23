@@ -17,6 +17,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @SuppressWarnings("java:S2160")
@@ -28,7 +29,7 @@ public final class ProcessEventRecord extends MsgpackBufferValue<ProcessEventRec
   final RequiredLong scopeKey = new RequiredLong();
   final RequiredBuffer targetElementId = new RequiredBuffer();
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   long processDefinitionKey = -1L;
   long processInstanceKey = -1L;
@@ -39,7 +40,7 @@ public final class ProcessEventRecord extends MsgpackBufferValue<ProcessEventRec
   public ProcessEventRecord wrap(final ProcessEventRecord record) {
     scopeKey.set(record.getScopeKey());
     targetElementId.set(record.getTargetElementIdBuffer());
-    variables = DocumentValue.normalize(record.getVariablesBuffer());
+    variables.wrap(DocumentValue.normalize(record.getVariablesBuffer()));
     processDefinitionKey = record.getProcessDefinitionKey();
     processInstanceKey = record.getProcessInstanceKey();
     tenantId = BufferUtil.wrapString(record.getTenantId());
@@ -64,7 +65,7 @@ public final class ProcessEventRecord extends MsgpackBufferValue<ProcessEventRec
   }
 
   public ProcessEventRecord setVariablesBuffer(final DirectBuffer variablesBuffer) {
-    variables = DocumentValue.normalize(variablesBuffer);
+    variables.wrap(DocumentValue.normalize(variablesBuffer));
     return this;
   }
 

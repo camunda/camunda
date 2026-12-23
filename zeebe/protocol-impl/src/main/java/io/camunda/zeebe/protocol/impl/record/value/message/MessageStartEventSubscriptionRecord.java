@@ -37,7 +37,7 @@ public final class MessageStartEventSubscriptionRecord
   DirectBuffer correlationKey = Decoding.EMPTY;
   DirectBuffer businessId = Decoding.EMPTY;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   int storageOrdinal = 0;
@@ -52,7 +52,7 @@ public final class MessageStartEventSubscriptionRecord
     messageKey = record.getMessageKey();
     correlationKey = record.getCorrelationKeyBuffer();
     businessId = record.getBusinessIdBuffer();
-    variables = record.getVariablesBuffer();
+    variables.wrap(record.getVariablesBuffer());
     tenantId = BufferUtil.wrapString(record.getTenantId());
     storageOrdinal = record.getStorageOrdinal();
   }
@@ -168,7 +168,7 @@ public final class MessageStartEventSubscriptionRecord
   }
 
   public MessageStartEventSubscriptionRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

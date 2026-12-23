@@ -37,7 +37,7 @@ public final class ClusterVariableRecord extends MsgpackBufferValue<ClusterVaria
   ClusterVariableScope scope = ClusterVariableScope.UNSPECIFIED;
   DirectBuffer tenantId = Decoding.EMPTY;
 
-  @Document DirectBuffer metadata = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer metadata = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   ClusterVariableKind kind = ClusterVariableKind.JSON;
   final List<ClusterVariableSecretReference> secretReferences = new ArrayList<>();
@@ -107,7 +107,7 @@ public final class ClusterVariableRecord extends MsgpackBufferValue<ClusterVaria
   }
 
   public ClusterVariableRecord setMetadata(final DirectBuffer metadata) {
-    this.metadata = DocumentValue.normalize(metadata);
+    this.metadata.wrap(DocumentValue.normalize(metadata));
     return this;
   }
 

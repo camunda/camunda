@@ -36,7 +36,7 @@ public final class ExpressionRecord extends MsgpackBufferValue<ExpressionRecord>
   final List<DirectBuffer> warnings = new ArrayList<>();
   DirectBuffer tenantId = Decoding.EMPTY;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   long scopeKey = -1L;
   final List<ExpressionSecretReference> referencedSecrets = new ArrayList<>();
@@ -82,7 +82,7 @@ public final class ExpressionRecord extends MsgpackBufferValue<ExpressionRecord>
   }
 
   public ExpressionRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

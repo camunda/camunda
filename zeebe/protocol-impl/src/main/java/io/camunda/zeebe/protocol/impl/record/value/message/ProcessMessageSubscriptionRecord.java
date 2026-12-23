@@ -37,7 +37,7 @@ public final class ProcessMessageSubscriptionRecord
   long messageKey = -1L;
   DirectBuffer messageName = Decoding.EMPTY;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   boolean interrupting = true;
   DirectBuffer bpmnProcessId = Decoding.EMPTY;
@@ -99,7 +99,7 @@ public final class ProcessMessageSubscriptionRecord
   }
 
   public ProcessMessageSubscriptionRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

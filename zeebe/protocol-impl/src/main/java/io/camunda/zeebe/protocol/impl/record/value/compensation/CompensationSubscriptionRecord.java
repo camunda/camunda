@@ -17,6 +17,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -37,7 +38,7 @@ public final class CompensationSubscriptionRecord
   long compensableActivityInstanceKey = -1L;
   int storageOrdinal = 0;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -53,7 +54,7 @@ public final class CompensationSubscriptionRecord
     compensableActivityScopeKey = record.getCompensableActivityScopeKey();
     compensableActivityInstanceKey = record.getCompensableActivityInstanceKey();
     storageOrdinal = record.getStorageOrdinal();
-    variables = DocumentValue.normalize(record.getVariablesBuffer());
+    variables.wrap(DocumentValue.normalize(record.getVariablesBuffer()));
   }
 
   @Override
@@ -137,7 +138,7 @@ public final class CompensationSubscriptionRecord
   }
 
   public CompensationSubscriptionRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

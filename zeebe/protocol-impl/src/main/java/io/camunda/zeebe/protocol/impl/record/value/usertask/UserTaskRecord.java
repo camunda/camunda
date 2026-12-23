@@ -78,7 +78,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   long formKey = -1;
   DirectBuffer externalFormReference = Decoding.EMPTY;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   @Raw DirectBuffer customHeaders = NO_HEADERS;
 
@@ -175,7 +175,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
    */
   public void wrap(final UserTaskRecord record) {
     wrapWithoutVariables(record);
-    variables = record.getVariablesBuffer();
+    variables.wrap(record.getVariablesBuffer());
   }
 
   /** Returns a full copy of the record. */
@@ -626,7 +626,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
   }
 
   public UserTaskRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 
@@ -642,7 +642,7 @@ public final class UserTaskRecord extends MsgpackBufferValue<UserTaskRecord>
 
   public UserTaskRecord setChangedAttributesProp(final List<DirectBuffer> changedAttributes) {
     this.changedAttributes.clear();
-    this.changedAttributes.addAll(changedAttributes);
+    changedAttributes.forEach(attribute -> this.changedAttributes.add(new UnsafeBuffer(attribute)));
     return this;
   }
 

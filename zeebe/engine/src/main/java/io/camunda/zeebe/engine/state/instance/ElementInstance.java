@@ -240,7 +240,7 @@ public final class ElementInstance extends MsgpackBufferValue<ElementInstance> i
   }
 
   public void addActiveSequenceFlowId(final DirectBuffer sequenceFlowId) {
-    activeSequenceFlowIds.add(sequenceFlowId);
+    activeSequenceFlowIds.add(new UnsafeBuffer(sequenceFlowId));
   }
 
   public void removeActiveSequenceFlowId(final DirectBuffer sequenceFlowId) {

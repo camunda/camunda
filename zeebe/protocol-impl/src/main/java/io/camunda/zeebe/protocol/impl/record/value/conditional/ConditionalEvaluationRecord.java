@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -42,7 +43,7 @@ public final class ConditionalEvaluationRecord
 
   long processDefinitionKey = -1L;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   final List<ConditionalStartedProcessInstance> startedProcessInstances = new ArrayList<>();
@@ -50,7 +51,7 @@ public final class ConditionalEvaluationRecord
 
   public void wrap(final ConditionalEvaluationRecord other) {
     processDefinitionKey = other.getProcessDefinitionKey();
-    variables = DocumentValue.normalize(other.getVariablesBuffer());
+    variables.wrap(DocumentValue.normalize(other.getVariablesBuffer()));
     tenantId = BufferUtil.wrapString(other.getTenantId());
     startedProcessInstances.clear();
     for (final ConditionalStartedProcessInstance instance : other.startedProcessInstances) {
@@ -88,7 +89,7 @@ public final class ConditionalEvaluationRecord
   }
 
   public ConditionalEvaluationRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

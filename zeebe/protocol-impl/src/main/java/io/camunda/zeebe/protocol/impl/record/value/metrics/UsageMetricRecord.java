@@ -16,6 +16,7 @@ import io.camunda.zeebe.protocol.record.value.UsageMetricRecordValue;
 import java.util.Map;
 import java.util.Set;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -29,9 +30,9 @@ public final class UsageMetricRecord extends MsgpackBufferValue<UsageMetricRecor
   long endTime = -1L;
   EventType eventType = EventType.NONE;
 
-  @Document DirectBuffer counterValues = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer counterValues = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
-  @Document DirectBuffer setValues = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer setValues = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -91,7 +92,7 @@ public final class UsageMetricRecord extends MsgpackBufferValue<UsageMetricRecor
   }
 
   public UsageMetricRecord setCounterValues(final DirectBuffer value) {
-    counterValues = DocumentValue.normalize(value);
+    counterValues.wrap(DocumentValue.normalize(value));
     return this;
   }
 
@@ -101,7 +102,7 @@ public final class UsageMetricRecord extends MsgpackBufferValue<UsageMetricRecor
   }
 
   public UsageMetricRecord setSetValues(final DirectBuffer value) {
-    setValues = DocumentValue.normalize(value);
+    setValues.wrap(DocumentValue.normalize(value));
     return this;
   }
 

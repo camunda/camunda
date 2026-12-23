@@ -53,7 +53,7 @@ public final class JobActivationPropertiesImpl
 
   public JobActivationPropertiesImpl setFetchVariables(final Set<StringValue> variables) {
     this.variables.clear();
-    variables.forEach(variable -> this.variables.add(variable.getValue()));
+    variables.forEach(variable -> this.variables.add(new UnsafeBuffer(variable.getValue())));
     return this;
   }
 

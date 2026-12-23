@@ -16,6 +16,7 @@ import io.camunda.zeebe.protocol.record.value.DocumentReferenceValue.DocumentRef
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @JsonIgnoreProperties({"encodedLength", "empty", "length"})
@@ -31,7 +32,7 @@ public final class DocumentReferenceMetadata extends MsgpackBufferValue<Document
   DirectBuffer processDefinitionId = Decoding.EMPTY;
   long processInstanceKey = -1L;
 
-  @Document DirectBuffer customProperties = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer customProperties = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -106,14 +107,14 @@ public final class DocumentReferenceMetadata extends MsgpackBufferValue<Document
   }
 
   public DocumentReferenceMetadata setCustomProperties(final DirectBuffer customProperties) {
-    this.customProperties = DocumentValue.normalize(customProperties);
+    this.customProperties.wrap(DocumentValue.normalize(customProperties));
     return this;
   }
 
   public DocumentReferenceMetadata setCustomProperties(final Map<String, Object> customProperties) {
-    this.customProperties =
+    this.customProperties.wrap(
         DocumentValue.normalize(
-            BufferUtil.wrapArray(MsgPackConverter.convertToMsgPack(customProperties)));
+            BufferUtil.wrapArray(MsgPackConverter.convertToMsgPack(customProperties))));
     return this;
   }
 

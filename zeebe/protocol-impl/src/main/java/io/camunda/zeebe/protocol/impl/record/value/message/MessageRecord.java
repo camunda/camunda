@@ -31,7 +31,7 @@ public final class MessageRecord extends MsgpackBufferValue<MessageRecord>
   final RequiredBuffer correlationKey = new RequiredBuffer();
   final RequiredLong timeToLive = new RequiredLong();
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer messageId = Decoding.EMPTY;
   long deadline = -1L;
@@ -140,7 +140,7 @@ public final class MessageRecord extends MsgpackBufferValue<MessageRecord>
   }
 
   public MessageRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

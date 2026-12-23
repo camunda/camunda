@@ -56,10 +56,10 @@ public final class BatchOperationCreationRecord
   final BatchOperationJobUpdatePlan jobUpdatePlan = new BatchOperationJobUpdatePlan();
 
   // Authentication, needed for query in scheduler + command auth
-  @Document DirectBuffer authentication = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer authentication = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   // Authorization check, needed for single operations that skip batch permission checks
-  @Document DirectBuffer authorizationCheck = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer authorizationCheck = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final IntArrayList partitionIds = new IntArrayList();
   final NestedRecord followUpCommand = new NestedRecord();
@@ -164,7 +164,7 @@ public final class BatchOperationCreationRecord
   }
 
   public BatchOperationCreationRecord setAuthentication(final DirectBuffer authentication) {
-    this.authentication = DocumentValue.normalize(authentication);
+    this.authentication.wrap(DocumentValue.normalize(authentication));
     return this;
   }
 
@@ -173,7 +173,7 @@ public final class BatchOperationCreationRecord
   }
 
   public BatchOperationCreationRecord setAuthorizationCheck(final DirectBuffer authorizationCheck) {
-    this.authorizationCheck = DocumentValue.normalize(authorizationCheck);
+    this.authorizationCheck.wrap(DocumentValue.normalize(authorizationCheck));
     return this;
   }
 
@@ -195,7 +195,7 @@ public final class BatchOperationCreationRecord
     migrationPlan.wrap(record.getMigrationPlan());
     modificationPlan.wrap(record.getModificationPlan());
     jobUpdatePlan.wrap(record.getJobUpdatePlan());
-    authentication = DocumentValue.normalize(record.getAuthenticationBuffer());
+    authentication.wrap(DocumentValue.normalize(record.getAuthenticationBuffer()));
     setPartitionIds(record.getPartitionIds());
     followUpCommand.wrap(record.getFollowUpCommand());
 

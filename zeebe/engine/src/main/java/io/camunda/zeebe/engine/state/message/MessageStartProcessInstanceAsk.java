@@ -55,7 +55,7 @@ public final class MessageStartProcessInstanceAsk
   DirectBuffer startEventId = Decoding.EMPTY;
   long messageStartEventSubscriptionKey = -1L;
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
   long messageDeadline = -1L;
@@ -209,7 +209,7 @@ public final class MessageStartProcessInstanceAsk
   }
 
   public MessageStartProcessInstanceAsk setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

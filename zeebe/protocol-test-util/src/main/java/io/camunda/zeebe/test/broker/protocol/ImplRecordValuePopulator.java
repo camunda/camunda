@@ -47,6 +47,7 @@ import java.util.Map;
 import org.agrona.DirectBuffer;
 import org.agrona.collections.IntArrayList;
 import org.agrona.collections.LongArrayList;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jeasy.random.EasyRandom;
 
 /** Populates implementation record values by directly setting property fields using reflection */
@@ -203,6 +204,8 @@ final class ImplRecordValuePopulator {
       holder.set(random.nextInt());
     } else if (current instanceof final RequiredBuffer holder) {
       holder.set(randomBuffer(kind, random));
+    } else if (type == UnsafeBuffer.class) {
+      ((UnsafeBuffer) current).wrap(randomBuffer(kind, random));
     } else if (type == DirectBuffer.class) {
       if (kind == FieldKind.AUTH_INFO) {
         field.set(target, BufferUtil.createCopy(random.nextObject(AuthInfo.class)));

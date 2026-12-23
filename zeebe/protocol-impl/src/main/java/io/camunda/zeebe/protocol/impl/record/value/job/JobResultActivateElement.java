@@ -18,6 +18,7 @@ import io.camunda.zeebe.protocol.record.value.JobRecordValue.JobResultActivateEl
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @JsonIgnoreProperties({
@@ -34,7 +35,7 @@ public final class JobResultActivateElement extends MsgpackBufferValue<JobResult
 
   final RequiredBuffer elementId = new RequiredBuffer();
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final UnknownProperties unknownProperties = new UnknownProperties();
 
@@ -54,7 +55,7 @@ public final class JobResultActivateElement extends MsgpackBufferValue<JobResult
   }
 
   public JobResultActivateElement setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 

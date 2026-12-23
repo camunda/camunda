@@ -12,6 +12,7 @@ import io.camunda.zeebe.msgpack.pojo.*;
 import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
 @MsgpackObject
@@ -50,7 +51,7 @@ public final class AwaitProcessInstanceResultMetadata
   public AwaitProcessInstanceResultMetadata setFetchVariables(
       final Iterable<DirectBuffer> variables) {
     fetchVariables.clear();
-    variables.forEach(fetchVariables::add);
+    variables.forEach(variable -> fetchVariables.add(new UnsafeBuffer(variable)));
     return this;
   }
 

@@ -52,7 +52,7 @@ public final class ProcessInstanceResultRecord
   int version = -1;
   DirectBuffer tenantId = BufferUtil.wrapString(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
 
-  @Document DirectBuffer variables = DocumentValue.EMPTY_DOCUMENT;
+  @Document final UnsafeBuffer variables = new UnsafeBuffer(DocumentValue.EMPTY_DOCUMENT);
 
   final List<DirectBuffer> tags = new ArrayList<>();
   DirectBuffer businessId = Decoding.EMPTY;
@@ -154,7 +154,7 @@ public final class ProcessInstanceResultRecord
   }
 
   public ProcessInstanceResultRecord setVariables(final DirectBuffer variables) {
-    this.variables = DocumentValue.normalize(variables);
+    this.variables.wrap(DocumentValue.normalize(variables));
     return this;
   }
 
