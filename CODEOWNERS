@@ -250,6 +250,11 @@
 /zeebe/gateway-protocol/src/main/proto/v2/ @camunda/c8-api-team
 /docs/rest-api-endpoint-guidelines.md @camunda/c8-api-team
 
+# OC API design review workflow
+/.github/workflows/oc-api-design-review.* @camunda/c8-api-team
+/.github/scripts/oc-api-design-review/ @camunda/c8-api-team
+/.agents/skills/oc-api-design-review/ @camunda/c8-api-team
+
 ############################
 ## Test Automation Team   ##
 ############################
