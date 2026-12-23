@@ -8,6 +8,7 @@
 package io.camunda.zeebe.exporter;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch.cluster.ComponentTemplate;
 import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.indices.IndexState;
@@ -61,6 +62,11 @@ final class TestClient implements CloseableSilently {
       final var templateName = indexRouter.indexPrefixForValueType(valueType, version);
       final var response = esClient.indices().getIndexTemplate(b -> b.name(templateName));
       return response.indexTemplates().stream().findFirst();
+    } catch (final ElasticsearchException e) {
+      if (e.status() == 404) {
+        return Optional.empty();
+      }
+      throw e;
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }

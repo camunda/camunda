@@ -101,6 +101,11 @@ final class TestClient implements CloseableSilently {
               .build();
       final GetIndexTemplateResponse response = osClient.indices().getIndexTemplate(request);
       return response.indexTemplates().stream().findFirst();
+    } catch (final OpenSearchException e) {
+      if (e.status() == 404) {
+        return Optional.empty();
+      }
+      throw e;
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -10,6 +10,8 @@ package io.camunda.zeebe.exporter;
 import io.camunda.zeebe.exporter.ElasticsearchExporterConfiguration.IndexConfiguration;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.util.SemanticVersion;
+import io.camunda.zeebe.util.VersionUtil;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -39,8 +41,7 @@ final class RecordIndexRouter {
    */
   String indexFor(final Record<?> record) {
     final var timestamp = Instant.ofEpochMilli(record.getTimestamp());
-    return (indexPrefixForValueType(record.getValueType(), record.getBrokerVersion())
-            + INDEX_DELIMITER)
+    return (indexPrefixForValueType(record.getValueType(), versionFor(record)) + INDEX_DELIMITER)
         + formatter.format(timestamp);
   }
 
@@ -86,5 +87,17 @@ final class RecordIndexRouter {
 
   private String valueTypeToString(final ValueType valueType) {
     return valueType.name().toLowerCase().replace("_", "-");
+  }
+
+  static String versionFor(final Record<?> record) {
+    final var exporterVersion = SemanticVersion.withoutPreReleaseSuffix(VersionUtil.getVersion());
+    final var isNewer =
+        SemanticVersion.parse(record.getBrokerVersion())
+            .flatMap(
+                recordVersion ->
+                    SemanticVersion.parse(exporterVersion)
+                        .map(version -> recordVersion.compareTo(version) > 0))
+            .orElse(false);
+    return isNewer ? exporterVersion : record.getBrokerVersion();
   }
 }
