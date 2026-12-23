@@ -54,7 +54,9 @@ public class FlowNodeInstanceFromProcessInstanceHandler
    * strings than RDBMS (practical limit ~32KB). This value is set conservatively below the 32KB
    * limit to account for encoding overhead and ensure safe indexing.
    */
-  private static final int MAX_TREE_PATH_LENGTH = 30000;
+  // REPRO ONLY (issue 73251): lets a test shrink the limit to show the truncation with tiny paths.
+  private static final int MAX_TREE_PATH_LENGTH =
+      Integer.getInteger("camunda.test.treePath.maxLength", 30000);
 
   private final String indexName;
   private final ExporterEntityCache<Long, CachedProcessEntity> processCache;

@@ -423,7 +423,11 @@ public class RdbmsWriters implements AutoCloseable {
    * @return the tree path column size in characters
    */
   public int getTreePathSize() {
-    return vendorDatabaseProperties.treePathSize();
+    // REPRO ONLY (issue 73251): lets a test shrink the limit to show the truncation with tiny
+    // paths.
+    return Math.min(
+        vendorDatabaseProperties.treePathSize(),
+        Integer.getInteger("camunda.test.treePath.maxLength", Integer.MAX_VALUE));
   }
 
   @Override
