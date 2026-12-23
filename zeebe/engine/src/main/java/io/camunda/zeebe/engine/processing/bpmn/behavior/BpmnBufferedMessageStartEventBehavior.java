@@ -115,9 +115,14 @@ public final class BpmnBufferedMessageStartEventBehavior {
             metrics);
   }
 
+  /**
+   * Returns a copy of the correlation key of the context's process instance. The state reuses the
+   * buffer it returns on later reads, and the key is still needed after them.
+   */
   public Optional<DirectBuffer> findCorrelationKey(final BpmnElementContext context) {
     final var processInstanceKey = context.getProcessInstanceKey();
-    return Optional.ofNullable(messageState.getProcessInstanceCorrelationKey(processInstanceKey));
+    return Optional.ofNullable(messageState.getProcessInstanceCorrelationKey(processInstanceKey))
+        .map(BufferUtil::cloneBuffer);
   }
 
   /**

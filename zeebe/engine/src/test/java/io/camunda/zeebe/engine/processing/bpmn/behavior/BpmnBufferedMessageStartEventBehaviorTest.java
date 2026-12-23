@@ -7,7 +7,9 @@
  */
 package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
+import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -55,6 +57,7 @@ final class BpmnBufferedMessageStartEventBehaviorTest {
   private static final DirectBuffer KEY = wrapString("key");
   private static final long PROCESS_DEFINITION_KEY = 10L;
   private static final long MESSAGE_KEY = 20L;
+  private static final long HOLDER_KEY = 30L;
 
   private final StateWriter stateWriter = mock(StateWriter.class);
   private final SubscriptionCommandSender commandSender = mock(SubscriptionCommandSender.class);
@@ -161,6 +164,22 @@ final class BpmnBufferedMessageStartEventBehaviorTest {
 
     // then
     verifyPickedUp();
+  }
+
+  @Test
+  void shouldKeepFoundCorrelationKeyWhilePickingUpByBusinessId() {
+    // given - the message picked up by business id has another correlation key
+    messageState.putProcessInstanceCorrelationKey(HOLDER_KEY, KEY);
+    final var holder = mock(BpmnElementContext.class);
+    when(holder.getProcessInstanceKey()).thenReturn(HOLDER_KEY);
+    final var correlationKey = behavior.findCorrelationKey(holder).orElseThrow();
+    bufferMessage("other-key");
+
+    // when
+    completeHolderOfBusinessId();
+
+    // then
+    assertThat(bufferAsString(correlationKey)).isEqualTo("key");
   }
 
   private void completeHolderOfBusinessId() {
