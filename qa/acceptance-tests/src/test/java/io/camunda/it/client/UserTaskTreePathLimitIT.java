@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 
@@ -170,6 +171,48 @@ class UserTaskTreePathLimitIT {
     assertThat(names).containsExactlyInAnyOrderElementsOf(expectedVariables(3));
   }
 
+  // ---------------------------------------------------------------- wrong value, not just missing
+
+  /**
+   * Endpoint: {@code POST /v2/user-tasks/{userTaskKey}/effective-variables/search}
+   *
+   * <p>The variable {@code shared} is set to "root" on the process and overridden to "level2" in
+   * the second sub-process. The effective value for the task is the innermost one: "level2". With 2
+   * nested sub-processes the path fits and that is what comes back, on both stores.
+   */
+  @Test
+  void effectiveVariablesInnermostScopeWins_succeeds() {
+    final var task = startAndWaitForTask(2, true);
+
+    final var value = effectiveVariableValue(task, "shared");
+
+    assertThat(value).isEqualTo("\"level2\"");
+  }
+
+  /**
+   * Endpoint: {@code POST /v2/user-tasks/{userTaskKey}/effective-variables/search}
+   *
+   * <p>Same assertion as above, but with 3 nested sub-processes the tree path is cut, and the scope
+   * that holds the override ("level2") is the one that is lost. What happens depends on the store:
+   *
+   * <ul>
+   *   <li>RDBMS (H2): the request itself fails with HTTP 500 (NumberFormatException on "PI_...").
+   *   <li>Elasticsearch: the request succeeds (HTTP 200) and the variable is there, but with the
+   *       WRONG value: the outer value "root" comes back instead of "level2". Unlike a missing
+   *       variable, nothing in the response shows that anything is off.
+   * </ul>
+   */
+  @Test
+  void effectiveVariablesInnermostScopeWins_fails() {
+    assertTreePathLimitIsConfigured();
+
+    final var task = startAndWaitForTask(3, true);
+
+    final var value = effectiveVariableValue(task, "shared");
+
+    assertThat(value).isEqualTo("\"level2\"");
+  }
+
   // ---------------------------------------------------------------- helpers
 
   /**
@@ -195,10 +238,18 @@ class UserTaskTreePathLimitIT {
   }
 
   private static UserTask startAndWaitForTask(final int depth) {
+    return startAndWaitForTask(depth, false);
+  }
+
+  /**
+   * With {@code shadow}, the process starts with {@code shared="root"} and the second sub-process
+   * overrides it with {@code "level2"}.
+   */
+  private static UserTask startAndWaitForTask(final int depth, final boolean shadow) {
     final var processId = "treepath-limit-" + depth + "-" + System.nanoTime();
     camundaClient
         .newDeployResourceCommand()
-        .addResourceStringUtf8(bpmn(processId, depth), processId + ".bpmn")
+        .addResourceStringUtf8(bpmn(processId, depth, shadow), processId + ".bpmn")
         .send()
         .join();
     final long processInstanceKey =
@@ -206,7 +257,7 @@ class UserTaskTreePathLimitIT {
             .newCreateInstanceCommand()
             .bpmnProcessId(processId)
             .latestVersion()
-            .variables(Map.of("rootVar", "r"))
+            .variables(shadow ? Map.of("rootVar", "r", "shared", "root") : Map.of("rootVar", "r"))
             .send()
             .join()
             .getProcessInstanceKey();
@@ -248,6 +299,18 @@ class UserTaskTreePathLimitIT {
         .toList();
   }
 
+  private static String effectiveVariableValue(final UserTask task, final String name) {
+    return camundaClient
+        .newUserTaskEffectiveVariableSearchRequest(task.getUserTaskKey())
+        .send()
+        .join()
+        .items()
+        .stream()
+        .filter(v -> v.getName().equals(name))
+        .map(Variable::getValue)
+        .collect(Collectors.joining(","));
+  }
+
   private static List<String> includeVariablesNames(final UserTask task, final int depth) {
     return camundaClient
         .newUserTaskSearchRequest()
@@ -263,8 +326,8 @@ class UserTaskTreePathLimitIT {
   }
 
   /** {@code depth} nested embedded sub-processes, the user task in the innermost one. */
-  private static String bpmn(final String processId, final int depth) {
-    final var firstSubProcess = subProcess(1, depth);
+  private static String bpmn(final String processId, final int depth, final boolean shadow) {
+    final var firstSubProcess = subProcess(1, depth, shadow);
     return """
     <?xml version="1.0" encoding="UTF-8"?>
     <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -282,7 +345,7 @@ class UserTaskTreePathLimitIT {
         .formatted(processId, firstSubProcess);
   }
 
-  private static String subProcess(final int level, final int depth) {
+  private static String subProcess(final int level, final int depth, final boolean shadow) {
     final var innermost = level == depth;
     final var next = innermost ? "task" : "level" + (level + 1);
     final var content =
@@ -292,12 +355,13 @@ class UserTaskTreePathLimitIT {
               <bpmn:extensionElements><zeebe:userTask/></bpmn:extensionElements>
             </bpmn:userTask>
             """
-            : subProcess(level + 1, depth);
+            : subProcess(level + 1, depth, shadow);
     return """
     <bpmn:subProcess id="level%1$d">
       <bpmn:extensionElements>
         <zeebe:ioMapping>
           <zeebe:input source="=&quot;v&quot;" target="level%1$d"/>
+          %4$s
         </zeebe:ioMapping>
       </bpmn:extensionElements>
       <bpmn:startEvent id="s%1$d"/>
@@ -307,6 +371,12 @@ class UserTaskTreePathLimitIT {
       <bpmn:endEvent id="e%1$d"/>
     </bpmn:subProcess>
     """
-        .formatted(level, next, content);
+        .formatted(
+            level,
+            next,
+            content,
+            shadow && level == 2
+                ? "<zeebe:input source=\"=&quot;level2&quot;\" target=\"shared\"/>"
+                : "");
   }
 }
