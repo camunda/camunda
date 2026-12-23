@@ -24,7 +24,7 @@ on:
   workflow_call:
     inputs:
       name:
-        description: 'Bare name for this stress test (e.g. medic-daily-2026-08-18-abc1234-test-grpc), without c8- prefix'
+        description: 'Bare name for this stress test (e.g. medic-daily-2026-08-18-abc1234-test-es-grpc), without c8- prefix'
         type: string
         required: true
       secondary-storage-type:
@@ -213,9 +213,9 @@ jobs:
   # beginning of its run.
   #
   # This job is always named "Soak" — the calling job's own `name:` (set per-matrix-entry by the
-  # caller, e.g. "gRPC", "REST") disambiguates it in the Actions UI and Jobs API, which render a
-  # matrixed reusable-workflow call's inner jobs as "<outer job name> / <inner job name>" (e.g.
-  # "gRPC / Soak").
+  # caller, e.g. "Elasticsearch-gRPC", "Elasticsearch-REST") disambiguates it in the Actions UI and
+  # Jobs API, which render a matrixed reusable-workflow call's inner jobs as
+  # "<outer job name> / <inner job name>" (e.g. "Elasticsearch-gRPC / Soak").
   # Some consumers depend on this job name, do not rename this job without updating the other related constants too.
   soak:
     name: Soak

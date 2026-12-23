@@ -202,7 +202,7 @@ jobs:
           persist-credentials: false
       - id: find
         name: Resolve daily-on-main namespace + post-warmup anchor
-        run: python3 .github/scripts/resolve-daily.py
+        run: python3 .github/scripts/resolve_daily.py
       - name: Observe build status
         if: always()
         continue-on-error: true

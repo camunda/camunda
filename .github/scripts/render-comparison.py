@@ -12,6 +12,8 @@ import sys
 from datetime import datetime, timedelta
 from typing import Any
 
+import resolve_daily as _resolver
+
 
 # ---------- parsing ----------
 
@@ -108,14 +110,19 @@ def optimal_metrics(optimal: dict, storage_type: str) -> dict:
     }
 
 
-def rate_overrides(optimal: dict, storage_type: str) -> set:
+# Setups with a daily variant of their own run at the rate of that storage. resolve_daily.py
+# defines them, so that both scripts agree on which daily a setup compares with.
+SETUPS_WITH_OWN_DAILY = _resolver.SETUPS_WITH_OWN_DAILY
+
+
+def rate_overrides(optimal: dict, storage_type: str, protocol: str = "rest") -> set:
     """Metrics that this storage type expects at another value than the daily run.
 
-    The daily run uses the base values, also for the storages that have no daily run of their own
-    (see resolve-daily.py), so comparing these metrics with it would flag the different rate.
-    Without secondary storage there is a daily run of its own, which runs at the same rate.
+    The daily run of the other storages uses the base values (see resolve_daily.py), so comparing
+    these metrics with it would flag the different rate. A storage with a daily variant of its own
+    runs at the same rate as that variant.
     """
-    if storage_type == "none":
+    if (storage_type, protocol) in SETUPS_WITH_OWN_DAILY:
         return set()
     base = optimal.get("metrics", {})
     overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})
@@ -141,7 +148,9 @@ def load_inputs() -> dict:
         "protocol": os.environ.get("PROTOCOL", ""),
         "queries": queries_doc["queries"],
         "optimal_metrics": optimal_metrics(optimal, os.environ.get("STORAGE_TYPE", "")),
-        "rate_overrides": rate_overrides(optimal, os.environ.get("STORAGE_TYPE", "")),
+        "rate_overrides": rate_overrides(
+            optimal, os.environ.get("STORAGE_TYPE", ""), os.environ.get("PROTOCOL") or "rest"
+        ),
         "results": read_results(os.environ.get("PR_RESULTS_FILE"), "Current"),
         "daily_results": read_results(os.environ.get("DAILY_RESULTS_FILE"), "Daily"),
     }
@@ -186,9 +195,18 @@ def render_body(ctx: dict) -> str:
     heading = f"## 📈 Load Test Metrics - {setup}" if setup else "## 📈 Load Test Metrics"
     daily_at = ctx["daily_at"]
     window_start = daily_window_start(daily_at, ctx["duration_seconds"])
+    protocol = ctx.get("protocol") or "rest"
+    key = _resolver.daily_variant(ctx["storage_type"], protocol)
+    variant = _resolver.VARIANT_LABELS[key]
+    own_daily = (
+        ctx["storage_type"] in ("", "elasticsearch")
+        or (ctx["storage_type"], protocol) in SETUPS_WITH_OWN_DAILY
+    )
     daily_line = (
         f"Daily reference: `{ctx['daily_namespace']}`"
         + (f" · first 30 min from `{window_start}`" if window_start else "")
+        + f" · Daily variant: {variant}"
+        + ("" if own_daily else f" (no daily of its own for {ctx['storage_type'] or 'this setup'})")
         if ctx["daily_namespace"]
         else "_No completed daily-on-main run found; Daily column shows `-`._"
     )

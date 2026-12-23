@@ -21,15 +21,25 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "")
 WORKFLOW = "camunda-daily-load-tests.yml"
 ARTIFACT_PREFIX = "daily-load-test-metrics-"
 ARTIFACT_NAME_PREFIX = ARTIFACT_PREFIX + "medic-daily-"
-# Keep in sync with the matrix in camunda-daily-load-tests.yml. The key is the namespace
-# suffix. The label is necessary to find the soak job of the variant, because GitHub names the
-# inner jobs of a matrix leg "<label> / <inner job>". startswith() also finds the job if the
-# inner workflow gets one more level.
-VARIANT_LABELS = {
-    "grpc": "gRPC",
-    "rest": "REST",
-    "none-grpc": "None-gRPC",
-    "none-rest": "None-REST",
+# The daily variants, the one definition of the setups the daily runs. Keep in sync with the
+# matrix in camunda-daily-load-tests.yml (a test compares them). Per key (the namespace suffix,
+# short because Helm caps the release name at 53 characters): the matrix label, the secondary
+# storage and the protocol. The label is necessary to find the soak job of the variant, because
+# GitHub names the inner jobs of a matrix leg "<label> / <inner job>".
+DAILY_VARIANTS = {
+    "es-grpc": ("Elasticsearch-gRPC", "elasticsearch", "grpc"),
+    "es-rest": ("Elasticsearch-REST", "elasticsearch", "rest"),
+    "none-grpc": ("None-gRPC", "none", "grpc"),
+    "none-rest": ("None-REST", "none", "rest"),
+    "os-rest": ("OpenSearch-REST", "opensearch", "rest"),
+    "pg-rest": ("PostgreSQL-REST", "postgresql", "rest"),
+}
+VARIANT_LABELS = {key: label for key, (label, _, _) in DAILY_VARIANTS.items()}
+# Setups with a daily variant of their own. All other setups compare with the Elasticsearch one.
+SETUPS_WITH_OWN_DAILY = {
+    (storage, protocol)
+    for _, storage, protocol in DAILY_VARIANTS.values()
+    if storage != "elasticsearch"
 }
 TODAY_AVAILABLE_UTC_HOUR = 6  # daily cron 02:00 UTC + setup + 45 min soak → ~03:30
 LOOKBACK_BUSINESS_DAYS = 7
@@ -81,10 +91,14 @@ def candidate_dates(now: datetime) -> list[date]:
 def daily_variant(storage_type: str, protocol: str) -> str:
     """Daily variant to compare a PR benchmark with.
 
-    The daily runs only with Elasticsearch or without secondary storage. Thus all other storages
-    use the Elasticsearch variant. The protocol must always be the same.
+    Without secondary storage, with OpenSearch and with PostgreSQL the daily has a variant of its
+    own, if it runs over the same protocol. All other setups use the Elasticsearch variant, which
+    is named by the protocol. The protocol must always be the same.
     """
-    return f"none-{protocol}" if storage_type == "none" else protocol
+    for key, (_, storage, variant_protocol) in DAILY_VARIANTS.items():
+        if (storage, variant_protocol) == (storage_type, protocol):
+            return key
+    return f"es-{protocol}"
 
 
 def find_run_id(target: date) -> str | None:
@@ -109,7 +123,8 @@ def soak_started_at(run_id: str, variant: str) -> str | None:
         # can be missing.
         "api", "--paginate", f"repos/{REPO}/actions/runs/{run_id}/jobs",
         "--jq",
-        f'.jobs[] | select(.name | startswith("{soak_job_name}")) | .started_at',
+        f'.jobs[] | select(.name | startswith("{soak_job_name}")) '
+        '| select(.conclusion == "success") | .started_at',
     ])
     if not out:
         return None
