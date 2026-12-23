@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -42,6 +43,7 @@ class OptimizeCloudSecurityConfigurationTest {
       new OptimizeCloudSecurityConfiguration();
   private final CamundaSecurityLibraryProperties cslProperties =
       new CamundaSecurityLibraryProperties();
+  private final MockEnvironment environment = new MockEnvironment();
 
   private OAuth2TokenValidator<Jwt> sharedValidator() {
     when(configurationService.getAuthConfiguration()).thenReturn(authConfiguration);
@@ -52,7 +54,7 @@ class OptimizeCloudSecurityConfigurationTest {
 
     final TokenValidatorFactory factory =
         config.tokenValidatorFactory(
-            oidcProviderConfigurationPort, configurationService, cslProperties);
+            oidcProviderConfigurationPort, configurationService, cslProperties, environment);
     return factory.createTokenValidator(clientRegistration());
   }
 
@@ -105,6 +107,35 @@ class OptimizeCloudSecurityConfigurationTest {
   }
 
   @Test
+  void shouldOnlyCheckOrganizationMembershipWhenTheStoreDecides() {
+    // given: the store's mapping rules match the org roles, so any role of the organization passes
+    environment
+        .withProperty("spring.profiles.active", "cloud")
+        .withProperty("optimize.security.management-identity.enabled", "false");
+    final OAuth2TokenValidator<Jwt> validator = sharedValidator();
+
+    // when / then
+    assertThat(
+            validator
+                .validate(
+                    jwt(
+                        Map.of(
+                            OptimizeCloudOrganizationValidator.ORGANIZATIONS_CLAIM,
+                            List.of(Map.of("id", "org-1", "roles", List.of("developer"))))))
+                .hasErrors())
+        .isFalse();
+    assertThat(
+            validator
+                .validate(
+                    jwt(
+                        Map.of(
+                            OptimizeCloudOrganizationValidator.ORGANIZATIONS_CLAIM,
+                            List.of(Map.of("id", "org-2", "roles", List.of("admin"))))))
+                .hasErrors())
+        .isTrue();
+  }
+
+  @Test
   void shouldAcceptTokenCarryingNeitherClaim() {
     // Lenient on absence (OC baseline): the shared chain does not reject a claim-less token.
     final OAuth2TokenValidator<Jwt> validator = sharedValidator();
@@ -122,7 +153,10 @@ class OptimizeCloudSecurityConfigurationTest {
     assertThatThrownBy(
             () ->
                 config.tokenValidatorFactory(
-                    oidcProviderConfigurationPort, configurationService, cslProperties))
+                    oidcProviderConfigurationPort,
+                    configurationService,
+                    cslProperties,
+                    environment))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("organizationId");
   }
@@ -139,7 +173,10 @@ class OptimizeCloudSecurityConfigurationTest {
     assertThatThrownBy(
             () ->
                 config.tokenValidatorFactory(
-                    oidcProviderConfigurationPort, configurationService, cslProperties))
+                    oidcProviderConfigurationPort,
+                    configurationService,
+                    cslProperties,
+                    environment))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("clusterId");
   }
