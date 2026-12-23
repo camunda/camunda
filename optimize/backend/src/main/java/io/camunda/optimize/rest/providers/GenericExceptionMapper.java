@@ -11,6 +11,7 @@ import io.camunda.optimize.ErrorType;
 import io.camunda.optimize.OptimizeMetrics;
 import io.camunda.optimize.dto.optimize.rest.ErrorResponseDto;
 import io.camunda.optimize.service.LocalizationService;
+import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.security.AuthCookieService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
@@ -23,7 +24,12 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.ObjectError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -61,7 +67,26 @@ public class GenericExceptionMapper {
                 localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
                 Optional.ofNullable(exception.getFieldError())
                     .map(f -> f.getField() + ": " + f.getDefaultMessage())
-                    .orElse(exception.getMessage())));
+                    .orElse(globalErrorMessage(exception))));
+  }
+
+  private static String globalErrorMessage(final MethodArgumentNotValidException exception) {
+    return Optional.ofNullable(exception.getGlobalError())
+        .map(ObjectError::getDefaultMessage)
+        .orElse(null);
+  }
+
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<ErrorResponseDto> handleHttpMessageNotReadableException(
+      final HttpMessageNotReadableException exception) {
+    LOG.debug("Rejecting request whose body is missing or not valid JSON", exception);
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                BAD_REQUEST_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(
+                    BAD_REQUEST_ERROR_CODE)));
   }
 
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -76,15 +101,57 @@ public class GenericExceptionMapper {
                 "Invalid value '" + exception.getValue() + "' for '" + exception.getName() + "'"));
   }
 
+  @ExceptionHandler(MissingServletRequestParameterException.class)
+  public ResponseEntity<ErrorResponseDto> handleMissingServletRequestParameterException(
+      final MissingServletRequestParameterException exception) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                BAD_REQUEST_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(BAD_REQUEST_ERROR_CODE),
+                "Missing required parameter '" + exception.getParameterName() + "'"));
+  }
+
+  @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+  public ResponseEntity<ErrorResponseDto> handleHttpRequestMethodNotSupportedException(
+      final HttpRequestMethodNotSupportedException exception) {
+    return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                GENERIC_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(GENERIC_ERROR_CODE),
+                "HTTP method '" + exception.getMethod() + "' is not supported for this endpoint"));
+  }
+
+  @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+  public ResponseEntity<ErrorResponseDto> handleHttpMediaTypeNotSupportedException(
+      final HttpMediaTypeNotSupportedException exception) {
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .body(
+            new ErrorResponseDto(
+                GENERIC_ERROR_CODE,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(GENERIC_ERROR_CODE),
+                "Content type '" + exception.getContentType() + "' is not supported"));
+  }
+
   @ExceptionHandler(Throwable.class)
   public ResponseEntity<ErrorResponseDto> handleThrowable(
       final Throwable throwable, final HttpServletResponse response) {
     LOG.error("Mapping generic REST error", throwable);
     HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
+    String detailedMessage = null;
     if (throwable instanceof final ResponseStatusException responseStatusException) {
+      detailedMessage = responseStatusException.getReason();
       if (responseStatusException.getStatusCode() instanceof final HttpStatus httpStatus) {
         status = httpStatus;
       }
+    } else if (throwable instanceof OptimizeRuntimeException && throwable.getCause() == null) {
+      // A wrapped cause can carry raw internal text such as stack traces, so only an
+      // OptimizeRuntimeException without a cause sends its message to the client
+      detailedMessage = throwable.getMessage();
     }
 
     if (status == HttpStatus.UNAUTHORIZED) {
@@ -98,8 +165,7 @@ public class GenericExceptionMapper {
 
     OptimizeMetrics.recordError(ErrorType.fromException(throwable));
 
-    final var errorResponseDto =
-        new ErrorResponseDto(errorCode, localizedMessage, throwable.getMessage());
+    final var errorResponseDto = new ErrorResponseDto(errorCode, localizedMessage, detailedMessage);
 
     return ResponseEntity.status(status)
         .contentType(MediaType.APPLICATION_JSON)
