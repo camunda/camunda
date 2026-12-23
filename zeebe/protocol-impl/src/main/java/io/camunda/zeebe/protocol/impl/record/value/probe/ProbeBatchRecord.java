@@ -83,6 +83,10 @@ public final class ProbeBatchRecord extends MsgpackBufferValue<ProbeBatchRecord>
     return this;
   }
 
+  public int probeCount() {
+    return probeKeys.size();
+  }
+
   @Override
   public List<Long> getProbeKeys() {
     return new ArrayList<>(probeKeys);
