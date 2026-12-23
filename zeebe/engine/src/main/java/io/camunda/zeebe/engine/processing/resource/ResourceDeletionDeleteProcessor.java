@@ -15,6 +15,7 @@ import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessDeletionBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
+import io.camunda.zeebe.engine.processing.common.ExpressionProcessor.EvaluationException;
 import io.camunda.zeebe.engine.processing.deployment.StartEventSubscriptionManager;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.historydeletion.HistoryDeletionBehavior;
@@ -72,6 +73,8 @@ public class ResourceDeletionDeleteProcessor
 
   private static final List<ResourceType> SUPPORTED_HISTORY_DELETION_TYPES =
       List.of(ResourceType.PROCESS_DEFINITION, ResourceType.DECISION_REQUIREMENTS);
+  private static final String COULD_NOT_CREATE_TIMER_MESSAGE =
+      "Expected to delete process definition `%d`, but failed to create a timer of the version taking over: %s";
 
   private final StateWriter stateWriter;
   private final TypedResponseWriter responseWriter;
@@ -170,6 +173,10 @@ public class ResourceDeletionDeleteProcessor
   @Override
   public ProcessingError tryHandleError(
       final TypedRecord<ResourceDeletionRecord> command, final Throwable error) {
+    // The state transaction is rolled back, but marking a process draining also updated the
+    // in-memory cache. Drop it so a rejected deletion leaves the version active.
+    processState.clearCache();
+
     if (error instanceof final ForbiddenException exception) {
       rejectionWriter.appendRejection(
           command, exception.getRejectionType(), exception.getMessage());
@@ -188,6 +195,20 @@ public class ResourceDeletionDeleteProcessor
       responseWriter.writeRejectedResponseOnCommand(
           command, RejectionType.INVALID_STATE, exception.getMessage());
       acknowledgeIfDistributed(command);
+      return ProcessingError.EXPECTED_ERROR;
+    } else if (error instanceof final EvaluationException exception
+        && !command.isCommandDistributed()
+        && exception.getCause() == null) {
+      // Distributed deletions must be retried, so they are not acknowledged with a rejection.
+      // A failure with a cause is not an invalid timer, and stays unexpected to be logged.
+      final var reason =
+          String.format(
+              COULD_NOT_CREATE_TIMER_MESSAGE,
+              command.getValue().getResourceKey(),
+              exception.getMessage());
+      rejectionWriter.appendRejection(command, RejectionType.PROCESSING_ERROR, reason);
+      responseWriter.writeRejectedResponseOnCommand(
+          command, RejectionType.PROCESSING_ERROR, reason);
       return ProcessingError.EXPECTED_ERROR;
     }
 
