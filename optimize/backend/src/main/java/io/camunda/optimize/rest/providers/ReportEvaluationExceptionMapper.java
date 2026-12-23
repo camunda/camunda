@@ -28,7 +28,7 @@ public class ReportEvaluationExceptionMapper implements ExceptionMapper<ReportEv
 
   @Override
   public Response toResponse(ReportEvaluationException reportEvaluationException) {
-    log.debug("Mapping ReportEvaluationException: {}", reportEvaluationException.getMessage());
+    log.debug("Mapping ReportEvaluationException", reportEvaluationException);
     return Response.status(Response.Status.BAD_REQUEST)
         .type(MediaType.APPLICATION_JSON_TYPE)
         .entity(mapToEvaluationErrorResponseDto(reportEvaluationException))
