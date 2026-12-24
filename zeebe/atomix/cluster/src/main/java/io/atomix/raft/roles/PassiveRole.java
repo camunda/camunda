@@ -327,6 +327,10 @@ public class PassiveRole extends InactiveRole {
   public CompletableFuture<ForceConfigureResponse> onForceConfigure(
       final ForceConfigureRequest request) {
     logRequest(request);
+    final var answerToDelayed = answerToDelayedForcedRequest(request);
+    if (answerToDelayed != null) {
+      return CompletableFuture.completedFuture(logResponse(answerToDelayed));
+    }
     updateTermAndLeader(request.term(), null);
 
     final var currentConfiguration = raft.getCluster().getConfiguration();
@@ -389,6 +393,18 @@ public class PassiveRole extends InactiveRole {
                 .withTerm(raft.getTerm())
                 .build());
     return CompletableFuture.completedFuture(result);
+  }
+
+  /**
+   * Answers a delayed forced request before the role or the term changes, so that it never deposes
+   * a leader. See {@link ReconfigurationHelper#answerToDelayedForcedChange}.
+   *
+   * @return the answer to a delayed request, or null if the request is not a delayed one
+   */
+  protected ForceConfigureResponse answerToDelayedForcedRequest(
+      final ForceConfigureRequest request) {
+    return ReconfigurationHelper.answerToDelayedForcedChange(
+        raft, request.newMembers(), request.fenced(), request.membershipVersion(), request.index());
   }
 
   @Override

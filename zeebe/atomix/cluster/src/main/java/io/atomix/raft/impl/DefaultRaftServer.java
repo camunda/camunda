@@ -142,9 +142,10 @@ public class DefaultRaftServer implements RaftServer {
   public CompletableFuture<RaftServer> forceConfigure(
       final Collection<RaftMember> members,
       final Collection<FencedMember> fenced,
-      final long membershipVersion) {
+      final long membershipVersion,
+      final long basedOnConfigurationIndex) {
     return new ReconfigurationHelper(context)
-        .forceConfigure(members, fenced, membershipVersion)
+        .forceConfigure(members, fenced, membershipVersion, basedOnConfigurationIndex)
         .thenApply(v -> this);
   }
 

@@ -407,15 +407,27 @@ public interface RaftServer {
    *
    * <p>In the system partition, the future fails with an {@link IllegalStateException} when the
    * member has no term yet, is fenced (its incarnation is on the fence list of the committed or the
-   * pending configuration), or when the target is refused.
+   * pending configuration), or when the target is refused or stale.
+   *
+   * <p>In the system partition, a target built from a configuration older than the own one, which
+   * has the same membership version and is not forced, is a delayed one: the future completes
+   * without a change if the own configuration has the same members and is committed outside a joint
+   * phase, and fails otherwise, as it does while that configuration is not committed yet.
    *
    * @param members the members of the new configuration
    * @param fenced the fence entries to add
    * @param membershipVersion the membership version of the new configuration
+   * @param basedOnConfigurationIndex the index of the configuration that the target was built from,
+   *     which can be newer than the own one; the forced configuration gets a higher index, so that
+   *     the members that have that configuration do not take the request for a delayed one. -1
+   *     builds it from the own configuration; 0 is the index of the bootstrap configuration.
    * @return a future to be completed once the server has been force configured
    */
   CompletableFuture<RaftServer> forceConfigure(
-      Collection<RaftMember> members, Collection<FencedMember> fenced, long membershipVersion);
+      Collection<RaftMember> members,
+      Collection<FencedMember> fenced,
+      long membershipVersion,
+      long basedOnConfigurationIndex);
 
   /**
    * Update priority of this server used for priority election. If priority election is not enabled,
