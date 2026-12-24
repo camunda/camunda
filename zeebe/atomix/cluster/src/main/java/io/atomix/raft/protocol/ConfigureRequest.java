@@ -35,6 +35,10 @@ import java.util.Objects;
  * passive and reserve members of the cluster. Prior to the start of replication from an active
  * member to a passive or reserve member, the active member must update the passive/reserve member's
  * configuration to ensure it is in the expected state.
+ *
+ * <p>A request with {@link #committed()} set is not a configuration to apply but a notice: the
+ * leader tells a member that its committed configuration fences that member. Only fencing in the
+ * system partition sends it for now.
  */
 public class ConfigureRequest extends AbstractRaftRequest {
 
@@ -310,10 +314,11 @@ public class ConfigureRequest extends AbstractRaftRequest {
     private Collection<RaftMember> oldMembers = List.of();
     private Collection<FencedMember> fenced = Collections.emptyList();
     private long membershipVersion;
-    private boolean committed;
+    private boolean committed = false;
 
     /**
-     * Marks the request as a fenced notice.
+     * Marks the request as a fenced notice: a notice that the configuration is committed and fences
+     * the receiver, which does not apply it as a configuration. Used only by fencing for now.
      *
      * @param committed true if the configuration is committed and the request only tells a fenced
      *     member that it is fenced.

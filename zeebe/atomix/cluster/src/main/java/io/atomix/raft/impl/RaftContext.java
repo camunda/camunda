@@ -48,18 +48,14 @@ import io.atomix.raft.partition.RaftElectionConfig;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.protocol.AbstractRaftResponse;
-import io.atomix.raft.protocol.AppendRequest;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.ForceConfigureResponse;
-import io.atomix.raft.protocol.InstallRequest;
 import io.atomix.raft.protocol.InstallResponse;
-import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.JoinResponse;
 import io.atomix.raft.protocol.LeadershipTransferInitiateResponse;
 import io.atomix.raft.protocol.LeaveResponse;
-import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.ProtocolVersionHandler;
 import io.atomix.raft.protocol.RaftRequest;
@@ -70,8 +66,6 @@ import io.atomix.raft.protocol.RaftServerProtocol;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowResponse;
 import io.atomix.raft.protocol.TransferResponse;
-import io.atomix.raft.protocol.VersionedAppendRequest;
-import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.protocol.VoteResponse;
 import io.atomix.raft.roles.ActiveRole;
 import io.atomix.raft.roles.CandidateRole;
@@ -449,29 +443,24 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * sender ignores.
    */
   private RaftError rejectionOfFencedSender(final RaftRequest request) {
-    if (!isSystemPartition()
+    if (!isFencingEnabled()
         || !(request instanceof final AbstractRaftRequest sent)
-        || !(request instanceof PollRequest
-            || request instanceof VoteRequest
-            || request instanceof AppendRequest
-            || request instanceof VersionedAppendRequest
-            || request instanceof InstallRequest
-            || request instanceof ConfigureRequest
-            || request instanceof JoinRequest)) {
+        || !RaftRequest.isRejectedFromFencedSender(request)) {
       return null;
     }
     final var sender = request.from();
-    if (sender == null || !cluster.isFenced(sender, sent.incarnation())) {
+    final var incarnation = sent.incarnation();
+    if (sender == null || !cluster.isFenced(sender, incarnation)) {
       return null;
     }
     final var type =
-        cluster.isCommittedFence(sender, sent.incarnation())
+        cluster.isCommittedFence(sender, incarnation)
             ? RaftError.Type.FENCED
             : RaftError.Type.ILLEGAL_MEMBER_STATE;
     return new RaftError(
         type,
         "Expected a request of a member that is not fenced, but %s with incarnation %d is on the fence list"
-            .formatted(sender, sent.incarnation()));
+            .formatted(sender, incarnation));
   }
 
   /**
@@ -481,7 +470,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * it.
    */
   private CompletableFuture<ConfigureResponse> handleFencedNotice(final ConfigureRequest request) {
-    if (isSystemPartition()
+    if (isFencingEnabled()
         && request
             .fenced()
             .contains(
@@ -592,14 +581,14 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     if (error != null || response == null) {
       return error;
     }
-    if (isSystemPartition() && cluster.isFenced(from, response.incarnation())) {
+    if (isFencingEnabled() && cluster.isFenced(from, response.incarnation())) {
       return new FencedException(from, response.incarnation());
     }
     final var expected = cluster.getExpectedIncarnation(from);
     if (expected.isPresent() && expected.getAsLong() != response.incarnation()) {
       return new UnexpectedIncarnationException(from, expected.getAsLong(), response.incarnation());
     }
-    if (isSystemPartition()
+    if (isFencingEnabled()
         && response.status() == Status.ERROR
         && response.error() != null
         && response.error().type() == RaftError.Type.FENCED) {
@@ -667,6 +656,15 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   /** True for the system partition, whose first leader appends a configuration entry. */
   public boolean isSystemPartition() {
     return partitionConfig.isSystemPartition();
+  }
+
+  /**
+   * Returns true if this partition uses the fence list: members reject requests of fenced senders,
+   * the leader sends the fenced notice, and a fenced member becomes inactive. Only the system
+   * partition does; data partitions keep incarnation 0 and an empty fence list.
+   */
+  public boolean isFencingEnabled() {
+    return isSystemPartition();
   }
 
   public int getMaxAppendBatchSize() {

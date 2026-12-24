@@ -326,7 +326,7 @@ final class LeaderAppender {
    * carries no entries, and the answer does not matter.
    */
   private void sendFencedNotices() {
-    if (!raft.isSystemPartition()) {
+    if (!raft.isFencingEnabled()) {
       return;
     }
     final var committed = raft.getCluster().getCommittedConfiguration();
@@ -1033,7 +1033,7 @@ final class LeaderAppender {
   }
 
   private boolean canReplicateTo(final RaftMemberContext member) {
-    return !raft.isSystemPartition()
+    return !raft.isFencingEnabled()
         || !raft.getCluster()
             .isFenced(member.getMember().memberId(), member.getMember().incarnation());
   }

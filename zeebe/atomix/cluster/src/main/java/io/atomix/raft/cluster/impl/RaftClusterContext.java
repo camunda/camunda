@@ -287,22 +287,24 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Returns true if the configuration fences the member with this id and this incarnation. Another
-   * incarnation of the same member is not fenced.
+   * Returns true if the current or the committed configuration fences the member with this id and
+   * this incarnation. Another incarnation of the same member is not fenced. The committed one
+   * counts too, as a pending change that is not committed yet does not undo a committed fence.
    */
   public boolean isFenced(final MemberId id, final long incarnation) {
-    final var current = configuration;
-    return (current != null && fences(current, id, incarnation))
-        || (current != committedConfiguration && isCommittedFence(id, incarnation));
+    return fences(configuration, id, incarnation) || isCommittedFence(id, incarnation);
   }
 
-  /** A later pending change does not make an already committed fence provisional again. */
+  /** Returns true if the committed configuration fences the member with this id and incarnation. */
   public boolean isCommittedFence(final MemberId id, final long incarnation) {
-    return committedConfiguration != null && fences(committedConfiguration, id, incarnation);
+    return fences(committedConfiguration, id, incarnation);
   }
 
   private static boolean fences(
       final Configuration configuration, final MemberId id, final long incarnation) {
+    if (configuration == null) {
+      return false;
+    }
     for (final var fenced : configuration.fenced()) {
       if (fenced.incarnation() == incarnation && fenced.memberId().equals(id)) {
         return true;
@@ -329,7 +331,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * incarnation of this server.
    */
   public boolean fencesLocalMember(final Configuration other) {
-    return other != null && fences(other, localMember.memberId(), getLocalIncarnation());
+    return fences(other, localMember.memberId(), getLocalIncarnation());
   }
 
   /**
@@ -338,7 +340,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * from a stored configuration. Must be called on the Raft thread.
    */
   void checkFencedByCommittedConfiguration() {
-    if (raft.isSystemPartition() && fencesLocalMember(committedConfiguration)) {
+    if (raft.isFencingEnabled() && fencesLocalMember(committedConfiguration)) {
       raft.onFenced(
           "the committed configuration at index %d fences it"
               .formatted(committedConfiguration.index()));

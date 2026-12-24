@@ -295,7 +295,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
     }
 
-    if (raft.isSystemPartition()) {
+    if (raft.isFencingEnabled()) {
       final var fenced = request.fenced();
       if (!fenced.containsAll(configuration.fenced())) {
         return CompletableFuture.completedFuture(
@@ -633,7 +633,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
    * another incarnation.
    */
   private Collection<FencedMember> withLeavingMembersFenced(final Configuration joint) {
-    if (!raft.isSystemPartition()) {
+    if (!raft.isFencingEnabled()) {
       return joint.fenced();
     }
     final var fenced = new LinkedHashSet<>(joint.fenced());
