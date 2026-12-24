@@ -11,7 +11,6 @@ import {
   assertForbiddenRequest,
   assertStatusCode,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
@@ -23,9 +22,9 @@ import {
   deploy,
 } from '../../../../utils/zeebeClient';
 import {
-  createUser,
   expectStartSubscriptionPresent,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 
 const PUBLISH_FORBIDDEN_DETAIL =
@@ -66,13 +65,7 @@ async function expectSubscriptionOpened(
 test.describe.serial('Message Permission API - Forbidden', () => {
   const state: Record<string, unknown> = {};
 
-  let userWithoutPermissions: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
-  let userWithoutPermissionsToken: string;
+  let userWithoutPermissions: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     await deploy([CATCH_EVENT_PROCESS_RESOURCE]);
@@ -90,16 +83,13 @@ test.describe.serial('Message Permission API - Forbidden', () => {
       startDeployment.processes[0].processDefinitionKey,
     );
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
   });
 
   test.afterAll(async ({request}) => {
     await cancelProcessInstance(state['processInstanceKey'] as string);
-    await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
   });
 
   test('Publish message - forbidden without MESSAGE CREATE permission', async ({
@@ -108,7 +98,7 @@ test.describe.serial('Message Permission API - Forbidden', () => {
     // given a user with only RESOURCE READ permission
     // when the user publishes a message
     const res = await request.post(buildUrl('/messages/publication'), {
-      headers: jsonHeaders(userWithoutPermissionsToken),
+      headers: jsonHeaders(userWithoutPermissions.token),
       data: PUBLISH_NEW_MESSAGE(),
     });
 
@@ -123,7 +113,7 @@ test.describe.serial('Message Permission API - Forbidden', () => {
     // without UPDATE_PROCESS_INSTANCE on PROCESS_DEFINITION
     // when the user correlates the matching message
     const res = await request.post(buildUrl('/messages/correlation'), {
-      headers: jsonHeaders(userWithoutPermissionsToken),
+      headers: jsonHeaders(userWithoutPermissions.token),
       data: {
         name: CATCH_EVENT_MESSAGE_NAME,
         correlationKey: CATCH_EVENT_CORRELATION_KEY,
@@ -142,7 +132,7 @@ test.describe.serial('Message Permission API - Forbidden', () => {
     // CREATE_PROCESS_INSTANCE on PROCESS_DEFINITION
     // when the user correlates the start event message
     const res = await request.post(buildUrl('/messages/correlation'), {
-      headers: jsonHeaders(userWithoutPermissionsToken),
+      headers: jsonHeaders(userWithoutPermissions.token),
       data: {name: START_MESSAGE_NAME, correlationKey: ''},
     });
 

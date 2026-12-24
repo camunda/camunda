@@ -19,15 +19,14 @@ import {
   assertUnauthorizedRequest,
   buildUrl,
   jsonHeaders,
-  encode,
 } from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {cleanupUsers} from 'utils/usersCleanup';
 import {
   expectProcessInstanceCanBeFound,
   searchCorrelatedMessageSubscriptions,
-  grantUserResourceAuthorization,
-  createUser,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 
 const expectedMessageSubscription = {
@@ -39,28 +38,15 @@ const expectedMessageSubscription = {
 };
 
 test.describe.parallel('Get message subscription statistics API Tests', () => {
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
   let processInstanceKeys: string[] = [];
   let messageKeys: string[] = [];
   const processDefinitionId = 'message-statistics-test';
 
   test.beforeAll(async ({request}) => {
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
 
     await test.step('Deploy processes', async () => {
@@ -114,9 +100,10 @@ test.describe.parallel('Get message subscription statistics API Tests', () => {
 
   test.afterAll(async ({request}) => {
     await test.step('Cleanup - Delete test users', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
 
     await test.step('Cancel process instances', async () => {
@@ -301,13 +288,10 @@ test.describe.parallel('Get message subscription statistics API Tests', () => {
   test('Get message subscription statistics - Forbidden, 200, empty response', async ({
     request,
   }) => {
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
     const res = await request.post(
       buildUrl('/process-definitions/statistics/message-subscriptions'),
       {
-        headers: jsonHeaders(token),
+        headers: jsonHeaders(userWithResourcesAuthorizationToSendRequest.token),
       },
     );
     await assertStatusCode(res, 200);

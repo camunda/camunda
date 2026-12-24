@@ -12,15 +12,16 @@ import {
   buildUrl,
   assertUnauthorizedRequest,
   assertStatusCode,
-  encode,
   assertForbiddenRequest,
   assertNotFoundRequest,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponse} from 'json-body-assertions';
 import {cleanupUsers} from 'utils/usersCleanup';
-import {grantUserResourceAuthorization} from 'utils/requestHelpers/authorization-requestHelpers';
-import {createUser} from 'utils/requestHelpers/user-requestHelpers';
+import {
+  createUserWithResourceGrant,
+  type UserWithToken,
+} from 'utils/requestHelpers/authorization-requestHelpers';
 import {type AuditLog} from '@requestHelpers';
 
 test.describe.parallel('Get Audit Logs API Tests', () => {
@@ -104,24 +105,11 @@ test.describe.parallel('Get Audit Logs API Tests', () => {
   });
 
   test('Get Audit Logs - Forbidden', async ({request}) => {
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
     await test.step('Setup - Create test user with Resource Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
 
     let expectedAuditLog: AuditLog;
@@ -147,17 +135,15 @@ test.describe.parallel('Get Audit Logs API Tests', () => {
       }).toPass(defaultAssertionOptions);
     });
 
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
-
     await test.step('Get Audit Logs with user having only Resource Authorization - Expect Forbidden', async () => {
       const auditLogKey = expectedAuditLog.auditLogKey;
       await expect(async () => {
         const res = await request.get(
           buildUrl('/audit-logs/{auditLogKey}', {auditLogKey}),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: {},
           },
         );

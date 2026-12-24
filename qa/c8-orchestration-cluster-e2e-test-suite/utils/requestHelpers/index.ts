@@ -50,7 +50,8 @@ export {createUsersAndStoreResponseFields} from './user-requestHelpers';
 export {
   createComponentAuthorization,
   createUserWithProcessDefinitionGrant,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   grantUserTaskAuthorization,
   cleanupAuthorizations,
   expectAuthorizationCanBeFound,

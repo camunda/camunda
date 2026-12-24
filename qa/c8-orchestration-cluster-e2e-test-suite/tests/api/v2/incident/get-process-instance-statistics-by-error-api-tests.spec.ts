@@ -18,31 +18,20 @@ import {
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponse} from '../../../../json-body-assertions';
 import {
   createTwoDifferentIncidentsInOneProcess,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   verifyIncidentsForProcessInstance,
 } from '@requestHelpers';
 import {cleanupUsers} from 'utils/usersCleanup';
 
 test.describe('Get Process Instance Statistics By Error API Tests', () => {
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
   const processInstanceKeys: string[] = [];
 
   test.beforeAll(async ({request}) => {
@@ -53,11 +42,8 @@ test.describe('Get Process Instance Statistics By Error API Tests', () => {
     ]);
 
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
   });
 
@@ -73,9 +59,10 @@ test.describe('Get Process Instance Statistics By Error API Tests', () => {
     }
 
     await test.step('Cleanup - Delete test users', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
   });
 
@@ -259,13 +246,12 @@ test.describe('Get Process Instance Statistics By Error API Tests', () => {
     request,
   }) => {
     await test.step('Get Process Instance Statistics By Error with user that has Resource Authorization - Forbidden, empty result, 200', async () => {
-      const token = encode(
-        `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-      );
       const res = await request.post(
         buildUrl('/incidents/statistics/process-instances-by-error'),
         {
-          headers: jsonHeaders(token),
+          headers: jsonHeaders(
+            userWithResourcesAuthorizationToSendRequest.token,
+          ),
           data: {},
         },
       );
