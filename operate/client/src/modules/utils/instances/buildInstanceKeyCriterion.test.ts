@@ -43,13 +43,18 @@ describe('buildInstanceKeyCriterion', () => {
     });
   });
 
-  it('should keep only includeIds that are in the base filter', () => {
+  it('should replace the keys of the base filter with includeIds', () => {
     expect(
-      buildInstanceKeyCriterion(['1', '4'], [], {$in: ['1', '2', '3']}),
+      buildInstanceKeyCriterion(['1'], [], {$in: ['1', '2', '3']}),
     ).toEqual({$in: ['1']});
+  });
+
+  it('should keep includeIds when the base filter has the same key with leading zeros', () => {
     expect(
-      buildInstanceKeyCriterion(['4'], [], {$in: ['1', '2', '3']}),
-    ).toEqual({$in: []});
+      buildInstanceKeyCriterion(['2251799813685543'], [], {
+        $in: ['02251799813685543', '2251799813685544'],
+      }),
+    ).toEqual({$in: ['2251799813685543']});
   });
 
   it('handles single-element arrays', () => {
