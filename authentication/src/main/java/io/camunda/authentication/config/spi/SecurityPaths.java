@@ -42,9 +42,8 @@ public final class SecurityPaths {
   // a health endpoint. Here the Authorization header is never inspected. The exact path is listed,
   // so the rest of /cluster/v2/** stays with the cluster-admin chains. /cluster/v2/status/upgrade
   // is listed for the identical reason (camunda/camunda#61619). The removed Zeebe REST v1 routes
-  // are
-  // listed so their permanent redirect to /v2 reaches every caller, whatever credential it sends;
-  // the redirect returns no data, and /v2 checks the credential.
+  // are listed so their permanent redirect to /v2 reaches every caller, whatever credential it
+  // sends; the redirect returns no data, and /v2 checks the credential.
   public static final Set<String> UNPROTECTED_PATHS =
       Set.of(
           "/error",
