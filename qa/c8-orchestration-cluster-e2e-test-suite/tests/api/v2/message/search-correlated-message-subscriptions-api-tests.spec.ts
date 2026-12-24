@@ -16,7 +16,6 @@ import {
   assertStatusCode,
   assertBadRequest,
   assertUnauthorizedRequest,
-  encode,
   isForwardCompat,
   assertInvalidArgument,
 } from '../../../../utils/http';
@@ -38,8 +37,8 @@ import {
   type CorrelatedMessageSubscription,
   searchCorrelatedMessageSubscriptions,
   CORRELATED_MESSAGE_SUBSCRIPTION_SEARCH_ENDPOINT,
-  grantUserResourceAuthorization,
-  createUser,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 
 test.describe.serial('Correlated Message Subscriptions API Tests', () => {
@@ -411,23 +410,10 @@ test.describe.serial('Correlated Message Subscriptions API Tests', () => {
   test('Search Message Subscriptions - Forbidden search - 200 Empty Results', async ({
     request,
   }) => {
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
     await test.step('Setup - Create user for authorization tests', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
       cleanups.push(async (request) => {
         await cleanupUsers(request, [
           userWithResourcesAuthorizationToSendRequest.username,
@@ -435,16 +421,14 @@ test.describe.serial('Correlated Message Subscriptions API Tests', () => {
       });
     });
 
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
-
     await test.step('Attempt to search correlated message subscriptions without proper authorization', async () => {
       await expect(async () => {
         const res = await request.post(
           buildUrl(CORRELATED_MESSAGE_SUBSCRIPTION_SEARCH_ENDPOINT),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: {
               filter: {
                 messageKey: state.messageKeyPrimary,

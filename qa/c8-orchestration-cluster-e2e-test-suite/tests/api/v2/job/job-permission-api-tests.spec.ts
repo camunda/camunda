@@ -18,7 +18,6 @@ import {
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
@@ -26,8 +25,8 @@ import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   activateJobToObtainAValidJobKey,
   createComponentAuthorization,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {searchJobKey} from '../../../../utils/requestHelpers/job-requestHelpers';
 
@@ -43,20 +42,11 @@ const JOB_SEARCH_ENDPOINT = '/jobs/search';
 const UPDATE_FORBIDDEN_DETAIL =
   "Insufficient permissions to perform operation 'UPDATE_PROCESS_INSTANCE' on resource 'PROCESS_DEFINITION'";
 
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
-};
-
 test.describe('Job Permission API - Forbidden', () => {
   let createdProcessInstanceKeys: string[] = [];
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadPermission: TestUser;
-  let userWithReadPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadPermission: UserWithToken;
 
   async function startInstance(processId: string): Promise<string> {
     const [instance] = await createInstances(processId, 1, 1);
@@ -74,14 +64,9 @@ test.describe('Job Permission API - Forbidden', () => {
       jobApiTaskType: readableTaskType,
     });
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadPermission = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithReadPermission);
+    userWithReadPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadPermission.username,
       ownerType: 'USER',
@@ -89,9 +74,6 @@ test.describe('Job Permission API - Forbidden', () => {
       resourceType: 'PROCESS_DEFINITION',
       permissionTypes: ['READ_PROCESS_INSTANCE'],
     });
-    userWithReadPermissionToken = encode(
-      `${userWithReadPermission.username}:${userWithReadPermission.password}`,
-    );
   });
 
   test.afterEach(async () => {
@@ -102,10 +84,10 @@ test.describe('Job Permission API - Forbidden', () => {
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadPermission)
+      await cleanupUsers(request, [userWithReadPermission.username]);
   });
 
   test('Activate jobs - filtered out without UPDATE_PROCESS_INSTANCE permission', async ({
@@ -117,7 +99,7 @@ test.describe('Job Permission API - Forbidden', () => {
 
     // when
     const res = await request.post(buildUrl('/jobs/activation'), {
-      headers: jsonHeaders(userWithoutPermissionsToken),
+      headers: jsonHeaders(userWithoutPermissions.token),
       data: {
         type: restrictedTaskType,
         timeout: 10_000,
@@ -156,7 +138,7 @@ test.describe('Job Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.post(buildUrl(JOB_SEARCH_ENDPOINT), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {filter: {processInstanceKey}},
       });
 
@@ -182,7 +164,7 @@ test.describe('Job Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.post(buildUrl(JOB_SEARCH_ENDPOINT), {
-        headers: jsonHeaders(userWithReadPermissionToken),
+        headers: jsonHeaders(userWithReadPermission.token),
         data: {
           filter: {
             processInstanceKey: {
@@ -217,7 +199,7 @@ test.describe('Job Permission API - Forbidden', () => {
       // when
       const res = await request.post(
         buildUrl('/jobs/{jobKey}/completion', {jobKey}),
-        {headers: jsonHeaders(userWithoutPermissionsToken), data: {}},
+        {headers: jsonHeaders(userWithoutPermissions.token), data: {}},
       );
 
       // then
@@ -242,7 +224,7 @@ test.describe('Job Permission API - Forbidden', () => {
       const res = await request.post(
         buildUrl('/jobs/{jobKey}/failure', {jobKey}),
         {
-          headers: jsonHeaders(userWithoutPermissionsToken),
+          headers: jsonHeaders(userWithoutPermissions.token),
           data: {retries: 0, errorMessage: 'Simulated failure'},
         },
       );
@@ -269,7 +251,7 @@ test.describe('Job Permission API - Forbidden', () => {
       const res = await request.post(
         buildUrl('/jobs/{jobKey}/error', {jobKey}),
         {
-          headers: jsonHeaders(userWithoutPermissionsToken),
+          headers: jsonHeaders(userWithoutPermissions.token),
           data: {errorCode: 'ERROR_CODE_1', errorMessage: 'Simulated error'},
         },
       );
@@ -294,7 +276,7 @@ test.describe('Job Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.patch(buildUrl('/jobs/{jobKey}', {jobKey}), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {changeset: {retries: 3}},
       });
 
@@ -319,7 +301,7 @@ test.describe('Job Permission API - Forbidden', () => {
       // when
       const res = await request.post(
         buildUrl('/jobs/{jobKey}/completion', {jobKey}),
-        {headers: jsonHeaders(userWithReadPermissionToken), data: {}},
+        {headers: jsonHeaders(userWithReadPermission.token), data: {}},
       );
 
       // then

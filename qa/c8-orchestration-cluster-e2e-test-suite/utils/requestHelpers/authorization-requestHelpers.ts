@@ -14,12 +14,15 @@ import {
   assertStatusCode,
   buildUrl,
   jsonHeaders,
+  encode,
 } from '../http';
 import {expect} from '@playwright/test';
 import {
   authorizationRequiredFieldsWithoutPermissionTypes,
   authorizedComponentRequiredFields,
 } from '../beans/requestBeans';
+import {createUser} from './user-requestHelpers';
+import {cleanupUsers} from '../usersCleanup';
 
 export interface Authorization {
   ownerId: string;
@@ -45,29 +48,33 @@ export async function createComponentAuthorization(
   return json.authorizationKey;
 }
 
-export async function grantUserResourceAuthorization(
-  request: APIRequestContext,
-  user: {username: string; password: string; name: string; email: string},
-) {
-  const USER_RESOURCE_AUTHORIZATION = {
-    ownerId: user.username,
-    ownerType: 'USER',
-    resourceId: '*',
-    resourceType: 'RESOURCE',
-    permissionTypes: ['READ'],
-  };
-
-  const authRes = await request.post(buildUrl('/authorizations'), {
-    headers: jsonHeaders(),
-    data: USER_RESOURCE_AUTHORIZATION,
-  });
-  expect(authRes.status()).toBe(201);
-  const authBody = await authRes.json();
-  assertRequiredFields(authBody, ['authorizationKey']);
-  return {
-    authorizationKey: authBody.authorizationKey,
-  };
+/**
+ * Creates a user holding only READ on all resources, waits until the grant is
+ * visible, and returns the user with its basic-auth token. Deleting the user
+ * also deletes the grant. If the grant fails, the user is deleted here because
+ * the caller never receives the username.
+ */
+export async function createUserWithResourceGrant(request: APIRequestContext) {
+  const user = await createUser(request);
+  try {
+    const authorizationKey = await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'RESOURCE',
+      permissionTypes: ['READ'],
+    });
+    await expectAuthorizationCanBeFound(request, authorizationKey);
+  } catch (error) {
+    await cleanupUsers(request, [user.username]);
+    throw error;
+  }
+  return {...user, token: encode(`${user.username}:${user.password}`)};
 }
+
+export type UserWithToken = Awaited<
+  ReturnType<typeof createUserWithResourceGrant>
+>;
 
 export async function cleanupAuthorizations(
   request: APIRequestContext,
