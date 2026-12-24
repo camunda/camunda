@@ -143,9 +143,10 @@ jobs:
           cp "$SUITE_PATH/AGENTS.md" "$OUT/agent-manual.md"
           git -C "$WS_DIR" log --since='30 days ago' --date=short --format='%h %ad %an %s' > "$OUT/history.txt"
 
-      # main's verify-environment scripts are staged into the branch checkout and
-      # excluded from git, so they never land in the change. start-verify-env.sh
-      # still reads the branch's own docker-compose.yml.
+      # main's verify-environment scripts are staged into the branch checkout.
+      # Where the branch does not track them, git ignores them; where it does
+      # (stable/8.10), the export leaves them out. start-verify-env.sh still
+      # reads the branch's own docker-compose.yml.
       - name: Stage the verify-env scripts from main
         run: |
           set -euo pipefail
@@ -443,8 +444,9 @@ jobs:
               > "$RUNNER_TEMP/unskip-agent-output.md" 2>&1 \
             || echo "::warning::the agent exited non-zero or hit its deadline"
 
-      # Every file the agent changed, against the commit it started from. The
-      # staged verify-env scripts are excluded from git, so they stay out.
+      # Every file the agent changed, against the commit it started from, except
+      # the staged verify-env scripts: on a branch that tracks its own copies,
+      # main's would otherwise show as a change and get the patch refused.
       - name: Export the change
         id: export
         if: ${{ always() && steps.agent.outcome != 'skipped' }}
@@ -463,10 +465,12 @@ jobs:
             echo "::error::the agent wrote files git ignores, so the export would differ from what the final run tests"
             exit 1
           fi
+          staged=(":(exclude)${SUITE_PATH}/scripts/start-verify-env.sh"
+                  ":(exclude)${SUITE_PATH}/scripts/stop-verify-env.sh")
           git -C "$WS_DIR" add -A
-          git -C "$WS_DIR" diff --cached --no-ext-diff --no-textconv "$START_SHA" > "$OUT/change.patch"
+          git -C "$WS_DIR" diff --cached --no-ext-diff --no-textconv "$START_SHA" -- . "${staged[@]}" > "$OUT/change.patch"
           # --shortstat: file names are the agent's, and this log is not scanned.
-          git -C "$WS_DIR" diff --cached --shortstat "$START_SHA"
+          git -C "$WS_DIR" diff --cached --shortstat "$START_SHA" -- . "${staged[@]}"
           if [ -s "$OUT/change.patch" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
