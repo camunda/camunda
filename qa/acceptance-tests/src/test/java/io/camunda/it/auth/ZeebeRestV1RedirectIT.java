@@ -101,7 +101,9 @@ public class ZeebeRestV1RedirectIT {
     // then
     assertThat(response.uri().getPath()).endsWith("/v2/user-tasks/1/completion");
     assertThat(response.request().method()).isEqualTo("POST");
-    assertThat(response.statusCode()).isNotIn(405, PERMANENT_REDIRECT);
+    // the body tells the engine's rejection apart from a 404 for a missing route
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(response.body()).contains("Command 'COMPLETE' rejected with code 'NOT_FOUND'");
   }
 
   @Test
@@ -119,6 +121,8 @@ public class ZeebeRestV1RedirectIT {
   @CsvSource({
     "v1/process-instances, none",
     "v1/process-instances, valid",
+    "v1/topology/, none",
+    "v1/topology/, valid",
     "v1/user-tasks/1/nonexistent, none",
     "v1/user-tasks/1/nonexistent, valid"
   })
@@ -130,6 +134,17 @@ public class ZeebeRestV1RedirectIT {
 
     // then
     assertThat(response.statusCode()).isEqualTo(404);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"none", "valid"})
+  void shouldRejectDoubledSlashInV1Path(final String credential) throws Exception {
+    // when
+    final HttpResponse<String> response =
+        noRedirectClient.send(request("GET", "v1//topology", credential), BodyHandlers.ofString());
+
+    // then
+    assertThat(response.statusCode()).isEqualTo(400);
   }
 
   private static HttpRequest request(

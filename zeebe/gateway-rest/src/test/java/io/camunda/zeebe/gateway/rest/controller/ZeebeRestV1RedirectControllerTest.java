@@ -85,6 +85,8 @@ class ZeebeRestV1RedirectControllerTest extends RestControllerTest {
   static Stream<Arguments> nonExistentV1Routes() {
     return Stream.of(
         Arguments.of(HttpMethod.GET, "/v1/process-instances"),
+        Arguments.of(HttpMethod.GET, "/v1/topology/"),
+        Arguments.of(HttpMethod.GET, "/v1//topology"),
         Arguments.of(HttpMethod.GET, "/v1/user-tasks"),
         Arguments.of(HttpMethod.GET, "/v1/user-tasks/1/nonexistent"),
         Arguments.of(HttpMethod.POST, "/v1/user-tasks/1/future-endpoint"));
@@ -172,7 +174,7 @@ class ZeebeRestV1RedirectControllerTest extends RestControllerTest {
   @MethodSource("nonExistentV1Routes")
   void shouldNotRedirectOtherV1Paths(final HttpMethod method, final String path) throws Exception {
     // when / then
-    mockMvc.perform(request(method, path)).andExpect(status().isNotFound());
+    mockMvc.perform(request(method, URI.create(path))).andExpect(status().isNotFound());
   }
 
   @Test
