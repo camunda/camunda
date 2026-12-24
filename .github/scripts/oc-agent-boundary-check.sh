@@ -89,9 +89,11 @@ else
   if as_agent sudo -n true 2>/dev/null; then
     problem "the sandbox user can use sudo"
   fi
-  # The resolver's varlink socket and D-Bus answer name lookups past iptables.
-  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket; do
-    if [ -e "$sock" ] && as_agent test -e "$sock"; then
+  # The resolver's varlink socket and D-Bus answer name lookups past iptables,
+  # and snapd reaches the network for any user who asks.
+  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock \
+    /run/snapd.socket /run/snapd-snap.socket; do
+    if [ -S "$sock" ] && as_agent test -S "$sock"; then
       problem "the sandbox user can reach ${sock}"
     fi
   done

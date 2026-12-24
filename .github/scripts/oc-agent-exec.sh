@@ -5,11 +5,13 @@
 #
 # iptables refuses DNS for the agent user, but the local resolver also answers
 # over its varlink socket and D-Bus, which iptables never sees. So the command
-# runs in a mount namespace of its own where those sockets are hidden. With
-# --no-network it also gets a network namespace with no interface up. Without
-# it the command runs in the host's network namespace, also when called from
-# Claude Code's own (oc-agent-netns): test runs need the environment they test,
-# which listens on the host's loopback, and iptables holds the agent user there.
+# runs in a mount namespace of its own where those sockets are hidden, and
+# with them snapd's, which any user may ask to reach the network, and
+# Docker's. With --no-network it also gets a network namespace with no
+# interface up. Without it the command runs in the host's network namespace,
+# also when called from Claude Code's own (oc-agent-netns): test runs need the
+# environment they test, which listens on the host's loopback, and iptables
+# holds the agent user there.
 #
 # /usr, /opt and /etc are read-only in that namespace. Hosted images leave
 # directories there writable by everyone, some behind symlinks (the cached JDK
@@ -57,9 +59,14 @@ exec "${enter[@]}" unshare "${unshare_args[@]}" -- /bin/bash -c '
       mount --bind "$dir" "$dir" && mount -o remount,bind,ro "$dir" || exit 1
     fi
   done
-  for dir in /run/systemd/resolve /run/dbus /run/nscd; do
+  for dir in /run/systemd/resolve /run/dbus /run/nscd /run/containerd; do
     if [ -d "$dir" ] && [ ! -L "$dir" ]; then
       mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1
+    fi
+  done
+  for hidden in /run/docker.sock /run/snapd.socket /run/snapd-snap.socket; do
+    if [ -S "$hidden" ]; then
+      mount --bind /dev/null "$hidden" || exit 1
     fi
   done
   exec setpriv --reuid=agent --regid=agent --init-groups -- "$@"' "$private_tmp" "$@"

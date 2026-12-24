@@ -182,3 +182,11 @@ def test_the_namespace_shell_sets_the_proxy_socket_only_once():
     inner = (SCRIPTS / "oc-agent-netns.sh").read_text().split("exec unshare", 1)[1]
     assert len(re.findall(r"\bsock=", inner)) == 1
     assert not re.search(r"\bfor\s+sock\b", inner)
+
+
+def test_every_socket_the_test_runs_hide_is_probed_as_the_sandbox_user():
+    exec_script = (SCRIPTS / "oc-agent-exec.sh").read_text()
+    check = (SCRIPTS / "oc-agent-boundary-check.sh").read_text().replace("\\\n", " ")
+    hidden = set(re.search(r"for hidden in ([^;]+); do", exec_script).group(1).split())
+    probed = set(re.search(r"for sock in ([^;]+); do\s+if \[ -S \"\$sock\" \] && as_agent", check).group(1).split())
+    assert {"/run/snapd.socket", "/run/snapd-snap.socket", "/run/docker.sock"} <= hidden <= probed
