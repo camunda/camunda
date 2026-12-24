@@ -8,32 +8,21 @@
 
 import {randomUUID} from 'node:crypto';
 import {expect, test} from '@playwright/test';
-import {
-  assertForbiddenRequest,
-  assertStatusCode,
-  encode,
-} from '../../../../utils/http';
+import {assertForbiddenRequest, assertStatusCode} from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
-  createUser,
   deployAndEvaluateUniqueDecision,
   getDecisionInstance,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   searchDecisionInstancesByDecisionDefinitionId,
 } from '@requestHelpers';
 
 const READ_FORBIDDEN_DETAIL =
   "Unauthorized to perform operation 'READ_DECISION_INSTANCE' on resource 'DECISION_DEFINITION'";
-
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
-};
 
 test.describe.serial('Decision Instance Permission API - Forbidden', () => {
   const suffix = randomUUID().slice(0, 8);
@@ -45,12 +34,9 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
   let readableInstanceKey: string;
   let restrictedInstanceKey: string;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadInstancePermission: TestUser;
-  let userWithReadInstancePermissionToken: string;
-  let userWithReadDefinitionPermission: TestUser;
-  let userWithReadDefinitionPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadInstancePermission: UserWithToken;
+  let userWithReadDefinitionPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     readableInstanceKey = await deployAndEvaluateUniqueDecision(
@@ -62,17 +48,9 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       restrictedDecisionId,
     );
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadInstancePermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithReadInstancePermission,
-    );
+    userWithReadInstancePermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadInstancePermission.username,
       ownerType: 'USER',
@@ -80,15 +58,9 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['READ_DECISION_INSTANCE'],
     });
-    userWithReadInstancePermissionToken = encode(
-      `${userWithReadInstancePermission.username}:${userWithReadInstancePermission.password}`,
-    );
 
-    userWithReadDefinitionPermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithReadDefinitionPermission,
-    );
+    userWithReadDefinitionPermission =
+      await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadDefinitionPermission.username,
       ownerType: 'USER',
@@ -96,17 +68,15 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['READ_DECISION_DEFINITION'],
     });
-    userWithReadDefinitionPermissionToken = encode(
-      `${userWithReadDefinitionPermission.username}:${userWithReadDefinitionPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadInstancePermission.username,
-      userWithReadDefinitionPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadInstancePermission)
+      await cleanupUsers(request, [userWithReadInstancePermission.username]);
+    if (userWithReadDefinitionPermission)
+      await cleanupUsers(request, [userWithReadDefinitionPermission.username]);
   });
 
   test('Search decision instances - filtered out without READ_DECISION_INSTANCE permission', async ({
@@ -124,7 +94,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const body = await searchDecisionInstancesByDecisionDefinitionId(
         request,
         readableDecisionId,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -150,13 +120,13 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const readableBody = await searchDecisionInstancesByDecisionDefinitionId(
         request,
         readableDecisionId,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
       const restrictedBody =
         await searchDecisionInstancesByDecisionDefinitionId(
           request,
           restrictedDecisionId,
-          userWithReadInstancePermissionToken,
+          userWithReadInstancePermission.token,
         );
 
       // then
@@ -182,7 +152,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -203,7 +173,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
 
       // then
@@ -234,7 +204,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
 
       // then
@@ -255,7 +225,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithReadDefinitionPermissionToken,
+        userWithReadDefinitionPermission.token,
       );
 
       // then

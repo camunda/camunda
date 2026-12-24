@@ -12,7 +12,6 @@ import {
   buildUrl,
   assertUnauthorizedRequest,
   assertNotFoundRequest,
-  encode,
   assertStatusCode,
   assertForbiddenRequest,
 } from '../../../../utils/http';
@@ -23,10 +22,11 @@ import {
   createComponentAuthorization,
   verifyAuthorizationFields,
   type Authorization,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {CREATE_CUSTOM_AUTHORIZATION_BODY} from '../../../../utils/beans/requestBeans';
-import { validateResponse } from 'json-body-assertions';
+import {validateResponse} from 'json-body-assertions';
 
 test.describe.parallel('Get Authorization API', () => {
   const cleanups: ((request: APIRequestContext) => Promise<void>)[] = [];
@@ -83,11 +83,13 @@ test.describe.parallel('Get Authorization API', () => {
         );
         await assertStatusCode(res, 200);
         await validateResponse(
-        {
+          {
             path: '/authorizations/{authorizationKey}',
             method: 'GET',
             status: '200',
-        },res);
+          },
+          res,
+        );
         const authBody = await res.json();
         verifyAuthorizationFields(authBody, expectedUserAuthorization);
       }).toPass(defaultAssertionOptions);
@@ -157,17 +159,7 @@ test.describe.parallel('Get Authorization API', () => {
   });
 
   test('Get existing Authorization - 403 Forbidden', async ({request}) => {
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
     let user: {
       username: string;
       name: string;
@@ -177,11 +169,8 @@ test.describe.parallel('Get Authorization API', () => {
     let userAuthorizationKey: string = '';
 
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
       cleanups.push(async (request) => {
         await cleanupUsers(request, [
           userWithResourcesAuthorizationToSendRequest.username,
@@ -209,15 +198,13 @@ test.describe.parallel('Get Authorization API', () => {
     });
 
     await test.step('Get Authorization and assert results', async () => {
-      const token = encode(
-        `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-      );
-
       await expect(async () => {
         const authRes = await request.get(
           buildUrl(`/authorizations/${userAuthorizationKey}`),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
           },
         );
         await assertForbiddenRequest(

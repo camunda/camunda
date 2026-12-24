@@ -12,7 +12,6 @@ import {
   buildUrl,
   assertBadRequest,
   assertUnauthorizedRequest,
-  encode,
   assertStatusCode,
   isForwardCompat,
   assertInvalidArgument,
@@ -28,7 +27,8 @@ import {
   expectAuthorizationCanBeFound,
   verifyAuthorizationFields,
   type Authorization,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {CREATE_CUSTOM_AUTHORIZATION_BODY} from '../../../../utils/beans/requestBeans';
 import {cleanupRoles} from 'utils/rolesCleanup';
@@ -383,25 +383,11 @@ test.describe.parallel('Search Authorization API', () => {
   test('Search Authorization - Returns empty results for user without permission - 200 Success', async ({
     request,
   }) => {
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
-    let resourceAuthorizationKey: {authorizationKey: string};
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
     await test.step('Setup - Create user for authorization tests', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      resourceAuthorizationKey = await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
       cleanups.push(async (request) => {
         await cleanupUsers(request, [
           userWithResourcesAuthorizationToSendRequest.username,
@@ -409,23 +395,14 @@ test.describe.parallel('Search Authorization API', () => {
       });
     });
 
-    await test.step('Poll authorization', async () => {
-      await expectAuthorizationCanBeFound(
-        request,
-        resourceAuthorizationKey.authorizationKey,
-      );
-    });
-
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
-
     await test.step('Attempt to search authorizations without proper permission', async () => {
       await expect(async () => {
         const res = await request.post(
           buildUrl(AUTHORIZATION_SEARCH_ENDPOINT),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: {},
           },
         );
