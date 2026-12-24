@@ -18,6 +18,7 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.AppendResponse;
+import io.atomix.raft.protocol.LeaveRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
@@ -203,7 +204,8 @@ final class RaftReplacementTest {
   }
 
   @Test
-  void shouldReplaceAVoterThatLostItsDataAndPromoteItsNewIncarnation() throws IOException {
+  void shouldReplaceAVoterThatLostItsDataAndLetItsNewIncarnationBePromotedAndLeave()
+      throws IOException {
     // given three voters, one of which lost its data and starts again without a configuration
     final var cluster = startCluster(true, ID1, ID2, ID3);
     final var leader = awaitLeader(cluster);
@@ -250,6 +252,12 @@ final class RaftReplacementTest {
     Awaitility.await("the new incarnation is a voter")
         .atMost(Duration.ofSeconds(30))
         .until(() -> replacement.getRole() == Role.FOLLOWER);
+
+    // and it can leave
+    assertThat(replacement.leave()).succeedsWithin(Duration.ofSeconds(30));
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::memberId)
+        .doesNotContain(lostId);
   }
 
   @Test
@@ -591,6 +599,43 @@ final class RaftReplacementTest {
     // then it is rejected as stale
     assertThat(response.status()).isEqualTo(Status.ERROR);
     assertThat(configurationOf(leader).membershipVersion()).isEqualTo(-1L);
+  }
+
+  @Test
+  void shouldRejectALeaveOfAReplacedIncarnation() {
+    // given a voter replaced by a new passive incarnation
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var stays = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var replaced = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var replacement =
+        reconfigure(
+            leader,
+            List.of(
+                member(idOf(leader), Type.ACTIVE, 0L),
+                member(stays, Type.ACTIVE, 0L),
+                member(replaced, Type.PASSIVE, 1L)),
+            List.of(),
+            1L);
+    assertThat(replacement.status()).isEqualTo(Status.OK);
+
+    // when a late leave of the old incarnation arrives
+    final var leave =
+        LeaveRequest.builder().withLeavingMember(member(replaced, Type.ACTIVE, 0L)).build();
+    final var response =
+        protocolFactory
+            .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+            .leave(idOf(leader), leave)
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then it is rejected and the new incarnation stays
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::memberId, RaftMember::incarnation)
+        .contains(tuple(replaced, 1L));
+    assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(replaced, 0L));
   }
 
   private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
