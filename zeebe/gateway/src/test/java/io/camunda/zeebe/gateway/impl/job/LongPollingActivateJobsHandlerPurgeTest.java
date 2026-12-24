@@ -78,7 +78,7 @@ final class LongPollingActivateJobsHandlerPurgeTest {
                       }
                     })
             .setResourceExhaustedExceptionProvider(RuntimeException::new)
-            .setRequestCanceledExceptionProvider(RuntimeException::new)
+            .setRequestCanceledExceptionProvider(ProviderMarkerException::new)
             .setMetrics(LongPollingMetrics.noop())
             .build();
 
@@ -121,8 +121,7 @@ final class LongPollingActivateJobsHandlerPurgeTest {
     handler.onClusterIncarnationChanged();
     actorScheduler.workUntilDone();
 
-    // The response observer should have received an error mentioning "purge"
-    assertThat(errorRef.get()).isNotNull();
+    assertThat(errorRef.get()).isNotNull().isInstanceOf(ProviderMarkerException.class);
     assertThat(errorRef.get().getMessage()).containsIgnoringCase("purge");
   }
 
@@ -170,5 +169,12 @@ final class LongPollingActivateJobsHandlerPurgeTest {
         };
 
     return new InflightActivateJobsRequest<>(1L, brokerRequest, observer, LONG_POLLING_TIMEOUT);
+  }
+
+  /** Stands in for the real cancellation provider, so a test can tell its output apart. */
+  private static final class ProviderMarkerException extends RuntimeException {
+    private ProviderMarkerException(final String message) {
+      super(message);
+    }
   }
 }
