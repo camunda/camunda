@@ -190,3 +190,33 @@ def test_every_socket_the_test_runs_hide_is_probed_as_the_sandbox_user():
     hidden = set(re.search(r"for hidden in ([^;]+); do", exec_script).group(1).split())
     probed = set(re.search(r"for sock in ([^;]+); do\s+if \[ -S \"\$sock\" \] && as_agent", check).group(1).split())
     assert {"/run/snapd.socket", "/run/snapd-snap.socket", "/run/docker.sock"} <= hidden <= probed
+
+
+def test_the_node_modules_listing_carries_ctime_wherever_it_is_taken():
+    # A rename away and back keeps the inode; only the ctime shows it.
+    listing = "-printf '%i %y %C@ %p\\n'"
+    workflows = SCRIPTS.parent / "workflows"
+    files = [SCRIPTS / "oc-agent-sandbox-setup.sh"] + [
+        workflows / f"c8-orchestration-cluster-{name}.yml"
+        for name in ("e2e-nightly-fix-agent", "unskip-verify-agent", "flakiness-agent", "review-agent")
+    ]
+    for path in files:
+        text = path.read_text()
+        assert listing in text, path.name
+        assert "-printf '%i %y %p" not in text, path.name
+
+
+def test_renaming_node_modules_away_and_back_changes_the_listing(tmp_path):
+    import os
+    import subprocess
+    import time
+
+    (tmp_path / "node_modules" / "pkg").mkdir(parents=True)
+    listing = ["find", str(tmp_path), "-name", "node_modules", "-prune", "-printf", "%i %y %C@ %p\n"]
+    before = subprocess.run(listing, capture_output=True, text=True, check=True).stdout
+    time.sleep(0.05)
+    os.rename(tmp_path / "node_modules", tmp_path / "deps")
+    os.rename(tmp_path / "deps", tmp_path / "node_modules")
+    after = subprocess.run(listing, capture_output=True, text=True, check=True).stdout
+    assert before.split()[0] == after.split()[0]
+    assert before != after
