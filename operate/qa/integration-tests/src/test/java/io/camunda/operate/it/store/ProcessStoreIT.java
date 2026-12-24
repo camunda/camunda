@@ -16,6 +16,7 @@ import io.camunda.webapps.schema.descriptors.index.ProcessIndex;
 import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.descriptors.template.SequenceFlowTemplate;
+import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.entities.ProcessEntity;
 import io.camunda.webapps.schema.entities.SequenceFlowEntity;
@@ -24,6 +25,7 @@ import io.camunda.webapps.schema.entities.flownode.FlowNodeInstanceEntity;
 import io.camunda.webapps.schema.entities.listview.ListViewJoinRelation;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceState;
+import io.camunda.webapps.schema.entities.usertask.TaskEntity;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import java.io.IOException;
 import java.util.List;
@@ -36,6 +38,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class ProcessStoreIT extends OperateSearchAbstractIT {
 
   @Autowired private ListViewTemplate listViewTemplate;
+
+  @Autowired private TaskTemplate taskTemplate;
 
   @Autowired private List<ProcessInstanceDependant> processInstanceDependantTemplates;
 
@@ -483,12 +487,17 @@ public class ProcessStoreIT extends OperateSearchAbstractIT {
     testSearchRepository.createOrUpdateDocumentFromObject(
         getFullIndexNameForDependant(VariableTemplate.INDEX_NAME),
         new VariableEntity().setProcessInstanceKey(processKey));
+    testSearchRepository.createOrUpdateDocumentFromObject(
+        taskTemplate.getFullQualifiedName(),
+        new TaskEntity().setProcessInstanceId(String.valueOf(processKey)));
 
     searchContainerManager.refreshIndices("*operate*");
+    searchContainerManager.refreshIndices(taskTemplate.getFullQualifiedName() + "*");
 
     final long deleted = processStore.deleteProcessInstancesAndDependants(Set.of(processKey));
 
     searchContainerManager.refreshIndices("*operate*");
+    searchContainerManager.refreshIndices(taskTemplate.getFullQualifiedName() + "*");
     final var response =
         testSearchRepository.searchTerm(
             listViewTemplate.getFullQualifiedName(),
@@ -497,7 +506,15 @@ public class ProcessStoreIT extends OperateSearchAbstractIT {
             Object.class,
             1);
     assertThat(response.size()).isZero();
-    assertThat(deleted).isEqualTo(4);
+    assertThat(
+            testSearchRepository.searchTerm(
+                taskTemplate.getFullQualifiedName() + "*",
+                TaskTemplate.PROCESS_INSTANCE_ID,
+                processKey,
+                Object.class,
+                1))
+        .isEmpty();
+    assertThat(deleted).isEqualTo(5);
   }
 
   @Test

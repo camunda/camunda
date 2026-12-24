@@ -431,7 +431,7 @@ public class OpensearchProcessStore implements ProcessStore {
               .doc()
               .deleteByQuery(
                   indexName,
-                  longTerms(ProcessInstanceDependant.PROCESS_INSTANCE_KEY, processInstanceKeys));
+                  longTerms(template.getProcessInstanceDependantField(), processInstanceKeys));
     }
     count +=
         richOpenSearchClient

@@ -72,7 +72,7 @@ public class OpensearchProcessInstanceWriter
     for (final ProcessInstanceDependant template : processInstanceDependantsWithoutOperation) {
       deleteDocument(
           template.getFullQualifiedName() + "*",
-          ProcessInstanceDependant.PROCESS_INSTANCE_KEY,
+          template.getProcessInstanceDependantField(),
           processInstanceKey);
     }
     deleteProcessInstanceFromTreePath(processInstanceKey);
