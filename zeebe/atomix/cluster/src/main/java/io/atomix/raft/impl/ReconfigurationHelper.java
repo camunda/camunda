@@ -183,11 +183,9 @@ public final class ReconfigurationHelper {
               "Sent join request to all known members, but all failed. No more members left."));
       return;
     }
-    final var request = JoinRequest.builder().withJoiningMember(joining).build();
-    request.stampIncarnation(joining.incarnation());
     raftContext
         .getProtocol()
-        .join(receiver, request)
+        .join(receiver, JoinRequest.builder().withJoiningMember(joining).build())
         .whenCompleteAsync(
             (response, sendError) -> {
               final var error = raftContext.responseError(receiver, response, sendError);

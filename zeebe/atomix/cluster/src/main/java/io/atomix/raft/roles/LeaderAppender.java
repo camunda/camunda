@@ -220,7 +220,6 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
-    request.stampIncarnation(raft.getLocalIncarnation());
     final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .append(member.getMember().memberId(), request)
@@ -358,7 +357,6 @@ final class LeaderAppender {
             .withMembershipVersion(committed.membershipVersion())
             .withCommitted(true)
             .build();
-    request.stampIncarnation(raft.getLocalIncarnation());
     for (final var target : targets) {
       final var last = lastFencedNotice.get(target);
       if (last != null && now - last < interval) {
@@ -411,7 +409,6 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
-    request.stampIncarnation(raft.getLocalIncarnation());
     final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .configure(member.getMember().memberId(), request)
@@ -579,7 +576,6 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
-    request.stampIncarnation(raft.getLocalIncarnation());
     final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .install(member.getMember().memberId(), request)

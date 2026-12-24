@@ -177,7 +177,6 @@ public final class FollowerRole extends ActiveRole {
               .withLastLogIndex(lastEntry != null ? lastEntry.index() : 0)
               .withLastLogTerm(lastTerm)
               .build();
-      request.stampIncarnation(raft.getLocalIncarnation());
       raft.getProtocol()
           .poll(member.memberId(), request)
           .whenCompleteAsync(

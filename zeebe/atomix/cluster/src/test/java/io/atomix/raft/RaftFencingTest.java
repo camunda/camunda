@@ -22,6 +22,7 @@ import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.InstallRequest;
+import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
@@ -59,6 +60,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The fence list of the system partition keeps a removed or replaced replica out for good: the
@@ -167,6 +170,41 @@ final class RaftFencingTest {
     assertThat(members)
         .noneMatch(
             member -> member.memberId().equals(id9) && member.incarnation() == FENCED_INCARNATION);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, FENCED_INCARNATION})
+  void shouldRejectAJoinForwardedByANewerIncarnationOfTheSameMember(final long oldIncarnation) {
+    // given a passive replica that knows the leader but has not learned the fence yet
+    final var leader = createServer(id1, true, List.of(id2));
+    leader.bootstrap(id1).orTimeout(10, TimeUnit.SECONDS).join();
+    try (final var meta = storage(id2).openMetaStore()) {
+      meta.storeIncarnation(NEXT_INCARNATION);
+    }
+    final var replica = createServer(id2, true, List.of(id1));
+    replica.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+            new DefaultRaftMember(id2, Type.PASSIVE, Instant.now(), NEXT_INCARNATION));
+    reconfigureMembers(leader, members, List.of(), 1L);
+    Awaitility.await()
+        .until(() -> onRaftThread(replica, () -> replica.getContext().getLeader() != null));
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol()).disconnect(id2);
+    reconfigureMembers(leader, members, List.of(new FencedMember(id2, oldIncarnation)), 2L);
+
+    // when a delayed join from the previous incarnation reaches the new replica
+    final var join =
+        JoinRequest.builder()
+            .withJoiningMember(
+                new DefaultRaftMember(id2, Type.PASSIVE, Instant.now(), oldIncarnation))
+            .build();
+    final var response =
+        protocolFactory.newServerProtocol(id9).join(id2, stamped(join, oldIncarnation));
+
+    // then the leader rejects the original sender and the forwarding replica stays passive
+    assertThat(errorTypeOf(response)).isEqualTo(RaftError.Type.FENCED);
+    assertThat(replica.getRole()).isEqualTo(Role.PASSIVE);
   }
 
   @Test
@@ -778,7 +816,7 @@ final class RaftFencingTest {
             () ->
                 cluster.stream()
                     .allMatch(s -> onRaftThread(s, () -> s.getContext().getCommitIndex()) == last));
-    final var protocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) leader.getContext().getTransportProtocol();
     protocol.interceptDelivery(
         VersionedAppendRequest.class,
         (receiver, request) ->
