@@ -72,12 +72,12 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
-import java.util.stream.Stream;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -90,6 +90,9 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private volatile CompletableFuture<Void> commitInitialEntriesFuture;
   private ApplicationEntry lastZbEntry = null;
   private CompletableFuture<ReconfigureResponse> ongoingReconfigurationRequestFuture;
+  // The joint configuration whose exit is in flight. A retry of its change still matches it once
+  // the final configuration has added the fences of the leaving members.
+  private Configuration leavingJointConfiguration;
 
   private final LeadershipTransferPauseGuard pauseGuard;
 
@@ -156,9 +159,8 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
               // steps down on its own when the commit fails, so there is nothing more to do here.
               return;
             }
-            final var currentMembers = raft.getCluster().getConfiguration().newMembers();
             ongoingReconfigurationRequestFuture = new CompletableFuture<>();
-            leaveJointConsensus(currentMembers, raft.getCluster().getConfiguration());
+            leaveJointConsensus();
           },
           raft.getThreadContext());
     }
@@ -295,31 +297,14 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                   .build()));
     }
 
-    if (raft.isFencingEnabled()) {
-      final var fenced = request.fenced();
-      if (!fenced.containsAll(configuration.fenced())) {
+    if (raft.isSystemPartition()) {
+      final var targetError = validateSystemPartitionTarget(configuration, request);
+      if (targetError != null) {
         return CompletableFuture.completedFuture(
             logResponse(
                 ReconfigureResponse.builder()
-                    .withStatus(Status.ERROR)
-                    .withError(
-                        Type.CONFIGURATION_ERROR,
-                        "A reconfiguration cannot remove committed fences")
-                    .build()));
-      }
-      if (Stream.concat(currentMembers.stream(), updatedMembers.stream())
-          .anyMatch(
-              member ->
-                  member.getType() == RaftMember.Type.ACTIVE
-                      && fenced.contains(
-                          new FencedMember(member.memberId(), member.incarnation())))) {
-        return CompletableFuture.completedFuture(
-            logResponse(
-                ReconfigureResponse.builder()
-                    .withStatus(Status.ERROR)
-                    .withError(
-                        Type.CONFIGURATION_ERROR,
-                        "A voter must not be fenced during joint consensus")
+                    .withStatus(RaftResponse.Status.ERROR)
+                    .withError(Type.CONFIGURATION_ERROR, targetError)
                     .build()));
       }
     }
@@ -409,11 +394,12 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
 
     ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+    leavingJointConfiguration = null;
     configure(updatedMembers, currentMembers, request.fenced(), request.membershipVersion())
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
               if (jointConsensusError == null) {
-                leaveJointConsensus(updatedMembers, configuration);
+                leaveJointConsensus();
               } else {
                 ongoingReconfigurationRequestFuture.complete(
                     logResponse(
@@ -522,10 +508,29 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   public CompletableFuture<LeaveResponse> onLeave(final LeaveRequest request) {
     raft.checkThread();
     final var currentConfiguration = raft.getCluster().getConfiguration();
+    final var leaving = request.leavingMember();
+
+    // A late leave of a replaced incarnation must not remove the member that replaced it.
+    if (raft.isFencingEnabled()
+        && currentConfiguration.newMembers().stream()
+            .anyMatch(
+                member ->
+                    member.memberId().equals(leaving.memberId())
+                        && member.incarnation() != leaving.incarnation())) {
+      return CompletableFuture.completedFuture(
+          logResponse(
+              LeaveResponse.builder()
+                  .withStatus(Status.ERROR)
+                  .withError(
+                      Type.CONFIGURATION_ERROR,
+                      "Expected incarnation %d of %s to leave, but the configuration has another"
+                          .formatted(leaving.incarnation(), leaving.memberId()))
+                  .build()));
+    }
 
     final var updatedMembers =
         currentConfiguration.newMembers().stream()
-            .filter(member -> !member.memberId().equals(request.leavingMember().memberId()))
+            .filter(member -> !member.memberId().equals(leaving.memberId()))
             .toList();
     return onReconfigure(
             ReconfigureRequest.builder()
@@ -577,8 +582,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                 .build()));
   }
 
-  private void leaveJointConsensus(
-      final Collection<RaftMember> updatedMembers, final Configuration configuration) {
+  private void leaveJointConsensus() {
     if (!isRunning() || !raft.isRunning()) {
       // This runs deferred - from the completion of the joint configuration's commit or from a
       // task scheduled in start() - so the role may have stopped or the server may have shut down
@@ -598,31 +602,35 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     // joint one that fences them, as a leaving voter still counts for the old quorum in the joint
     // phase. Every leader that ends a joint phase does this, also one that did not start it.
     final var joint = raft.getCluster().getConfiguration();
+    leavingJointConfiguration = joint;
     final var fenced = withLeavingMembersFenced(joint);
-    configure(updatedMembers, List.of(), fenced, joint.membershipVersion())
-        .whenComplete(
-            (leftJointConsensusIndex, leftJointConsensusError) -> {
-              if (leftJointConsensusError == null) {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.OK)
-                            .withIndex(leftJointConsensusIndex)
-                            .withTerm(configuration.term())
-                            .withTime(configuration.time())
-                            .withMembers(updatedMembers)
-                            .withFenced(fenced)
-                            .withMembershipVersion(joint.membershipVersion())
-                            .build()));
-              } else {
-                ongoingReconfigurationRequestFuture.complete(
-                    logResponse(
-                        ReconfigureResponse.builder()
-                            .withStatus(Status.ERROR)
-                            .withError(Type.PROTOCOL_ERROR, leftJointConsensusError.getMessage())
-                            .build()));
-              }
-            });
+    final var commit = configure(joint.newMembers(), List.of(), fenced, joint.membershipVersion());
+    // The requester uses the returned term and index for its next change. Both must identify
+    // the final entry, even if another leader appended the joint entry.
+    final var configuration = raft.getCluster().getConfiguration();
+    commit.whenComplete(
+        (leftJointConsensusIndex, leftJointConsensusError) -> {
+          if (leftJointConsensusError == null) {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.OK)
+                        .withIndex(leftJointConsensusIndex)
+                        .withTerm(configuration.term())
+                        .withTime(configuration.time())
+                        .withMembers(configuration.newMembers())
+                        .withFenced(configuration.fenced())
+                        .withMembershipVersion(configuration.membershipVersion())
+                        .build()));
+          } else {
+            ongoingReconfigurationRequestFuture.complete(
+                logResponse(
+                    ReconfigureResponse.builder()
+                        .withStatus(Status.ERROR)
+                        .withError(Type.PROTOCOL_ERROR, leftJointConsensusError.getMessage())
+                        .build()));
+          }
+        });
   }
 
   /**
@@ -638,25 +646,100 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
     final var fenced = new LinkedHashSet<>(joint.fenced());
     for (final var old : joint.oldMembers()) {
-      final var stays =
-          joint.newMembers().stream()
-              .anyMatch(
-                  member ->
-                      member.memberId().equals(old.memberId())
-                          && member.incarnation() == old.incarnation());
-      if (!stays) {
+      if (!hasMember(joint.newMembers(), old.memberId(), old.incarnation())) {
         fenced.add(new FencedMember(old.memberId(), old.incarnation()));
       }
     }
     return List.copyOf(fenced);
   }
 
+  /**
+   * Checks the target of a change of the system partition.
+   *
+   * <ul>
+   *   <li>The change keeps the fence entries and does not lower the membership version. A request
+   *       that was made from an older view of the configuration, for example a request of another
+   *       member, would undo them.
+   *   <li>A fenced member is not a voter.
+   *   <li>A voter of the configuration is not fenced by the change: the joint configuration would
+   *       stop replicating to it while the old members may need its acknowledgement. The change
+   *       fences the members that it removes or replaces once the joint phase ends.
+   *   <li>A member that has another incarnation than the configuration has for its id, or an id
+   *       that the configuration does not have, is a new replica without data. It joins as passive
+   *       member, and a later change promotes it when it has caught up.
+   * </ul>
+   *
+   * @return the error, or null if the target is valid
+   */
+  private static String validateSystemPartitionTarget(
+      final Configuration configuration, final ReconfigureRequest request) {
+    // the version is an unsigned 64 bit integer in the log format
+    if (Long.compareUnsigned(request.membershipVersion(), configuration.membershipVersion()) < 0) {
+      return "Expected a membership version of at least %s, but got %s"
+          .formatted(
+              Long.toUnsignedString(configuration.membershipVersion()),
+              Long.toUnsignedString(request.membershipVersion()));
+    }
+    final var fenced = new HashSet<>(request.fenced());
+    for (final var current : configuration.fenced()) {
+      if (!fenced.contains(current)) {
+        return "Expected the fence list to keep %s, but it does not".formatted(current);
+      }
+    }
+    for (final var current : configuration.newMembers()) {
+      final var fence = new FencedMember(current.memberId(), current.incarnation());
+      if (fenced.contains(fence)
+          && !configuration.fenced().contains(fence)
+          && (current.getType() == RaftMember.Type.ACTIVE
+              || !hasMember(request.members(), current.memberId(), current.incarnation()))) {
+        return "Cannot fence voter or departing member %s with incarnation %d: removed or replaced members are fenced when the joint phase ends"
+            .formatted(current.memberId(), current.incarnation());
+      }
+    }
+    for (final var member : request.members()) {
+      final var replaced =
+          configuration.newMembers().stream()
+              .anyMatch(
+                  current ->
+                      current.memberId().equals(member.memberId())
+                          && current.incarnation() != member.incarnation());
+      if ((replaced || member.getType() == RaftMember.Type.ACTIVE)
+          && fenced.contains(new FencedMember(member.memberId(), member.incarnation()))) {
+        return "Cannot use fenced incarnation %d of member %s as a voter or replacement"
+            .formatted(member.incarnation(), member.memberId());
+      }
+      if (replaced && member.getType() != RaftMember.Type.PASSIVE) {
+        return "Expected the new incarnation %d of %s to join as PASSIVE, but it is %s"
+            .formatted(member.incarnation(), member.memberId(), member.getType());
+      }
+      final var added =
+          configuration.newMembers().stream()
+              .noneMatch(current -> current.memberId().equals(member.memberId()));
+      if (added && member.getType() != RaftMember.Type.PASSIVE) {
+        return "Expected the new member %s to join as PASSIVE, but it is %s"
+            .formatted(member.memberId(), member.getType());
+      }
+    }
+    return null;
+  }
+
+  private static boolean hasMember(
+      final Collection<RaftMember> members, final MemberId id, final long incarnation) {
+    return members.stream()
+        .anyMatch(member -> member.memberId().equals(id) && member.incarnation() == incarnation);
+  }
+
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
-    final var ongoing = raft.getCluster().getConfiguration();
+    return isTargetOf(raft.getCluster().getConfiguration(), request)
+        || (leavingJointConfiguration != null && isTargetOf(leavingJointConfiguration, request));
+  }
+
+  private static boolean isTargetOf(
+      final Configuration configuration, final ReconfigureRequest request) {
     return Configuration.equalMembership(
-        ongoing.newMembers(),
-        ongoing.fenced(),
-        ongoing.membershipVersion(),
+        configuration.newMembers(),
+        configuration.fenced(),
+        configuration.membershipVersion(),
         request.members(),
         request.fenced(),
         request.membershipVersion());
