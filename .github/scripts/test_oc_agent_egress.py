@@ -382,3 +382,21 @@ def test_the_container_rules_the_setup_adds_are_the_ones_checked():
 def test_the_container_check_runs_wherever_the_agents_code_meets_a_stack():
     for script in ("oc-agent-boundary-check.sh", "nightly-fix-verify.sh"):
         assert "oc-agent-container-egress-check.sh" in (SCRIPTS / script).read_text()
+
+
+def test_the_unskip_verify_stack_is_checked_before_the_baseline_runs():
+    workflow = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-unskip-verify-agent.yml").read_text()
+    start = workflow.index("- name: Start verify environment")
+    check = workflow.index("oc-agent-container-egress-check.sh", start)
+    assert check < workflow.index("- name: Baseline run", start)
+    assert "if:" not in workflow[start:check].split("run: |", 1)[1]
+
+
+def test_a_leaking_nightly_verify_stack_stops_publish():
+    workflow = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-e2e-nightly-fix.yml").read_text()
+    verify = (SCRIPTS / "nightly-fix-verify.sh").read_text()
+    assert re.search(r"oc-agent-container-egress-check\.sh\"; then\n(?:.*\n){0,4}\s+exit 3\n", verify)
+    assert verify.count("exit 3") == 1
+    assert '"$rc" -eq 3' in workflow and "container_egress=open" in workflow
+    publish = workflow[workflow.index("\n  publish:") :].split("\n    runs-on:", 1)[0]
+    assert "needs.verify.outputs.container_egress != 'open'" in publish

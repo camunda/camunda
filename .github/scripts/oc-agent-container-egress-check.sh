@@ -31,6 +31,10 @@ if [ "$(sudo -n jq -c '.dns' /etc/docker/daemon.json 2>/dev/null)" != '["192.0.2
   problem "Docker's resolver can forward the containers' lookups"
 fi
 
+if ! ids=$(docker ps -q); then
+  problem "cannot list the running containers"
+  ids=
+fi
 checked=0
 while read -r id; do
   [ -n "$id" ] || continue
@@ -55,7 +59,7 @@ while read -r id; do
     problem "${name} resolves outside names"
   fi
   checked=$((checked + 1))
-done < <(docker ps -q)
+done <<< "$ids"
 
 if [ "$fail" -eq 0 ]; then
   echo "Container egress: ${checked} running container(s) reach no outside host and resolve no outside name."

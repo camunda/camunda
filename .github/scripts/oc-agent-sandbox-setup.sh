@@ -197,7 +197,8 @@ if ! sudo iptables -C OUTPUT -d "$dns_sink" -j REJECT 2>/dev/null; then
 fi
 daemon=/etc/docker/daemon.json
 if [ "$(sudo jq -c '.dns' "$daemon" 2>/dev/null)" != "[\"${dns_sink}\"]" ]; then
-  if [ -n "$(docker ps -q)" ]; then
+  running=$(docker ps -q) || { echo "::error::cannot list the running containers"; exit 1; }
+  if [ -n "$running" ]; then
     echo "::error::containers already run; Docker cannot restart to refuse their lookups"
     exit 1
   fi
