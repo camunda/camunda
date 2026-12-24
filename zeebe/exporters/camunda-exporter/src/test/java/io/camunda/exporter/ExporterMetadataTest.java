@@ -10,6 +10,8 @@ package io.camunda.exporter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.search.test.utils.TestObjectMapper;
+import io.camunda.webapps.schema.entities.usertask.TaskEntity.TaskImplementation;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 final class ExporterMetadataTest {
@@ -40,5 +42,25 @@ final class ExporterMetadataTest {
 
     // then
     assertThat(metadata.getLastIncidentUpdatePosition()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldDeserializeMetadataWrittenByNewerVersion() {
+    // given
+    final var metadata = new ExporterMetadata(TestObjectMapper.objectMapper());
+    final var bytes =
+        """
+        {"lastIncidentUpdatePosition":3,\
+        "firstUserTaskKeys":{"ZEEBE_USER_TASK":5,"NEWER_TASK_IMPLEMENTATION":7},\
+        "newerField":{"key":"value"}}"""
+            .getBytes(StandardCharsets.UTF_8);
+
+    // when
+    metadata.deserialize(bytes);
+
+    // then
+    assertThat(metadata.getLastIncidentUpdatePosition()).isEqualTo(3);
+    assertThat(metadata.getFirstUserTaskKey(TaskImplementation.ZEEBE_USER_TASK)).isEqualTo(5);
+    assertThat(metadata.getFirstUserTaskKey(TaskImplementation.JOB_WORKER)).isEqualTo(-1);
   }
 }
