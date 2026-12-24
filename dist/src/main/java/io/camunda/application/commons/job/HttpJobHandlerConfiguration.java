@@ -79,7 +79,7 @@ public class HttpJobHandlerConfiguration {
           brokerClient,
           config.maxMessageSize().toBytes(),
           ResponseMapper::toActivateJobsResponse,
-          RuntimeException::new);
+          GatewayErrorMapper.REQUEST_CANCELED_EXCEPTION_PROVIDER);
     }
   }
 
