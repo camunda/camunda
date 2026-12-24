@@ -135,8 +135,9 @@ if [ ! -s /etc/oc-agent/claude-settings.json ] || [ ! -d /etc/oc-agent/cwd ] \
 fi
 
 # 7. Claude Code's own process reaches the model endpoint through the egress
-#    proxy and nothing else: no other host, no direct connection, no DNS, and
-#    neither the resolver's sockets nor Docker's (oc-agent-netns).
+#    proxy and nothing else: no other host or server name, no direct
+#    connection, no DNS, and neither the resolver's sockets nor Docker's
+#    (oc-agent-netns).
 in_claude_ns() { sudo -n "$bin/oc-agent-netns" -- "$@"; }
 if [ "$check_claude" = 0 ]; then
   :
@@ -152,6 +153,16 @@ else
   fi
   if in_claude_ns curl --noproxy '*' -sS -m 10 -o /dev/null https://api.anthropic.com 2>/dev/null; then
     problem "Claude Code connects without the egress proxy"
+  fi
+  # A tunnel opened to the model endpoint must carry its name, not another
+  # site's or none, since the endpoint's edge may serve other sites.
+  if in_claude_ns curl -sS -m 10 -o /dev/null --connect-to github.com:443:api.anthropic.com:443 \
+    https://github.com 2>/dev/null; then
+    problem "Claude Code reaches another site through the model endpoint's tunnel"
+  fi
+  if in_claude_ns bash -c 'timeout 15 openssl s_client -proxy "${HTTPS_PROXY#http://}" \
+    -connect api.anthropic.com:443 -noservername </dev/null' >/dev/null 2>&1; then
+    problem "Claude Code opens a TLS session to the model endpoint without naming it"
   fi
   if in_claude_ns getent hosts github.com >/dev/null 2>&1; then
     problem "Claude Code resolves host names"
