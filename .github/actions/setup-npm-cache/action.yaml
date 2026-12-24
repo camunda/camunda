@@ -39,7 +39,7 @@ runs:
 
       # Check if PR contains a label to disable the cache
     - name: Check if cache is enabled
-      uses: camunda/infra-global-github-actions/is-cache-enabled@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      uses: camunda/infra-global-github-actions/is-cache-enabled@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       id: is-cache-enabled
 
     - name: Detect branch type
