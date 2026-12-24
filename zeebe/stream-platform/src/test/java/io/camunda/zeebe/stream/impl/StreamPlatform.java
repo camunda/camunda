@@ -80,6 +80,7 @@ public final class StreamPlatform {
   private TestCommandCache scheduledCommandCache;
   private final InstantSource clock;
   private MeterRegistry processorMeterRegistry;
+  private Consumer<StreamProcessor> onOpening = streamProcessor -> {};
 
   public StreamPlatform(
       final Path dataDirectory,
@@ -260,6 +261,14 @@ public final class StreamPlatform {
     return scheduledCommandCache;
   }
 
+  /**
+   * Runs on the test thread for each stream processor this platform builds, right after it starts
+   * opening and before the platform waits for the open to complete.
+   */
+  public void onOpening(final Consumer<StreamProcessor> onOpening) {
+    this.onOpening = onOpening;
+  }
+
   public StreamProcessor buildStreamProcessor(
       final TestLogStream stream, final boolean awaitOpening) {
     return buildStreamProcessor(stream, awaitOpening, defaultStreamProcessorMode);
@@ -316,6 +325,7 @@ public final class StreamPlatform {
 
     final StreamProcessor streamProcessor = builder.build();
     final var openFuture = streamProcessor.openAsync(pauseOnStart);
+    onOpening.accept(streamProcessor);
 
     if (awaitOpening) { // and recovery
       verify(mockProcessorLifecycleAware, timeout(15 * 1000)).onRecovered(any());
@@ -401,9 +411,23 @@ public final class StreamPlatform {
     }
   }
 
-  private record ProcessorContext(
-      StreamProcessor streamProcessor, ZeebeDb zeebeDb, Path runtimePath, Path snapshotPath)
-      implements AutoCloseable {
+  private static final class ProcessorContext implements AutoCloseable {
+    private final StreamProcessor streamProcessor;
+    private final ZeebeDb zeebeDb;
+    private final Path runtimePath;
+    private final Path snapshotPath;
+    private boolean closed;
+
+    private ProcessorContext(
+        final StreamProcessor streamProcessor,
+        final ZeebeDb zeebeDb,
+        final Path runtimePath,
+        final Path snapshotPath) {
+      this.streamProcessor = streamProcessor;
+      this.zeebeDb = zeebeDb;
+      this.runtimePath = runtimePath;
+      this.snapshotPath = snapshotPath;
+    }
 
     public void snapshot() {
       zeebeDb.createSnapshot(snapshotPath.toFile());
@@ -420,7 +444,7 @@ public final class StreamPlatform {
 
     @Override
     public void close() throws Exception {
-      if (streamProcessor.isClosed()) {
+      if (closed) {
         return;
       }
 
@@ -430,6 +454,7 @@ public final class StreamPlatform {
       if (runtimePath.toFile().exists()) {
         FileUtil.deleteFolder(runtimePath);
       }
+      closed = true;
     }
   }
 }
