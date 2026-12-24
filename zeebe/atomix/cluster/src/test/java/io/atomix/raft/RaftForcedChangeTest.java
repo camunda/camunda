@@ -18,6 +18,7 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ForceConfigureRequest;
+import io.atomix.raft.protocol.ForceConfigureResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
@@ -31,6 +32,7 @@ import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.system.Configuration;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.ConnectException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -45,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.awaitility.Awaitility;
@@ -63,6 +66,8 @@ final class RaftForcedChangeTest {
   private static final MemberId ID2 = MemberId.from("2");
   private static final MemberId ID3 = MemberId.from("3");
   private static final MemberId ID4 = MemberId.from("4");
+  // the target of a forced change is built from the own configuration of the caller
+  private static final long FROM_OWN_CONFIGURATION = 0L;
 
   private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
   private final List<RaftServer> servers = new LinkedList<>();
@@ -90,7 +95,7 @@ final class RaftForcedChangeTest {
     final var fence = new FencedMember(MemberId.from("9"), 0L);
     // no election, which would leave the forced configuration before it is asserted
     cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
-    final var done = caller.forceConfigure(members, List.of(fence), 5L);
+    final var done = caller.forceConfigure(members, List.of(fence), 5L, FROM_OWN_CONFIGURATION);
 
     // then it completes, and every voter that is up has the forced configuration
     assertThat(done).succeedsWithin(Duration.ofSeconds(30));
@@ -119,7 +124,9 @@ final class RaftForcedChangeTest {
             member(idOf(kept.get(1)), Type.ACTIVE, 0L),
             member(idOf(cluster.passive), Type.PASSIVE, 0L));
     final var done =
-        kept.get(0).forceConfigure(members, List.of(new FencedMember(idOf(removed), 0L)), 3L);
+        kept.get(0)
+            .forceConfigure(
+                members, List.of(new FencedMember(idOf(removed), 0L)), 3L, FROM_OWN_CONFIGURATION);
 
     // then it completes and a leader of the two voters is elected
     assertThat(done).succeedsWithin(Duration.ofSeconds(30));
@@ -143,7 +150,7 @@ final class RaftForcedChangeTest {
             member(idOf(caller), Type.ACTIVE, 0L), member(idOf(cluster.passive), Type.PASSIVE, 0L));
     // no election, which would leave the forced configuration before it is asserted
     caller.disallowCampaigning().join();
-    final var done = caller.forceConfigure(members, List.of(), 3L);
+    final var done = caller.forceConfigure(members, List.of(), 3L, FROM_OWN_CONFIGURATION);
 
     // then there is no voter to wait for, and it completes
     assertThat(done).succeedsWithin(Duration.ofSeconds(30));
@@ -165,7 +172,8 @@ final class RaftForcedChangeTest {
             member(idOf(kept.get(1)), Type.ACTIVE, 0L),
             member(idOf(cluster.passive), Type.PASSIVE, 0L));
     final var done =
-        cluster.passive.forceConfigure(members, List.of(new FencedMember(idOf(removed), 0L)), 3L);
+        cluster.passive.forceConfigure(
+            members, List.of(new FencedMember(idOf(removed), 0L)), 3L, FROM_OWN_CONFIGURATION);
 
     // then the voters have it, and they elect a leader
     assertThat(done).succeedsWithin(Duration.ofSeconds(30));
@@ -202,7 +210,7 @@ final class RaftForcedChangeTest {
                     .allMatch(voter -> configurationOf(voter).fenced().contains(previous)));
 
     // when this incarnation sends the forced change
-    final var forced = caller.forceConfigure(target, List.of(previous), 3L);
+    final var forced = caller.forceConfigure(target, List.of(previous), 3L, FROM_OWN_CONFIGURATION);
 
     // then every voter accepts the caller and the old incarnation remains fenced
     assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
@@ -219,11 +227,18 @@ final class RaftForcedChangeTest {
     final var id = idOf(leader);
 
     // when the target has no voter, a different incarnation, or a fenced voter
-    final var noVoter = leader.forceConfigure(List.of(member(id, Type.PASSIVE, 0)), List.of(), 1);
-    final var wrongLife = leader.forceConfigure(List.of(member(id, Type.ACTIVE, 7)), List.of(), 1);
+    final var noVoter =
+        leader.forceConfigure(
+            List.of(member(id, Type.PASSIVE, 0)), List.of(), 1, FROM_OWN_CONFIGURATION);
+    final var wrongLife =
+        leader.forceConfigure(
+            List.of(member(id, Type.ACTIVE, 7)), List.of(), 1, FROM_OWN_CONFIGURATION);
     final var fenced =
         leader.forceConfigure(
-            List.of(member(id, Type.ACTIVE, 0)), List.of(new FencedMember(id, 0)), 1);
+            List.of(member(id, Type.ACTIVE, 0)),
+            List.of(new FencedMember(id, 0)),
+            1,
+            FROM_OWN_CONFIGURATION);
 
     // then none is installed or acknowledged
     for (final var result : List.of(noVoter, wrongLife, fenced)) {
@@ -245,7 +260,8 @@ final class RaftForcedChangeTest {
 
     // when it forces itself as the only voter
     final var forced =
-        server.forceConfigure(List.of(member(ID1, Type.ACTIVE, incarnation)), List.of(), 1L);
+        server.forceConfigure(
+            List.of(member(ID1, Type.ACTIVE, incarnation)), List.of(), 1L, FROM_OWN_CONFIGURATION);
 
     // then it is rejected, and the server stays inactive without a configuration
     assertThat(forced)
@@ -271,7 +287,8 @@ final class RaftForcedChangeTest {
             member(idOf(oldLeader), Type.PASSIVE, 0),
             member(idOf(caller), Type.ACTIVE, 0),
             member(idOf(other), Type.ACTIVE, 0));
-    assertThat(caller.forceConfigure(members, List.of(), 2)).succeedsWithin(Duration.ofSeconds(5));
+    assertThat(caller.forceConfigure(members, List.of(), 2, FROM_OWN_CONFIGURATION))
+        .succeedsWithin(Duration.ofSeconds(5));
     final var term = caller.getTerm();
 
     // when the missing leader sends a heartbeat and a different incarnation campaigns
@@ -315,9 +332,9 @@ final class RaftForcedChangeTest {
     // when a forced change brings another one, and a retry of it brings none
     final var added = new FencedMember(MemberId.from("9"), 0L);
     final var caller = cluster.voters.getFirst();
-    assertThat(caller.forceConfigure(members, List.of(added), 2L))
+    assertThat(caller.forceConfigure(members, List.of(added), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
-    assertThat(caller.forceConfigure(members, List.of(), 2L))
+    assertThat(caller.forceConfigure(members, List.of(), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
 
     // then every voter has both entries
@@ -370,7 +387,11 @@ final class RaftForcedChangeTest {
     final var cluster = startClusterWithPassive(true);
     final var fence = new FencedMember(MemberId.from("9"), 0L);
     final var members = membersOf(cluster, Type.ACTIVE);
-    assertThat(cluster.voters.getFirst().forceConfigure(members, List.of(fence), 2L))
+    assertThat(
+            cluster
+                .voters
+                .getFirst()
+                .forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
     final var leader = awaitLeader(cluster.all());
 
@@ -391,7 +412,8 @@ final class RaftForcedChangeTest {
     final var cluster = startClusterWithPassive(true);
     final var members = membersOf(cluster, Type.ACTIVE);
     final var caller = cluster.passive;
-    assertThat(caller.forceConfigure(members, List.of(), 2)).succeedsWithin(Duration.ofSeconds(10));
+    assertThat(caller.forceConfigure(members, List.of(), 2, FROM_OWN_CONFIGURATION))
+        .succeedsWithin(Duration.ofSeconds(10));
     final var leader = awaitLeader(cluster.voters);
     assertThat(reconfigure(leader, members, List.of(), 3).status()).isEqualTo(Status.OK);
     final var before = configurationOf(leader);
@@ -425,12 +447,12 @@ final class RaftForcedChangeTest {
     final var caller = cluster.voters.getFirst();
     // no election, which would leave the forced configuration before it is asserted
     cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
-    assertThat(caller.forceConfigure(members, List.of(fence), 2L))
+    assertThat(caller.forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
     final var index = configurationOf(caller).index();
 
     // when it is sent again
-    final var retry = caller.forceConfigure(members, List.of(fence), 2L);
+    final var retry = caller.forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION);
 
     // then it is accepted, and the configuration is the same
     assertThat(retry).succeedsWithin(Duration.ofSeconds(30));
@@ -446,7 +468,7 @@ final class RaftForcedChangeTest {
     final var caller = cluster.voters.getFirst();
     // no election, which would leave the forced configuration and let the retry start a new one
     cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
-    assertThat(caller.forceConfigure(members, List.of(), 2L))
+    assertThat(caller.forceConfigure(members, List.of(), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
 
     // when a retry has another incarnation for a member
@@ -458,7 +480,7 @@ final class RaftForcedChangeTest {
             member(idOf(cluster.passive), Type.PASSIVE, 0L));
 
     // then the forced change fails, as another one is in progress
-    assertThat(caller.forceConfigure(other, List.of(), 2L))
+    assertThat(caller.forceConfigure(other, List.of(), 2L, FROM_OWN_CONFIGURATION))
         .failsWithin(Duration.ofSeconds(30))
         .withThrowableThat()
         .havingRootCause()
@@ -474,14 +496,14 @@ final class RaftForcedChangeTest {
     final var caller = cluster.voters.getFirst();
     // no election, which would leave the forced configuration and let the retry start a new one
     cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
-    assertThat(caller.forceConfigure(members, List.of(), 2L))
+    assertThat(caller.forceConfigure(members, List.of(), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
 
     // when a retry has the same members and membership version, but a new fence entry
     final var fence = new FencedMember(MemberId.from("9"), 0L);
 
     // then it fails instead of reporting a target as installed that is not
-    assertThat(caller.forceConfigure(members, List.of(fence), 2L))
+    assertThat(caller.forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION))
         .failsWithin(Duration.ofSeconds(30));
     assertThat(configurationOf(caller).fenced()).isEmpty();
   }
@@ -494,11 +516,11 @@ final class RaftForcedChangeTest {
     final var caller = cluster.voters.getFirst();
     // no election, which would leave the forced configuration and let the retry start a new one
     cluster.voters.forEach(voter -> voter.disallowCampaigning().join());
-    assertThat(caller.forceConfigure(members, List.of(), 2L))
+    assertThat(caller.forceConfigure(members, List.of(), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
 
     // when a retry has the same members and fence entries, but a new membership version
-    final var retry = caller.forceConfigure(members, List.of(), 3L);
+    final var retry = caller.forceConfigure(members, List.of(), 3L, FROM_OWN_CONFIGURATION);
 
     // then it fails instead of reporting a target as installed that is not
     assertThat(retry).failsWithin(Duration.ofSeconds(30));
@@ -537,7 +559,7 @@ final class RaftForcedChangeTest {
             member(idOf(caller), Type.ACTIVE, 0L),
             member(idOf(kept), Type.ACTIVE, 0L),
             member(idOf(demoted), Type.PASSIVE, 0L));
-    assertThat(caller.forceConfigure(members, List.of(), 2L))
+    assertThat(caller.forceConfigure(members, List.of(), 2L, FROM_OWN_CONFIGURATION))
         .succeedsWithin(Duration.ofSeconds(30));
     // the two voters do not reach each other, so the election is not a race of timeouts
     protocols.get(idOf(caller)).disconnect(idOf(kept));
@@ -628,7 +650,8 @@ final class RaftForcedChangeTest {
                 member(idOf(others.get(0)), Type.PASSIVE, 0L),
                 member(idOf(others.get(1)), Type.PASSIVE, 0L)),
             List.of(),
-            2L);
+            2L,
+            FROM_OWN_CONFIGURATION);
 
     // then it leads and commits with the forced configuration
     assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
@@ -660,11 +683,165 @@ final class RaftForcedChangeTest {
     all.forEach(server -> server.disallowCampaigning().join());
 
     // when the next version as unsigned, which is negative as signed, is forced
-    final var forced = leader.forceConfigure(members, List.of(), Long.MIN_VALUE);
+    final var forced =
+        leader.forceConfigure(members, List.of(), Long.MIN_VALUE, FROM_OWN_CONFIGURATION);
 
     // then it is accepted
     assertThat(forced).succeedsWithin(Duration.ofSeconds(10));
     assertThat(configurationOf(leader).membershipVersion()).isEqualTo(Long.MIN_VALUE);
+  }
+
+  @Test
+  void shouldNotReinstallADelayedForceWithTheSameVersionAfterTheExit() {
+    // given the forced configuration has been left by a normal one with the same version
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.passive;
+    assertThat(caller.forceConfigure(members, List.of(), 2, FROM_OWN_CONFIGURATION))
+        .succeedsWithin(Duration.ofSeconds(10));
+    final var leader = awaitLeader(cluster.voters);
+    Awaitility.await("every member has left the forced configuration")
+        .atMost(Duration.ofSeconds(20))
+        .until(() -> cluster.all().stream().noneMatch(server -> configurationOf(server).force()));
+    final var follower =
+        cluster.voters.stream().filter(server -> server != leader).findFirst().orElseThrow();
+    final var before = configurationOf(follower);
+
+    // when the force request arrives late at a follower, and another with a different target
+    final var sameTarget = delayedForce(caller, follower, before, members);
+    final var otherMembers = new ArrayList<>(members);
+    otherMembers.set(otherMembers.size() - 1, member(idOf(caller), Type.PASSIVE, 1L));
+    final var otherTarget = delayedForce(caller, follower, before, otherMembers);
+
+    // then the same target is acknowledged, the other is rejected, and neither is installed
+    assertThat(sameTarget.status()).isEqualTo(Status.OK);
+    assertThat(otherTarget.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(configurationOf(follower)).isSameAs(before);
+  }
+
+  @Test
+  void shouldNotDeposeTheLeaderWithADelayedForceWithTheSameVersionAfterTheExit() {
+    // given the forced configuration has been left by a normal one with the same version
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.passive;
+    assertThat(caller.forceConfigure(members, List.of(), 2, FROM_OWN_CONFIGURATION))
+        .succeedsWithin(Duration.ofSeconds(10));
+    final var leader = awaitLeader(cluster.voters);
+    Awaitility.await("every member has left the forced configuration")
+        .atMost(Duration.ofSeconds(20))
+        .until(() -> cluster.all().stream().noneMatch(server -> configurationOf(server).force()));
+    final var before = configurationOf(leader);
+    final var term = leader.getTerm();
+
+    // when the force request arrives late at the leader
+    final var answer = delayedForce(caller, leader, before, members);
+
+    // then it is acknowledged, and the leader neither steps down nor changes its term
+    assertThat(answer.status()).isEqualTo(Status.OK);
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(leader.getTerm()).isEqualTo(term);
+  }
+
+  @Test
+  void shouldAcknowledgeADelayedForceOnlyOnceTheExitIsStored() {
+    // given a voter that missed the force and got the exit of the new leader ahead of its entry
+    final var cluster = startClusterWithPassive(true);
+    final var members = membersOf(cluster, Type.ACTIVE);
+    final var caller = cluster.passive;
+    final var lagging = cluster.voters.getLast();
+    final var fence = new FencedMember(MemberId.from("9"), 0L);
+    lagging.disallowCampaigning().join();
+    final var forceReachesLagging = new AtomicBoolean(false);
+    protocols
+        .get(idOf(caller))
+        .interceptDelivery(
+            ForceConfigureRequest.class,
+            (receiver, request) ->
+                receiver.equals(idOf(lagging)) && !forceReachesLagging.get()
+                    ? CompletableFuture.failedFuture(new ConnectException())
+                    : CompletableFuture.completedFuture(null));
+    final var appendsReachLagging = new AtomicBoolean(false);
+    for (final var voter : cluster.voters.subList(0, 2)) {
+      // the caller keeps its forced configuration, so that a retry sends the same request
+      protocols.get(idOf(voter)).disconnect(idOf(caller));
+      protocols
+          .get(idOf(voter))
+          .interceptDelivery(
+              VersionedAppendRequest.class,
+              (receiver, request) ->
+                  receiver.equals(idOf(lagging)) && !appendsReachLagging.get()
+                      ? CompletableFuture.failedFuture(new ConnectException())
+                      : CompletableFuture.completedFuture(null));
+    }
+    assertThat(caller.forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION))
+        .failsWithin(Duration.ofSeconds(30));
+    Awaitility.await("the lagging voter has the exit in memory")
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () -> {
+              final var configuration = configurationOf(lagging);
+              return !configuration.force() && configuration.membershipVersion() == 2L;
+            });
+
+    // when the retry reaches it before and after it stored the exit
+    forceReachesLagging.set(true);
+    final var beforeStored =
+        caller.forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION);
+    assertThat(beforeStored).failsWithin(Duration.ofSeconds(30));
+    final var storedBeforeAck = storedConfigurationOf(lagging);
+    appendsReachLagging.set(true);
+    Awaitility.await("the lagging voter has stored the exit")
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> storedConfigurationOf(lagging).membershipVersion() == 2L);
+    final var afterStored =
+        caller.forceConfigure(members, List.of(fence), 2L, FROM_OWN_CONFIGURATION);
+
+    // then only the second is acknowledged, and the voter has stored the fence entry
+    assertThat(storedBeforeAck.fenced()).doesNotContain(fence);
+    assertThat(afterStored).succeedsWithin(Duration.ofSeconds(30));
+    assertThat(storedConfigurationOf(lagging).fenced()).contains(fence);
+    Awaitility.await("the lagging voter has the configuration of the others")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () ->
+                assertThat(configurationOf(lagging).index())
+                    .isEqualTo(configurationOf(cluster.voters.getFirst()).index()));
+  }
+
+  @Test
+  void shouldForceFromAnExecutorThatMissedANewerConfigurationWithTheSameVersion() {
+    // given a passive executor that missed a change that kept membership version 1
+    final var cluster = startClusterWithPassive(true);
+    final var leader = cluster.voters.get(0);
+    final var survivor = cluster.voters.get(1);
+    final var lost = cluster.voters.get(2);
+    final var executor = cluster.passive;
+    cluster.voters.forEach(voter -> protocols.get(idOf(voter)).disconnect(idOf(executor)));
+    final var known = new FencedMember(MemberId.from("9"), 0L);
+    assertThat(reconfigure(leader, membersOf(cluster, Type.ACTIVE), List.of(known), 1L).status())
+        .isEqualTo(Status.OK);
+    Awaitility.await("the survivor has the newer configuration")
+        .atMost(Duration.ofSeconds(20))
+        .until(() -> configurationOf(survivor).index() > configurationOf(executor).index() + 1);
+    final var newest = configurationOf(survivor);
+    stop(leader);
+    stop(lost);
+
+    // when the executor forces the target that it built from the newer configuration
+    final var target =
+        List.of(member(idOf(survivor), Type.ACTIVE, 0L), member(idOf(executor), Type.PASSIVE, 0L));
+    final var fences =
+        List.of(known, new FencedMember(idOf(leader), 0L), new FencedMember(idOf(lost), 0L));
+    final var forced = executor.forceConfigure(target, fences, 1L, newest.index());
+
+    // then the survivor installs it, instead of taking it for a delayed request
+    assertThat(forced).succeedsWithin(Duration.ofSeconds(30));
+    assertThat(configurationOf(executor).index()).isGreaterThan(newest.index());
+    Awaitility.await("the survivor leads with the forced configuration")
+        .atMost(Duration.ofSeconds(20))
+        .until(() -> survivor.getRole() == Role.LEADER);
+    assertThat(configurationOf(survivor).fenced()).containsAll(fences);
   }
 
   @Test
@@ -680,7 +857,7 @@ final class RaftForcedChangeTest {
         List.of(
             member(idOf(others.get(0)), Type.ACTIVE, 0L),
             member(idOf(others.get(1)), Type.ACTIVE, 0L));
-    final var forced = caller.forceConfigure(target, List.of(), 2L);
+    final var forced = caller.forceConfigure(target, List.of(), 2L, FROM_OWN_CONFIGURATION);
 
     // then it is rejected before anything changes
     assertThat(forced)
@@ -708,7 +885,7 @@ final class RaftForcedChangeTest {
 
     // then both are rejected, and the configuration is unchanged
     for (final var target : List.of(otherType, otherIncarnation)) {
-      assertThat(leader.forceConfigure(target, List.of(), 2L))
+      assertThat(leader.forceConfigure(target, List.of(), 2L, FROM_OWN_CONFIGURATION))
           .failsWithin(Duration.ofSeconds(5))
           .withThrowableThat()
           .withRootCauseInstanceOf(IllegalArgumentException.class);
@@ -732,7 +909,7 @@ final class RaftForcedChangeTest {
     final var before = configurationOf(caller);
 
     // when it forces a configuration
-    final var forced = caller.forceConfigure(members, List.of(), 2L);
+    final var forced = caller.forceConfigure(members, List.of(), 2L, FROM_OWN_CONFIGURATION);
 
     // then it is rejected, and neither it nor the others install it
     assertThat(forced)
@@ -741,6 +918,28 @@ final class RaftForcedChangeTest {
         .withRootCauseInstanceOf(IllegalStateException.class);
     assertThat(configurationOf(caller)).isSameAs(before);
     all.forEach(server -> assertThat(configurationOf(server).force()).isFalse());
+  }
+
+  private ForceConfigureResponse delayedForce(
+      final RaftServer caller,
+      final RaftServer receiver,
+      final Configuration current,
+      final List<RaftMember> members) {
+    final var request =
+        ForceConfigureRequest.builder()
+            .from(idOf(caller))
+            .withTerm(receiver.getTerm())
+            .withIndex(current.index() - 1)
+            .withTime(System.currentTimeMillis())
+            .withMembershipVersion(2)
+            .withNewMembers(new HashSet<>(members))
+            .build();
+    request.stampIncarnation(0L);
+    return protocols
+        .get(idOf(caller))
+        .forceConfigure(idOf(receiver), request)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
   }
 
   /** Three voters and a passive member: the leader first, then the other voters ordered by id. */
@@ -846,6 +1045,10 @@ final class RaftForcedChangeTest {
 
   private static Configuration configurationOf(final RaftServer server) {
     return onRaftThread(server, () -> server.getContext().getCluster().getConfiguration());
+  }
+
+  private static Configuration storedConfigurationOf(final RaftServer server) {
+    return onRaftThread(server, () -> server.getContext().getMetaStore().loadConfiguration());
   }
 
   private void stop(final RaftServer server) {

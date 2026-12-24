@@ -417,6 +417,10 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   public CompletableFuture<ForceConfigureResponse> onForceConfigure(
       final ForceConfigureRequest request) {
 
+    final var answerToDelayed = answerToDelayedForcedRequest(request);
+    if (answerToDelayed != null) {
+      return CompletableFuture.completedFuture(logResponse(answerToDelayed));
+    }
     // Do not force-configure when you are leader.
     raft.transition(Role.FOLLOWER);
     return super.onForceConfigure(request);

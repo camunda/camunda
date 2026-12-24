@@ -2889,7 +2889,8 @@ final class ReconfigurationTest {
                       new DefaultRaftMember(MemberId.from("1"), Type.ACTIVE, Instant.now(), 0L),
                       m2Active),
                   FENCED,
-                  42L);
+                  42L,
+                  0L);
 
       // when - the caller changes a member it passed before the force runs
       m2Active.update(Type.PASSIVE, Instant.now().plusSeconds(1));
@@ -2915,7 +2916,7 @@ final class ReconfigurationTest {
       // when - the same members are forced again with another membership version
       final var leaderRetry =
           new ReconfigurationHelper(m1.getContext())
-              .forceConfigure(forced.newMembers(), forced.fenced(), 43L);
+              .forceConfigure(forced.newMembers(), forced.fenced(), 43L, 0L);
       final var followerRetry =
           protocolFactory
               .newServerProtocol(MemberId.from("test-client"))

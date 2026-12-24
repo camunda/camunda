@@ -408,6 +408,7 @@ public final class ReconfigurationHelper {
                   .collect(Collectors.toSet()),
               current == null ? List.of() : current.fenced(),
               current == null ? 0L : current.membershipVersion(),
+              0L,
               future);
         });
     return future;
@@ -415,12 +416,14 @@ public final class ReconfigurationHelper {
 
   /**
    * Forces the configuration to the given members, with their incarnations, the fence list and the
-   * membership version. See {@link #forceConfigure(Map)}.
+   * membership version. See {@link #forceConfigure(Map)}. The forced configuration comes after the
+   * configuration that the target was built from and after the own one, which can be older.
    */
   public CompletableFuture<Void> forceConfigure(
       final Collection<RaftMember> members,
       final Collection<FencedMember> fenced,
-      final long membershipVersion) {
+      final long membershipVersion,
+      final long basedOnConfigurationIndex) {
     final CompletableFuture<Void> future = new CompletableFuture<>();
     // A member is mutable: copy what it is now, as the task runs later
     final Set<RaftMember> newMembers =
@@ -439,7 +442,9 @@ public final class ReconfigurationHelper {
           new IllegalArgumentException("Duplicate member in forced configuration"));
     }
     threadContext.execute(
-        () -> triggerForceConfigure(newMembers, newFenced, membershipVersion, future));
+        () ->
+            triggerForceConfigure(
+                newMembers, newFenced, membershipVersion, basedOnConfigurationIndex, future));
     return future;
   }
 
@@ -447,6 +452,7 @@ public final class ReconfigurationHelper {
       final Set<RaftMember> newMembers,
       final Collection<FencedMember> fenced,
       final long membershipVersion,
+      final long basedOnConfigurationIndex,
       final CompletableFuture<Void> future) {
     final var currentConfiguration = raftContext.getCluster().getConfiguration();
     final boolean systemPartition = raftContext.isSystemPartition();
@@ -490,7 +496,7 @@ public final class ReconfigurationHelper {
           newMembers);
       final var newConfiguration =
           new Configuration(
-              raftContext.getCurrentConfigurationIndex() + 1,
+              Math.max(raftContext.getCurrentConfigurationIndex(), basedOnConfigurationIndex) + 1,
               raftContext.getTerm(),
               Instant.now().toEpochMilli(),
               newMembers,

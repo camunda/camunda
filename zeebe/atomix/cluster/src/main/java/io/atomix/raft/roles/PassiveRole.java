@@ -327,6 +327,10 @@ public class PassiveRole extends InactiveRole {
   public CompletableFuture<ForceConfigureResponse> onForceConfigure(
       final ForceConfigureRequest request) {
     logRequest(request);
+    final var answerToDelayed = answerToDelayedForcedRequest(request);
+    if (answerToDelayed != null) {
+      return CompletableFuture.completedFuture(logResponse(answerToDelayed));
+    }
     updateTermAndLeader(request.term(), null);
 
     final var currentConfiguration = raft.getCluster().getConfiguration();
@@ -389,6 +393,56 @@ public class PassiveRole extends InactiveRole {
                 .withTerm(raft.getTerm())
                 .build());
     return CompletableFuture.completedFuture(result);
+  }
+
+  /**
+   * The normal exit from a forced configuration of the system partition keeps its membership
+   * version and comes after it: a forced request with that version and an index that is not newer
+   * is a delayed one, which must not replace the configuration that left it. It is answered before
+   * the role or the term changes, so that it never deposes a leader. The exit is acknowledged only
+   * once it is committed: a configuration that a leader sent ahead of its entry is not stored, and
+   * a restart would restore the configuration from before the forced change.
+   *
+   * @return the answer to a delayed request, or null if the request is not a delayed one
+   */
+  protected ForceConfigureResponse answerToDelayedForcedRequest(
+      final ForceConfigureRequest request) {
+    final var current = raft.getCluster().getConfiguration();
+    if (!raft.isSystemPartition()
+        || current == null
+        || current.force()
+        || current.membershipVersion() != request.membershipVersion()
+        || request.index() > current.index()) {
+      return null;
+    }
+    final var version = Long.toUnsignedString(request.membershipVersion());
+    if (!raft.getCluster().isConfigurationCommitted()) {
+      return ForceConfigureResponse.builder()
+          .withStatus(Status.ERROR)
+          .withError(
+              Type.UNAVAILABLE,
+              "Cannot answer the forced change to membership version %s yet, as the configuration that left it is not committed"
+                  .formatted(version))
+          .build();
+    }
+    if (!ReconfigurationHelper.sameTarget(
+        current, request.newMembers(), request.fenced(), request.membershipVersion(), true)) {
+      return ForceConfigureResponse.builder()
+          .withStatus(Status.ERROR)
+          .withError(
+              Type.CONFIGURATION_ERROR,
+              "Cannot force membership version %s, which the configuration already has with other members or fences"
+                  .formatted(version))
+          .build();
+    }
+    log.debug(
+        "Acknowledging the forced change to membership version {} without reinstalling it, as it has been left",
+        version);
+    return ForceConfigureResponse.builder()
+        .withStatus(Status.OK)
+        .withIndex(current.index())
+        .withTerm(raft.getTerm())
+        .build();
   }
 
   @Override
