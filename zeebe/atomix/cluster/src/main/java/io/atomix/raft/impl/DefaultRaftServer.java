@@ -25,20 +25,27 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.MemberReplicationState;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
+import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.util.health.FailureListener;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,6 +65,7 @@ public class DefaultRaftServer implements RaftServer {
       new AtomicReference<>();
   private volatile boolean started;
   private volatile boolean stopped = false;
+  private final Set<CompletableFuture<?>> pendingReads = ConcurrentHashMap.newKeySet();
 
   public DefaultRaftServer(final RaftContext context) {
     this.context = checkNotNull(context, "context cannot be null");
@@ -91,6 +99,63 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public void addFencedListener(final Runnable listener) {
     context.addFencedListener(listener);
+  }
+
+  @Override
+  public void addConfigurationListener(final Consumer<@Nullable RaftConfigurationView> listener) {
+    context.getCluster().addConfigurationListener(listener);
+  }
+
+  @Override
+  public void removeConfigurationListener(
+      final Consumer<@Nullable RaftConfigurationView> listener) {
+    context.getCluster().removeConfigurationListener(listener);
+  }
+
+  @Override
+  public CompletableFuture<@Nullable RaftConfigurationView> configuration() {
+    return readOnRaftThread(() -> context.getCluster().configurationView());
+  }
+
+  @Override
+  public CompletableFuture<List<MemberReplicationState>> replicationState() {
+    return readOnRaftThread(
+        () ->
+            context.getRaftRole() instanceof LeaderRole
+                ? context.getCluster().replicationState()
+                : List.of());
+  }
+
+  private <T> CompletableFuture<T> readOnRaftThread(final Supplier<T> read) {
+    if (stopped) {
+      return CompletableFuture.failedFuture(new IllegalStateException("The server is shut down"));
+    }
+    final var thread = context.getThreadContext();
+    if (ThreadContext.currentContext() == thread) {
+      try {
+        return CompletableFuture.completedFuture(read.get());
+      } catch (final RuntimeException error) {
+        return CompletableFuture.failedFuture(error);
+      }
+    }
+    return trackRead(CompletableFuture.supplyAsync(read, thread));
+  }
+
+  private <T> CompletableFuture<T> trackRead(final CompletableFuture<T> result) {
+    // The executor silently drops queued tasks on close. Register before rechecking stopped
+    // so either shutdown or the submitting thread always completes a racing read.
+    pendingReads.add(result);
+    result.whenComplete((ignored, error) -> pendingReads.remove(result));
+    if (stopped) {
+      result.completeExceptionally(new IllegalStateException("The server is shut down"));
+    }
+    return result;
+  }
+
+  private void stopReads() {
+    stopped = true;
+    pendingReads.forEach(
+        read -> read.completeExceptionally(new IllegalStateException("The server is shut down")));
   }
 
   @Override
@@ -185,7 +250,7 @@ public class DefaultRaftServer implements RaftServer {
     }
     CompletableFuture.runAsync(
             () -> {
-              stopped = true;
+              stopReads();
               started = false;
               // a server that fails to stop still closes what it opened
               try {

@@ -22,7 +22,9 @@ import static io.atomix.raft.RaftException.ConfigurationException;
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.FencedMember;
+import io.atomix.raft.cluster.MemberReplicationState;
 import io.atomix.raft.cluster.RaftCluster;
+import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.DefaultRaftServer;
@@ -43,10 +45,13 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Provides a standalone implementation of the <a href="http://raft.github.io/">Raft consensus
@@ -202,6 +207,35 @@ public interface RaftServer {
    * is inactive then.
    */
   void addFencedListener(Runnable listener);
+
+  /**
+   * Adds a listener that is called, on the Raft thread, each time the configuration of this member
+   * changes: when one is appended, received, reverted or committed. It does not get the
+   * configuration that the member already has; read that with {@link #configuration()}.
+   *
+   * <p>A joint configuration that a later one replaced before it committed is never reported as
+   * committed. The listener gets null when the member drops the only configuration it had, and is
+   * inactive until it is admitted again.
+   */
+  void addConfigurationListener(Consumer<@Nullable RaftConfigurationView> listener);
+
+  /** Removes a configuration listener. */
+  void removeConfigurationListener(Consumer<@Nullable RaftConfigurationView> listener);
+
+  /**
+   * Reads the current configuration of this member: the typed members with their incarnations, the
+   * fence list, the membership version, the index, the term and, during a joint change, the old
+   * members. Completes with null if the member has no configuration yet.
+   */
+  CompletableFuture<@Nullable RaftConfigurationView> configuration();
+
+  /**
+   * Reads what the leader knows of the replication to each remote member: the match index and the
+   * time of the last answer, for each member with its incarnation. The leader itself is not
+   * included, and a removed member can still appear until its removal commits. Completes with an
+   * empty list on a server that is not the leader, which does not replicate.
+   */
+  CompletableFuture<List<MemberReplicationState>> replicationState();
 
   /** Adds a failure listener */
   void addFailureListener(FailureListener listener);
