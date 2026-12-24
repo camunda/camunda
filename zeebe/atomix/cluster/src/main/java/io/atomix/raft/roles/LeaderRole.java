@@ -665,9 +665,9 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
    *   <li>A voter of the configuration is not fenced by the change: the joint configuration would
    *       stop replicating to it while the old members may need its acknowledgement. The change
    *       fences the members that it removes or replaces once the joint phase ends.
-   *   <li>A member that has another incarnation than the configuration has for its id is a new
-   *       replica without data. It joins as passive member, and a later change promotes it when it
-   *       has caught up.
+   *   <li>A member that has another incarnation than the configuration has for its id, or an id
+   *       that the configuration does not have, is a new replica without data. It joins as passive
+   *       member, and a later change promotes it when it has caught up.
    * </ul>
    *
    * @return the error, or null if the target is valid
@@ -697,7 +697,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                       member ->
                           member.memberId().equals(current.memberId())
                               && member.incarnation() == current.incarnation()))) {
-        return "Cannot fence departing member or voter %s with incarnation %d before the joint configuration commits"
+        return "Cannot fence voter or departing member %s with incarnation %d: removed or replaced members are fenced when the joint phase ends"
             .formatted(current.memberId(), current.incarnation());
       }
     }
@@ -716,6 +716,13 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       if (replaced && member.getType() != RaftMember.Type.PASSIVE) {
         return "Expected the new incarnation %d of %s to join as PASSIVE, but it is %s"
             .formatted(member.incarnation(), member.memberId(), member.getType());
+      }
+      final var added =
+          configuration.newMembers().stream()
+              .noneMatch(current -> current.memberId().equals(member.memberId()));
+      if (added && member.getType() != RaftMember.Type.PASSIVE) {
+        return "Expected the new member %s to join as PASSIVE, but it is %s"
+            .formatted(member.memberId(), member.getType());
       }
     }
     return null;
