@@ -179,22 +179,19 @@
       <!-- basic filters -->
       <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
         <foreach collection="filter.nameOperations" item="operation">
-          AND VAR_NAME
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="VAR_NAME"/></include>
         </foreach>
       </if>
 
       <if test="filter.scopeOperations != null and !filter.scopeOperations.isEmpty()">
         <foreach collection="filter.scopeOperations" item="operation">
-          AND SCOPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="SCOPE"/></include>
         </foreach>
       </if>
 
       <if test="filter.tenantIdOperations != null and !filter.tenantIdOperations.isEmpty()">
         <foreach collection="filter.tenantIdOperations" item="operation">
-          AND TENANT_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="TENANT_ID"/></include>
         </foreach>
       </if>
 
@@ -242,8 +239,7 @@
 
       <if test="filter.kindOperations != null and !filter.kindOperations.isEmpty()">
         <foreach collection="filter.kindOperations" item="operation">
-          AND KIND
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="KIND"/></include>
         </foreach>
       </if>
     </where>

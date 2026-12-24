@@ -87,6 +87,22 @@ public class VariableValueFilterIT {
   }
 
   @TestTemplate
+  public void shouldFindVariableWithNameAndLikeIgnoreCaseValue(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given 21 variables, the matching one stored with mixed case
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final var randomizedVariable =
+        prepareRandomVariablesAndReturnOne(testApplication, "someName", "Variable-42-Value");
+
+    // and a lower-case pattern, which a case-sensitive LIKE would not match
+    final Operation<String> operation = Operation.likeIgnoreCase("*able-42-v?l*");
+
+    // when we search for it, we should find one
+    searchAndAssertVariableValueFilter(
+        rdbmsService, randomizedVariable, randomizedVariable.name(), operation);
+  }
+
+  @TestTemplate
   public void shouldFindVariableWithNameAndEqNumberValue(
       final CamundaRdbmsTestApplication testApplication) {
     // given 21 variables

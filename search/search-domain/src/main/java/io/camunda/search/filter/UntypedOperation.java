@@ -61,6 +61,7 @@ public record UntypedOperation(Operator operator, List<Object> values, ValueType
         }
         break;
       case LIKE:
+      case LIKE_IGNORE_CASE:
         if (type != ValueTypeEnum.STRING) {
           throw new IllegalArgumentException("Unsupported value type for like operator: " + type);
         }

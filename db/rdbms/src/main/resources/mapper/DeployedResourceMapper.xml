@@ -133,20 +133,17 @@
       <if
         test="filter.resourceNameOperations != null and !filter.resourceNameOperations.isEmpty()">
         <foreach collection="filter.resourceNameOperations" item="operation">
-          AND RESOURCE_NAME
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="RESOURCE_NAME"/></include>
         </foreach>
       </if>
       <if test="filter.resourceIdOperations != null and !filter.resourceIdOperations.isEmpty()">
         <foreach collection="filter.resourceIdOperations" item="operation">
-          AND RESOURCE_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="RESOURCE_ID"/></include>
         </foreach>
       </if>
       <if test="filter.resourceTypeOperations != null and !filter.resourceTypeOperations.isEmpty()">
         <foreach collection="filter.resourceTypeOperations" item="operation">
-          AND RESOURCE_TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="RESOURCE_TYPE"/></include>
         </foreach>
       </if>
       <if test="filter.versionOperations != null and !filter.versionOperations.isEmpty()">
@@ -157,8 +154,7 @@
       </if>
       <if test="filter.versionTagOperations != null and !filter.versionTagOperations.isEmpty()">
         <foreach collection="filter.versionTagOperations" item="operation">
-          AND VERSION_TAG
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="VERSION_TAG"/></include>
         </foreach>
       </if>
       <if test="filter.deploymentKeyOperations != null and !filter.deploymentKeyOperations.isEmpty()">

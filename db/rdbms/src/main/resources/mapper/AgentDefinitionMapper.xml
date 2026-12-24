@@ -111,26 +111,22 @@
     </if>
     <if test="filter.agentTypeOperations != null and !filter.agentTypeOperations.isEmpty()">
       <foreach collection="filter.agentTypeOperations" item="operation">
-        AND AGENT_TYPE
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="AGENT_TYPE"/></include>
       </foreach>
     </if>
     <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
       <foreach collection="filter.nameOperations" item="operation">
-        AND NAME
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="NAME"/></include>
       </foreach>
     </if>
     <if test="filter.elementIdOperations != null and !filter.elementIdOperations.isEmpty()">
       <foreach collection="filter.elementIdOperations" item="operation">
-        AND ELEMENT_ID
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ELEMENT_ID"/></include>
       </foreach>
     </if>
     <if test="filter.processDefinitionIdOperations != null and !filter.processDefinitionIdOperations.isEmpty()">
       <foreach collection="filter.processDefinitionIdOperations" item="operation">
-        AND PROCESS_DEFINITION_ID
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="PROCESS_DEFINITION_ID"/></include>
       </foreach>
     </if>
     <if test="filter.processDefinitionKeyOperations != null and !filter.processDefinitionKeyOperations.isEmpty()">
@@ -147,14 +143,12 @@
     </if>
     <if test="filter.processDefinitionVersionTagOperations != null and !filter.processDefinitionVersionTagOperations.isEmpty()">
       <foreach collection="filter.processDefinitionVersionTagOperations" item="operation">
-        AND PROCESS_DEFINITION_VERSION_TAG
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="PROCESS_DEFINITION_VERSION_TAG"/></include>
       </foreach>
     </if>
     <if test="filter.tenantIdOperations != null and !filter.tenantIdOperations.isEmpty()">
       <foreach collection="filter.tenantIdOperations" item="operation">
-        AND TENANT_ID
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="TENANT_ID"/></include>
       </foreach>
     </if>
   </sql>
