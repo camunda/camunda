@@ -14,6 +14,7 @@ import {
   assertStatusCode,
   buildUrl,
   jsonHeaders,
+  encode,
 } from '../http';
 import {expect} from '@playwright/test';
 import {
