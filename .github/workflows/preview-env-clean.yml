@@ -56,7 +56,7 @@ jobs:
         vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
         vault-url: ${{ secrets.VAULT_ADDR }}
 
-    - uses: camunda/infra-global-github-actions/preview-env/clean@9547751e1748d096c559639f012fd6c20315e8ab # preview-env-1.1.4
+    - uses: camunda/infra-global-github-actions/preview-env/clean@00818ae9b5eac1a6937144ae568add6f59dd1c28 # preview-env-1.1.5
       with:
         labels: deploy-preview
         pull-request: ${{ inputs.pull-request }}
