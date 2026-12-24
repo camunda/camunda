@@ -618,6 +618,8 @@ def test_agent_git_refuses_to_switch_to_a_tree_with_node_modules(box, args):
     ({"refs/heads/x": "clean", "refs/heads/heads/x": "evil"}, "heads/x"),
     # With no local branch, switch makes one tracking the remote branch.
     ({"refs/tags/y": "clean", "refs/remotes/origin/y": "evil"}, "y"),
+    # rev-parse reads the fetched commit, switch the branch.
+    ({"FETCH_HEAD": "clean", "refs/heads/FETCH_HEAD": "evil"}, "FETCH_HEAD"),
 ])
 def test_agent_git_checks_every_target_an_ambiguous_switch_name_can_mean(box, refs, name):
     wrapper = git_repo(box)
@@ -642,6 +644,32 @@ def test_agent_git_checks_every_target_an_ambiguous_switch_name_can_mean(box, re
     assert result.returncode == 1, result.stderr
     assert "node_modules" in result.stderr
     assert (box.suite / "node_modules" / "x.js").read_text() == "good\n"
+
+
+def test_agent_git_refuses_to_switch_to_a_commit_with_a_gitlink(box):
+    wrapper = git_repo(box)
+    (box.repo / "a.ts").write_text("x\n")
+    git(box, "add", "a.ts")
+    git(box, "commit", "-qm", "base")
+    base = git_out(box, "rev-parse", "HEAD")
+    git(box, "switch", "-qc", "evil")
+    git(box, "update-index", "--add", "--cacheinfo", f"160000,{base},sub")
+    git(box, "commit", "-qm", "gitlink")
+    git(box, "switch", "-q", "main")
+    result = box.run(wrapper, "switch", "evil")
+    assert result.returncode == 1, result.stderr
+    assert "nested repository" in result.stderr
+    assert git_out(box, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+
+
+def test_claude_codes_namespace_makes_the_system_directories_read_only():
+    netns = (SCRIPTS / "oc-agent-netns.sh").read_text()
+    exec_script = (SCRIPTS / "oc-agent-exec.sh").read_text()
+    loop = 'for dir in /usr /opt /etc; do'
+    remount = 'mount --bind "$dir" "$dir" && mount -o remount,bind,ro "$dir" || exit 1'
+    for text in (netns, exec_script):
+        assert loop in text and remount in text
+    assert netns.index(remount) < netns.index("setpriv --reuid=oc-claude")
 
 
 @pytest.mark.parametrize("args", [

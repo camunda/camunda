@@ -26,6 +26,13 @@ sock=/run/oc-agent-egress/proxy.sock
 exec unshare --net --mount --propagation private -- /bin/bash -c '
   set -uo pipefail
   sock=$1; shift
+  # As in oc-agent-exec: hosted images leave directories here writable by
+  # everyone, some behind symlinks, and the runner later executes them.
+  for dir in /usr /opt /etc; do
+    if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+      mount --bind "$dir" "$dir" && mount -o remount,bind,ro "$dir" || exit 1
+    fi
+  done
   for dir in /run/systemd/resolve /run/dbus /run/nscd /run/containerd; do
     if [ -d "$dir" ] && [ ! -L "$dir" ]; then
       mount -t tmpfs -o mode=000,size=4k oc-agent-hidden "$dir" || exit 1

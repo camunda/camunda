@@ -129,6 +129,11 @@ case "$sub" in
         echo "agent-git: ${name} holds node_modules files; refusing to switch to it" >&2
         exit 1
       fi
+      # Checked out, a gitlink would put a nested repository in the index.
+      if grep -qz '^160000 ' < <(safe_git ls-tree -r -z "${r}^{commit}"); then
+        echo "agent-git: ${name} holds a nested repository; refusing to switch to it" >&2
+        exit 1
+      fi
     done
     ;;
   add)
