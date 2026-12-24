@@ -18,29 +18,10 @@ import {
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponse} from 'json-body-assertions';
 import {cleanupUsers} from 'utils/usersCleanup';
-<<<<<<< HEAD
-import {grantUserResourceAuthorization} from 'utils/requestHelpers/authorization-requestHelpers';
-import {createUser} from 'utils/requestHelpers/user-requestHelpers';
-=======
 import {
   createUserWithResourceGrant,
   type UserWithToken,
 } from 'utils/requestHelpers/authorization-requestHelpers';
-import {
-  assignUserTask,
-  deployUserTaskProcess,
-  deployUserTaskProcessVersions,
-  drainWithInstanceOnPartitionOne,
-  lookupUserTaskAndExpectFound,
-  resumeProcessDefinitions,
-  searchAuditLogItems,
-  startTwoUserTaskInstance,
-  suspendAndListOutcomes,
-  suspendDefinitionAndWait,
-  suspendProcessDefinitions,
-} from '@requestHelpers';
-import {cancelProcessInstance} from '../../../../utils/zeebeClient';
->>>>>>> 5026e892578 (test: create users with a resource grant through one shared e2e helper)
 
 const AUDIT_LOG_SEARCH_ENDPOINT = '/audit-logs/search';
 

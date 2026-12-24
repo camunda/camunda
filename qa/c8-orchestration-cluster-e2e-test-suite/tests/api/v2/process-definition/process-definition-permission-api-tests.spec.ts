@@ -23,21 +23,8 @@ import {
   createComponentAuthorization,
   createInstanceOnceDeployed,
   createUser,
-<<<<<<< HEAD
-  grantUserResourceAuthorization,
-=======
-  createUserWithProcessDefinitionGrant,
-  deployUserTaskProcess,
-  expectProcessDefinitionStateByKey,
-  expectProcessInstanceCount,
   createUserWithResourceGrant,
   type UserWithToken,
-  resumeIncludingInstances,
-  resumeProcessDefinitions,
-  suspendIncludingInstances,
-  suspendProcessDefinitions,
-  suspensionOutcomes,
->>>>>>> 5026e892578 (test: create users with a resource grant through one shared e2e helper)
 } from '@requestHelpers';
 
 const PROCESS_DEFINITION_SEARCH_ENDPOINT = '/process-definitions/search';

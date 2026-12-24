@@ -15,20 +15,9 @@ import {
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
-<<<<<<< HEAD
-  createUser,
-  findUserTask,
-  grantUserResourceAuthorization,
-=======
-  cleanupAuthorizations,
-  createGroup,
-  createUserWithHeaders,
   findUserTask,
   createUserWithResourceGrant,
   type UserWithToken,
-  grantUserTaskAuthorization,
-  lookupUserTask,
->>>>>>> 5026e892578 (test: create users with a resource grant through one shared e2e helper)
   setupProcessInstanceForTests,
 } from '@requestHelpers';
 
