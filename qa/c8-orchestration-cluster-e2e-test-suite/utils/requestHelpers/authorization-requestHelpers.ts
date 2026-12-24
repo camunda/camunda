@@ -21,7 +21,7 @@ import {
   authorizedComponentRequiredFields,
 } from '../beans/requestBeans';
 import {validateResponse} from 'json-body-assertions';
-import {defaultAssertionOptions} from 'utils/constants';
+import {createUser} from './user-requestHelpers';
 import {cleanupUsers} from '../usersCleanup';
 
 export interface Authorization {
