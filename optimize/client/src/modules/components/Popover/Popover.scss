@@ -5,6 +5,10 @@
 
 .dark .Popover > .cds--popover > .popoverContent {
   @include theme.theme(themes.$g100);
+
+  &.scrollable::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.5);
+  }
 }
 
 .Popover {
