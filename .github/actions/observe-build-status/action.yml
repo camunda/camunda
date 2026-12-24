@@ -105,7 +105,7 @@ runs:
         echo "Generated $(wc -l < "${TEST_RESULTS_FILE}") test results"
 
     - name: Submit test results
-      uses: camunda/infra-global-github-actions/submit-test-status@9547751e1748d096c559639f012fd6c20315e8ab # submit-test-status-1.1.1
+      uses: camunda/infra-global-github-actions/submit-test-status@00818ae9b5eac1a6937144ae568add6f59dd1c28 # submit-test-status-1.1.2
       if: ${{ (inputs.detailed_junit_tests == 'true') && steps.secrets.outputs.gcloud_sa_key != '' }}
       with:
         test_results_file_path: "${{ steps.get-detailed-junit-tests.outputs.test_results_file }}"
