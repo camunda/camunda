@@ -70,6 +70,13 @@ final class RaftFencingTest {
 
   private static final long HEARTBEAT_MS = 100;
 
+  // Incarnations are random 64-bit numbers, not ordered and not counted up. Incarnation 0 is the
+  // one
+  // of the members of the initial configuration.
+  private static final long FENCED_INCARNATION = 0x5A3C91E27D04B6F1L;
+  private static final long NEXT_INCARNATION = 0x1F6E83A9C25D0B47L;
+  private static final long EARLIER_INCARNATION = 0x7B20D4C839E1A56CL;
+
   private final MemberId id1 = MemberId.from("1");
   private final MemberId id2 = MemberId.from("2");
   private final MemberId id3 = MemberId.from("3");
@@ -90,10 +97,10 @@ final class RaftFencingTest {
 
   @Test
   void shouldRejectAnInstallRequestOfAFencedIncarnationWithoutUpdatingTheTerm() {
-    // given a cluster whose committed configuration fences member 9 with incarnation 5
+    // given a cluster whose committed configuration fences an incarnation of member 9
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
-    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, FENCED_INCARNATION)), 1L);
     final var follower = followersOf(cluster, leader).getFirst();
     Awaitility.await("the follower knows the fence entry is committed")
         .atMost(Duration.ofSeconds(5))
@@ -105,7 +112,7 @@ final class RaftFencingTest {
                         follower.getContext().getCluster().isConfigurationCommitted()
                             && configurationOf(follower)
                                 .fenced()
-                                .contains(new FencedMember(id9, 5L))));
+                                .contains(new FencedMember(id9, FENCED_INCARNATION))));
     final var termBefore = follower.getTerm();
     final var sender = protocolFactory.newServerProtocol(id9);
 
@@ -125,7 +132,7 @@ final class RaftFencingTest {
             .build();
     final var answer =
         sender
-            .install(idOf(follower), stamped(install, 5L))
+            .install(idOf(follower), stamped(install, FENCED_INCARNATION))
             .orTimeout(5, TimeUnit.SECONDS)
             .exceptionally(e -> null)
             .join();
@@ -138,12 +145,12 @@ final class RaftFencingTest {
 
   @Test
   void shouldNotLetAFencedIncarnationJoinTheConfigurationAgain() {
-    // given a cluster whose committed configuration fences member 9 with incarnation 5
+    // given a cluster whose committed configuration fences an incarnation of member 9
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
-    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, FENCED_INCARNATION)), 1L);
     try (final var meta = storage(id9).openMetaStore()) {
-      meta.storeIncarnation(5L);
+      meta.storeIncarnation(FENCED_INCARNATION);
     }
     final var joiner = createServer(id9, true, List.of(idOf(leader)));
     final var called = new AtomicInteger();
@@ -158,7 +165,8 @@ final class RaftFencingTest {
     assertThat(joiner.getRole()).isEqualTo(Role.INACTIVE);
     final var members = onRaftThread(leader, () -> configurationOf(leader).allMembers());
     assertThat(members)
-        .noneMatch(member -> member.memberId().equals(id9) && member.incarnation() == 5L);
+        .noneMatch(
+            member -> member.memberId().equals(id9) && member.incarnation() == FENCED_INCARNATION);
   }
 
   @Test
@@ -190,20 +198,21 @@ final class RaftFencingTest {
 
   @Test
   void shouldRejectPollVoteAppendAndConfigureOfAFencedIncarnationWithoutUpdatingTheTerm() {
-    // given a leader whose committed configuration fences member 9 with incarnation 5
+    // given a leader whose committed configuration fences an incarnation of member 9
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
-    final var fence = new FencedMember(id9, 5L);
+    final var fence = new FencedMember(id9, FENCED_INCARNATION);
     reconfigure(leader, cluster, List.of(fence), 1L);
     final var termBefore = leader.getTerm();
     final var sender = protocolFactory.newServerProtocol(id9);
     final var higherTerm = termBefore + 10;
 
     // when member 9 of the fenced incarnation sends each kind of request with a higher term
-    final var poll = sender.poll(idOf(leader), stamped(poll(higherTerm), 5L));
-    final var vote = sender.vote(idOf(leader), stamped(vote(higherTerm), 5L));
-    final var append = sender.append(idOf(leader), stamped(append(higherTerm), 5L));
-    final var configure = sender.configure(idOf(leader), stamped(configure(higherTerm), 5L));
+    final var poll = sender.poll(idOf(leader), stamped(poll(higherTerm), FENCED_INCARNATION));
+    final var vote = sender.vote(idOf(leader), stamped(vote(higherTerm), FENCED_INCARNATION));
+    final var append = sender.append(idOf(leader), stamped(append(higherTerm), FENCED_INCARNATION));
+    final var configure =
+        sender.configure(idOf(leader), stamped(configure(higherTerm), FENCED_INCARNATION));
 
     // then each one is rejected as fenced, and the term did not change
     assertThat(errorTypeOf(poll)).isEqualTo(RaftError.Type.FENCED);
@@ -215,16 +224,17 @@ final class RaftFencingTest {
 
   @Test
   void shouldNotRejectAnotherIncarnationOfAFencedMember() {
-    // given a leader whose committed configuration fences member 9 with incarnation 5
+    // given a leader whose committed configuration fences an incarnation of member 9
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
-    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, FENCED_INCARNATION)), 1L);
     final var sender = protocolFactory.newServerProtocol(id9);
 
     // when the new incarnation of member 9 sends requests
-    final var poll = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 6L));
-    final var vote = sender.vote(idOf(leader), stamped(vote(leader.getTerm()), 6L));
-    final var append = sender.append(idOf(leader), stamped(append(leader.getTerm()), 6L));
+    final var poll = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), NEXT_INCARNATION));
+    final var vote = sender.vote(idOf(leader), stamped(vote(leader.getTerm()), NEXT_INCARNATION));
+    final var append =
+        sender.append(idOf(leader), stamped(append(leader.getTerm()), NEXT_INCARNATION));
 
     // then they are not rejected as fenced
     assertThat(errorTypeOf(poll)).isNotEqualTo(RaftError.Type.FENCED);
@@ -239,9 +249,9 @@ final class RaftFencingTest {
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
     final var followers = followersOf(cluster, leader);
-    final var previous = new FencedMember(id9, 4L);
+    final var previous = new FencedMember(id9, EARLIER_INCARNATION);
     reconfigure(leader, cluster, List.of(previous), 1L);
-    final var fence = new FencedMember(id9, 5L);
+    final var fence = new FencedMember(id9, FENCED_INCARNATION);
     final var sender = protocolFactory.newServerProtocol(id9);
     followers.forEach(follower -> protocolFactory.partition(idOf(follower)));
     final var reconfigured = reconfigureAsync(leader, cluster, List.of(previous, fence), 2L);
@@ -250,17 +260,21 @@ final class RaftFencingTest {
         .until(() -> onRaftThread(leader, () -> configurationOf(leader).fenced().contains(fence)));
 
     // when member 9 of the fenced incarnation sends a request
-    final var uncommitted = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 5L));
+    final var uncommitted =
+        sender.poll(idOf(leader), stamped(poll(leader.getTerm()), FENCED_INCARNATION));
 
     // then the error is the one that the sender ignores
     assertThat(errorTypeOf(uncommitted)).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
-    assertThat(errorTypeOf(sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 4L))))
+    assertThat(
+            errorTypeOf(
+                sender.poll(idOf(leader), stamped(poll(leader.getTerm()), EARLIER_INCARNATION))))
         .isEqualTo(RaftError.Type.FENCED);
 
     // and once the configuration commits, the error is FENCED
     followers.forEach(follower -> protocolFactory.heal(idOf(follower)));
     assertThat(reconfigured).succeedsWithin(Duration.ofSeconds(20));
-    final var committed = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 5L));
+    final var committed =
+        sender.poll(idOf(leader), stamped(poll(leader.getTerm()), FENCED_INCARNATION));
     assertThat(errorTypeOf(committed)).isEqualTo(RaftError.Type.FENCED);
   }
 
@@ -272,7 +286,7 @@ final class RaftFencingTest {
     final var context = leader.getContext();
     final var called = new AtomicInteger();
     leader.addFencedListener(called::incrementAndGet);
-    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, FENCED_INCARNATION)), 1L);
     final var sender = protocolFactory.newServerProtocol(id9);
 
     // when the fenced peer sends a notice and a rejection that both fence the leader
@@ -282,18 +296,19 @@ final class RaftFencingTest {
             .withTerm(leader.getTerm())
             .withIndex(10)
             .withTime(System.currentTimeMillis())
-            .withNewMembers(List.of(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), 5L)))
+            .withNewMembers(
+                List.of(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), FENCED_INCARNATION)))
             .withFenced(List.of(new FencedMember(idOf(leader), 0)))
             .withCommitted(true)
             .build();
-    final var answer = sender.configure(idOf(leader), stamped(notice, 5L));
+    final var answer = sender.configure(idOf(leader), stamped(notice, FENCED_INCARNATION));
     final var rejection =
         stampedResponse(
             PollResponse.builder()
                 .withStatus(Status.ERROR)
                 .withError(RaftError.Type.FENCED, "fenced")
                 .build(),
-            5L);
+            FENCED_INCARNATION);
     onRaftThread(leader, () -> context.responseError(id9, rejection, null));
     final var voter = idOf(followersOf(cluster, leader).getFirst());
     onRaftThread(leader, () -> context.responseError(voter, rejection, null));
@@ -306,19 +321,21 @@ final class RaftFencingTest {
 
   @Test
   void shouldIgnoreTheResponseOfAFencedMemberAndTakeAFencedRejectionAsItsOwnFence() {
-    // given a leader whose committed configuration fences member 9 with incarnation 5
+    // given a leader whose committed configuration fences an incarnation of member 9
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
-    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, FENCED_INCARNATION)), 1L);
     final var context = leader.getContext();
     final var fencedListenerCalls = new AtomicInteger();
     context.addFencedListener(fencedListenerCalls::incrementAndGet);
 
     // when the answers of member 9 arrive, one of the fenced incarnation and one of the next
     final var fromFenced =
-        onRaftThread(leader, () -> context.responseError(id9, pollResponse(5L), null));
+        onRaftThread(
+            leader, () -> context.responseError(id9, pollResponse(FENCED_INCARNATION), null));
     final var fromNew =
-        onRaftThread(leader, () -> context.responseError(id9, pollResponse(6L), null));
+        onRaftThread(
+            leader, () -> context.responseError(id9, pollResponse(NEXT_INCARNATION), null));
 
     // then only the answer of the fenced incarnation counts as no answer
     assertThat(fromFenced).isNotNull();
@@ -337,7 +354,7 @@ final class RaftFencingTest {
                             .withStatus(Status.ERROR)
                             .withError(RaftError.Type.FENCED, "fenced")
                             .build(),
-                        6L),
+                        NEXT_INCARNATION),
                     null));
     assertThat(rejection).isNotNull();
     Awaitility.await("the member is inactive and the listener was called")
@@ -412,7 +429,7 @@ final class RaftFencingTest {
     final var cluster = startCluster(true);
     final var leader = awaitLeader(cluster);
     final var recorder = new Recorder(protocolFactory.newServerProtocol(id9));
-    reconfigure(leader, cluster, List.of(new FencedMember(id9, 5L)), 1L);
+    reconfigure(leader, cluster, List.of(new FencedMember(id9, FENCED_INCARNATION)), 1L);
 
     // when the leader runs for a while
     Awaitility.await("member 9 got several notices")
@@ -425,7 +442,9 @@ final class RaftFencingTest {
     assertThat(notices).allSatisfy(request -> assertThat(request.committed()).isTrue());
     assertThat(notices)
         .allSatisfy(
-            request -> assertThat(request.fenced()).containsExactly(new FencedMember(id9, 5L)));
+            request ->
+                assertThat(request.fenced())
+                    .containsExactly(new FencedMember(id9, FENCED_INCARNATION)));
     final var times = List.copyOf(recorder.configureTimes);
     for (int i = 1; i < times.size(); i++) {
       assertThat(times.get(i) - times.get(i - 1))
@@ -486,12 +505,12 @@ final class RaftFencingTest {
     reconfigure(
         leader,
         remaining,
-        List.of(new FencedMember(id9, 5L), new FencedMember(idOf(follower), 0L)),
+        List.of(new FencedMember(id9, FENCED_INCARNATION), new FencedMember(idOf(follower), 0L)),
         1L);
     final var sender = protocolFactory.newServerProtocol(MemberId.from("8"));
 
     // when member 9 sends a request and the leader runs for a while
-    final var poll = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), 5L));
+    final var poll = sender.poll(idOf(leader), stamped(poll(leader.getTerm()), FENCED_INCARNATION));
     Awaitility.await("no notice and no fenced member")
         .during(Duration.ofSeconds(1))
         .atMost(Duration.ofSeconds(3))
@@ -869,7 +888,8 @@ final class RaftFencingTest {
         .withLeader(id9)
         .withIndex(1)
         .withTime(System.currentTimeMillis())
-        .withNewMembers(List.of(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), 5L)))
+        .withNewMembers(
+            List.of(new DefaultRaftMember(id9, Type.ACTIVE, Instant.now(), FENCED_INCARNATION)))
         .build();
   }
 
