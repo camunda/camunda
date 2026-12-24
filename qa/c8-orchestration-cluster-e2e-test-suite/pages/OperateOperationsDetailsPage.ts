@@ -98,26 +98,52 @@ export class OperateOperationsDetailsPage {
    * Re-clicks Suspend until the state flips to Suspended. The button enables
    * before the new batch is visible to the command (404, not retried by the UI),
    * and the view needs a reload to refresh (#52021). Throws if the batch
-   * finishes first, since it can no longer be suspended.
+   * finishes first, since it can no longer be suspended; only a plain
+   * Completed with no suspension call answered 204 is the recoverable
+   * BatchFinishedBeforeSuspendError.
    */
   async suspendUntilCommandAccepted(maxAttempts = 10): Promise<void> {
+    const isSuspensionCall = (response: Response) =>
+      response.request().method() === 'POST' &&
+      /\/batch-operations\/[^/]+\/suspension$/.test(
+        new URL(response.url()).pathname,
+      );
+    let suspendAccepted = false;
+
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const status = await this.getBatchOperationStatus();
       if (/suspended/i.test(status)) {
         return;
       }
       if (/completed|failed/i.test(status)) {
-        throw new BatchFinishedBeforeSuspendError(
+        if (suspendAccepted) {
+          throw new Error(
+            `Batch reached "${status}" after the suspend command was ` +
+              `accepted (204); the suspension did not persist.`,
+          );
+        }
+        const message =
           `Batch reached "${status}" before the suspend command was accepted; ` +
-            `a finished batch can no longer be suspended.`,
-        );
+          `a finished batch can no longer be suspended.`;
+        if (/^\s*completed\s*$/i.test(status)) {
+          throw new BatchFinishedBeforeSuspendError(message);
+        }
+        throw new Error(message);
       }
 
       const suspendable = await this.suspendButton
         .isEnabled()
         .catch(() => false);
       if (suspendable) {
-        await this.suspendButton.click();
+        const [response] = await Promise.all([
+          this.page
+            .waitForResponse(isSuspensionCall, {timeout: 15_000})
+            .catch(() => null),
+          this.suspendButton.click(),
+        ]);
+        if (response?.status() === 204) {
+          suspendAccepted = true;
+        }
       }
       await this.page.reload();
     }
