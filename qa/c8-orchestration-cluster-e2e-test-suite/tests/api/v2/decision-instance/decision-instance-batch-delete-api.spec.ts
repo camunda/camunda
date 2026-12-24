@@ -15,7 +15,6 @@ import {
   assertStatusCode,
   assertNotFoundRequest,
   assertInvalidArgument,
-  encode,
   assertForbiddenRequest,
 } from '../../../../utils/http';
 import {
@@ -24,9 +23,9 @@ import {
 } from '../../../../utils/constants';
 import {
   createMammalProcessInstanceAndDeployMammalDecision,
-  createUser,
   DecisionInstance,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {validateResponse} from '../../../../json-body-assertions';
 import {cleanupUsers} from 'utils/usersCleanup';
@@ -34,17 +33,7 @@ import {cleanupUsers} from 'utils/usersCleanup';
 test.describe.parallel('Delete Decision Instances Batch API Tests', () => {
   let decisionInstances1: DecisionInstance[] = [];
   let decisionInstances2: DecisionInstance[] = [];
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     const result1 =
@@ -56,19 +45,17 @@ test.describe.parallel('Delete Decision Instances Batch API Tests', () => {
     decisionInstances2 = result2.decisions;
 
     await test.step('Setup - Create test user with Resource Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
   });
 
   test.afterAll(async ({request}) => {
     await test.step('Cleanup', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
   });
 
@@ -285,16 +272,14 @@ test.describe.parallel('Delete Decision Instances Batch API Tests', () => {
   test('Create a Batch Operation to Delete Decision Instances - Forbidden', async ({
     request,
   }) => {
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
-
     await test.step('Attempt to Create Batch Operation without proper permissions', async () => {
       await expect(async () => {
         const res = await request.post(
           buildUrl('/decision-instances/deletion'),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: {
               filter: {
                 decisionEvaluationInstanceKey: {
