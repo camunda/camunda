@@ -715,7 +715,9 @@ def test_claude_codes_launches_hold_the_exec_lock_until_the_agent_command_starts
     lock = script.index("flock -s 8", gate)
     closed = script.index("/run/oc-agent/exec.closed", lock)
     assert gate < lock < closed < script.index("exec \"${enter[@]}\" unshare")
-    assert re.search(r'exec setpriv [^\n]*-- "\$@" 8>&-', script)
+    # Closed by a shell already running as the agent user, not before setpriv.
+    assert 'exec setpriv --reuid=agent --regid=agent --init-groups -- /bin/sh -c "exec 8>&- \\"\\$@\\"" oc-agent-exec "$@"' in script
+    assert not re.search(r'exec setpriv [^\n]*"\$@" 8>&-', script)
     setup = (SCRIPTS / "oc-agent-sandbox-setup.sh").read_text()
     assert "install -m 600 /dev/null /run/oc-agent/exec.lock" in setup
 
@@ -735,3 +737,13 @@ def test_export_closes_launches_and_kills_their_processes_before_reading(name):
     ]
     positions = [text.index(step) for step in steps]
     assert positions == sorted(positions)
+
+
+def test_unskip_export_refuses_a_changed_env_file():
+    text = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-unskip-verify-agent.yml").read_text()
+    record = text.index('> "$RUNNER_TEMP/env-before"')
+    agent = text.index("- name: Run Claude Code unskip-verify agent")
+    check = text.index('cmp -s "$RUNNER_TEMP/env-before" "$RUNNER_TEMP/env-after"')
+    after = text.index("- name: Run the specs on the change")
+    assert record < agent < check < after
+    assert '"$SUITE_DIR/.env"' in text[record - 200:record]

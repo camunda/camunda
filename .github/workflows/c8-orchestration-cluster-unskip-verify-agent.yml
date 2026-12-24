@@ -344,6 +344,9 @@ jobs:
           set -euo pipefail
           git -C "$WS_DIR" ls-files --others --ignored --exclude-standard --directory -z -- "$SUITE_PATH" \
             | sort -z > "$RUNNER_TEMP/ignored-before"
+          # The final run loads the runner-written .env, which git ignores and
+          # Claude Code's user may write: a changed setting would not show in the export.
+          { stat -c '%F' -- "$SUITE_DIR/.env" && sha256sum < "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-before" 2>/dev/null || true
 
       - name: Seed the result manifest
         if: ${{ steps.need.outputs.agent == 'true' }}
@@ -503,6 +506,11 @@ jobs:
           fi
           git -C "$WS_DIR" ls-files --others --ignored --exclude-standard --directory -z -- "$SUITE_PATH" \
             | sort -z > "$RUNNER_TEMP/ignored-after"
+          { stat -c '%F' -- "$SUITE_DIR/.env" && sha256sum < "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-after" 2>/dev/null || true
+          if ! cmp -s "$RUNNER_TEMP/env-before" "$RUNNER_TEMP/env-after"; then
+            echo "::error::the agent changed the suite's .env, which the final run loads"
+            exit 1
+          fi
           if ! cmp -s "$RUNNER_TEMP/ignored-before" "$RUNNER_TEMP/ignored-after"; then
             echo "::error::the agent wrote files git ignores, so the export would differ from what the final run tests"
             exit 1
