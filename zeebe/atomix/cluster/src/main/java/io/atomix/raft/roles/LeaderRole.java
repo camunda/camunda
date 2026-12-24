@@ -661,13 +661,15 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
    *   <li>The change keeps the fence entries and does not lower the membership version. A request
    *       that was made from an older view of the configuration, for example a request of another
    *       member, would undo them.
-   *   <li>A fenced member is not a voter.
+   *   <li>A fenced member is not a voter, and a fenced incarnation does not join again.
+   *   <li>A member does not become inactive: an inactive member stays in the new members, so the
+   *       end of the joint phase would not fence it. A removal drops the member instead.
    *   <li>A voter of the configuration is not fenced by the change: the joint configuration would
    *       stop replicating to it while the old members may need its acknowledgement. The change
    *       fences the members that it removes or replaces once the joint phase ends.
-   *   <li>A member that has another incarnation than the configuration has for its id is a new
-   *       replica without data. It joins as passive member, and a later change promotes it when it
-   *       has caught up.
+   *   <li>A member that has another incarnation than the configuration has for its id, or an id
+   *       that the configuration does not have, is a new replica without data. It joins as passive
+   *       member, and a later change promotes it when it has caught up.
    * </ul>
    *
    * @return the error, or null if the target is valid
@@ -697,25 +699,42 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                       member ->
                           member.memberId().equals(current.memberId())
                               && member.incarnation() == current.incarnation()))) {
-        return "Cannot fence departing member or voter %s with incarnation %d before the joint configuration commits"
+        return "Cannot fence voter or departing member %s with incarnation %d: removed or replaced members are fenced when the joint phase ends"
             .formatted(current.memberId(), current.incarnation());
       }
     }
     for (final var member : request.members()) {
+      if (member.getType() == RaftMember.Type.INACTIVE
+          && configuration.newMembers().stream()
+              .noneMatch(
+                  current ->
+                      current.getType() == RaftMember.Type.INACTIVE
+                          && current.memberId().equals(member.memberId())
+                          && current.incarnation() == member.incarnation())) {
+        return "Cannot make member %s INACTIVE: remove it from the members, as a leave does, so that it is fenced"
+            .formatted(member.memberId());
+      }
       final var replaced =
           configuration.newMembers().stream()
               .anyMatch(
                   current ->
                       current.memberId().equals(member.memberId())
                           && current.incarnation() != member.incarnation());
-      if ((replaced || member.getType() == RaftMember.Type.ACTIVE)
+      final var added =
+          configuration.newMembers().stream()
+              .noneMatch(current -> current.memberId().equals(member.memberId()));
+      if ((replaced || added || member.getType() == RaftMember.Type.ACTIVE)
           && fenced.contains(new FencedMember(member.memberId(), member.incarnation()))) {
-        return "Cannot use fenced incarnation %d of member %s as a voter or replacement"
+        return "Cannot use fenced incarnation %d of member %s as a voter or new member"
             .formatted(member.incarnation(), member.memberId());
       }
       if (replaced && member.getType() != RaftMember.Type.PASSIVE) {
         return "Expected the new incarnation %d of %s to join as PASSIVE, but it is %s"
             .formatted(member.incarnation(), member.memberId(), member.getType());
+      }
+      if (added && member.getType() != RaftMember.Type.PASSIVE) {
+        return "Expected the new member %s to join as PASSIVE, but it is %s"
+            .formatted(member.memberId(), member.getType());
       }
     }
     return null;

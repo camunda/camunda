@@ -483,6 +483,87 @@ final class RaftReplacementTest {
   }
 
   @Test
+  void shouldRejectATargetThatAddsAFencedIncarnationAsAPassiveMember() {
+    // given a voter that a change removed, and so fenced
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var staying =
+        member(idOf(votersOtherThan(cluster, leader, 1).getFirst()), Type.ACTIVE, 0L);
+    final var removed = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var local = member(idOf(leader), Type.ACTIVE, 0L);
+    final var removal = reconfigure(leader, List.of(local, staying), List.of(), 1L);
+    assertThat(removal.status()).isEqualTo(Status.OK);
+    final var fenced = List.copyOf(removal.fenced());
+    assertThat(fenced).containsExactly(new FencedMember(removed, 0L));
+
+    // when a change adds the same incarnation as a passive member again
+    final var response =
+        reconfigure(leader, List.of(local, staying, member(removed, Type.PASSIVE, 0L)), fenced, 2L);
+
+    // then it is rejected: the leader would never replicate to it
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(response.error().message()).contains("fenced incarnation");
+    assertThat(configurationOf(leader).newMembers()).hasSize(2);
+  }
+
+  @Test
+  void shouldLetAPassiveMemberThatIsAlreadyFencedLeave() {
+    // given a passive member that is fenced
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var stays = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var passive = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var withPassive =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(stays, Type.ACTIVE, 0L),
+            member(passive, Type.PASSIVE, 0L));
+    assertThat(reconfigure(leader, withPassive, List.of(), 1L).status()).isEqualTo(Status.OK);
+    final var fence = List.of(new FencedMember(passive, 0L));
+    assertThat(reconfigure(leader, withPassive, fence, 2L).status()).isEqualTo(Status.OK);
+
+    // when it leaves
+    final var leave =
+        LeaveRequest.builder().withLeavingMember(member(passive, Type.PASSIVE, 0L)).build();
+    final var response =
+        protocolFactory
+            .newServerProtocol(MemberId.from("test-client-" + System.nanoTime()))
+            .leave(idOf(leader), leave)
+            .orTimeout(30, TimeUnit.SECONDS)
+            .join();
+
+    // then the leave is accepted and the fence stays
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(passive, 0L));
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::memberId)
+        .doesNotContain(passive);
+  }
+
+  @Test
+  void shouldRejectMakingAMemberInactive() {
+    // given a cluster of three voters
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var removed = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var member = onRaftThread(leader, () -> leader.cluster().getMember(removed));
+
+    // when the member is removed by making it inactive
+    final var removal = member.remove();
+
+    // then it is rejected: an inactive member stays in the configuration, and it is not fenced
+    assertThat(removal)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableThat()
+        .withMessageContaining("INACTIVE");
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::memberId, RaftMember::getType)
+        .contains(tuple(removed, Type.ACTIVE));
+    assertThat(configurationOf(leader).fenced()).isEmpty();
+  }
+
+  @Test
   void shouldRemoveAVoterWhoseAcknowledgementTheOldMembersNeed() {
     // given four voters, one of them stopped
     final var cluster = startCluster(true, ID1, ID2, ID3, ID4);
@@ -636,6 +717,55 @@ final class RaftReplacementTest {
         .extracting(RaftMember::memberId, RaftMember::incarnation)
         .contains(tuple(replaced, 1L));
     assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(replaced, 0L));
+  }
+
+  @Test
+  void shouldRejectANewMemberThatDoesNotJoinAsPassive() {
+    // given a cluster
+    final var cluster = startCluster(true, ID1, ID2);
+    final var leader = awaitLeader(cluster);
+    final var voter = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+
+    // when a member that the configuration does not have is added as a voter
+    final var response =
+        reconfigure(
+            leader,
+            List.of(
+                member(idOf(leader), Type.ACTIVE, 0L),
+                member(voter, Type.ACTIVE, 0L),
+                member(ID4, Type.ACTIVE, 7L)),
+            List.of(),
+            1L);
+
+    // then it is rejected, as a new replica without data takes only a passive admission
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(response.error().message()).contains("join as PASSIVE");
+    assertThat(configurationOf(leader).newMembers()).hasSize(2);
+  }
+
+  @Test
+  void shouldRejectARemovedMemberThatRejoinsAsAVoterWithANewIncarnation() {
+    // given a removed voter, which is fenced
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var stays = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var removed = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var staying =
+        List.of(member(idOf(leader), Type.ACTIVE, 0L), member(stays, Type.ACTIVE, 0L));
+    final var removal = reconfigure(leader, staying, List.of(), 1L);
+    assertThat(removal.status()).isEqualTo(Status.OK);
+
+    // when it rejoins as a voter with a new incarnation
+    final var members = new ArrayList<>(staying);
+    members.add(member(removed, Type.ACTIVE, 1L));
+    final var response = reconfigure(leader, members, List.copyOf(removal.fenced()), 2L);
+
+    // then it is rejected instead of getting stuck in the joint phase
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(configurationOf(leader).requiresJointConsensus()).isFalse();
+    assertThat(configurationOf(leader).newMembers()).hasSize(2);
   }
 
   private static RaftMember member(final MemberId id, final Type type, final long incarnation) {
