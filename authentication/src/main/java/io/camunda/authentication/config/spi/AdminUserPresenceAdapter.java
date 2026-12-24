@@ -17,7 +17,7 @@ import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.spring.utils.PhysicalTenantConfigUtil;
 import io.camunda.spring.utils.PhysicalTenantContext;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +47,9 @@ public class AdminUserPresenceAdapter implements AdminUserPresencePort {
 
   private final ServiceRegistry serviceRegistry;
   private final InitializationConfiguration initializationConfiguration;
-  private final Set<String> physicalTenantsWithConfiguredAdmin;
+
+  /** Whether an admin is configured, for each tenant that declares its own initialization. */
+  private final Map<String, Boolean> configuredAdminByPhysicalTenant;
 
   public AdminUserPresenceAdapter(
       final ServiceRegistry serviceRegistry,
@@ -56,20 +58,24 @@ public class AdminUserPresenceAdapter implements AdminUserPresencePort {
     this.serviceRegistry = serviceRegistry;
     this.initializationConfiguration = initializationConfiguration;
     final var binder = Binder.get(environment);
-    physicalTenantsWithConfiguredAdmin =
+    configuredAdminByPhysicalTenant =
         PhysicalTenantConfigUtil.discover(environment).stream()
-            .filter(id -> configuresAdmin(binder, id))
-            .collect(Collectors.toUnmodifiableSet());
+            .filter(id -> declaresInitialization(binder, id))
+            .collect(
+                Collectors.toUnmodifiableMap(
+                    Function.identity(), id -> configuresAdmin(binder, id)));
   }
 
   @Override
   public boolean adminUserExists() {
     final var physicalTenantId = PhysicalTenantContext.current();
+    final var declaredAdmin = configuredAdminByPhysicalTenant.get(physicalTenantId);
     // The root initialization alone seeds only the default tenant.
     final var hasConfiguredAdminUser =
-        DEFAULT_PHYSICAL_TENANT_ID.equals(physicalTenantId)
-            ? configuresAdmin(initializationConfiguration)
-            : physicalTenantsWithConfiguredAdmin.contains(physicalTenantId);
+        declaredAdmin != null
+            ? declaredAdmin
+            : DEFAULT_PHYSICAL_TENANT_ID.equals(physicalTenantId)
+                && configuresAdmin(initializationConfiguration);
     if (hasConfiguredAdminUser) {
       return true;
     }
@@ -87,19 +93,24 @@ public class AdminUserPresenceAdapter implements AdminUserPresencePort {
     }
   }
 
+  private static boolean declaresInitialization(
+      final Binder binder, final String physicalTenantId) {
+    return binder
+        .bind(
+            PT_INITIALIZATION_TEMPLATE.formatted(physicalTenantId),
+            InitializationConfiguration.class)
+        .isBound();
+  }
+
   /**
    * A tenant that declares an initialization is seeded from it layered over the root one, as {@code
    * PhysicalTenantResolver} binds them, so an admin the tenant does not override comes from the
    * root.
    */
   private static boolean configuresAdmin(final Binder binder, final String physicalTenantId) {
-    final var tenantInitialization = PT_INITIALIZATION_TEMPLATE.formatted(physicalTenantId);
-    if (!binder.bind(tenantInitialization, InitializationConfiguration.class).isBound()) {
-      return false;
-    }
     final var resolved = Bindable.ofInstance(new InitializationConfiguration());
     binder.bind(ROOT_INITIALIZATION, resolved);
-    binder.bind(tenantInitialization, resolved);
+    binder.bind(PT_INITIALIZATION_TEMPLATE.formatted(physicalTenantId), resolved);
     return configuresAdmin(resolved.getValue().get());
   }
 

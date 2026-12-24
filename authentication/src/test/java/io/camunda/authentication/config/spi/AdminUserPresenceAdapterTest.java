@@ -27,6 +27,7 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -248,6 +249,34 @@ class AdminUserPresenceAdapterTest {
 
     // when / then
     assertThat(adapter.adminUserExists()).isFalse();
+  }
+
+  @Test
+  void shouldApplyTheDeclaredInitializationOfTheDefaultTenant() {
+    // given — the root group has the admin role, the "default" tenant replaces it with one that
+    // has not
+    final var root = "camunda.security.initialization.groups[0].";
+    final var defaultTenant = "camunda.physical-tenants.default.security.initialization.groups[0].";
+    final var environment =
+        new MockEnvironment()
+            .withProperty(root + "group-id", "admins")
+            .withProperty(root + "name", "Admins")
+            .withProperty(root + "roles[0]", ADMIN_ROLE_ID)
+            .withProperty(defaultTenant + "group-id", "staff")
+            .withProperty(defaultTenant + "name", "Staff");
+    final var rootInitialization =
+        Binder.get(environment)
+            .bind("camunda.security.initialization", InitializationConfiguration.class)
+            .get();
+    final var adapter =
+        new AdminUserPresenceAdapter(
+            DefaultServiceRegistry.of(b -> b.roleServices("default", roleServices)),
+            rootInitialization,
+            environment);
+
+    // when / then
+    assertThat(adapter.adminUserExists()).isFalse();
+    verify(roleServices).hasMembers(eq(ADMIN_ROLE_ID), any(CamundaAuthentication.class));
   }
 
   /** The adapter, with the current request bound to "tenanta". */
