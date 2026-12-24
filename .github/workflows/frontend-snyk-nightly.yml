@@ -58,7 +58,7 @@ jobs:
       run:
         working-directory: identity/client
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
@@ -108,7 +108,7 @@ jobs:
       run:
         working-directory: operate/client
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
@@ -159,7 +159,7 @@ jobs:
       run:
         working-directory: tasklist/client
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
@@ -209,7 +209,7 @@ jobs:
       TEST_TYPE: Tool
       TEST_PRODUCT: Optimize
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
@@ -263,7 +263,7 @@ jobs:
       run:
         working-directory: webapp/client
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@4014913f026fe5eacf5d8b7a6d574922dbd2778b # main
+      - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: ${{ fromJSON(env.SHALLOW_CHECKOUT_TIMEOUT_MIN) }}
         with:
