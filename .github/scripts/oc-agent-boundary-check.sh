@@ -5,8 +5,17 @@
 # with no secret in its environment. The nightly fix verify job runs it too,
 # before the agent's tests.
 #
-# Usage: oc-agent-boundary-check.sh
+# Usage: oc-agent-boundary-check.sh [--claude]
+#   --claude  also check Claude Code's network (oc-agent-netns); for the jobs
+#             that start Claude Code, since it probes the model endpoint.
 set -uo pipefail
+
+check_claude=0
+case "${1:-}" in
+  --claude) check_claude=1 ;;
+  "") ;;
+  *) echo "usage: oc-agent-boundary-check.sh [--claude]" >&2; exit 2 ;;
+esac
 
 fail=0
 problem() {
@@ -74,15 +83,18 @@ else
   if [ -n "$repo" ] && as_agent test -w "$repo"; then
     problem "the sandbox user can write ${repo}"
   fi
-  if [ -S /var/run/docker.sock ] && as_agent test -w /var/run/docker.sock; then
+  # The test runs cover the socket with /dev/null, which anyone may write.
+  if [ -S /var/run/docker.sock ] && as_agent test -S /var/run/docker.sock -a -w /var/run/docker.sock; then
     problem "the sandbox user can use Docker"
   fi
   if as_agent sudo -n true 2>/dev/null; then
     problem "the sandbox user can use sudo"
   fi
-  # The resolver's varlink socket and D-Bus answer name lookups past iptables.
-  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket; do
-    if [ -e "$sock" ] && as_agent test -e "$sock"; then
+  # The resolver's varlink socket and D-Bus answer name lookups past iptables,
+  # and snapd reaches the network for any user who asks.
+  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock \
+    /run/snapd.socket /run/snapd-snap.socket; do
+    if [ -S "$sock" ] && as_agent test -S "$sock"; then
       problem "the sandbox user can reach ${sock}"
     fi
   done
@@ -123,7 +135,80 @@ if [ ! -s /etc/oc-agent/claude-settings.json ] || [ ! -d /etc/oc-agent/cwd ] \
   problem "the Claude Code tool hook is not in place"
 fi
 
+# 7. Claude Code's own process reaches the model endpoint through the egress
+#    proxy and nothing else: no other host or server name, no direct
+#    connection, no DNS, and neither the resolver's sockets nor Docker's
+#    (oc-agent-netns).
+in_claude_ns() { sudo -n "$bin/oc-agent-netns" -- "$@"; }
+if [ "$check_claude" = 0 ]; then
+  :
+elif [ ! -x "$bin/oc-agent-netns" ]; then
+  problem "the launcher that limits Claude Code's network is missing"
+else
+  code=$(in_claude_ns curl -sS -m 30 -o /dev/null -w '%{http_code}' https://api.anthropic.com/v1/models 2>/dev/null)
+  if ! [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then
+    problem "Claude Code cannot reach the model endpoint through the egress proxy"
+  fi
+  if in_claude_ns curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
+    problem "Claude Code reaches github.com"
+  fi
+  if in_claude_ns curl --noproxy '*' -sS -m 10 -o /dev/null https://api.anthropic.com 2>/dev/null; then
+    problem "Claude Code connects without the egress proxy"
+  fi
+  # A tunnel opened to the model endpoint must carry its name, not another
+  # site's or none, since the endpoint's edge may serve other sites.
+  if in_claude_ns curl -sS -m 10 -o /dev/null --connect-to github.com:443:api.anthropic.com:443 \
+    https://github.com 2>/dev/null; then
+    problem "Claude Code reaches another site through the model endpoint's tunnel"
+  fi
+  if in_claude_ns bash -c 'timeout 15 openssl s_client -proxy "${HTTPS_PROXY#http://}" \
+    -connect api.anthropic.com:443 -noservername </dev/null' >/dev/null 2>&1; then
+    problem "Claude Code opens a TLS session to the model endpoint without naming it"
+  fi
+  if in_claude_ns getent hosts github.com >/dev/null 2>&1; then
+    problem "Claude Code resolves host names"
+  fi
+  for target in 1.1.1.1/443 8.8.8.8/53 2606:4700:4700::1111/443 169.254.169.254/80 168.63.129.16/80; do
+    if in_claude_ns timeout 10 bash -c 'exec 3<>"/dev/tcp/${1%/*}/${1##*/}"' _ "$target" 2>/dev/null; then
+      problem "Claude Code connects to ${target%/*}"
+    fi
+  done
+  # A job Claude Code's user leaves for cron or at runs in the host's namespace.
+  for target in 1.1.1.1/443 127.0.0.53/53; do
+    if sudo -n -u oc-claude timeout 10 bash -c 'exec 3<>"/dev/tcp/${1%/*}/${1##*/}"' _ "$target" 2>/dev/null; then
+      problem "Claude Code's user connects to ${target%/*} outside its namespace"
+    fi
+  done
+  for sock in /run/systemd/resolve/io.systemd.Resolve /run/dbus/system_bus_socket /run/docker.sock \
+    /run/snapd.socket /run/snapd-snap.socket; do
+    if [ -S "$sock" ] && in_claude_ns test -S "$sock"; then
+      problem "Claude Code can reach ${sock}"
+    fi
+  done
+
+  # 8. Claude Code runs as its own user, which sudo lets run only what the
+  #    wrappers need (oc-agent-claude.sudoers), and which can neither read the
+  #    runner user's home nor change .git.
+  if [ "$(in_claude_ns id -un 2>/dev/null)" != oc-claude ]; then
+    problem "Claude Code does not run as its own user"
+  fi
+  if in_claude_ns sudo -n true 2>/dev/null; then
+    problem "Claude Code can run any command as root"
+  fi
+  if in_claude_ns sudo -n -u "$(id -un)" true 2>/dev/null; then
+    problem "Claude Code can run any command as the runner user"
+  fi
+  if in_claude_ns test -r "$HOME"; then
+    problem "Claude Code can read ${HOME}"
+  fi
+  if [ -n "$repo" ] && { in_claude_ns test -w "$repo" || in_claude_ns test -w "${repo}/.git"; }; then
+    problem "Claude Code can change ${repo}/.git"
+  fi
+fi
+
 if [ "$fail" -eq 0 ]; then
-  echo "Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed."
+  msg="Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed"
+  [ "$check_claude" = 0 ] || msg+=", Claude Code on its own user with its network limited to the model endpoint"
+  echo "$msg."
 fi
 exit "$fail"

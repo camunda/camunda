@@ -3,16 +3,24 @@
 # flakiness, review response) before Claude Code starts, and the nightly fix
 # verify job before it runs the agent's tests.
 #
-# Claude Code runs as the runner user, which holds the model key and has
-# passwordless sudo, so no tool the agent may call can be allowed to run code it
-# chose. Commands that read files or run test code instead go through the
-# wrappers installed here, which run them as the unprivileged `agent` user:
+# Claude Code runs as its own user, oc-claude, which holds the model key while
+# it runs. It may write the workspace but not .git, cannot read the runner
+# user's home, and may run through sudo only what the wrappers below need
+# (oc-agent-claude.sudoers). Still, no tool the agent may call can be allowed to
+# run code it chose. Commands that read files or run test code instead go
+# through the wrappers installed here, which run them as the unprivileged
+# `agent` user:
 #   agent-ro <cmd> ...      read-only commands (git log, jq, unzip -p, ...)
-#   agent-lint <tool> ...   tsc, prettier and eslint with fixed flags (runner user)
+#   agent-lint <tool> ...   tsc, prettier and eslint with fixed flags (caller)
+#   agent-git <sub> ...     the git commands of the nightly fix (runner user)
 #   unskip-run-tests        the unskip cell's scoped Playwright run
 #   oc-agent-playwright     any Playwright run of the jobs (never the agent's)
 # The agent user has no credential, cannot read the runner user's home or
 # processes, cannot write to the workspace, and can reach nothing but loopback.
+#
+# Claude Code itself starts through oc-agent-netns, in a network namespace
+# whose only way out is the egress proxy started here: it tunnels to the model
+# endpoint and refuses every other host.
 #
 # Claude Code starts with --settings /etc/oc-agent/claude-settings.json, whose
 # hook (oc-agent-tool-hook) refuses shell syntax the runner's shell would act
@@ -36,6 +44,12 @@ if ! id agent >/dev/null 2>&1; then
   sudo useradd --create-home --shell /usr/sbin/nologin agent
 fi
 sudo chmod 755 /home/agent
+if ! id oc-claude >/dev/null 2>&1; then
+  sudo useradd --create-home --shell /usr/sbin/nologin oc-claude
+fi
+sudo chmod 700 /home/oc-claude
+command -v setfacl >/dev/null 2>&1 \
+  || { sudo apt-get update -q && sudo apt-get install -y -q acl; } >/dev/null
 # The runner's home holds the job's step files, git config and tool state.
 sudo chmod 750 "$HOME"
 
@@ -46,8 +60,14 @@ fi
 sudo install -d -m 755 /etc/oc-agent
 # The wrappers take one lock for a whole call, since each ends by killing every
 # process of the agent user and unskip-run-tests reuses one run directory.
-# Owned by this user and closed to the agent user, which cannot hold it.
+# Owned by this user, open to Claude Code's, and closed to the agent user,
+# which cannot hold it.
 sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 /run/oc-agent
+[ -f /run/oc-agent/sandbox.lock ] || install -m 600 /dev/null /run/oc-agent/sandbox.lock
+[ -f /run/oc-agent/git.lock ] || install -m 600 /dev/null /run/oc-agent/git.lock
+[ -f /run/oc-agent/exec.lock ] || install -m 600 /dev/null /run/oc-agent/exec.lock
+sudo setfacl -m u:oc-claude:x /run/oc-agent
+sudo setfacl -m u:oc-claude:rw /run/oc-agent/sandbox.lock
 printf '%s\n' "$suite" | sudo tee /etc/oc-agent/suite >/dev/null
 printf '%s\n' "$node_path" | sudo tee /etc/oc-agent/path >/dev/null
 
@@ -66,8 +86,19 @@ sudo install -o root -g root -m 755 "$scripts/oc-agent-kill.sh" "$bin/oc-agent-k
 sudo install -o root -g root -m 755 "$scripts/oc-agent-git.sh" "$bin/agent-git"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-tool-hook.py" "$bin/oc-agent-tool-hook"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-copy-regular.py" "$bin/oc-agent-copy-regular"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-netns.sh" "$bin/oc-agent-netns"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-proxy.py" "$bin/oc-agent-egress-proxy"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-bridge.py" "$bin/oc-agent-egress-bridge"
 # Later steps, Claude Code's included, find the wrappers here before anything else.
 [ -z "${GITHUB_PATH:-}" ] || echo "$bin" >> "$GITHUB_PATH"
+printf '%s\n' "$(id -un)" | sudo tee /etc/oc-agent/runner >/dev/null
+
+# A broken sudoers file would lock this job out of sudo, so it is checked first.
+sudoers=$(mktemp)
+sed "s/@RUNNER@/$(id -un)/" "$scripts/oc-agent-claude.sudoers" > "$sudoers"
+sudo visudo -cqf "$sudoers" || { echo "::error::the sudoers rules for Claude Code's user do not parse"; exit 1; }
+sudo install -o root -g root -m 440 "$sudoers" /etc/sudoers.d/oc-agent-claude
+rm -f "$sudoers"
 
 # Everything else this user runs must be out of the agent user's reach too:
 # hosted images make /usr/local/bin, /usr/local/lib/node_modules and /opt
@@ -93,7 +124,10 @@ for dir in "${protected[@]}"; do
 done | sudo tee /etc/oc-agent/protected >/dev/null
 
 sudo install -d -m 755 /etc/oc-agent/cwd
-jq -n '{hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
+# Without telemetry, error reports and update checks, the model endpoint is the
+# only host Claude Code needs, so it is the only one the egress proxy allows.
+jq -n '{env: {CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1"},
+        hooks: {PreToolUse: [{matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit",
                               hooks: [{type: "command", command: "/usr/libexec/oc-agent/oc-agent-tool-hook"}]}]}}' \
   | sudo tee /etc/oc-agent/claude-settings.json >/dev/null
 
@@ -108,6 +142,20 @@ if [ "$(git -C "$repo" config --local --type=bool --get extensions.worktreeConfi
 fi
 sha256sum "${repo}/.git/config" | sudo tee /etc/oc-agent/git-config.sha256 >/dev/null
 
+# Claude Code's user may write the workspace, outside .git and node_modules,
+# but not the top directory, where it could swap .git for one of its own.
+# Symlinks are skipped, since setfacl would change what they point to. Default
+# entries let each writer keep access to what the other creates: agent-git
+# switch recreates files as the runner. The top directory gets them alone.
+runner=$(id -un)
+sudo find "$repo" -xdev -mindepth 1 \( -path "${repo}/.git" -o -name node_modules \) -prune \
+  -o -type d -exec setfacl -m "u:oc-claude:rwX,d:u:oc-claude:rwX,d:u:${runner}:rwX" {} + \
+  -o -type f -exec setfacl -m u:oc-claude:rwX {} +
+sudo setfacl -m "d:u:oc-claude:rwX,d:u:${runner}:rwX" "$repo"
+# The jobs check after the agent that no node_modules was swapped for another.
+find "$repo" -xdev -path "${repo}/.git" -prune -o -name node_modules -prune -printf '%i %y %C@ %p\n' \
+  | LC_ALL=C sort | sudo tee /etc/oc-agent/node-modules >/dev/null
+
 # DNS is refused even on loopback: the local resolver would forward a query,
 # and with it whatever the query name carries.
 for ipt in iptables ip6tables; do
@@ -121,12 +169,46 @@ for ipt in iptables ip6tables; do
   fi
 done
 
+# Claude Code's user has no use for the host's network: its own namespace has
+# only the proxy. Anything it starts outside that namespace, through cron, at
+# or another service that runs a user's jobs, is refused here.
+for ipt in iptables ip6tables; do
+  if ! sudo "$ipt" -C OUTPUT -m owner --uid-owner oc-claude -j REJECT 2>/dev/null; then
+    sudo "$ipt" -I OUTPUT 1 -m owner --uid-owner oc-claude -j REJECT
+  fi
+done
+# A job either user leaves for cron or at would also start outside the mount
+# namespace that hides the resolver's socket.
+for deny in /etc/cron.deny /etc/at.deny; do
+  for user in oc-claude agent; do
+    sudo grep -qx "$user" "$deny" 2>/dev/null || echo "$user" | sudo tee -a "$deny" >/dev/null
+  done
+done
+
+# Only root can reach the proxy's socket. Its log, which names refused hosts,
+# stays on the runner.
+egress=/run/oc-agent-egress
+sudo install -d -o root -g root -m 700 "$egress"
+if ! sudo test -S "$egress/proxy.sock"; then
+  sudo setsid -f /bin/sh -c 'exec /usr/bin/python3 -I "$1" "$2/proxy.sock" api.anthropic.com >>"$2/proxy.log" 2>&1' \
+    _ "$bin/oc-agent-egress-proxy" "$egress" </dev/null
+  for _ in $(seq 50); do
+    sudo test -S "$egress/proxy.sock" && break
+    sleep 0.1
+  done
+  sudo test -S "$egress/proxy.sock" || { echo "::error::the egress proxy did not start"; exit 1; }
+fi
+
 if sudo -n "$bin/oc-agent-exec" -- env -i PATH=/usr/bin:/bin curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
   echo "::error::the agent user can still reach the network"
   exit 1
 fi
 if sudo -n "$bin/oc-agent-exec" -- test -r "$HOME"; then
   echo "::error::the agent user can still read ${HOME}"
+  exit 1
+fi
+if sudo -n -u oc-claude -- test -r "$HOME"; then
+  echo "::error::Claude Code's user can still read ${HOME}"
   exit 1
 fi
 echo "The agent sandbox is ready for ${suite}."

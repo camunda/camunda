@@ -156,6 +156,8 @@ jobs:
             echo "${SUITE_PATH}/scripts/start-verify-env.sh"
             echo "${SUITE_PATH}/scripts/stop-verify-env.sh"
             echo "${SUITE_PATH}/.env"
+            # The H2 cell unpacks the distribution it runs here.
+            echo "/dev-dist/"
           } >> "$WS_DIR/.git/info/exclude"
 
       - name: Setup Node.js
@@ -258,6 +260,24 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/start-verify-env.sh "$DATABASE" "$TASKLIST_MODE"
+          # The H2 cell runs a JVM as the runner from files built after the sandbox
+          # setup, which inherited Claude Code's user's default ACL entries. Each
+          # directory is mounted on itself, so it cannot be moved aside and replaced
+          # while the JVM runs; agent-git refuses to write into it.
+          for dir in "$WS_DIR/dev-dist" "$WS_DIR/dist/target"; do
+            if [ -d "$dir" ]; then
+              sudo setfacl -R -b "$dir"
+              sudo mount --bind "$dir" "$dir"
+              if sudo -n -u oc-claude mv -T -- "$dir" "$dir.moved" 2>/dev/null; then
+                echo "::error::Claude Code's user can move away the distribution the verify environment runs"
+                exit 1
+              fi
+            fi
+          done
+          if [ -n "$(sudo -n -u oc-claude find "$WS_DIR/dev-dist" "$WS_DIR/dist/target" -writable -print -quit 2>/dev/null)" ]; then
+            echo "::error::Claude Code's user can still write the distribution the verify environment runs"
+            exit 1
+          fi
 
       # Reproduce gate: run the un-skipped specs untouched. Green here means the
       # closed bug really is fixed and the PR needs no code change at all.
@@ -314,7 +334,7 @@ jobs:
       # open. Runs with no secret in its environment.
       - name: Check the agent's credential boundary
         if: ${{ steps.need.outputs.agent == 'true' }}
-        run: bash .github/scripts/oc-agent-boundary-check.sh
+        run: bash .github/scripts/oc-agent-boundary-check.sh --claude
 
       # From here on the job holds the model key, so nothing below runs code
       # from the branch or the agent as the runner user.
@@ -335,6 +355,9 @@ jobs:
           set -euo pipefail
           git -C "$WS_DIR" ls-files --others --ignored --exclude-standard --directory -z -- "$SUITE_PATH" \
             | sort -z > "$RUNNER_TEMP/ignored-before"
+          # The final run loads the runner-written .env, which git ignores and
+          # Claude Code's user may write: a changed setting would not show in the export.
+          { stat -c '%F' -- "$SUITE_DIR/.env" && timeout 10 sha256sum -- "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-before" 2>/dev/null || true
 
       - name: Seed the result manifest
         if: ${{ steps.need.outputs.agent == 'true' }}
@@ -428,10 +451,14 @@ jobs:
           done
           allowed+=("Edit(/${SUITE_DIR}/fixtures.ts)" "Edit(/${SUITE_DIR}/test-setup.ts)")
 
+          # Claude Code reaches the model endpoint and no other host (oc-agent-netns).
           cd /etc/oc-agent/cwd
           # The transcript stays on this runner: job logs and artifacts are public.
           install -m 600 /dev/null "$RUNNER_TEMP/unskip-agent-output.md"
+          # Claude Code runs as oc-claude, which may write this file and nothing else in ${OUT}.
+          sudo chown -h oc-claude:oc-claude "$OUT/unskip-meta.json"
           timeout $(( deadline + 5 * 60 - $(date +%s) )) \
+            sudo -n --preserve-env=ANTHROPIC_API_KEY /usr/libexec/oc-agent/oc-agent-netns -- env PATH="$PATH" HOME=/home/oc-claude \
             claude -p "$prompt" \
               --tools Read,Edit,Write,Bash \
               --permission-mode dontAsk \
@@ -457,8 +484,44 @@ jobs:
           # credential scan: stderr goes to a private runner file never uploaded.
           (umask 077 && : >> "$RUNNER_TEMP/export-stderr.log")
           exec 2>>"$RUNNER_TEMP/export-stderr.log"
+          # Nothing either user started may still be changing what is read here.
+          for user in oc-claude agent; do
+            /usr/libexec/oc-agent/oc-agent-kill "$user" || { echo "::error::processes of ${user} survived the agent run"; exit 1; }
+          done
+          # A test run Claude Code started can still be setting up as root, past the
+          # kill above. It holds this lock until it becomes the agent user's, and
+          # exec.closed turns away a later one; then the agent user is killed again.
+          touch /run/oc-agent/exec.closed
+          exec 8>>/run/oc-agent/exec.lock
+          flock -w 300 8 || { echo "::error::a test run the agent started is still starting"; exit 1; }
+          /usr/libexec/oc-agent/oc-agent-kill agent || { echo "::error::processes of agent survived the agent run"; exit 1; }
+          # agent-git runs git as the runner and holds this lock until git ends;
+          # git.closed turns away a call still queued for the lock.
+          exec 9>>/run/oc-agent/git.lock
+          flock -w 300 9 || { echo "::error::a git call the agent started is still running"; exit 1; }
+          touch /run/oc-agent/git.closed
+          repo=$(cat /etc/oc-agent/repo)
+          # git would run a staged nested repository's own filters as the runner.
+          if grep -q '^160000 ' < <(git -C "$repo" ls-files --stage); then
+            echo "::error::the index holds a nested repository"; exit 1
+          fi
+          # node_modules is not writable by Claude Code's user, but its parent is:
+          # a replaced one would run the agent's code in place of the tests.
+          # find's errors name paths the agent chose, so they stay out of the public log.
+          if ! find "$repo" -xdev -path "${repo}/.git" -prune -o -name node_modules -prune \
+               -printf '%i %y %C@ %p\n' > "$RUNNER_TEMP/node-modules" 2> "$RUNNER_TEMP/node-modules.err"; then
+            echo "::error::could not list the node_modules directories"; exit 1
+          fi
+          if ! LC_ALL=C sort "$RUNNER_TEMP/node-modules" | cmp -s /etc/oc-agent/node-modules -; then
+            echo "::error::a node_modules directory was replaced during the agent run"; exit 1
+          fi
           git -C "$WS_DIR" ls-files --others --ignored --exclude-standard --directory -z -- "$SUITE_PATH" \
             | sort -z > "$RUNNER_TEMP/ignored-after"
+          { stat -c '%F' -- "$SUITE_DIR/.env" && timeout 10 sha256sum -- "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-after" 2>/dev/null || true
+          if ! cmp -s "$RUNNER_TEMP/env-before" "$RUNNER_TEMP/env-after"; then
+            echo "::error::the agent changed the suite's .env, which the final run loads"
+            exit 1
+          fi
           if ! cmp -s "$RUNNER_TEMP/ignored-before" "$RUNNER_TEMP/ignored-after"; then
             echo "::error::the agent wrote files git ignores, so the export would differ from what the final run tests"
             exit 1
@@ -506,8 +569,9 @@ jobs:
 
       - name: Stop verify environment
         if: ${{ always() && steps.plan.outputs.run == 'true' }}
-        working-directory: ${{ env.SUITE_DIR }}
-        run: ./scripts/stop-verify-env.sh || true
+        # Not stop-verify-env.sh: it reads its PID file and Compose files from the
+        # checkout Claude Code's user may write. The runner is discarded after the job.
+        run: docker ps -aq | xargs -r docker rm -f -v > /dev/null 2>&1 || true
 
       - name: Collect the agent output
         if: always()

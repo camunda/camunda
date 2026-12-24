@@ -16,6 +16,11 @@
 # under tests/ could be restored over the suite-root .prettierrc.
 set -uo pipefail
 
+# Claude Code's user cannot write .git, so it hands the call to the runner user.
+if [ "$(id -un)" = oc-claude ]; then
+  exec sudo -n -u "$(cat /etc/oc-agent/runner)" -- /usr/libexec/oc-agent/agent-git "$@"
+fi
+
 repo=$(cat /etc/oc-agent/repo 2>/dev/null) || { echo "agent-git: no workspace is set up" >&2; exit 2; }
 if [ ! -f /etc/oc-agent/git-config.sha256 ] \
    || ! sha256sum --quiet --check /etc/oc-agent/git-config.sha256 >/dev/null 2>&1; then
@@ -62,8 +67,104 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   esac
 done
 
+# The job takes this lock before it reads the workspace, so a git call still
+# running after Claude Code ends is waited for: git inherits the descriptor.
+if ! { exec 9>>/run/oc-agent/git.lock && flock 9; }; then
+  echo "agent-git: cannot take the git lock" >&2
+  exit 1
+fi
+if [ -e /run/oc-agent/git.closed ]; then
+  echo "agent-git: the job has read the workspace; refusing to run git" >&2
+  exit 1
+fi
 cd "$repo" || exit 1
-exec env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 \
-  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \
-  git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
-      -c submodule.recurse=false "$sub" "$@"
+safe_git() {
+  # A pager would run as the runner, and less can start a shell.
+  env -i HOME=/nonexistent PATH=/usr/bin:/bin LANG=C.UTF-8 GIT_PAGER=cat PAGER=cat \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 \
+    git --no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.allow=never \
+        -c submodule.recurse=false -c diff.ignoreSubmodules=all "$@"
+}
+# A staged nested repository is a submodule, and checking whether one changed
+# runs git inside it, with its own config: filters run as the runner.
+if grep -q '^160000 ' < <(safe_git ls-files --stage); then
+  echo "agent-git: the index holds a nested repository; refusing to run git" >&2
+  exit 1
+fi
+# node_modules is closed to Claude Code's user, but not to git running as the
+# runner: a checkout of a tree that holds node_modules files would rewrite them.
+holds_node_modules() { grep -qzE '(^|/)node_modules(/|$)'; }
+if holds_node_modules < <(safe_git ls-files -z); then
+  echo "agent-git: the index holds node_modules files; refusing to run git" >&2
+  exit 1
+fi
+# The unskip H2 cell runs the distribution in dev-dist, built from dist/target,
+# as the runner while the agent works.
+holds_runner_build() { grep -qzE '^(dev-dist|dist/target)(/|$)'; }
+if holds_runner_build < <(safe_git ls-files -z); then
+  echo "agent-git: the index holds dev-dist or dist/target files; refusing to run git" >&2
+  exit 1
+fi
+case "$sub" in
+  switch)
+    start=() create=0 dashdash=0
+    for a in "$@"; do
+      if [ "$dashdash" = 0 ]; then
+        case "$a" in
+          --) dashdash=1; continue ;;
+          -c|-C|--create) create=1; continue ;;
+          -*) continue ;;
+        esac
+      fi
+      if [ "$create" = 1 ]; then create=2; continue; fi
+      start+=("$a")
+    done
+    [ "${#start[@]}" -le 1 ] || { echo "agent-git: switch takes one start point" >&2; exit 2; }
+    name=${start[0]:-HEAD}
+    rev=$(safe_git rev-parse --verify --quiet --end-of-options "${name}^{commit}") \
+      || { echo "agent-git: ${name} is not a commit" >&2; exit 2; }
+    # switch looks a name up as a local branch first, then as a remote branch
+    # to track, and rev-parse as a tag or commit ID first: check every target
+    # the name can mean, so an ambiguous one cannot slip past.
+    revs=("$rev")
+    while read -r ref; do
+      revs+=("$ref")
+    done < <(safe_git for-each-ref --format='%(objectname)' --end-of-options \
+      "refs/heads/${name}" "refs/remotes/*/${name}")
+    for r in "${revs[@]}"; do
+      if holds_node_modules < <(safe_git ls-tree -r -z --name-only "${r}^{commit}"); then
+        echo "agent-git: ${name} holds node_modules files; refusing to switch to it" >&2
+        exit 1
+      fi
+      if holds_runner_build < <(safe_git ls-tree -r -z --name-only "${r}^{commit}"); then
+        echo "agent-git: ${name} holds dev-dist or dist/target files; refusing to switch to it" >&2
+        exit 1
+      fi
+      # Checked out, a gitlink would put a nested repository in the index.
+      if grep -qz '^160000 ' < <(safe_git ls-tree -r -z "${r}^{commit}"); then
+        echo "agent-git: ${name} holds a nested repository; refusing to switch to it" >&2
+        exit 1
+      fi
+    done
+    ;;
+  add)
+    # An exclusion alone would mean the whole tree, so add it only where the
+    # call already names what to stage: a path, or -A/-u.
+    has_dashdash=0 scoped=0
+    for a in "$@"; do
+      if [ "$has_dashdash" = 1 ]; then scoped=1; continue; fi
+      case "$a" in
+        --) has_dashdash=1 ;;
+        -A|--all|-u|--update) scoped=1 ;;
+        -*) ;;
+        *) scoped=1 ;;
+      esac
+    done
+    if [ "$scoped" = 1 ] && [ "$has_dashdash" = 1 ]; then
+      set -- "$@" ':(exclude,glob)**/node_modules/**'
+    elif [ "$scoped" = 1 ]; then
+      set -- "$@" -- ':(exclude,glob)**/node_modules/**'
+    fi
+    ;;
+esac
+safe_git "$sub" "$@"
