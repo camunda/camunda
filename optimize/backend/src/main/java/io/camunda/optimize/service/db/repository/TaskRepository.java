@@ -105,7 +105,7 @@ public abstract class TaskRepository {
       final List<Object> failures = taskResponse.getResponseDetails().getFailures();
       if (failures != null && !failures.isEmpty()) {
         log.error("A database task contained failures: {}", failures);
-        throw new OptimizeRuntimeException(failures.toString());
+        throw new OptimizeRuntimeException("A database task contained failures");
       }
     }
   }
