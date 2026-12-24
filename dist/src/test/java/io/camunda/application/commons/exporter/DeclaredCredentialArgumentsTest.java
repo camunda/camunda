@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.data.Exporter;
+import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -199,6 +200,23 @@ final class DeclaredCredentialArgumentsTest {
         .isInstanceOf(UnifiedConfigurationException.class)
         .hasMessageContaining("camunda." + TOKEN)
         .hasMessageNotContaining("custom-token");
+  }
+
+  @Test
+  void shouldReturnTheValuesOfTheDeclaredArgumentsToMask() {
+    // given
+    final var root = customExporter("root-token", null);
+    root.getArgs().put("level", "INFO");
+    final var resolved = customExporter("tenant-token", List.of("auth.token"));
+    final var broker = new ExporterCfg();
+    broker.setArgs(Map.of("auth.token", "broker-token", "level", "DEBUG"));
+
+    // when
+    final var values =
+        DeclaredCredentialArguments.valuesToMask(Set.of("auth.token"), root, resolved, broker);
+
+    // then
+    assertThat(values).containsExactlyInAnyOrder("root-token", "tenant-token", "broker-token");
   }
 
   private static Exporter customExporter(final String token, final List<String> listed) {
