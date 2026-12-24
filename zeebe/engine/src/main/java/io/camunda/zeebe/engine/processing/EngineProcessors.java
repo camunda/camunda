@@ -325,7 +325,9 @@ public final class EngineProcessors {
             secretResolutionScheduler,
             new BpmnCrossTenantCallBehavior(
                 featureFlags.enableCrossTenantCallActivities(),
-                securityConfig.isMultiTenancyChecksEnabled()));
+                securityConfig.isMultiTenancyChecksEnabled(),
+                securityConfig.isAuthorizationsEnabled(),
+                processingState.getAuthorizationState()));
 
     typedRecordProcessors.withListener(bpmnBehaviors.incidentBehavior());
 
