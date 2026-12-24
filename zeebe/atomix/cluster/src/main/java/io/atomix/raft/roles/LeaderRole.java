@@ -646,13 +646,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
     final var fenced = new LinkedHashSet<>(joint.fenced());
     for (final var old : joint.oldMembers()) {
-      final var stays =
-          joint.newMembers().stream()
-              .anyMatch(
-                  member ->
-                      member.memberId().equals(old.memberId())
-                          && member.incarnation() == old.incarnation());
-      if (!stays) {
+      if (!hasMember(joint.newMembers(), old.memberId(), old.incarnation())) {
         fenced.add(new FencedMember(old.memberId(), old.incarnation()));
       }
     }
@@ -697,11 +691,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       if (fenced.contains(fence)
           && !configuration.fenced().contains(fence)
           && (current.getType() == RaftMember.Type.ACTIVE
-              || request.members().stream()
-                  .noneMatch(
-                      member ->
-                          member.memberId().equals(current.memberId())
-                              && member.incarnation() == current.incarnation()))) {
+              || !hasMember(request.members(), current.memberId(), current.incarnation()))) {
         return "Cannot fence voter or departing member %s with incarnation %d: removed or replaced members are fenced when the joint phase ends"
             .formatted(current.memberId(), current.incarnation());
       }
@@ -731,6 +721,12 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       }
     }
     return null;
+  }
+
+  private static boolean hasMember(
+      final Collection<RaftMember> members, final MemberId id, final long incarnation) {
+    return members.stream()
+        .anyMatch(member -> member.memberId().equals(id) && member.incarnation() == incarnation);
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
