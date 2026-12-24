@@ -131,6 +131,40 @@ if report_ok "$after_results"; then
   after_failed=$(failed_count "$after_results")
 fi
 
+# The commits the cell measured on, newest first: the publish job's earlier
+# repairs among them carry the markers they resolved.
+history_file=$(mktemp)
+echo '[]' > "$history_file"
+# Why earlier repairs could not all be looked for: unavailable (the fetch
+# failed) or truncated (a full page and a marker still unresolved).
+history_error=""
+if [ "$run" = "true" ] && [ -n "$start_sha" ] \
+   && [ "$(jq '.manual_markers // [] | length' <<< "$plan")" -gt 0 ]; then
+  if ! gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100" > "$history_file"; then
+    echo "::warning::could not list the commits of ${start_sha}; earlier marker repairs cannot be confirmed in this cell"
+    echo '[]' > "$history_file"
+    history_error=unavailable
+  fi
+fi
+# Per marker file, the commits that changed it, newest first: a repair counts
+# only while no later commit but the publish job's changed its file. Marker
+# paths are relative to the suite (unskip-scope.py).
+file_history=$(mktemp)
+echo '{}' > "$file_history"
+if [ -z "$history_error" ] && [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -gt 0 ]; then
+  while IFS= read -r marker_path; do
+    uri=$(jq -rn --arg p "qa/c8-orchestration-cluster-e2e-test-suite/${marker_path}" '$p | @uri')
+    if ! shas=$(gh api "repos/${REPO}/commits?sha=${start_sha}&per_page=100&path=${uri}" --jq '[.[].sha]') \
+       || ! jq -e 'type == "array"' <<< "$shas" >/dev/null 2>&1; then
+      echo "::warning::could not list the commits that changed ${marker_path}; its earlier marker repairs cannot be confirmed in this cell"
+      history_error=unavailable
+      continue
+    fi
+    jq --arg p "$marker_path" --argjson s "$shas" '. + {($p): $s}' "$file_history" > "$file_history.new" \
+      && mv "$file_history.new" "$file_history"
+  done < <(jq -r '[.manual_markers[]?.path | select(type == "string" and . != "")] | unique[]' <<< "$plan")
+fi
+
 publish_patch() {
   # Called in an if, where set -e does not apply: every step checks itself.
   local work msg tip
@@ -155,6 +189,14 @@ publish_patch() {
     echo ""
     echo "The scoped specs of the ${CELL} cell failed ${baseline_failed} time(s)"
     echo "before this change and ${after_failed} after it, in ${RUN_URL}"
+    # Last, in a paragraph of their own: the markers this change resolves,
+    # which later cells and runs read back (unskip-confirm-markers.py). Test
+    # titles are the agent's, so @, # and / are JSON-escaped to keep mentions,
+    # issue refs and "Fixes <url>" inert.
+    if [ -n "$evidence_lines" ]; then
+      echo ""
+      printf '%s\n' "$evidence_lines"
+    fi
   } > "$msg"
 
   # Only agent branches: the suite PR check skips those, so the pushed code
@@ -220,6 +262,12 @@ if [ "$run" = "true" ] && [ -s "$patch" ]; then
        || { [ "$after" = "red" ] && report_ok "$baseline_results" && [ "$after_failed" -lt "$baseline_failed" ]; }; then
     reason_file=$(mktemp)
     sha_file=$(mktemp)
+    # A change pushed because it fails less can still restore a marker's test;
+    # each test recorded must be green itself, while this cell reads partial.
+    evidence_lines=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
+        "$baseline_results" "$after_results" true green "$history_file" "" "$file_history" \
+      | jq -r '.[] | select(.tests) | "Unskip-Marker: " + ({path, line, file: .tests[0].file, tests: [.tests[].titles]}
+               | tojson | gsub("@"; "\\u0040") | gsub("#"; "\\u0023") | gsub("/"; "\\u002f"))')
     if (publish_patch); then
       pushed=true
       reason=""
@@ -264,10 +312,18 @@ fi
 
 # The agent's word on a manual marker is not evidence: unskip-confirm-markers
 # resolves a marker only when a test newly run on the pushed, green change is
-# that marker's own test, not merely some new test in its file. An unresolved
-# marker keeps the cell from reading green or fixed.
+# that marker's own test, not merely some new test in its file, or when an
+# earlier repair this job pushed onto the measured commit names that test and
+# it ran green here. An unresolved marker keeps the cell from reading green or
+# fixed.
 markers=$(python3 -I "$scripts/unskip-confirm-markers.py" "$plan" "$meta" "$patch" \
-  "$baseline_results" "$after_results" "$pushed" "$after")
+  "$baseline_results" "$after_results" "$pushed" "$after" "$history_file" "$measured_sha" "$file_history")
+if [ "$(jq 'if type == "array" then length else 0 end' "$history_file" 2>/dev/null || echo 0)" -ge 100 ] \
+   && [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
+  echo "::warning::only the latest 100 commits of ${start_sha} were read; an older marker repair would not be found"
+  # A failed lookup says more than a full page does.
+  history_error=${history_error:-truncated}
+fi
 if [ "$(jq '[.[] | select(.resolved | not)] | length' <<< "$markers")" -gt 0 ]; then
   case "$verdict" in
     green|fixed) verdict="partial" ;;
@@ -339,7 +395,7 @@ jq -n -L "$scripts" \
   --arg agent_step "$agent_step" --argjson agent_reported "$agent_reported" \
   --arg verdict "$verdict" --argjson pushed "$pushed" --argjson push_blocked "$push_blocked" \
   --arg reason "$reason" --argjson measured "$measured" --argjson reopened "$reopened" \
-  --arg measured_sha "$measured_sha" \
+  --arg measured_sha "$measured_sha" --arg history_error "$history_error" \
   --argjson after_measured "$after_measured" --arg not_run "$not_run" \
   --argjson meta "$meta" --argjson plan "$plan" --argjson markers "$markers" '
   # This text lands in the PR body, and a merge would act on mentions, issue
@@ -371,8 +427,13 @@ jq -n -L "$scripts" \
                note: note($meta; .file; .test_name)}],
     tests_after: [$after_measured[] | {file, test_name, state}],
     not_run: (if $not_run == "" then null else ($not_run | clean) end),
+    history_error: (if $history_error == "" then null else $history_error end),
     manual_markers: [$markers[] | {path: (.path | clean), line, resolved,
-                                    outcome: (.outcome | clean), note: (.note | clean)}],
+                                    outcome: (.outcome | clean), note: (.note | clean),
+                                    commit: (if (.commit // "" | test("^[0-9a-f]{40}$"))
+                                             then .commit else null end),
+                                    tests: [(.tests // [])[] | {file: (.file | clean),
+                                            titles: [.titles[] | clean]}]}],
     meta: {root_cause: ($meta.root_cause // "" | clean), note: ($meta.note // "" | clean)},
     plan: {spec_paths: ($plan.spec_paths // []),
            unskipped_tests: ($plan.unskipped_tests // []),
