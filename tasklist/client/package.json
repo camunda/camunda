@@ -119,7 +119,7 @@
   },
   "overrides": {
     "monaco-editor": {
-      "dompurify": "3.5.1"
+      "dompurify": "3.5.2"
     }
   },
   "packageManager": "npm@11.10.1"
