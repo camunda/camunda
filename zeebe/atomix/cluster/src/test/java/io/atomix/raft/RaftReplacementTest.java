@@ -24,6 +24,7 @@ import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
+import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.atomix.raft.storage.RaftStorage;
@@ -45,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.awaitility.Awaitility;
@@ -685,6 +687,43 @@ final class RaftReplacementTest {
     assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
     assertThat(configurationOf(leader).requiresJointConsensus()).isFalse();
     assertThat(configurationOf(leader).newMembers()).hasSize(2);
+  }
+
+  @Test
+  void shouldShareThePendingResponseWithARetryWhileTheFinalEntryIsUncommitted() {
+    // given a removal whose final entry does not reach the followers
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var stays = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var jointIndex =
+        onRaftThread(leader, () -> leader.getContext().getLog().getLastIndex()) + 1;
+    final var blocked = new AtomicBoolean(true);
+    protocols
+        .get(idOf(leader))
+        .interceptRequest(
+            VersionedAppendRequest.class,
+            request ->
+                blocked.get() && request.entries().stream().anyMatch(e -> e.index() > jointIndex)
+                    ? CompletableFuture.failedFuture(new RuntimeException("dropped"))
+                    : CompletableFuture.completedFuture(null));
+    final var members =
+        List.of(member(idOf(leader), Type.ACTIVE, 0L), member(stays, Type.ACTIVE, 0L));
+    final var first = sendReconfigure(leader, members, List.of(), 1L);
+    Awaitility.await("the final entry is appended")
+        .atMost(Duration.ofSeconds(20))
+        .until(() -> !configurationOf(leader).fenced().isEmpty());
+
+    // when the requester retries the same change
+    final var retry = sendReconfigure(leader, members, List.of(), 1L);
+
+    // then it waits for the same change instead of being rejected
+    blocked.set(false);
+    final var firstResponse = first.orTimeout(30, TimeUnit.SECONDS).join();
+    final var retryResponse = retry.orTimeout(30, TimeUnit.SECONDS).join();
+    assertThat(retryResponse.status())
+        .describedAs("%s", retryResponse.error())
+        .isEqualTo(Status.OK);
+    assertThat(retryResponse.index()).isEqualTo(firstResponse.index());
   }
 
   private static RaftMember member(final MemberId id, final Type type, final long incarnation) {

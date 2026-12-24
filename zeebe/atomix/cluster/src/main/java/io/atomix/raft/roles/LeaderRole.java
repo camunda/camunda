@@ -90,6 +90,9 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private volatile CompletableFuture<Void> commitInitialEntriesFuture;
   private ApplicationEntry lastZbEntry = null;
   private CompletableFuture<ReconfigureResponse> ongoingReconfigurationRequestFuture;
+  // The joint configuration whose exit is in flight. A retry of its change still matches it once
+  // the final configuration has added the fences of the leaving members.
+  private Configuration leavingJointConfiguration;
 
   private final LeadershipTransferPauseGuard pauseGuard;
 
@@ -391,6 +394,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
 
     ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+    leavingJointConfiguration = null;
     configure(updatedMembers, currentMembers, request.fenced(), request.membershipVersion())
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
@@ -598,6 +602,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     // joint one that fences them, as a leaving voter still counts for the old quorum in the joint
     // phase. Every leader that ends a joint phase does this, also one that did not start it.
     final var joint = raft.getCluster().getConfiguration();
+    leavingJointConfiguration = joint;
     final var fenced = withLeavingMembersFenced(joint);
     final var commit = configure(joint.newMembers(), List.of(), fenced, joint.membershipVersion());
     // The requester uses the returned term and index for its next change. Both must identify
@@ -729,11 +734,16 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
-    final var ongoing = raft.getCluster().getConfiguration();
+    return isTargetOf(raft.getCluster().getConfiguration(), request)
+        || (leavingJointConfiguration != null && isTargetOf(leavingJointConfiguration, request));
+  }
+
+  private static boolean isTargetOf(
+      final Configuration configuration, final ReconfigureRequest request) {
     return Configuration.equalMembership(
-        ongoing.newMembers(),
-        ongoing.fenced(),
-        ongoing.membershipVersion(),
+        configuration.newMembers(),
+        configuration.fenced(),
+        configuration.membershipVersion(),
         request.members(),
         request.fenced(),
         request.membershipVersion());
