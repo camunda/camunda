@@ -27,7 +27,6 @@ import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
-import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.cluster.impl.RaftMemberContext;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.metrics.LeaderAppenderMetrics;
@@ -73,6 +72,7 @@ final class LeaderAppender {
 
   private final int maxBatchSizePerAppend;
   private final RaftContext raft;
+  private final MemberId localMemberId;
   private boolean open = true;
 
   private final LeaderAppenderMetrics metrics;
@@ -89,6 +89,7 @@ final class LeaderAppender {
 
   LeaderAppender(final LeaderRole leader) {
     raft = checkNotNull(leader.raft, "context cannot be null");
+    localMemberId = raft.getCluster().getLocalMember().memberId();
     metrics = new LeaderAppenderMetrics(raft.getName(), raft.getMeterRegistry());
     maxBatchSizePerAppend = raft.getMaxAppendBatchSize();
     leaderTime = System.currentTimeMillis();
@@ -135,11 +136,10 @@ final class LeaderAppender {
     // The reader can be null for RESERVE members.
     final IndexedRaftLogEntry prevEntry = member.getCurrentEntry();
 
-    final DefaultRaftMember leader = raft.getLeader();
     final var request =
         builderWithPreviousEntry(prevEntry)
             .withTerm(raft.getTerm())
-            .withLeader(leader.memberId())
+            .withLeader(localMemberId)
             .withEntries(Collections.emptyList())
             .withCommitIndex(raft.getCommitIndex())
             .build();
@@ -169,11 +169,10 @@ final class LeaderAppender {
       final RaftMemberContext member, final long lastIndex) {
     final IndexedRaftLogEntry prevEntry = member.getCurrentEntry();
 
-    final DefaultRaftMember leader = raft.getLeader();
     final VersionedAppendRequest.Builder builder =
         builderWithPreviousEntry(prevEntry)
             .withTerm(raft.getTerm())
-            .withLeader(leader.memberId())
+            .withLeader(localMemberId)
             .withCommitIndex(raft.getCommitIndex());
 
     // Build a list of entries to send to the member.
@@ -334,11 +333,10 @@ final class LeaderAppender {
     }
     final var now = System.currentTimeMillis();
     final var interval = raft.getHeartbeatInterval().toMillis();
-    final var local = raft.getCluster().getLocalMember().memberId();
     final var targets =
         committed.fenced().stream()
             .map(FencedMember::memberId)
-            .filter(member -> !member.equals(local))
+            .filter(member -> !member.equals(localMemberId))
             .distinct()
             .toList();
     if (targets.isEmpty()) {
@@ -348,7 +346,7 @@ final class LeaderAppender {
         ConfigureRequest.builder()
             .withTerm(raft.getTerm())
             .withConfigurationTerm(committed.term())
-            .withLeader(raft.getLeader().memberId())
+            .withLeader(localMemberId)
             .withIndex(committed.index())
             .withTime(committed.time())
             .withNewMembers(committed.newMembers())
@@ -378,7 +376,6 @@ final class LeaderAppender {
 
   /** Builds a configure request for the given member. */
   private ConfigureRequest buildConfigureRequest() {
-    final var leader = raft.getLeader();
     final var configuration = raft.getCluster().getConfiguration();
     return ConfigureRequest.builder()
         // The leader's current term, which the receiver uses to update its own term and leader.
@@ -388,7 +385,7 @@ final class LeaderAppender {
         // what made a member label the same configuration differently depending on whether it
         // appended the entry or learned it from here.
         .withConfigurationTerm(raft.getCluster().getConfigurationTerm())
-        .withLeader(leader.memberId())
+        .withLeader(localMemberId)
         .withIndex(configuration.index())
         .withTime(configuration.time())
         .withNewMembers(configuration.newMembers())
@@ -540,12 +537,10 @@ final class LeaderAppender {
 
       // Create the install request, indicating whether this is the last chunk of data based on
       // the number of bytes remaining in the buffer.
-      final DefaultRaftMember leader = raft.getLeader();
-
       final var request =
           InstallRequest.builder()
               .withCurrentTerm(raft.getTerm())
-              .withLeader(leader.memberId())
+              .withLeader(localMemberId)
               .withIndex(persistedSnapshot.getIndex())
               .withTerm(persistedSnapshot.getTerm())
               .withVersion(persistedSnapshot.version())
