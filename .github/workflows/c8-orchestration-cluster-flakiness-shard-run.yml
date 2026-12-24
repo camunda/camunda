@@ -251,11 +251,18 @@ jobs:
           echo "::add-mask::${password}"
           docker login --username "$username" --password-stdin <<< "$password"
 
-      - name: Start the stack
+      # Only images are fetched while logged in. The compose files come from the
+      # ref under test, and a container they start could read the Docker config.
+      - name: Pull the stack's images
         working-directory: ${{ env.SUITE }}/config
         run: |
           set -euo pipefail
           read -ra services <<< "$STACK_SERVICES"
+          # shellcheck disable=SC2086 # COMPOSE_FILES is a -f flag list
+          if [[ "$START_OPTIMIZE" == "true" ]] \
+              && grep -qx optimize < <(DATABASE=$COMPOSE_DATABASE docker compose $COMPOSE_FILES config --services); then
+            services+=(optimize)
+          fi
           delay=15
           for attempt in 1 2 3 4 5; do
             # shellcheck disable=SC2086 # COMPOSE_FILES is a -f flag list
@@ -265,25 +272,29 @@ jobs:
             [[ "$attempt" -eq 5 ]] && { echo "::error::image pull failed 5 times"; exit 1; }
             sleep "$delay"; delay=$(( delay * 2 ))
           done
+
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout
+
+      - name: Start the stack
+        working-directory: ${{ env.SUITE }}/config
+        run: |
+          set -euo pipefail
+          read -ra services <<< "$STACK_SERVICES"
           # shellcheck disable=SC2086 # COMPOSE_FILES is a -f flag list
-          DATABASE=$COMPOSE_DATABASE docker compose $COMPOSE_FILES up -d "${services[@]}"
+          DATABASE=$COMPOSE_DATABASE docker compose $COMPOSE_FILES up -d --pull never "${services[@]}"
 
           # shellcheck disable=SC2086 # COMPOSE_FILES is a -f flag list
           if [[ "$START_OPTIMIZE" == "true" ]] \
               && DATABASE=$COMPOSE_DATABASE docker compose $COMPOSE_FILES config --services | grep -qx optimize; then
             for attempt in 1 2 3; do
               # shellcheck disable=SC2086 # COMPOSE_FILES is a -f flag list
-              DATABASE=$COMPOSE_DATABASE docker compose $COMPOSE_FILES up -d optimize && break
+              DATABASE=$COMPOSE_DATABASE docker compose $COMPOSE_FILES up -d --pull never optimize && break
               [[ "$attempt" -eq 3 ]] && { echo "::error::Optimize did not start"; exit 1; }
               sleep 15
             done
           fi
-
-      # Every image is pulled by now. The ref's test code, installed and run
-      # below, must not find the token in the Docker config.
-      - name: Log out of Docker Hub
-        if: always()
-        run: docker logout
 
       - name: Wait for the stack
         working-directory: ${{ env.SUITE }}/config
