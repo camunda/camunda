@@ -64,6 +64,20 @@ public class AbstractCallActivityBuilder<B extends AbstractCallActivityBuilder<B
     return myself;
   }
 
+  public B zeebeTenantId(final String tenantId) {
+    final ZeebeCalledElement calledElement =
+        getCreateSingleExtensionElement(ZeebeCalledElement.class);
+    calledElement.setTenantId(tenantId);
+    return myself;
+  }
+
+  public B zeebeTenantIdExpression(final String tenantIdExpression) {
+    final ZeebeCalledElement calledElement =
+        getCreateSingleExtensionElement(ZeebeCalledElement.class);
+    calledElement.setTenantId(asZeebeExpression(tenantIdExpression));
+    return myself;
+  }
+
   public B zeebePropagateAllChildVariables(final boolean propagateAllChildVariables) {
     final ZeebeCalledElement calledElement =
         getCreateSingleExtensionElement(ZeebeCalledElement.class);
