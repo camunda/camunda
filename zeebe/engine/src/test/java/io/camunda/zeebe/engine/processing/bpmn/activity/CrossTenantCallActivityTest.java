@@ -432,6 +432,263 @@ public class CrossTenantCallActivityTest {
                 assertThat(incident.getValue().getErrorMessage()).contains("is not callable from"));
   }
 
+  // --- the call hierarchy across tenants ----------------------------------------------------
+
+  @Test
+  public void shouldCatchBpmnErrorThrownByChildInOtherTenant() {
+    // given
+    deploy(
+        ENGINE,
+        SALES,
+        Bpmn.createExecutableProcess(parentId())
+            .startEvent()
+            .callActivity("call", c -> c.zeebeProcessId(childId()).zeebeTenantId(BILLING))
+            .boundaryEvent("caught", b -> b.error("INVOICE_FAILED"))
+            .endEvent()
+            .moveToActivity("call")
+            .endEvent()
+            .done());
+    deploy(
+        ENGINE,
+        BILLING,
+        Bpmn.createExecutableProcess(childId())
+            .startEvent()
+            .endEvent("fail", e -> e.error("INVOICE_FAILED"))
+            .done());
+    grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+
+    // when
+    final long parentKey = startParent(ENGINE, Map.of());
+
+    // then
+    final var caught =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+            .withProcessInstanceKey(parentKey)
+            .withElementId("caught")
+            .getFirst();
+    assertThat(caught.getValue().getTenantId()).isEqualTo(SALES);
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(parentKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .isTrue();
+  }
+
+  @Test
+  public void shouldCatchEscalationThrownByChildInOtherTenant() {
+    // given
+    deploy(
+        ENGINE,
+        SALES,
+        Bpmn.createExecutableProcess(parentId())
+            .startEvent()
+            .callActivity("call", c -> c.zeebeProcessId(childId()).zeebeTenantId(BILLING))
+            .boundaryEvent("escalated", b -> b.escalation("NEEDS_APPROVAL"))
+            .endEvent()
+            .moveToActivity("call")
+            .endEvent()
+            .done());
+    deploy(
+        ENGINE,
+        BILLING,
+        Bpmn.createExecutableProcess(childId())
+            .startEvent()
+            .intermediateThrowEvent("throw", e -> e.escalation("NEEDS_APPROVAL"))
+            .endEvent()
+            .done());
+    grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+
+    // when
+    final long parentKey = startParent(ENGINE, Map.of());
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(parentKey)
+                .withElementId("escalated")
+                .getFirst()
+                .getValue()
+                .getTenantId())
+        .isEqualTo(SALES);
+  }
+
+  @Test
+  public void shouldTerminateChildInOtherTenantWhenParentIsCanceled() {
+    // given
+    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, BILLING, child());
+    grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+    final long parentKey = startParent(ENGINE, Map.of());
+    final long childKey = childActivated(parentKey).getKey();
+
+    // when
+    ENGINE.processInstance().withInstanceKey(parentKey).cancel(SALES_USER.getUsername());
+
+    // then
+    final var terminated =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+            .withProcessInstanceKey(childKey)
+            .withElementType(BpmnElementType.PROCESS)
+            .getFirst();
+    assertThat(terminated.getValue().getTenantId()).isEqualTo(BILLING);
+  }
+
+  @Test
+  public void shouldKeepRunningChildAfterGrantIsRevoked() {
+    // given
+    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, BILLING, child());
+    final long grantKey = grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+    final long parentKey = startParent(ENGINE, Map.of());
+    final long childKey = childActivated(parentKey).getKey();
+
+    // when
+    ENGINE.authorization().deleteAuthorization(grantKey).delete(SALES_USER.getUsername());
+    completeChildJob(childKey, Map.of());
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(parentKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .isTrue();
+  }
+
+  @Test
+  public void shouldCheckEachMultiInstanceElementOnItsOwn() {
+    // given: one call activity fans out into two tenants, only one of them is granted
+    deploy(
+        ENGINE,
+        SALES,
+        parent(
+            c ->
+                c.zeebeTenantIdExpression("tenant")
+                    .multiInstance(
+                        m ->
+                            m.zeebeInputCollectionExpression("tenants")
+                                .zeebeInputElement("tenant"))));
+    deploy(ENGINE, BILLING, child());
+    grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+
+    // when
+    final long parentKey = startParent(ENGINE, Map.of("tenants", List.of(BILLING, "hr")));
+
+    // then
+    assertThat(childActivated(parentKey).getValue().getTenantId()).isEqualTo(BILLING);
+    assertThat(incident(parentKey).getErrorMessage())
+        .isEqualTo(
+            "Process `%s` in tenant `hr` is not callable from `sales/%s`"
+                .formatted(childId(), parentId()));
+  }
+
+  @Test
+  public void shouldCheckEveryHopOfAChainAcrossTenants() {
+    // given: sales calls billing, which calls back into sales
+    final var middleId = "middle-" + helper.getBpmnProcessId();
+    final var leafId = "leaf-" + helper.getBpmnProcessId();
+    deploy(
+        ENGINE,
+        SALES,
+        Bpmn.createExecutableProcess(parentId())
+            .startEvent()
+            .callActivity("call", c -> c.zeebeProcessId(middleId).zeebeTenantId(BILLING))
+            .endEvent()
+            .done());
+    deploy(
+        ENGINE,
+        BILLING,
+        Bpmn.createExecutableProcess(middleId)
+            .startEvent()
+            .callActivity("call-back", c -> c.zeebeProcessId(leafId).zeebeTenantId(SALES))
+            .endEvent()
+            .done());
+    deploy(
+        ENGINE,
+        SALES,
+        Bpmn.createExecutableProcess(leafId)
+            .startEvent()
+            .serviceTask("task", t -> t.zeebeJobType(helper.getJobType()))
+            .endEvent()
+            .done());
+    grant(SALES + "/" + parentId(), BILLING + "/" + middleId);
+
+    // when: only the first hop is granted
+    final long parentKey = startParent(ENGINE, Map.of());
+    final long middleKey = childActivated(parentKey).getKey();
+
+    // then: the second hop is refused on its own
+    assertThat(incident(middleKey).getErrorMessage())
+        .isEqualTo(
+            "Process `%s` in tenant `sales` is not callable from `billing/%s`"
+                .formatted(leafId, middleId));
+
+    // when: the second hop is granted and the incident retried
+    grant(BILLING + "/" + middleId, SALES + "/" + leafId);
+    final long incidentKey =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(middleKey)
+            .getFirst()
+            .getKey();
+    ENGINE
+        .incident()
+        .ofInstance(middleKey)
+        .withKey(incidentKey)
+        .resolve(BILLING_USER.getUsername());
+
+    // then: the leaf runs in sales and still belongs to the root in sales
+    final var leaf = childActivated(middleKey).getValue();
+    assertThat(leaf.getTenantId()).isEqualTo(SALES);
+    assertThat(leaf.getRootProcessInstanceKey()).isEqualTo(parentKey);
+  }
+
+  @Test
+  public void shouldMigrateParentWhileChildRunsInOtherTenant() {
+    // given
+    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, BILLING, child());
+    grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+    final long parentKey = startParent(ENGINE, Map.of());
+    final long childKey = childActivated(parentKey).getKey();
+    final long targetKey =
+        ENGINE
+            .deployment()
+            .withXmlResource(
+                Bpmn.createExecutableProcess(parentId())
+                    .startEvent()
+                    .callActivity("call", c -> c.zeebeProcessId(childId()).zeebeTenantId(BILLING))
+                    .userTask("after")
+                    .endEvent()
+                    .done())
+            .withTenantId(SALES)
+            .deploy(SALES_USER.getUsername())
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst()
+            .getProcessDefinitionKey();
+
+    // when
+    ENGINE
+        .processInstance()
+        .withInstanceKey(parentKey)
+        .migration()
+        .withTargetProcessDefinitionKey(targetKey)
+        .addMappingInstruction("call", "call")
+        .migrate(SALES_USER.getUsername());
+    completeChildJob(childKey, Map.of());
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withProcessInstanceKey(parentKey)
+                .withElementId("after")
+                .getFirst()
+                .getValue()
+                .getProcessDefinitionKey())
+        .isEqualTo(targetKey);
+  }
+
   // --- helpers ----------------------------------------------------------------------------------
 
   String parentId() {
@@ -478,8 +735,8 @@ public class CrossTenantCallActivityTest {
     return engine == ENGINE ? creation.create(SALES_USER.getUsername()) : creation.create();
   }
 
-  static void grant(final String caller, final String callee) {
-    ENGINE
+  static long grant(final String caller, final String callee) {
+    return ENGINE
         .authorization()
         .newAuthorization()
         .withPermissions(PermissionType.CALL_PROCESSES)
@@ -488,7 +745,8 @@ public class CrossTenantCallActivityTest {
         .withResourceType(AuthorizationResourceType.PROCESS_DEFINITION)
         .withResourceMatcher(AuthorizationResourceMatcher.ID)
         .withResourceId(callee)
-        .create(SALES_USER.getUsername());
+        .create(SALES_USER.getUsername())
+        .getKey();
   }
 
   void completeChildJob(final long childKey, final Map<String, Object> variables) {
