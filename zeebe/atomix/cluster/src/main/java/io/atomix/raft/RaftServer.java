@@ -230,6 +230,25 @@ public interface RaftServer {
   CompletableFuture<@Nullable RaftConfigurationView> configuration();
 
   /**
+   * Reads the configuration of the leader of the system partition through another member, which
+   * relays the request to the leader that it knows. A member of a data partition fails it.
+   *
+   * <p>The future fails with a {@link RaftException.NoLeader} when no leader is known, the leader
+   * could not confirm its leadership with a quorum, or the answer is older than the configuration
+   * that this member committed. It also fails when the member or the leader cannot be reached; a
+   * member on an older version, which does not know the request, behaves like an unreachable one.
+   * In all these cases the caller retries, through the same member or another one.
+   *
+   * <p>It fails with a {@code FencedException} when the incarnation of this member is on the
+   * committed fence list; this member then becomes inactive and the fenced listeners are called.
+   * For a member that left or was replaced, this is the signal that its removal has committed, as
+   * only the configuration that ends the joint phase adds it to the fence list.
+   *
+   * @param through the member to ask, not this one
+   */
+  CompletableFuture<RaftConfigurationView> readLeaderConfiguration(MemberId through);
+
+  /**
    * Reads what the leader knows of the replication to each remote member: the match index and the
    * time of the last answer, for each member with its incarnation. The leader itself is not
    * included, and a removed member can still appear until its removal commits. Completes with an

@@ -42,6 +42,8 @@ import io.atomix.raft.protocol.RaftMessage;
 import io.atomix.raft.protocol.RaftRequest;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowRequest;
@@ -120,6 +122,16 @@ public class RaftServerCommunicator implements RaftServerProtocol {
       final MemberId memberId, final LeaveRequest request) {
     return sendAndReceive(
         sendingSubject.getLeaveSubject(), request, memberId, configurationChangeTimeout);
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> readConfiguration(
+      final MemberId memberId, final ReadConfigurationRequest request) {
+    return sendAndReceive(
+        sendingSubject.getReadConfigurationSubject(),
+        request,
+        memberId,
+        configurationChangeTimeout);
   }
 
   @Override
@@ -277,6 +289,18 @@ public class RaftServerCommunicator implements RaftServerProtocol {
   @Override
   public void unregisterLeaveHandler() {
     unregisterHandler(RaftMessageContext::getLeaveSubject);
+  }
+
+  @Override
+  public void registerReadConfigurationHandler(
+      final Function<ReadConfigurationRequest, CompletableFuture<ReadConfigurationResponse>>
+          handler) {
+    registerHandler(RaftMessageContext::getReadConfigurationSubject, handler);
+  }
+
+  @Override
+  public void unregisterReadConfigurationHandler() {
+    unregisterHandler(RaftMessageContext::getReadConfigurationSubject);
   }
 
   @Override

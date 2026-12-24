@@ -750,8 +750,7 @@ final class LeaderAppender {
 
     sendFencedNotices();
 
-    // Fenced targets receive notices only, so no append response will complete a heartbeat.
-    if (raft.getCluster().getReplicationTargets().stream().noneMatch(this::canReplicateTo)) {
+    if (!hasReplicableTarget()) {
       return CompletableFuture.completedFuture(null);
     }
 
@@ -1036,6 +1035,14 @@ final class LeaderAppender {
     else if (member.canAppend()) {
       sendAppendRequest(member, buildAppendRequest(member, -1));
     }
+  }
+
+  /**
+   * Returns true if a replication target is not fenced. Fenced targets receive notices only, so
+   * without such a target no append response will complete a heartbeat.
+   */
+  boolean hasReplicableTarget() {
+    return raft.getCluster().getReplicationTargets().stream().anyMatch(this::canReplicateTo);
   }
 
   private boolean canReplicateTo(final RaftMemberContext member) {
