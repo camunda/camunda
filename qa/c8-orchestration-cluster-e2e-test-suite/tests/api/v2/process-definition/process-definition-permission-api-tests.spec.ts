@@ -23,7 +23,21 @@ import {
   createComponentAuthorization,
   createInstanceOnceDeployed,
   createUser,
+<<<<<<< HEAD
   grantUserResourceAuthorization,
+=======
+  createUserWithProcessDefinitionGrant,
+  deployUserTaskProcess,
+  expectProcessDefinitionStateByKey,
+  expectProcessInstanceCount,
+  createUserWithResourceGrant,
+  type UserWithToken,
+  resumeIncludingInstances,
+  resumeProcessDefinitions,
+  suspendIncludingInstances,
+  suspendProcessDefinitions,
+  suspensionOutcomes,
+>>>>>>> 5026e892578 (test: create users with a resource grant through one shared e2e helper)
 } from '@requestHelpers';
 
 const PROCESS_DEFINITION_SEARCH_ENDPOINT = '/process-definitions/search';
@@ -105,10 +119,8 @@ test.describe('Process Definition Permission API - Forbidden', () => {
   let readableProcess: DeployedProcess;
   let restrictedProcess: DeployedProcess;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadPermission: TestUser;
-  let userWithReadPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadPermission: UserWithToken;
   // Holds READ_PROCESS_DEFINITION only, without the wildcard RESOURCE READ
   // that would also grant form reads.
   let userWithProcessReadOnly: TestUser;
@@ -119,14 +131,9 @@ test.describe('Process Definition Permission API - Forbidden', () => {
     readableProcess = await deployUniqueProcess(readableProcessId);
     restrictedProcess = await deployUniqueProcess(restrictedProcessId);
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadPermission = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithReadPermission);
+    userWithReadPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadPermission.username,
       ownerType: 'USER',
@@ -134,9 +141,6 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       resourceType: 'PROCESS_DEFINITION',
       permissionTypes: ['READ_PROCESS_DEFINITION'],
     });
-    userWithReadPermissionToken = encode(
-      `${userWithReadPermission.username}:${userWithReadPermission.password}`,
-    );
 
     userWithProcessReadOnly = await createUser(request);
     await createComponentAuthorization(request, {
@@ -152,11 +156,12 @@ test.describe('Process Definition Permission API - Forbidden', () => {
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadPermission.username,
-      userWithProcessReadOnly.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadPermission)
+      await cleanupUsers(request, [userWithReadPermission.username]);
+    if (userWithProcessReadOnly)
+      await cleanupUsers(request, [userWithProcessReadOnly.username]);
   });
 
   // eslint-disable-next-line playwright/expect-expect
@@ -188,7 +193,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       const body = await searchByProcessDefinitionId(
         request,
         readableProcessId,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -214,12 +219,12 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       const readableBody = await searchByProcessDefinitionId(
         request,
         readableProcessId,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
       const restrictedBody = await searchByProcessDefinitionId(
         request,
         restrictedProcessId,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then
@@ -244,7 +249,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl(PROCESS_DEFINITION_ENDPOINT, {processDefinitionKey}),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -264,7 +269,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl(PROCESS_DEFINITION_ENDPOINT, {processDefinitionKey}),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then
@@ -285,7 +290,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl(PROCESS_DEFINITION_ENDPOINT, {processDefinitionKey}),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then
@@ -305,7 +310,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl(PROCESS_DEFINITION_XML_ENDPOINT, {processDefinitionKey}),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -325,7 +330,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl(PROCESS_DEFINITION_XML_ENDPOINT, {processDefinitionKey}),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then
@@ -345,7 +350,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl(PROCESS_DEFINITION_FORM_ENDPOINT, {processDefinitionKey}),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -402,7 +407,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       const body = await getElementStatistics(
         request,
         processDefinitionKey,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -429,7 +434,7 @@ test.describe('Process Definition Permission API - Forbidden', () => {
       const body = await getElementStatistics(
         request,
         processDefinitionKey,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then

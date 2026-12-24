@@ -14,7 +14,6 @@ import {
   assertInvalidArgument,
   assertUnauthorizedRequest,
   assertConflictRequest,
-  encode,
   assertStatusCode,
   assertForbiddenRequest,
 } from '../../../../utils/http';
@@ -25,8 +24,8 @@ import {
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   cleanupAuthorizations,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {validateResponse} from '../../../../json-body-assertions';
 import {CREATE_CUSTOM_AUTHORIZATION_BODY} from '../../../../utils/beans/requestBeans';
@@ -253,38 +252,28 @@ test.describe
 test.describe('Create Authorization for Client - Forbidden', () => {
   let clientIdToGrantAuthorization = 'client' + generateUniqueId();
 
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
   test.beforeAll(
     'Setup - Create test user with Resource Authorization and user for granting Authorization',
     async ({request}) => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     },
   );
 
   test.afterAll(
     'Teardown - Delete test users created for Authorization Forbidden tests',
     async ({request}) => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     },
   );
 
   test('Create Authorization for client - 403 Forbidden', async ({request}) => {
     await test.step('Test - Create Authorization with user credentials', async () => {
-      const token = encode(
-        `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-      );
       const authorizationBody = CREATE_CUSTOM_AUTHORIZATION_BODY(
         clientIdToGrantAuthorization,
         'CLIENT',
@@ -297,7 +286,9 @@ test.describe('Create Authorization for Client - Forbidden', () => {
         const authRes = await request.post(
           buildUrl(CREATE_AUTHORIZATION_ENDPOINT),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: authorizationBody,
           },
         );

@@ -20,7 +20,6 @@ import {
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
@@ -28,8 +27,8 @@ import {defaultAssertionOptions} from '../../../../utils/constants';
 import {
   expectProcessInstanceCanBeFound,
   activateJobToObtainAValidJobKey,
-  grantUserResourceAuthorization,
-  createUser,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {sleep} from 'utils/sleep';
 import {cleanupUsers} from 'utils/usersCleanup';
@@ -388,29 +387,12 @@ test.describe('Element Instance Incident Search API', () => {
   test('Search for incidents of a specific element instance - Forbidden', async ({
     request,
   }) => {
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
     await test.step('Setup - Create user for authorization tests', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
-
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
 
     await test.step('Attempt to search element instance incidents without proper authorization', async () => {
       await expect(async () => {
@@ -419,7 +401,9 @@ test.describe('Element Instance Incident Search API', () => {
             elementInstanceKey: state.elementInstanceKey as string,
           }),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: {},
           },
         );

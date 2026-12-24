@@ -20,14 +20,13 @@ import {
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponse} from '../../../../json-body-assertions';
 import {
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   expectBatchState,
 } from '@requestHelpers';
 import {cleanupUsers} from 'utils/usersCleanup';
@@ -35,17 +34,7 @@ import {cleanupUsers} from 'utils/usersCleanup';
 test.describe.parallel('Delete Batch Process Instance API Tests', () => {
   let processInstanceKeysToDelete: string[] = [];
   let activeProcessInstanceKeysToDelete: string[] = [];
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     await test.step('Setup - Deploy process and create instance to delete', async () => {
@@ -71,19 +60,17 @@ test.describe.parallel('Delete Batch Process Instance API Tests', () => {
     });
 
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
   });
 
   test.afterAll(async ({request}) => {
     await test.step('Cleanup - Delete test users', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
 
     await test.step('Cleanup - Cancel created process instances', async () => {
@@ -487,11 +474,8 @@ test.describe.parallel('Delete Batch Process Instance API Tests', () => {
     request,
   }) => {
     const someInstanceKey = '999999999999999';
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
     const res = await request.post(buildUrl('/process-instances/deletion'), {
-      headers: jsonHeaders(token), // overrides default demo:demo
+      headers: jsonHeaders(userWithResourcesAuthorizationToSendRequest.token), // overrides default demo:demo
       data: {
         filter: {
           processInstanceKey: someInstanceKey,
