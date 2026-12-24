@@ -21,10 +21,9 @@ const buildProcessInstanceKeyCriterion = (
   const criterion: IdCriterion =
     typeof baseFilter === 'string' ? {$eq: baseFilter} : {...baseFilter};
   if (includeIds.length > 0) {
-    const baseIn = criterion.$in;
-    criterion.$in = baseIn
-      ? includeIds.filter((id) => baseIn.includes(id))
-      : includeIds;
+    // Don't intersect with the base $in: it holds raw user input, which can spell
+    // the same key differently (leading zeros) and would drop selected rows.
+    criterion.$in = includeIds;
   }
   if (excludeIds.length > 0) {
     criterion.$notIn = excludeIds;
