@@ -63,8 +63,10 @@ final class RaftReadLeaderConfigurationTest {
   private static final MemberId ID1 = MemberId.from("1");
   private static final MemberId ID2 = MemberId.from("2");
   private static final MemberId ID3 = MemberId.from("3");
+  private static final long FROM_OWN_CONFIGURATION = 0L;
   private static final MemberId ID4 = MemberId.from("4");
   private static final MemberId ID5 = MemberId.from("5");
+  private static final MemberId ID6 = MemberId.from("6");
   private static final MemberId ID9 = MemberId.from("9");
 
   private final TestRaftProtocolFactory protocolFactory = new TestRaftProtocolFactory();
@@ -489,6 +491,102 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   @Test
+  void shouldNotRelayTheAnswerOfALeaderThatAForcedConfigurationLeftOut() {
+    // given five voters, two of which force a configuration of themselves, while the leader still
+    // reaches the other two and so a quorum of the members it had
+    final var voters = startFiveVotersWithTwoSurvivors();
+    final var caller = voters.caller();
+    final var kept = voters.kept();
+    caller
+        .forceConfigure(voters.survivors(), List.of(), 3L, FROM_OWN_CONFIGURATION)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+
+    // when one of them reads the configuration of the leader through the other
+    final var read = kept.readLeaderConfiguration(idOf(caller));
+
+    // then it does not get the configuration of that leader: a member only forwards to a leader
+    // that is in its configuration
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+  }
+
+  @Test
+  void shouldNotRelayTheAnswerOfALeaderThatAForcedConfigurationRetainedAsPassive() {
+    // given five voters, two of which force a configuration that keeps the leader only as a passive
+    // member, and the leader misses the request while it still reaches the other two and so a
+    // quorum of its old members
+    final var voters = startFiveVotersWithTwoSurvivors();
+    final var leader = voters.leader();
+    final var caller = voters.caller();
+    final var kept = voters.kept();
+    final var members =
+        List.of(
+            member(idOf(caller), Type.ACTIVE, 0L),
+            member(idOf(kept), Type.ACTIVE, 0L),
+            member(idOf(leader), Type.PASSIVE, 0L));
+    // the leader misses the force request
+    protocols.get(idOf(caller)).disconnect(idOf(leader));
+    caller
+        .forceConfigure(members, List.of(), 3L, FROM_OWN_CONFIGURATION)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    protocols.get(idOf(caller)).reconnect(idOf(leader));
+    assertThat(leader.isLeader()).isTrue();
+
+    // when one of them reads the configuration of the leader through the other
+    final var read = kept.readLeaderConfiguration(idOf(caller));
+
+    // then it does not get the stale configuration of a leader that is no voter of the forced one
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+  }
+
+  @Test
+  void shouldFailAReadThroughAFencedRelayAsNoLeaderWithoutFencingTheReader() {
+    // given a leader whose committed configuration fences member 9 with incarnation 5, and a
+    // running server of that identity that the reader uses as relay
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var reader = followersOf(cluster, leader).get(0);
+    final var relayIncarnation = 5L;
+    storeIncarnation(ID9.id(), relayIncarnation);
+    final var relay = createServer(ID9, true, ID1, ID2, ID3);
+    startWithoutConfiguration(relay);
+    final var members = List.copyOf(configurationOf(leader).newMembers());
+    assertThat(
+            sendReconfigure(
+                    leader, members, List.of(new FencedMember(idOf(relay), relayIncarnation)), 1L)
+                .join()
+                .status())
+        .isEqualTo(Status.OK);
+    final var called = new AtomicInteger();
+    reader.addFencedListener(called::incrementAndGet);
+    Awaitility.await("the reader knows the fence")
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                onRaftThread(
+                    reader,
+                    () ->
+                        reader.getContext().getCluster().isFenced(idOf(relay), relayIncarnation)));
+
+    // when it reads through the relay that is on its fence list
+    final var read = reader.readLeaderConfiguration(idOf(relay));
+
+    // then the failure is retriable, not the one that says that the reader is fenced
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+    assertThat(called).hasValue(0);
+  }
+
+  @Test
   void shouldNotAnswerAReadWhoseConfigurationChangedBeforeAQuorumConfirmedIt() {
     // given a leader that waits for the answers of its followers to confirm a read
     final var cluster = startCluster(true, ID1, ID2, ID3);
@@ -602,6 +700,64 @@ final class RaftReadLeaderConfigurationTest {
   }
 
   @Test
+  void shouldNotRejectAnExternalReaderDuringAForcedConfiguration() {
+    // given five voters, two of which force a configuration of themselves that fences member 9
+    // with incarnation 5
+    final var voters = startFiveVotersWithTwoSurvivors();
+    final var caller = voters.caller();
+    final var kept = voters.kept();
+    caller
+        .forceConfigure(
+            voters.survivors(), List.of(new FencedMember(ID9, 5L)), 3L, FROM_OWN_CONFIGURATION)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+
+    // when a member that is not in the forced configuration asks one of them, as an incarnation
+    // that is not fenced and as the fenced one
+    final var unfenced = askerOf(ID9, 6L).readConfiguration(idOf(kept), request(ID9)).join();
+    final var fenced = askerOf(ID9, 5L).readConfiguration(idOf(kept), request(ID9)).join();
+
+    // then the read of the unfenced one reaches the member, which knows no leader that it can ask,
+    // and the fenced one is still rejected
+    assertThat(unfenced.error().type())
+        .describedAs("the answer %s", unfenced)
+        .isEqualTo(RaftError.Type.NO_LEADER);
+    assertThat(fenced.error().type())
+        .describedAs("the answer %s", fenced)
+        .isEqualTo(RaftError.Type.FENCED);
+  }
+
+  @Test
+  void shouldNotReturnAViewOlderThanTheForcedConfigurationOfTheReader() {
+    // given five voters, two of which force a configuration of themselves, while the leader still
+    // reaches the other two and so a quorum of the members it had
+    final var voters = startFiveVotersWithTwoSurvivors();
+    final var leader = voters.leader();
+    final var caller = voters.caller();
+    final var kept = voters.kept();
+    final var oldFollower = followersOf(voters.cluster(), leader).get(2);
+    caller
+        .forceConfigure(voters.survivors(), List.of(), 3L, FROM_OWN_CONFIGURATION)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    assertThat(leader.isLeader()).isTrue();
+
+    // when one of them reads the configuration of the old leader directly, and through a member
+    // that still follows it
+    final var direct = kept.readLeaderConfiguration(idOf(leader));
+    final var relayed = kept.readLeaderConfiguration(idOf(oldFollower));
+
+    // then neither returns the view of the old leader, which is older than the one the reader
+    // committed, and the caller retries
+    for (final var read : List.of(direct, relayed)) {
+      assertThat(read)
+          .failsWithin(Duration.ofSeconds(10))
+          .withThrowableOfType(ExecutionException.class)
+          .withCauseInstanceOf(RaftException.NoLeader.class);
+    }
+  }
+
+  @Test
   void shouldTellAMemberThatLeftThatItIsFenced() {
     // given a member that left the cluster, so that the committed configuration fences it
     final var cluster = startCluster(true, ID1, ID2, ID3);
@@ -617,6 +773,84 @@ final class RaftReadLeaderConfigurationTest {
         .failsWithin(Duration.ofSeconds(10))
         .withThrowableOfType(ExecutionException.class)
         .withCauseInstanceOf(FencedException.class);
+  }
+
+  @Test
+  void shouldNotReturnAViewWithoutTheCommittedFencesOfTheReader() {
+    // given five voters and a passive member, with membership version 1
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5, ID6);
+    final var leader = awaitLeader(cluster);
+    final var others = followersOf(cluster, leader);
+    final var caller = others.get(2);
+    final var reader = others.get(3);
+    final var passive = others.get(4);
+    for (final var server : List.of(caller, reader, passive)) {
+      server.disallowCampaigning().join();
+    }
+    final var members =
+        cluster.stream()
+            .map(server -> member(idOf(server), server == passive ? Type.PASSIVE : Type.ACTIVE, 0L))
+            .toList();
+    assertThat(sendReconfigure(leader, members, List.of(), 1L).join().status())
+        .isEqualTo(Status.OK);
+    Awaitility.await("the passive member and the survivors know the committed change")
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                passive.getRole() == Role.PASSIVE
+                    && List.of(caller, reader, passive).stream()
+                        .map(server -> server.configuration().join())
+                        .allMatch(view -> view.committed() && view.membershipVersion() == 1L));
+
+    // and two voters that cannot reach the leader force a configuration with the same membership
+    // version, which fences the leader and the two voters that it still reaches, while the passive
+    // member misses the request and still follows the leader
+    for (final var survivor : List.of(caller, reader)) {
+      protocols.get(idOf(leader)).disconnect(idOf(survivor));
+      protocols.get(idOf(survivor)).disconnect(idOf(leader));
+    }
+    protocols.get(idOf(caller)).disconnect(idOf(passive));
+    final var fences =
+        List.of(
+            new FencedMember(idOf(leader), 0L),
+            new FencedMember(idOf(others.get(0)), 0L),
+            new FencedMember(idOf(others.get(1)), 0L));
+    caller
+        .forceConfigure(
+            List.of(
+                member(idOf(caller), Type.ACTIVE, 0L),
+                member(idOf(reader), Type.ACTIVE, 0L),
+                member(idOf(passive), Type.PASSIVE, 0L)),
+            fences,
+            1L,
+            FROM_OWN_CONFIGURATION)
+        .orTimeout(30, TimeUnit.SECONDS)
+        .join();
+    assertThat(leader.isLeader()).isTrue();
+    assertThat(reader.configuration().join().fenced()).containsAll(fences);
+
+    // when the other survivor reads the configuration of the leader through the passive member
+    final var read = reader.readLeaderConfiguration(idOf(passive));
+
+    // then it does not get the view of the fenced leader, which drops the fences it committed
+    assertThat(read)
+        .failsWithin(Duration.ofSeconds(10))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(RaftException.NoLeader.class);
+  }
+
+  /**
+   * Starts five voters, of which two followers, the caller and the one kept, cannot campaign, so
+   * that they can force a configuration while the leader still reaches a quorum of the others.
+   */
+  private FiveVoters startFiveVotersWithTwoSurvivors() {
+    final var cluster = startCluster(true, ID1, ID2, ID3, ID4, ID5);
+    final var leader = awaitLeader(cluster);
+    final var caller = followersOf(cluster, leader).get(0);
+    final var kept = followersOf(cluster, leader).get(1);
+    caller.disallowCampaigning().join();
+    kept.disallowCampaigning().join();
+    return new FiveVoters(cluster, leader, caller, kept);
   }
 
   private static ReadConfigurationRequest request(final MemberId from) {
@@ -785,6 +1019,15 @@ final class RaftReadLeaderConfigurationTest {
               }
             });
     return result.orTimeout(5, TimeUnit.SECONDS).join();
+  }
+
+  private record FiveVoters(
+      List<RaftServer> cluster, RaftServer leader, RaftServer caller, RaftServer kept) {
+
+    /** The configuration of only the caller and the one kept, which they force. */
+    List<RaftMember> survivors() {
+      return List.of(member(idOf(caller), Type.ACTIVE, 0L), member(idOf(kept), Type.ACTIVE, 0L));
+    }
   }
 
   private interface ReadConfigurationAsker {

@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.metrics.SnapshotReplicationMetrics;
@@ -465,13 +466,24 @@ public class PassiveRole extends InactiveRole {
     }
   }
 
+  /**
+   * A forced configuration can keep the cached leader as a passive member, or fence it. Such a
+   * leader may not know the change, so its configuration is not the answer to relay.
+   */
+  private boolean hasForwardableLeader() {
+    final var leader = raft.getLeader();
+    return leader != null
+        && leader.getType() == RaftMember.Type.ACTIVE
+        && !raft.getCluster().isFenced(leader.memberId(), leader.incarnation());
+  }
+
   @Override
   public CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
       final ReadConfigurationRequest request) {
     raft.checkThread();
     logRequest(request);
 
-    if (raft.getLeader() == null) {
+    if (!hasForwardableLeader()) {
       return CompletableFuture.completedFuture(
           logResponse(
               ReadConfigurationResponse.builder()

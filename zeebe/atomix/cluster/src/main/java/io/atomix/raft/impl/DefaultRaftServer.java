@@ -149,18 +149,49 @@ public class DefaultRaftServer implements RaftServer {
 
   private RaftConfigurationView readResponse(
       final MemberId through, final ReadConfigurationResponse response) {
+    // A relay on the fence list is not a reason to stop the reader: another relay can answer. Only
+    // a trusted FENCED response fences the reader, and responseError does it.
+    if (context.isFencingEnabled()
+        && context.getCluster().isFenced(through, response.incarnation())) {
+      throw new RaftException.NoLeader("%s is fenced, so it cannot relay the read", through);
+    }
     final var failure = context.responseError(through, response, null);
     if (failure != null && !isTrustedAnswerOfUnexpectedIncarnation(failure, response)) {
       throw new CompletionException(failure);
     }
     if (response.status() == RaftResponse.Status.OK) {
-      return response.configuration();
+      return checkNotOlderThanCommitted(through, response.configuration());
     }
     if (isNoLeader(response)) {
       throw new RaftException.NoLeader(
           "%s knows no leader: %s", through, response.error().message());
     }
     throw response.error().createException();
+  }
+
+  /**
+   * A leader that survivors left out of a forced configuration can still reach a quorum of its old
+   * voters and answer with its view. The reader then knows a newer membership than the view, so the
+   * view is not the one of the leader, and another member may answer.
+   */
+  private RaftConfigurationView checkNotOlderThanCommitted(
+      final MemberId through, final RaftConfigurationView view) {
+    final var committed = context.getCluster().getCommittedConfiguration();
+    if (committed != null
+        && Long.compareUnsigned(view.membershipVersion(), committed.membershipVersion()) < 0) {
+      throw new RaftException.NoLeader(
+          "%s answered with membership version %s, older than the committed %s of this member",
+          through,
+          Long.toUnsignedString(view.membershipVersion()),
+          Long.toUnsignedString(committed.membershipVersion()));
+    }
+    // Fence entries are never cleared, so a view without one of them predates the committed one.
+    if (committed != null && !view.fenced().containsAll(committed.fenced())) {
+      throw new RaftException.NoLeader(
+          "%s answered with fenced members %s, without the committed %s of this member",
+          through, view.fenced(), committed.fenced());
+    }
+    return view;
   }
 
   /**
