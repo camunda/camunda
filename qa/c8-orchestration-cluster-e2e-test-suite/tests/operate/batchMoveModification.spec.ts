@@ -9,14 +9,17 @@
 import {randomUUID} from 'crypto';
 import {test} from '@fixtures';
 import {expect} from '@playwright/test';
-import {deployWithSubstitutions, createInstances} from 'utils/zeebeClient';
+import {
+  deployWithSubstitutions,
+  createInstances,
+  waitForProcessInstancesIndexed,
+} from 'utils/zeebeClient';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {
   navigateToAppHome,
   hideHelperModals,
   gotoProcessesPage,
 } from '@pages/UtilitiesPage';
-import {sleep} from 'utils/sleep';
 import {waitForAssertion} from 'utils/waitForAssertion';
 
 const NUM_PROCESS_INSTANCES = 10;
@@ -32,9 +35,11 @@ test.beforeAll(async () => {
     orderProcessBatchMod: processId,
   });
 
-  await createInstances(processId, 1, NUM_PROCESS_INSTANCES);
+  const instances = await createInstances(processId, 1, NUM_PROCESS_INSTANCES);
 
-  await sleep(2000);
+  await waitForProcessInstancesIndexed(
+    instances.map((instance) => instance.processInstanceKey),
+  );
 });
 
 test.describe('Process Instance Batch Modification', () => {
