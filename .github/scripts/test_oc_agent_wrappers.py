@@ -637,7 +637,12 @@ def test_agent_git_checks_every_target_an_ambiguous_switch_name_can_mean(box, re
     git(box, "switch", "-q", "main")
     git(box, "branch", "-qD", "build-evil")
     for ref, which in refs.items():
-        git(box, "update-ref", ref, clean if which == "clean" else evil)
+        sha = clean if which == "clean" else evil
+        if ref == "FETCH_HEAD":
+            # Newer git refuses update-ref on FETCH_HEAD; fetch writes the file.
+            (box.repo / ".git" / "FETCH_HEAD").write_text(f"{sha}\t\tbranch 'x' of origin\n")
+        else:
+            git(box, "update-ref", ref, sha)
     (box.suite / "node_modules").mkdir(parents=True, exist_ok=True)
     (box.suite / "node_modules" / "x.js").write_text("good\n")
     result = box.run(wrapper, "switch", name)
