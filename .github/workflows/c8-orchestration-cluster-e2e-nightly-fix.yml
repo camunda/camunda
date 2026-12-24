@@ -335,7 +335,7 @@ jobs:
       # only in setup and revokes both before the agent starts.
       - name: Generate workspace-cli token
         id: workspace-cli-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
@@ -356,7 +356,7 @@ jobs:
       - name: Generate eng-kit-memory read token
         id: memory-token
         continue-on-error: true
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
@@ -643,7 +643,7 @@ jobs:
 
       - name: Generate GitHub App Token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
@@ -663,7 +663,7 @@ jobs:
       - name: Generate GitHub App Token for camunda-platform-helm issues
         id: helm-token
         continue-on-error: true
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
@@ -916,7 +916,7 @@ jobs:
       - name: Generate GitHub App Token
         id: github-token
         if: needs.publish.result == 'success'
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
@@ -937,7 +937,7 @@ jobs:
       - name: Generate team-qa-engineering read token
         id: owner-action-token
         continue-on-error: true
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # generate-github-app-token-from-vault-secrets-2.0.0
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: GITHUB_APP_ID
           github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
