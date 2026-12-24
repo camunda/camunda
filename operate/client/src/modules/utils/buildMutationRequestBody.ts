@@ -32,7 +32,11 @@ const buildMutationRequestBody = ({
 }: BuildMutationRequestBodyParams) => {
   const baseFilter = parseProcessInstancesSearchFilter(searchParams);
 
-  const keyCriterion = buildProcessInstanceKeyCriterion(includeIds, excludeIds);
+  const keyCriterion = buildProcessInstanceKeyCriterion(
+    includeIds,
+    excludeIds,
+    baseFilter?.processInstanceKey,
+  );
 
   let filter = baseFilter ?? {};
 

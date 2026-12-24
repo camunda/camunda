@@ -33,6 +33,30 @@ describe('buildProcessInstanceKeyCriterion', () => {
     });
   });
 
+  it('should add excludeIds to the base filter', () => {
+    expect(
+      buildProcessInstanceKeyCriterion([], ['3'], {$in: ['1', '2', '3']}),
+    ).toEqual({$in: ['1', '2', '3'], $notIn: ['3']});
+    expect(buildProcessInstanceKeyCriterion([], ['3'], '1')).toEqual({
+      $eq: '1',
+      $notIn: ['3'],
+    });
+  });
+
+  it('should replace the keys of the base filter with includeIds', () => {
+    expect(
+      buildProcessInstanceKeyCriterion(['1'], [], {$in: ['1', '2', '3']}),
+    ).toEqual({$in: ['1']});
+  });
+
+  it('should keep includeIds when the base filter has the same key with leading zeros', () => {
+    expect(
+      buildProcessInstanceKeyCriterion(['2251799813685543'], [], {
+        $in: ['02251799813685543', '2251799813685544'],
+      }),
+    ).toEqual({$in: ['2251799813685543']});
+  });
+
   it('handles single-element arrays', () => {
     expect(buildProcessInstanceKeyCriterion(['only'], ['x'])).toEqual({
       $in: ['only'],
