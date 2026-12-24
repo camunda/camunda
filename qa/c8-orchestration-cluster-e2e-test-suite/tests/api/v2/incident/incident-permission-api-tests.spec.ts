@@ -16,15 +16,14 @@ import {
   assertForbiddenRequest,
   assertStatusCode,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   searchIncidentByPIK,
 } from '@requestHelpers';
 
@@ -34,13 +33,6 @@ const READ_FORBIDDEN_DETAIL =
 const UPDATE_FORBIDDEN_DETAIL =
   "Insufficient permissions to perform operation 'UPDATE_PROCESS_INSTANCE' on resource 'PROCESS_DEFINITION'";
 
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
-};
-
 test.describe.serial('Incident Permission API - Forbidden', () => {
   // Incident of a process the restricted users have no access to at all.
   let unauthorizedProcessInstanceKey: string;
@@ -49,10 +41,8 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
   let readableProcessInstanceKey: string;
   let readableIncidentKey: string;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadPermission: TestUser;
-  let userWithReadPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     await deploy([
@@ -78,14 +68,9 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
       })
     )[0].incidentKey;
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadPermission = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithReadPermission);
+    userWithReadPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadPermission.username,
       ownerType: 'USER',
@@ -93,16 +78,13 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
       resourceType: 'PROCESS_DEFINITION',
       permissionTypes: ['READ_PROCESS_INSTANCE'],
     });
-    userWithReadPermissionToken = encode(
-      `${userWithReadPermission.username}:${userWithReadPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadPermission)
+      await cleanupUsers(request, [userWithReadPermission.username]);
     await cancelProcessInstance(unauthorizedProcessInstanceKey);
     await cancelProcessInstance(readableProcessInstanceKey);
   });
@@ -116,7 +98,7 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.post(buildUrl(INCIDENT_SEARCH_ENDPOINT), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {filter},
       });
 
@@ -143,7 +125,7 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.post(buildUrl(INCIDENT_SEARCH_ENDPOINT), {
-        headers: jsonHeaders(userWithReadPermissionToken),
+        headers: jsonHeaders(userWithReadPermission.token),
         data: {filter},
       });
 
@@ -176,7 +158,7 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl('/incidents/{incidentKey}', {incidentKey}),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -195,7 +177,7 @@ test.describe.serial('Incident Permission API - Forbidden', () => {
     // when
     const res = await request.post(
       buildUrl('/incidents/{incidentKey}/resolution', {incidentKey}),
-      {headers: jsonHeaders(userWithReadPermissionToken)},
+      {headers: jsonHeaders(userWithReadPermission.token)},
     );
 
     // then

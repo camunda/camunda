@@ -19,13 +19,14 @@ import {
   assertUnauthorizedRequest,
   buildUrl,
   jsonHeaders,
-  encode,
 } from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from 'utils/usersCleanup';
-import {grantUserResourceAuthorization} from 'utils/requestHelpers/authorization-requestHelpers';
-import {createUser} from 'utils/requestHelpers/user-requestHelpers';
+import {
+  createUserWithResourceGrant,
+  type UserWithToken,
+} from 'utils/requestHelpers/authorization-requestHelpers';
 
 type ProcessInstanceStatisticsByVersionResponse = {
   processDefinitionId: string;
@@ -38,17 +39,7 @@ type ProcessInstanceStatisticsByVersionResponse = {
 };
 
 test.describe.parallel('Process instance statistics by version', () => {
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
   let processInstanceKeys: string[] = [];
   const processDefinitionId: string = 'processWithMultipleVersions';
 
@@ -73,19 +64,17 @@ test.describe.parallel('Process instance statistics by version', () => {
     });
 
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
   });
 
   test.afterAll(async ({request}) => {
     await test.step('Cleanup - Delete test users', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
 
     await test.step('Cleanup - Cancel process instances', async () => {
@@ -300,13 +289,10 @@ test.describe.parallel('Process instance statistics by version', () => {
   test('Get process instance statistics by version with user without proper authorization - Forbidden, 200, empty result', async ({
     request,
   }) => {
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
     const res = await request.post(
       buildUrl('/process-definitions/statistics/process-instances-by-version'),
       {
-        headers: jsonHeaders(token), // overrides default demo:demo
+        headers: jsonHeaders(userWithResourcesAuthorizationToSendRequest.token), // overrides default demo:demo
         data: {
           filter: {
             processDefinitionId,

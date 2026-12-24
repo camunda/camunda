@@ -16,7 +16,6 @@ import {
   assertForbiddenRequest,
   assertStatusCode,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {
@@ -27,8 +26,8 @@ import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {setupVariableTest} from '../../../../utils/requestHelpers/variable-requestHelpers';
 import {
   createComponentAuthorization,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   searchVariableByNameAndProcessInstanceKey,
 } from '@requestHelpers';
 
@@ -38,13 +37,6 @@ const READABLE_VARIABLE_NAME = 'permissionTestVariable';
 const READ_FORBIDDEN_DETAIL =
   "Unauthorized to perform operation 'READ_PROCESS_INSTANCE' on resource 'PROCESS_DEFINITION'";
 
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
-};
-
 test.describe('Variable Permission API - Forbidden', () => {
   // Variable of a process the restricted users have no access to at all.
   let unauthorizedProcessInstanceKey: string;
@@ -53,10 +45,8 @@ test.describe('Variable Permission API - Forbidden', () => {
   let readableProcessInstanceKey: string;
   let readableVariableKey: string;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadPermission: TestUser;
-  let userWithReadPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     await deploy([
@@ -87,14 +77,9 @@ test.describe('Variable Permission API - Forbidden', () => {
       )
     ).variableKey;
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadPermission = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithReadPermission);
+    userWithReadPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadPermission.username,
       ownerType: 'USER',
@@ -102,16 +87,13 @@ test.describe('Variable Permission API - Forbidden', () => {
       resourceType: 'PROCESS_DEFINITION',
       permissionTypes: ['READ_PROCESS_INSTANCE'],
     });
-    userWithReadPermissionToken = encode(
-      `${userWithReadPermission.username}:${userWithReadPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadPermission)
+      await cleanupUsers(request, [userWithReadPermission.username]);
     await cancelProcessInstance(unauthorizedProcessInstanceKey);
     await cancelProcessInstance(readableProcessInstanceKey);
   });
@@ -125,7 +107,7 @@ test.describe('Variable Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.post(buildUrl(VARIABLE_SEARCH_ENDPOINT), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {filter},
       });
 
@@ -152,7 +134,7 @@ test.describe('Variable Permission API - Forbidden', () => {
     await expect(async () => {
       // when
       const res = await request.post(buildUrl(VARIABLE_SEARCH_ENDPOINT), {
-        headers: jsonHeaders(userWithReadPermissionToken),
+        headers: jsonHeaders(userWithReadPermission.token),
         data: {filter},
       });
 
@@ -185,7 +167,7 @@ test.describe('Variable Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl('/variables/{variableKey}', {variableKey}),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -205,7 +187,7 @@ test.describe('Variable Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl('/variables/{variableKey}', {variableKey}),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then
@@ -225,7 +207,7 @@ test.describe('Variable Permission API - Forbidden', () => {
       // when
       const res = await request.get(
         buildUrl('/variables/{variableKey}', {variableKey}),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then

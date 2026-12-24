@@ -8,33 +8,22 @@
 
 import {randomUUID} from 'node:crypto';
 import {expect, test} from '@playwright/test';
-import {
-  assertForbiddenRequest,
-  assertStatusCode,
-  encode,
-} from '../../../../utils/http';
+import {assertForbiddenRequest, assertStatusCode} from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
-  createUser,
   deployUniqueDecisionRequirements,
   getDecisionRequirements,
   getDecisionRequirementsXml,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   searchDecisionRequirementsById,
 } from '@requestHelpers';
 
 const READ_FORBIDDEN_DETAIL =
   "Unauthorized to perform operation 'READ' on resource 'DECISION_REQUIREMENTS_DEFINITION'";
-
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
-};
 
 test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
   const suffix = randomUUID().slice(0, 8);
@@ -46,10 +35,8 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
   let readableDrdKey: string;
   let restrictedDrdKey: string;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadPermission: TestUser;
-  let userWithReadPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     readableDrdKey = await deployUniqueDecisionRequirements(
@@ -61,14 +48,9 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       `drd-perm-restricted-decision-${suffix}`,
     );
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadPermission = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithReadPermission);
+    userWithReadPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadPermission.username,
       ownerType: 'USER',
@@ -76,16 +58,13 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       resourceType: 'DECISION_REQUIREMENTS_DEFINITION',
       permissionTypes: ['READ'],
     });
-    userWithReadPermissionToken = encode(
-      `${userWithReadPermission.username}:${userWithReadPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadPermission)
+      await cleanupUsers(request, [userWithReadPermission.username]);
   });
 
   test('Search decision requirements - filtered out without READ permission', async ({
@@ -103,7 +82,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const body = await searchDecisionRequirementsById(
         request,
         readableDrdId,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -129,12 +108,12 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const readableBody = await searchDecisionRequirementsById(
         request,
         readableDrdId,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
       const restrictedBody = await searchDecisionRequirementsById(
         request,
         restrictedDrdId,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then
@@ -160,7 +139,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const res = await getDecisionRequirements(
         request,
         decisionRequirementsKey,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -181,7 +160,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const res = await getDecisionRequirements(
         request,
         decisionRequirementsKey,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then
@@ -211,7 +190,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const res = await getDecisionRequirements(
         request,
         decisionRequirementsKey,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then
@@ -232,7 +211,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const res = await getDecisionRequirementsXml(
         request,
         decisionRequirementsKey,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -253,7 +232,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const res = await getDecisionRequirementsXml(
         request,
         decisionRequirementsKey,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then
@@ -274,7 +253,7 @@ test.describe.serial('Decision Requirements Permission API - Forbidden', () => {
       const res = await getDecisionRequirementsXml(
         request,
         decisionRequirementsKey,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then

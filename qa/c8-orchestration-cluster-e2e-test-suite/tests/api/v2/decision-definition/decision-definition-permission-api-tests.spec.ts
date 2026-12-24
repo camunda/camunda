@@ -13,15 +13,14 @@ import {
   assertForbiddenRequest,
   assertStatusCode,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {DecisionDeployment} from '@camunda8/sdk/dist/c8/lib/C8Dto';
 
@@ -35,13 +34,6 @@ const EVALUATE_FORBIDDEN_DETAIL =
 const EVALUATION_VARIABLES = {
   userStatus: 'Regular',
   CalculateEngagementScore: 40,
-};
-
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
 };
 
 async function deployUniqueDecision(
@@ -85,23 +77,16 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
   let readableDecision: DecisionDeployment;
   let restrictedDecision: DecisionDeployment;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadPermission: TestUser;
-  let userWithReadPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     readableDecision = await deployUniqueDecision(readableDecisionId);
     restrictedDecision = await deployUniqueDecision(restrictedDecisionId);
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadPermission = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithReadPermission);
+    userWithReadPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadPermission.username,
       ownerType: 'USER',
@@ -109,16 +94,13 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['READ_DECISION_DEFINITION'],
     });
-    userWithReadPermissionToken = encode(
-      `${userWithReadPermission.username}:${userWithReadPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadPermission)
+      await cleanupUsers(request, [userWithReadPermission.username]);
   });
 
   test('Search decision definitions - filtered out without READ_DECISION_DEFINITION permission', async ({
@@ -138,7 +120,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
       const body = await searchByDecisionDefinitionId(
         request,
         decisionDefinitionId,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -164,12 +146,12 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
       const readableBody = await searchByDecisionDefinitionId(
         request,
         readableDecisionId,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
       const restrictedBody = await searchByDecisionDefinitionId(
         request,
         restrictedDecisionId,
-        userWithReadPermissionToken,
+        userWithReadPermission.token,
       );
 
       // then
@@ -196,7 +178,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
         buildUrl('/decision-definitions/{decisionDefinitionKey}', {
           decisionDefinitionKey,
         }),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -218,7 +200,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
         buildUrl('/decision-definitions/{decisionDefinitionKey}', {
           decisionDefinitionKey,
         }),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then
@@ -241,7 +223,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
         buildUrl('/decision-definitions/{decisionDefinitionKey}', {
           decisionDefinitionKey,
         }),
-        {headers: jsonHeaders(userWithReadPermissionToken)},
+        {headers: jsonHeaders(userWithReadPermission.token)},
       );
 
       // then
@@ -263,7 +245,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
         buildUrl('/decision-definitions/{decisionDefinitionKey}/xml', {
           decisionDefinitionKey,
         }),
-        {headers: jsonHeaders(userWithoutPermissionsToken)},
+        {headers: jsonHeaders(userWithoutPermissions.token)},
       );
 
       // then
@@ -284,7 +266,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
       const res = await request.post(
         buildUrl(DECISION_DEFINITION_EVALUATION_ENDPOINT),
         {
-          headers: jsonHeaders(userWithoutPermissionsToken),
+          headers: jsonHeaders(userWithoutPermissions.token),
           data: {decisionDefinitionId, variables: EVALUATION_VARIABLES},
         },
       );
@@ -307,7 +289,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
       const res = await request.post(
         buildUrl(DECISION_DEFINITION_EVALUATION_ENDPOINT),
         {
-          headers: jsonHeaders(userWithoutPermissionsToken),
+          headers: jsonHeaders(userWithoutPermissions.token),
           data: {decisionDefinitionKey, variables: EVALUATION_VARIABLES},
         },
       );
@@ -330,7 +312,7 @@ test.describe.serial('Decision Definition Permission API - Forbidden', () => {
       const res = await request.post(
         buildUrl(DECISION_DEFINITION_EVALUATION_ENDPOINT),
         {
-          headers: jsonHeaders(userWithReadPermissionToken),
+          headers: jsonHeaders(userWithReadPermission.token),
           data: {decisionDefinitionId, variables: EVALUATION_VARIABLES},
         },
       );

@@ -14,13 +14,14 @@ import {
   assertUnauthorizedRequest,
   assertStatusCode,
   assertInvalidArgument,
-  encode,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponse} from 'json-body-assertions';
 import {cleanupUsers} from 'utils/usersCleanup';
-import {grantUserResourceAuthorization} from 'utils/requestHelpers/authorization-requestHelpers';
-import {createUser} from 'utils/requestHelpers/user-requestHelpers';
+import {
+  createUserWithResourceGrant,
+  type UserWithToken,
+} from 'utils/requestHelpers/authorization-requestHelpers';
 
 const AUDIT_LOG_SEARCH_ENDPOINT = '/audit-logs/search';
 
@@ -476,34 +477,19 @@ test.describe.parallel('Search Audit Logs API Tests', () => {
   });
 
   test('Search Audit Logs - No granted permissions', async ({request}) => {
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
     await test.step('Setup - Create test user with Resource Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
-
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
 
     await test.step('Search Audit Logs with user having only Resource Authorization - Expect Empty', async () => {
       await expect(async () => {
         const res = await request.post(buildUrl(AUDIT_LOG_SEARCH_ENDPOINT), {
-          headers: jsonHeaders(token), // overrides default demo:demo
+          headers: jsonHeaders(
+            userWithResourcesAuthorizationToSendRequest.token,
+          ), // overrides default demo:demo
           data: {},
         });
         await validateResponse(
