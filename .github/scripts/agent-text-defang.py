@@ -3,7 +3,8 @@
 or a review reply, so publishing or merging it cannot notify anyone or act on
 an issue. A zero-width space goes after an @ that starts a mention, after a #
 or GH- before a digit (no issue reference), and inside a closing keyword
-followed by a link. The text is handled as one string, so a keyword at the end
+followed by a link, also one in angle brackets or a quote line (Fixes <url>,
+Fixes then "> url" on the next line). The text is handled as one string, so a keyword at the end
 of one line and its link at the start of the next is caught too.
 
 Used by nightly-fix-publish.sh, unskip-publish.sh and the flakiness agent, the
@@ -27,7 +28,7 @@ RULES = (
     (re.compile(r"@(?=[A-Za-z0-9_-])"), "@" + ZWSP),
     (re.compile(r"#(?=[0-9])"), "#" + ZWSP),
     (re.compile(r"\b(gh-)(?=[0-9])", re.IGNORECASE), r"\1" + ZWSP),
-    (re.compile(r"\b(close|fix|resolve)([sd]?|e[sd])(:?\s+https?:)", re.IGNORECASE), r"\1" + ZWSP + r"\2\3"),
+    (re.compile(r"\b(close|fix|resolve)([sd]?|e[sd])(:?[\s<>(\[*_`]*[\s<>(\[]https?:)", re.IGNORECASE), r"\1" + ZWSP + r"\2\3"),
 )
 
 
