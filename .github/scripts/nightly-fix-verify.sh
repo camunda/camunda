@@ -194,6 +194,12 @@ for group in "${groups[@]}"; do
     echo "::endgroup::"
     continue
   fi
+  if ! bash "$(dirname "$checker")/oc-agent-container-egress-check.sh"; then
+    (cd "$suite" && ./scripts/stop-verify-env.sh) || true
+    echo "::endgroup::"
+    echo "::error::the ${env} ${mode} environment can reach the internet; no change is verified"
+    exit 1
+  fi
   for id in "${!checked[@]}"; do
     tests=$(jq -c --arg id "$id" --arg e "$env" --arg m "$mode" \
       '[.[] | select(.id == $id and .env == $e and .mode == $m) | {file, test_name, type}]' <<< "$plan")
