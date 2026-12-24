@@ -82,6 +82,7 @@ import io.atomix.raft.zeebe.EntryValidator;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
@@ -891,11 +892,16 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         this.role = newRole;
       }
       this.role.start().get();
+    } catch (final CorruptedJournalException e) {
+      // A vote response can start the leader before any heartbeat can report the failure.
+      onUncaughtException(e);
+      return;
     } catch (final InterruptedException | ExecutionException e) {
       throw new IllegalStateException("failed to initialize Raft state", e);
     }
 
-    if (!this.role.role().active() && role.active()) {
+    // A single member starts the leader inside the candidate transition.
+    if (!this.role.role().active() && role.active() && !health.isDead()) {
       health = HealthReport.healthy(this);
       failureListeners.forEach(l -> l.onRecovered(health));
     }

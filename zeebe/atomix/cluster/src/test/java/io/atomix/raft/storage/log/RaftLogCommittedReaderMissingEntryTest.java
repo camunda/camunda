@@ -39,11 +39,15 @@ import java.util.NoSuchElementException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Committed entries that read back as zeros, as after a lost writeback, look like the end of the
@@ -174,10 +178,10 @@ class RaftLogCommittedReaderMissingEntryTest {
     // when
     zero(segment, from, until);
 
-    // then
+    // then - the failure names the first missing entry, not the one the reader is at
     assertThatThrownBy(reader::hasNext)
         .isInstanceOf(CorruptedJournalException.class)
-        .hasMessageContaining("committed entry at index 6 (commit index 6)");
+        .hasMessageContaining("committed entry at index 4 (commit index 6)");
   }
 
   @Test
@@ -352,15 +356,65 @@ class RaftLogCommittedReaderMissingEntryTest {
   }
 
   @Test
-  void shouldNotFailWhenLogIsCompactedWhileLookingForTheMissingEntry() {
+  void shouldStayAtTheGapWhenTheLogIsResetDuringSeek() throws IOException {
+    // given
+    try (final var replication = openReplicationReaderResetDuringProbe()) {
+      // when
+      final var index = replication.seek(6);
+
+      // then
+      assertThat(index).isEqualTo(4);
+      assertThat(replication.hasNext()).isFalse();
+    }
+  }
+
+  @Test
+  void shouldReadTheNewLastEntryWhenTheLogIsResetDuringSeekToLast() throws IOException {
+    // given
+    try (final var replication = openReplicationReaderResetDuringProbe()) {
+      // when
+      final var index = replication.seekToLast();
+
+      // then
+      assertThat(index).isEqualTo(10);
+      assertThat(replication.next().index()).isEqualTo(10);
+    }
+  }
+
+  private RaftLogReader openReplicationReaderResetDuringProbe() throws IOException {
+    appendEntries(3);
+    zeroEntriesAppendedBy(() -> appendEntries(3));
+    final var resettingLog = spy(raftLog);
+    doAnswer(
+            invocation -> {
+              raftLog.reset(10);
+              appendEntries(1);
+              return invocation.callRealMethod();
+            })
+        .when(resettingLog)
+        .openUncommittedReader();
+    return resettingLog.openUncommittedReplicationReader();
+  }
+
+  private static Stream<Function<RaftLog, RaftLogReader>> readersCheckingForGaps() {
+    return Stream.of(
+        RaftLog::openCommittedReaderFailingOnMissingEntries,
+        RaftLog::openCommittedReplicationReader,
+        RaftLog::openUncommittedReplicationReader);
+  }
+
+  @ParameterizedTest
+  @MethodSource("readersCheckingForGaps")
+  void shouldNotFailWhenLogIsCompactedWhileLookingForTheMissingEntry(
+      final Function<RaftLog, RaftLogReader> openReader) {
     // given - a reader left behind by a first compaction, at the first index that is kept
     appendEntries(1000);
     raftLog.setCommitIndex(1000);
     final long firstIndexOfKeptSegment = raftLog.getTailSegments(400).firstAsqn().orElseThrow();
     final var compactingLog = spy(raftLog);
     doAnswer(
-            openReader -> {
-              final var probe = spy((RaftLogReader) openReader.callRealMethod());
+            invocation -> {
+              final var probe = spy((RaftLogReader) invocation.callRealMethod());
               doAnswer(
                       seek -> {
                         final var soughtIndex = seek.callRealMethod();
@@ -374,7 +428,7 @@ class RaftLogCommittedReaderMissingEntryTest {
             })
         .when(compactingLog)
         .openUncommittedReader();
-    try (final var leftBehindReader = compactingLog.openCommittedReaderFailingOnMissingEntries()) {
+    try (final var leftBehindReader = openReader.apply(compactingLog)) {
       while (leftBehindReader.next().index() < firstIndexOfKeptSegment - 1) {
         // read on
       }

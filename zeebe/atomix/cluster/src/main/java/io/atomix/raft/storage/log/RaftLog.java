@@ -26,11 +26,14 @@ import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.atomix.raft.storage.serializer.RaftEntrySerializer;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.journal.CorruptedJournalException;
+import io.camunda.zeebe.journal.CorruptedJournalException.MissingRecord;
 import io.camunda.zeebe.journal.Journal;
 import io.camunda.zeebe.journal.JournalRecord;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.Closeable;
+import java.util.OptionalLong;
 import org.agrona.CloseHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,7 +70,19 @@ public final class RaftLog implements Closeable {
    * @return the reader
    */
   public RaftLogReader openUncommittedReader() {
-    return new RaftLogUncommittedReader(journal.openReader());
+    return new RaftLogUncommittedReader(this, journal.openReader());
+  }
+
+  public RaftLogReader openUncommittedReplicationReader() {
+    return newReplicationReader();
+  }
+
+  public RaftLogReader openCommittedReplicationReader() {
+    return new RaftLogCommittedReader(this, newReplicationReader());
+  }
+
+  private RaftLogUncommittedReader newReplicationReader() {
+    return new RaftLogUncommittedReader(this, journal.openReader(), true);
   }
 
   /**
@@ -76,7 +91,8 @@ public final class RaftLog implements Closeable {
    * @return the reader
    */
   public RaftLogReader openCommittedReader() {
-    return new RaftLogCommittedReader(this, new RaftLogUncommittedReader(journal.openReader()));
+    return new RaftLogCommittedReader(
+        this, new RaftLogUncommittedReader(this, journal.openReader()));
   }
 
   /**
@@ -88,11 +104,88 @@ public final class RaftLog implements Closeable {
    */
   public RaftLogReader openCommittedReaderFailingOnMissingEntries() {
     return new RaftLogCommittedReader(
-        this, new RaftLogUncommittedReader(journal.openReader()), true);
+        this, new RaftLogUncommittedReader(this, journal.openReader()), true);
   }
 
-  void onMissingCommittedEntry() {
+  /**
+   * To be called by a reader that has nothing to read at an index.
+   *
+   * @throws CorruptedJournalException when the log should contain a committed entry up to the
+   *     index, but cannot return it; the failure names the first such entry
+   */
+  void failIfCommittedEntryIsMissing(final long index) {
+    final var missingIndex = findMissingEntry(index);
+    if (missingIndex.isPresent() && missingIndex.getAsLong() <= commitIndex) {
+      throw missingCommittedEntry(missingIndex.getAsLong());
+    }
+  }
+
+  /**
+   * To be called by a reader that has nothing to read at an index, and that reads the entries the
+   * log holds whether they are committed or not.
+   *
+   * <p>An appended entry is readable before the log counts it as written, and a restart ends the
+   * log before an entry that was lost before it was flushed. So the log holds no gap that is not
+   * corruption, committed or not.
+   *
+   * @throws CorruptedJournalException when the log should contain an entry up to the index, but
+   *     cannot return it; the failure names the first such entry
+   */
+  void failIfEntryIsMissing(final long index) {
+    final var missingIndex = findMissingEntry(index);
+    if (missingIndex.isPresent()) {
+      throw missingEntry(missingIndex.getAsLong());
+    }
+  }
+
+  /**
+   * Tells a missing entry apart from a reader that has nothing to read because it was left behind:
+   * the segment it reads was compacted away, or the log was reset for a snapshot. Only a new reader
+   * shows which one it is, and it does not move the reader that stopped, which stays where it is
+   * until it is sought again.
+   *
+   * <p>The new reader stops before the index if the log ends there, and after it if the index is
+   * compacted. The log can also be compacted or reset between the calls here, which is why the
+   * first index is read last: it is then already past the index. It is read without the journal
+   * lock, and is 0 while a reset has removed the segments but not yet added the new first one.
+   *
+   * <p>A reset may also start the log at the commit index, as a follower does before it appends the
+   * entries from there on. The log is then empty at an index that is committed, which only the last
+   * index tells apart from an entry that was appended and cannot be read back.
+   */
+  private OptionalLong findMissingEntry(final long index) {
+    try (final var probe = openUncommittedReader()) {
+      try {
+        if (probe.seek(index) > index || probe.hasNext()) {
+          return OptionalLong.empty();
+        }
+      } catch (final MissingRecord e) {
+        return OptionalLong.of(e.index());
+      }
+      return isWithinBounds(index) ? OptionalLong.of(index) : OptionalLong.empty();
+    }
+  }
+
+  boolean isWithinBounds(final long index) {
+    final var firstIndex = getFirstIndex();
+    return firstIndex > 0 && firstIndex <= index && index <= getLastIndex();
+  }
+
+  private CorruptedJournalException missingEntry(final long index) {
+    if (index <= commitIndex) {
+      return missingCommittedEntry(index);
+    }
+    return new CorruptedJournalException(
+        "Expected to read the uncommitted entry at index %d (commit index %d, last index %d), but the log has no entry at that index"
+            .formatted(index, commitIndex, getLastIndex()));
+  }
+
+  /** Counts the entry as missing and returns the failure for it. */
+  CorruptedJournalException missingCommittedEntry(final long index) {
     metrics.observeMissingCommittedEntry();
+    return new CorruptedJournalException(
+        "Expected to read the committed entry at index %d (commit index %d), but the log has no entry at that index"
+            .formatted(index, commitIndex));
   }
 
   public boolean isOpen() {

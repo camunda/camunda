@@ -24,9 +24,11 @@ import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.raft.storage.log.RaftLogReader;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotChunkReader;
 import java.nio.ByteBuffer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +55,8 @@ public final class RaftMemberContext {
   private int failures;
   private long failureTime;
   private volatile RaftLogReader reader;
+  // A response handler can capture the failure in a future, so also fail the next read.
+  private CorruptedJournalException readerFailure;
   private SnapshotChunkReader snapshotChunkReader;
   private IndexedRaftLogEntry currentEntry;
   // the index of the next entry to send, also when there is no current entry because the log
@@ -151,16 +155,25 @@ public final class RaftMemberContext {
   }
 
   private void openReader(final RaftLog log) {
-    reader = newReader(log);
+    readerFailure = null;
+    reader = newReader(log::openCommittedReplicationReader, log::openUncommittedReplicationReader);
     if (reader != null) {
-      resetReaderAtEndOfLog(reader);
+      try {
+        resetReaderAtEndOfLog(reader);
+      } catch (final CorruptedJournalException e) {
+        readerFailure = e;
+        currentEntry = null;
+        nextIndex = 0;
+        throw e;
+      }
     }
   }
 
-  private RaftLogReader newReader(final RaftLog log) {
+  private RaftLogReader newReader(
+      final Supplier<RaftLogReader> committed, final Supplier<RaftLogReader> uncommitted) {
     return switch (member.getType()) {
-      case PASSIVE -> log.openCommittedReader();
-      case PROMOTABLE, ACTIVE -> log.openUncommittedReader();
+      case PASSIVE -> committed.get();
+      case PROMOTABLE, ACTIVE -> uncommitted.get();
       case INACTIVE -> {
         LoggerFactory.getLogger(RaftMemberContext.class)
             .error("Cannot open log reader for inactive member");
@@ -611,7 +624,15 @@ public final class RaftMemberContext {
     return Math.max(0, logReplicationLag + snapshotReplicationLag);
   }
 
+  /**
+   * @throws io.camunda.zeebe.journal.CorruptedJournalException when the log holds the next entry,
+   *     but cannot return it
+   */
   public boolean hasNextEntry() {
+    if (readerFailure != null) {
+      throw readerFailure;
+    }
+
     return reader.hasNext();
   }
 
@@ -637,10 +658,12 @@ public final class RaftMemberContext {
     // set nextIndex explicitly so that it is visible even if currentEntry is null (e.g. if the log
     // starts after the previous entry)
     nextIndex = index;
-    if (reader.seek(index - 1) == index - 1) {
-      currentEntry = reader.next();
-    } else {
-      currentEntry = null;
+    try {
+      currentEntry = reader.seek(index - 1) == index - 1 && reader.hasNext() ? reader.next() : null;
+      readerFailure = null;
+    } catch (final CorruptedJournalException e) {
+      readerFailure = e;
+      throw e;
     }
 
     resetLogReplicationLag(reader);
@@ -653,7 +676,7 @@ public final class RaftMemberContext {
 
     // Get the remaining log bytes after the snapshot with a temporary reader to avoid disrupting
     // the current reader
-    try (final var lagReader = newReader(log)) {
+    try (final var lagReader = newReader(log::openCommittedReader, log::openUncommittedReader)) {
       if (lagReader == null) {
         return;
       }
