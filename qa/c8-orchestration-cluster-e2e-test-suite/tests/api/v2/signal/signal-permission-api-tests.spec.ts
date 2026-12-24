@@ -15,7 +15,6 @@ import {
   assertForbiddenRequest,
   assertStatusCode,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {
@@ -27,8 +26,8 @@ import {
   cleanupAuthorizations,
   createComponentAuthorization,
   createInstanceOnceDeployed,
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   partitionOf,
   partitionsCount,
   searchElementInstanceByElementIdAndState,
@@ -52,13 +51,7 @@ test.describe.serial('Signal Permission API', () => {
   const catchProcessInstanceKeys: string[] = [];
   const grantedAuthorizationKeys: string[] = [];
 
-  let userWithoutPermissions: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
-  let userWithoutPermissionsToken: string;
+  let userWithoutPermissions: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     await deployWithSubstitutions(
@@ -108,11 +101,7 @@ test.describe.serial('Signal Permission API', () => {
       }).toPass(defaultAssertionOptions);
     }
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
   });
 
   test.afterAll(async ({request}) => {
@@ -120,7 +109,8 @@ test.describe.serial('Signal Permission API', () => {
       await cancelProcessInstance(processInstanceKey);
     }
     await cleanupAuthorizations(request, grantedAuthorizationKeys);
-    await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
   });
 
   test('Broadcast signal to start event - forbidden without CREATE_PROCESS_INSTANCE permission', async ({
@@ -132,7 +122,7 @@ test.describe.serial('Signal Permission API', () => {
     // then the request is rejected with 403 FORBIDDEN
     await expect(async () => {
       const res = await request.post(buildUrl('/signals/broadcast'), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {signalName: startSignalName},
       });
       await assertForbiddenRequest(res, START_EVENT_FORBIDDEN_DETAIL);
@@ -147,7 +137,7 @@ test.describe.serial('Signal Permission API', () => {
     // PROCESS_DEFINITION
     // when the user broadcasts the matching signal
     const res = await request.post(buildUrl('/signals/broadcast'), {
-      headers: jsonHeaders(userWithoutPermissionsToken),
+      headers: jsonHeaders(userWithoutPermissions.token),
       data: {signalName: catchSignalName},
     });
 
@@ -162,7 +152,7 @@ test.describe.serial('Signal Permission API', () => {
     // name no process subscribes to
     // when the user broadcasts that signal
     const res = await request.post(buildUrl('/signals/broadcast'), {
-      headers: jsonHeaders(userWithoutPermissionsToken),
+      headers: jsonHeaders(userWithoutPermissions.token),
       data: {signalName: `${prefix}-UnsubscribedSignal`},
     });
 
@@ -189,7 +179,7 @@ test.describe.serial('Signal Permission API', () => {
     // when the user broadcasts the start signal
     await expect(async () => {
       const res = await request.post(buildUrl('/signals/broadcast'), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {signalName: startSignalName},
       });
       await assertStatusCode(res, 200);
@@ -223,7 +213,7 @@ test.describe.serial('Signal Permission API', () => {
     // then the signal is caught by the waiting instance on every partition
     await expect(async () => {
       const res = await request.post(buildUrl('/signals/broadcast'), {
-        headers: jsonHeaders(userWithoutPermissionsToken),
+        headers: jsonHeaders(userWithoutPermissions.token),
         data: {signalName: catchSignalName},
       });
       await assertStatusCode(res, 200);

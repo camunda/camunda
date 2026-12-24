@@ -14,7 +14,6 @@ import {
   assertInvalidArgument,
   assertUnauthorizedRequest,
   assertNotFoundRequest,
-  encode,
   assertForbiddenRequest,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
@@ -28,7 +27,8 @@ import {
   expectAuthorizationCanBeFound,
   verifyAuthorizationFields,
   type Authorization,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
 } from '@requestHelpers';
 import {CREATE_CUSTOM_AUTHORIZATION_BODY} from '../../../../utils/beans/requestBeans';
 import {waitForAssertion} from 'utils/waitForAssertion';
@@ -968,17 +968,7 @@ test.describe.parallel('Update Authorization API', () => {
       email: string;
       password: string;
     };
-    let userWithResourcesAuthorizationToSendRequest: {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    } = {} as {
-      username: string;
-      name: string;
-      email: string;
-      password: string;
-    };
+    let userWithResourcesAuthorizationToSendRequest: UserWithToken;
     let userAuthorizationKey: string;
     let originalUserAuthorization: Authorization = {} as Authorization;
 
@@ -988,11 +978,8 @@ test.describe.parallel('Update Authorization API', () => {
         await cleanupUsers(request, [user.username]);
       });
 
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
       cleanups.push(async (request) => {
         await cleanupUsers(request, [
           userWithResourcesAuthorizationToSendRequest.username,
@@ -1024,16 +1011,14 @@ test.describe.parallel('Update Authorization API', () => {
       await expectAuthorizationCanBeFound(request, userAuthorizationKey);
     });
 
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
-
     await test.step('Update user authorization to add UPDATE permission', async () => {
       await expect(async () => {
         const authRes = await request.put(
           buildUrl(`/authorizations/${userAuthorizationKey}`),
           {
-            headers: jsonHeaders(token), // overrides default demo:demo
+            headers: jsonHeaders(
+              userWithResourcesAuthorizationToSendRequest.token,
+            ), // overrides default demo:demo
             data: {
               ...updatedUserAuthorization,
             },

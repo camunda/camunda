@@ -13,47 +13,34 @@ import {
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   getLast24HoursRange,
   StatisticsJobItem,
 } from '@requestHelpers';
 import {cleanupUsers} from 'utils/usersCleanup';
 
 test.describe.parallel('Get error metrics for a job type API Tests', () => {
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
   const {fromDate, toDate} = getLast24HoursRange();
 
   test.beforeAll(async ({request}) => {
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
   });
 
   test.afterAll(async ({request}) => {
     await test.step('Cleanup - Delete test users', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
   });
 
@@ -146,11 +133,8 @@ test.describe.parallel('Get error metrics for a job type API Tests', () => {
   test('Get error metrics for a job type - Forbidden, empty result', async ({
     request,
   }) => {
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
     const res = await request.post(buildUrl('/jobs/statistics/errors'), {
-      headers: jsonHeaders(token), // overrides default demo:demo
+      headers: jsonHeaders(userWithResourcesAuthorizationToSendRequest.token), // overrides default demo:demo
       data: {
         filter: {
           from: fromDate,
