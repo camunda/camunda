@@ -24,6 +24,22 @@ public interface RaftRequest extends RaftMessage {
   MemberId from();
 
   /**
+   * Returns true if a member of the system partition rejects this request when its sender is on the
+   * fence list. These are the requests that can make a stale replica of the sender act as a member:
+   * a poll, a vote, an append, an install, a configure and a join. Add a new request here if it can
+   * do that too.
+   */
+  static boolean isRejectedFromFencedSender(final RaftRequest request) {
+    return request instanceof PollRequest
+        || request instanceof VoteRequest
+        || request instanceof AppendRequest
+        || request instanceof VersionedAppendRequest
+        || request instanceof InstallRequest
+        || request instanceof ConfigureRequest
+        || request instanceof JoinRequest;
+  }
+
+  /**
    * Request builder.
    *
    * @param <T> The builder type.

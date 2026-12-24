@@ -229,6 +229,23 @@ public class RaftError {
       PrimitiveException createException(final String message) {
         return message != null ? new PrimitiveException.Unavailable(message) : createException();
       }
+    },
+
+    /**
+     * The sender is on the fence list of the member that rejected the request, and the entry is
+     * committed in the view of that member. It is last so that the ordinal of the other types does
+     * not change.
+     */
+    FENCED {
+      @Override
+      PrimitiveException createException() {
+        return createException("The member is fenced");
+      }
+
+      @Override
+      PrimitiveException createException(final String message) {
+        return message != null ? new PrimitiveException.Unavailable(message) : createException();
+      }
     };
 
     /**
