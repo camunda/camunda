@@ -28,6 +28,7 @@ import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.LeaveRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.protocol.VersionedAppendRequest;
@@ -123,6 +124,7 @@ public class RaftServerSenderSubjectsTest {
         Arguments.of("leave", leaveRequest()),
         Arguments.of("poll", pollRequest()),
         Arguments.of("reconfigure", reconfigureRequest()),
+        Arguments.of("read-configuration", readConfigurationRequest()),
         Arguments.of("vote", voteRequest()),
         Arguments.of("transfer", transferRequest()));
   }
@@ -180,6 +182,12 @@ public class RaftServerSenderSubjectsTest {
   static Consumer<RaftServerProtocol> reconfigureRequest() {
     return p ->
         p.reconfigure(MEMBER_ID, new ReconfigureRequest(Collections.emptyList(), 0, 0, "b"));
+  }
+
+  static Consumer<RaftServerProtocol> readConfigurationRequest() {
+    return p ->
+        p.readConfiguration(
+            MEMBER_ID, ReadConfigurationRequest.builder().withFrom(MEMBER_ID).build());
   }
 
   static Consumer<RaftServerProtocol> voteRequest() {

@@ -137,6 +137,8 @@ public class RaftServerReceiverSubjectsTest {
     verify(clusterCommunicationService, expectedNumberOfInvocations)
         .replyTo(eq(subjectPrefix.formatted("reconfigure")), any(), any(), any());
     verify(clusterCommunicationService, expectedNumberOfInvocations)
+        .replyTo(eq(subjectPrefix.formatted("read-configuration")), any(), any(), any());
+    verify(clusterCommunicationService, expectedNumberOfInvocations)
         .replyTo(eq(subjectPrefix.formatted("vote")), any(), any(), any());
     verify(clusterCommunicationService, expectedNumberOfInvocations)
         .replyTo(eq(subjectPrefix.formatted("transfer")), any(), any(), any());
@@ -165,6 +167,8 @@ public class RaftServerReceiverSubjectsTest {
         .unsubscribe(eq(partitionName.formatted("poll")));
     verify(clusterCommunicationService, expectedNumberOfInvocations)
         .unsubscribe(eq(partitionName.formatted("reconfigure")));
+    verify(clusterCommunicationService, expectedNumberOfInvocations)
+        .unsubscribe(eq(partitionName.formatted("read-configuration")));
     verify(clusterCommunicationService, expectedNumberOfInvocations)
         .unsubscribe(eq(partitionName.formatted("vote")));
     verify(clusterCommunicationService, expectedNumberOfInvocations)

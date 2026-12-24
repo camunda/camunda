@@ -65,6 +65,8 @@ import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Builder;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TimeoutNowResponse;
 import io.atomix.raft.protocol.TransferResponse;
@@ -392,6 +394,21 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     protocol.registerLeaveHandler(
         request ->
             handleRequestOnContext(request, () -> role.onLeave(request), LeaveResponse::builder));
+    protocol.registerReadConfigurationHandler(
+        request ->
+            handleRequestOnContext(
+                request,
+                () ->
+                    isSystemPartition()
+                        ? role.onReadConfiguration(request)
+                        : CompletableFuture.completedFuture(
+                            ReadConfigurationResponse.builder()
+                                .withStatus(RaftResponse.Status.ERROR)
+                                .withError(
+                                    RaftError.Type.UNAVAILABLE,
+                                    "Expected a system partition, but this is a data partition")
+                                .build()),
+                ReadConfigurationResponse::builder));
     protocol.registerTransferHandler(
         request ->
             handleRequestOnContext(
@@ -493,7 +510,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         || !(request instanceof final AbstractRaftRequest sent)
         || !RaftRequest.isRejectedFromFencedSender(request)
         || request instanceof ForceConfigureRequest
-        || request instanceof JoinRequest) {
+        || request instanceof JoinRequest
+        || request instanceof ReadConfigurationRequest) {
       return null;
     }
     final var sender = request.from();
@@ -646,7 +664,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         && response.error() != null
         && response.error().type() == RaftError.Type.FENCED) {
       onFenced("%s rejected its request as fenced: %s".formatted(from, response.error().message()));
-      return new FencedException(from, response.incarnation());
+      return new FencedException(
+          "%s rejected the request of %s with incarnation %d as fenced"
+              .formatted(from, cluster.getLocalMember().memberId(), getLocalIncarnation()));
     }
     return null;
   }
@@ -1269,6 +1289,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     protocol.unregisterForceConfigureHandler();
     protocol.unregisterJoinHandler();
     protocol.unregisterLeaveHandler();
+    protocol.unregisterReadConfigurationHandler();
     protocol.unregisterTransferHandler();
     protocol.unregisterTimeoutNowHandler();
     protocol.unregisterLeadershipTransferInitiateHandler();
@@ -1803,6 +1824,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       super(
           "Expected a response of a member that is not fenced, but %s with incarnation %d is fenced"
               .formatted(member, incarnation));
+    }
+
+    FencedException(final String message) {
+      super(message);
     }
   }
 

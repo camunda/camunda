@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.metrics.SnapshotReplicationMetrics;
@@ -38,6 +39,8 @@ import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftRequest;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.ReplicatableJournalRecord;
@@ -459,6 +462,42 @@ public class PassiveRole extends InactiveRole {
           .exceptionally(
               error ->
                   JoinResponse.builder().withStatus(Status.ERROR).withError(Type.NO_LEADER).build())
+          .thenApply(this::logResponse);
+    }
+  }
+
+  /**
+   * A forced configuration can keep the cached leader as a passive member, or fence it. Such a
+   * leader may not know the change, so its configuration is not the answer to relay.
+   */
+  private boolean hasForwardableLeader() {
+    final var leader = raft.getLeader();
+    return leader != null
+        && leader.getType() == RaftMember.Type.ACTIVE
+        && !raft.getCluster().isFenced(leader.memberId(), leader.incarnation());
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
+      final ReadConfigurationRequest request) {
+    raft.checkThread();
+    logRequest(request);
+
+    if (!hasForwardableLeader()) {
+      return CompletableFuture.completedFuture(
+          logResponse(
+              ReadConfigurationResponse.builder()
+                  .withStatus(Status.ERROR)
+                  .withError(Type.NO_LEADER)
+                  .build()));
+    } else {
+      return forward(request, raft.getProtocol()::readConfiguration)
+          .exceptionally(
+              error ->
+                  ReadConfigurationResponse.builder()
+                      .withStatus(Status.ERROR)
+                      .withError(Type.NO_LEADER)
+                      .build())
           .thenApply(this::logResponse);
     }
   }

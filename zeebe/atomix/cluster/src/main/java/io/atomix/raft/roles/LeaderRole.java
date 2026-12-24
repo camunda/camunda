@@ -47,6 +47,8 @@ import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
 import io.atomix.raft.protocol.RaftResponse.Status;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.protocol.ReconfigureRequest;
 import io.atomix.raft.protocol.ReconfigureResponse;
 import io.atomix.raft.protocol.TransferRequest;
@@ -78,6 +80,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -506,6 +509,60 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                     .build();
               }
             });
+  }
+
+  @Override
+  public CompletableFuture<ReadConfigurationResponse> onReadConfiguration(
+      final ReadConfigurationRequest request) {
+    raft.checkThread();
+    logRequest(request);
+    if (commitInitialEntriesFuture.state() != Future.State.SUCCESS) {
+      return CompletableFuture.completedFuture(noLeaderForRead());
+    }
+    // A sole voter already has a quorum. Waiting for a passive replica would block recovery.
+    if (raft.getCluster().isSingleMemberCluster()) {
+      return CompletableFuture.completedFuture(currentConfigurationResponse());
+    }
+    // Without a target that is not fenced, appendEntries() completes at once, while no quorum
+    // confirmed this leader, as when the other voter is another incarnation of this member.
+    if (!appender.hasReplicableTarget()) {
+      return CompletableFuture.completedFuture(noLeaderForRead());
+    }
+    final long term = raft.getTerm();
+    final var configuration = raft.getCluster().getConfiguration();
+    return appender
+        .appendEntries()
+        .orTimeout(raft.getElectionTimeout().toMillis(), TimeUnit.MILLISECONDS)
+        .handle(
+            (ignored, error) ->
+                error != null
+                        || !isRunning()
+                        || !raft.isLeader()
+                        || raft.getTerm() != term
+                        || raft.getCluster().getConfiguration() != configuration
+                    ? noLeaderForRead()
+                    : currentConfigurationResponse())
+        .thenApply(this::logResponse);
+  }
+
+  private ReadConfigurationResponse noLeaderForRead() {
+    return ReadConfigurationResponse.builder()
+        .withStatus(Status.ERROR)
+        .withError(Type.NO_LEADER, "Could not confirm leadership for this configuration")
+        .build();
+  }
+
+  private ReadConfigurationResponse currentConfigurationResponse() {
+    final var configuration = raft.getCluster().configurationView();
+    return configuration == null
+        ? ReadConfigurationResponse.builder()
+            .withStatus(Status.ERROR)
+            .withError(Type.UNAVAILABLE, "Expected a configuration, but the leader has none")
+            .build()
+        : ReadConfigurationResponse.builder()
+            .withStatus(Status.OK)
+            .withConfiguration(configuration)
+            .build();
   }
 
   @Override

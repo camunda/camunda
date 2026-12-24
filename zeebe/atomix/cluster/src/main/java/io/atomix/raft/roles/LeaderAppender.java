@@ -750,8 +750,7 @@ final class LeaderAppender {
 
     sendFencedNotices();
 
-    // Fenced targets receive notices only, so no append response will complete a heartbeat.
-    if (raft.getCluster().getReplicationTargets().stream().noneMatch(this::canReplicateTo)) {
+    if (!hasReplicableTarget()) {
       return CompletableFuture.completedFuture(null);
     }
 
@@ -891,7 +890,13 @@ final class LeaderAppender {
     } else {
       handleAppendResponseError(member, sizedRequest, response);
     }
-    recordHeartbeat(member, timestamp);
+    // An OK response in this term acknowledges leadership even when the follower's log needs
+    // repair (succeeded=false). An RPC error, in contrast, never confirms the term.
+    recordHeartbeat(
+        member,
+        timestamp,
+        response.status() == RaftResponse.Status.OK
+            && response.term() == sizedRequest.request().term());
   }
 
   /**
@@ -1032,6 +1037,14 @@ final class LeaderAppender {
     }
   }
 
+  /**
+   * Returns true if a replication target is not fenced. Fenced targets receive notices only, so
+   * without such a target no append response will complete a heartbeat.
+   */
+  boolean hasReplicableTarget() {
+    return raft.getCluster().getReplicationTargets().stream().anyMatch(this::canReplicateTo);
+  }
+
   private boolean canReplicateTo(final RaftMemberContext member) {
     return !raft.isFencingEnabled()
         || !raft.getCluster()
@@ -1100,7 +1113,7 @@ final class LeaderAppender {
 
     // In the event of a configure response error, simply do nothing and await the next heartbeat.
     // This prevents infinite loops when cluster configurations fail.
-    recordHeartbeat(member, timestamp);
+    recordHeartbeat(member, timestamp, false);
   }
 
   private void handleInstallResponse(
@@ -1113,7 +1126,7 @@ final class LeaderAppender {
     } else {
       handleInstallResponseError(member, request, response);
     }
-    recordHeartbeat(member, timestamp);
+    recordHeartbeat(member, timestamp, false);
   }
 
   public void close() {
@@ -1214,13 +1227,17 @@ final class LeaderAppender {
   }
 
   /** Records a completed heartbeat to the given member. */
-  private void recordHeartbeat(final RaftMemberContext member, final long timestamp) {
+  private void recordHeartbeat(
+      final RaftMemberContext member, final long timestamp, final boolean confirmedLeadership) {
     raft.checkThread();
 
-    // Update the member's heartbeat time. This will be used when calculating the quorum heartbeat
-    // time.
-    member.setHeartbeatTime(timestamp);
+    // Any response is contact, which keeps the leader from stepping down. Only the system
+    // partition, whose leader answers a configuration read once a quorum confirmed its term through
+    // the heartbeat time, does not count a reply that does not confirm the term as a heartbeat.
     member.setResponseTime(System.currentTimeMillis());
+    if (confirmedLeadership || !raft.isSystemPartition()) {
+      member.setHeartbeatTime(timestamp);
+    }
 
     // Compute the quorum heartbeat time.
     final long quorumHeartbeatTime = computeHeartbeatTime();
