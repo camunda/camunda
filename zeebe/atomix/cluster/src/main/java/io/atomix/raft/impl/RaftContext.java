@@ -51,8 +51,10 @@ import io.atomix.raft.protocol.AbstractRaftResponse;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
+import io.atomix.raft.protocol.ForceConfigureRequest;
 import io.atomix.raft.protocol.ForceConfigureResponse;
 import io.atomix.raft.protocol.InstallResponse;
+import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.JoinResponse;
 import io.atomix.raft.protocol.LeadershipTransferInitiateResponse;
 import io.atomix.raft.protocol.LeaveResponse;
@@ -432,7 +434,22 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return Either.left(new RaftError(RaftError.Type.UNAVAILABLE, "The server is not started"));
     }
     final var rejection = rejectionOfFencedSender(request);
-    return rejection != null ? Either.left(rejection) : role.shouldAcceptRequest(request);
+    if (rejection != null) {
+      return Either.left(rejection);
+    }
+    final var nonVoter = rejectionOfNonVoterOfForcedConfiguration(request);
+    if (nonVoter != null) {
+      return Either.left(nonVoter);
+    }
+    if (isSystemPartition() && request instanceof final ForceConfigureRequest force) {
+      final var invalid =
+          ReconfigurationHelper.validateForcedTarget(
+              this, force.newMembers(), force.fenced(), force.membershipVersion());
+      if (invalid != null) {
+        return Either.left(new RaftError(RaftError.Type.CONFIGURATION_ERROR, invalid));
+      }
+    }
+    return role.shouldAcceptRequest(request);
   }
 
   /**
@@ -462,6 +479,41 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         type,
         "Expected a request of a member that is not fenced, but %s with incarnation %d is on the fence list"
             .formatted(sender, incarnation));
+  }
+
+  /**
+   * While its configuration is forced, a member of the system partition rejects a poll, a vote, an
+   * append, an install and a configure request of a sender that is not a voter of it with this
+   * incarnation, before a role handles it. A voter that the force demoted and that missed the
+   * request keeps the old configuration; its requests must neither change the term nor reset the
+   * election timer while the voters of the forced configuration elect a leader.
+   */
+  private RaftError rejectionOfNonVoterOfForcedConfiguration(final RaftRequest request) {
+    if (!isSystemPartition()
+        || !(request instanceof final AbstractRaftRequest sent)
+        || !RaftRequest.isRejectedFromFencedSender(request)
+        || request instanceof ForceConfigureRequest
+        || request instanceof JoinRequest) {
+      return null;
+    }
+    final var sender = request.from();
+    final var current = cluster.getConfiguration();
+    if (sender == null || current == null || !current.force()) {
+      return null;
+    }
+    final var incarnation = sent.incarnation();
+    final var voter =
+        current.newMembers().stream()
+            .anyMatch(
+                member ->
+                    member.memberId().equals(sender)
+                        && member.incarnation() == incarnation
+                        && member.getType() == Type.ACTIVE);
+    return voter
+        ? null
+        : new RaftError(
+            RaftError.Type.ILLEGAL_MEMBER_STATE,
+            "Sender is not a voter of the forced configuration");
   }
 
   /**
