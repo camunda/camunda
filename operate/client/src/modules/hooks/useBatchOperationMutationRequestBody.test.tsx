@@ -30,7 +30,7 @@ const getWrapper = (initialSearchParams?: Record<string, string>) => {
 describe('useBatchOperationMutationRequestBody', () => {
   afterEach(() => {
     variableFilterStore.reset();
-    processInstancesSelectionStore.resetState();
+    processInstancesSelectionStore.reset();
   });
 
   it('should return basic request body with no filters', () => {
@@ -55,23 +55,6 @@ describe('useBatchOperationMutationRequestBody', () => {
       filter: {
         $or: [{state: {$in: ['ACTIVE']}}, {hasIncident: true}],
       },
-    });
-  });
-
-  it('should not include process instance keys when checkedRunningProcessInstanceIds is empty', () => {
-    processInstancesSelectionStore.state.selectionMode = 'INCLUDE';
-    processInstancesSelectionStore.state.selectedProcessInstanceIds = [
-      '123',
-      '456',
-      '789',
-    ];
-
-    const {result} = renderHook(() => useBatchOperationMutationRequestBody(), {
-      wrapper: getWrapper(),
-    });
-
-    expect(result.current).toEqual({
-      filter: {},
     });
   });
 
@@ -106,6 +89,38 @@ describe('useBatchOperationMutationRequestBody', () => {
     });
   });
 
+  it('should stay limited to the selected instances when none of them is running anymore', () => {
+    // given
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 3,
+      visibleIds: ['111', '222', '333'],
+      visibleRunningIds: ['111', '222', '333'],
+    });
+    processInstancesSelectionStore.selectProcessInstance('111');
+
+    const {result, rerender} = renderHook(
+      () => useBatchOperationMutationRequestBody(),
+      {wrapper: getWrapper({active: 'true'})},
+    );
+
+    // when
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 2,
+      visibleIds: ['222', '333'],
+      visibleRunningIds: ['222', '333'],
+    });
+    rerender();
+
+    // then
+    expect(result.current).toEqual({
+      filter: {
+        state: {$eq: 'ACTIVE'},
+        hasIncident: false,
+        processInstanceKey: {$in: ['111']},
+      },
+    });
+  });
+
   it('should keep the process instance key filter when in EXCLUDE mode', () => {
     // given
     processInstancesSelectionStore.state.selectionMode = 'EXCLUDE';
@@ -126,6 +141,26 @@ describe('useBatchOperationMutationRequestBody', () => {
         hasIncident: false,
         processInstanceKey: {$in: ['111', '222', '333'], $notIn: ['222']},
       },
+    });
+  });
+
+  it('should not be limited to the loaded instances when in ALL mode', () => {
+    // given
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 100,
+      visibleIds: ['111', '222'],
+      visibleRunningIds: ['111', '222'],
+    });
+    processInstancesSelectionStore.selectAllProcessInstances();
+
+    // when
+    const {result} = renderHook(() => useBatchOperationMutationRequestBody(), {
+      wrapper: getWrapper({active: 'true'}),
+    });
+
+    // then
+    expect(result.current).toEqual({
+      filter: {state: {$eq: 'ACTIVE'}, hasIncident: false},
     });
   });
 
@@ -208,6 +243,7 @@ describe('useBatchOperationMutationRequestBody', () => {
       filter: {
         state: {$eq: 'ACTIVE'},
         hasIncident: false,
+        processInstanceKey: {$in: ['123', '456']},
         variables: [
           {
             name: 'status',
