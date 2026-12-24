@@ -120,7 +120,7 @@
     databaseId="postgresql">
     DELETE
     FROM ${prefix}USAGE_METRIC_TU
-    WHERE ctid IN (SELECT ctid
+    WHERE (USAGE_METRIC_KEY, TENANT_ID, ASSIGNEE_HASH) IN (SELECT USAGE_METRIC_KEY, TENANT_ID, ASSIGNEE_HASH
                    FROM ${prefix}USAGE_METRIC_TU
                    WHERE PARTITION_ID = #{partitionId}
                      AND END_TIME &lt; #{cleanupDate}
