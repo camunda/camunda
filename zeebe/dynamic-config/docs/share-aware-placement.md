@@ -2,6 +2,7 @@
 
 [planner]: ../impl/src/main/java/io/camunda/zeebe/dynamic/config/impl/placement/IncrementalPlacementStrategy.java
 [selector]: ../impl/src/main/java/io/camunda/zeebe/dynamic/config/impl/placement/GreedyReplicaSelector.java
+[leaders]: ../impl/src/main/java/io/camunda/zeebe/dynamic/config/impl/placement/PreferredLeaderAssignment.java
 [tests]: ../impl/src/test/java/io/camunda/zeebe/dynamic/config/impl/placement/PlacementStrategyTest.java
 
 The [planner] answers one question: which brokers should host each partition's replicas after
@@ -155,3 +156,17 @@ Repair and balancing share a limit of 500,000 candidate evaluations per zone. Th
 partitions, not replica copies or elapsed time. If the search stops early, keep a feasible, covered
 layout even if it misses the balance goal. On broker changes, try a full placement if repair or
 coverage failed. A failed heuristic search does not prove that no valid layout exists.
+
+## Choosing preferred leaders
+
+Two brokers can lead the same number of partitions but serve tenants with very different CPU
+shares. Once the zone layouts are combined, [preferred leader assignment][leaders] ranks the
+existing replicas without moving any of them. The coordinator does not use these priorities yet.
+
+The score for a broker is its reserved load plus 30% of the shares of the partitions it is
+preferred to lead. For example, a broker that reserves 9 units and leads a partition of share 4
+scores 10.2. Its reservation stays at 9. The 30% overhead is an assumption, not a measurement.
+
+Only replicas in the highest-priority eligible zones can be preferred leaders. The algorithm
+keeps eligible previous choices, fills gaps and then makes one pass to improve the scores.
+Election priorities express a preference; Raft can elect a different leader.

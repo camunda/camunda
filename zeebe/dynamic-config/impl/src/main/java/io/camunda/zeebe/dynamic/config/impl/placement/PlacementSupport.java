@@ -54,13 +54,16 @@ final class PlacementSupport {
    * meaningful overcommit.
    */
   static boolean exceedsCapacity(final double load, final double capacity) {
-    final var tolerance = Math.max(CAPACITY_RELATIVE_TOLERANCE * capacity, Math.ulp(capacity));
-    return load > capacity + tolerance;
+    return load > capacity + loadTolerance(capacity);
   }
 
   static boolean exceedsCapacity(final BigDecimal load, final BigDecimal capacity) {
     final var tolerance = capacity.multiply(CAPACITY_RELATIVE_TOLERANCE_DECIMAL);
     return load.compareTo(capacity.add(tolerance)) > 0;
+  }
+
+  static double loadTolerance(final double load) {
+    return Math.max(CAPACITY_RELATIVE_TOLERANCE * load, Math.ulp(load));
   }
 
   static SortedMap<String, Double> validatedShares(final Map<String, Double> shares) {
