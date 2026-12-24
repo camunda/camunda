@@ -768,11 +768,12 @@ final class RaftReadLeaderConfigurationTest {
     // when it reads the configuration of the leader
     final var read = leaving.readLeaderConfiguration(idOf(leader));
 
-    // then the read fails as fenced
+    // then the read fails as fenced, and names the member that left as the fenced one
     assertThat(read)
         .failsWithin(Duration.ofSeconds(10))
         .withThrowableOfType(ExecutionException.class)
-        .withCauseInstanceOf(FencedException.class);
+        .withCauseInstanceOf(FencedException.class)
+        .withMessageContaining("%s with incarnation 0".formatted(idOf(leaving)));
   }
 
   @Test

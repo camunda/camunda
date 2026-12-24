@@ -664,7 +664,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         && response.error() != null
         && response.error().type() == RaftError.Type.FENCED) {
       onFenced("%s rejected its request as fenced: %s".formatted(from, response.error().message()));
-      return new FencedException(from, response.incarnation());
+      return new FencedException(
+          "%s rejected the request of %s with incarnation %d as fenced"
+              .formatted(from, cluster.getLocalMember().memberId(), getLocalIncarnation()));
     }
     return null;
   }
@@ -1822,6 +1824,10 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       super(
           "Expected a response of a member that is not fenced, but %s with incarnation %d is fenced"
               .formatted(member, incarnation));
+    }
+
+    FencedException(final String message) {
+      super(message);
     }
   }
 
