@@ -1151,5 +1151,19 @@
     "updated_at": "2026-12-24T13:08:30Z",
     "cooldown_until": "2027-01-07T13:08:30Z",
     "pr": "https://github.com/camunda/camunda/pull/74617"
+  },
+  "8fbf56e9": {
+    "version": "main",
+    "file": "tests/common-flows/identity-users-flows.spec.ts",
+    "titlePath": [
+      "Identity User Flows",
+      "New user can inherit permissions when assigned to a group"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 70% (+30pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/51607629372",
+    "updated_at": "2026-12-24T16:00:21Z",
+    "cooldown_until": "2027-01-07T16:00:21Z",
+    "pr": "https://github.com/camunda/camunda/pull/74620"
   }
 }
