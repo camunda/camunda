@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Rerun failed jobs on runner shutdown
-        uses: camunda/infra-global-github-actions/rerun-failed-run@21e0a6167d8da9a1da3d5e186e345c89b638ea3d # rerun-failed-run-2.0.0
+        uses: camunda/infra-global-github-actions/rerun-failed-run@00818ae9b5eac1a6937144ae568add6f59dd1c28 # rerun-failed-run-2.0.1
         with:
           error-messages: |
             The runner has received a shutdown signal
