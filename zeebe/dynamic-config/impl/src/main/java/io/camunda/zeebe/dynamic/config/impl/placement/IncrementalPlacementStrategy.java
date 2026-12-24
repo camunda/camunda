@@ -38,16 +38,27 @@ final class IncrementalPlacementStrategy {
 
   static final long DEFAULT_MAX_CANDIDATE_EVALUATIONS = 500_000L;
 
-  private static final Tolerance PEAK_TOLERANCE = new Tolerance(2.0, 0.05);
-  private static final Tolerance VARIANCE_TOLERANCE = new Tolerance(2.0, 0.50);
+  static final Tolerance PEAK_TOLERANCE = new Tolerance(2.0, 0.05);
+  static final Tolerance VARIANCE_TOLERANCE = new Tolerance(2.0, 0.50);
 
   private final long maxCandidateEvaluations;
+  private final Tolerance peakTolerance;
+  private final Tolerance varianceTolerance;
 
   IncrementalPlacementStrategy() {
     this(DEFAULT_MAX_CANDIDATE_EVALUATIONS);
   }
 
   IncrementalPlacementStrategy(final long maxCandidateEvaluations) {
+    this(maxCandidateEvaluations, PEAK_TOLERANCE, VARIANCE_TOLERANCE);
+  }
+
+  IncrementalPlacementStrategy(
+      final long maxCandidateEvaluations,
+      final Tolerance peakTolerance,
+      final Tolerance varianceTolerance) {
+    this.peakTolerance = peakTolerance;
+    this.varianceTolerance = varianceTolerance;
     if (maxCandidateEvaluations < 0L) {
       throw new IllegalArgumentException(
           "maxCandidateEvaluations must be >= 0, but was " + maxCandidateEvaluations);
@@ -157,7 +168,7 @@ final class IncrementalPlacementStrategy {
     }
   }
 
-  private record Tolerance(double absolute, double relative) {
+  record Tolerance(double absolute, double relative) {
     double upperBound(final double reference) {
       return reference + Math.max(absolute, relative * reference);
     }
@@ -391,9 +402,9 @@ final class IncrementalPlacementStrategy {
     private BalanceGoal balanceGoal() {
       final var capacity = desired.brokerCapacity();
       final var reference = fromScratch(desired, CapacityPolicy.ALLOW_OVERLOAD);
-      final var maxPeakPct = PEAK_TOLERANCE.upperBound(reference.peakUtilizationPct(capacity));
+      final var maxPeakPct = peakTolerance.upperBound(reference.peakUtilizationPct(capacity));
       final var maxVariancePctSq =
-          VARIANCE_TOLERANCE.upperBound(reference.utilizationVariancePctSq(capacity));
+          varianceTolerance.upperBound(reference.utilizationVariancePctSq(capacity));
 
       return new BalanceGoal(
           capacity, requiredPopulatedBrokers(desired), maxPeakPct, maxVariancePctSq);
