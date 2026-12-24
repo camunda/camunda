@@ -34,7 +34,7 @@
 		"@camunda/design-system": "2.0.0",
 		"@tanstack/eslint-plugin-query": "5.108.9",
 		"eslint-plugin-license-header": "0.9.0",
-		"oxlint": "1.98.0",
+		"oxlint": "1.99.0",
 		"oxlint-tsgolint": "7.1.2000",
 		"prettier": "3.10.3"
 	},
