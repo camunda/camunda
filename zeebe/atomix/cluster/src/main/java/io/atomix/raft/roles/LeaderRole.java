@@ -504,10 +504,29 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   public CompletableFuture<LeaveResponse> onLeave(final LeaveRequest request) {
     raft.checkThread();
     final var currentConfiguration = raft.getCluster().getConfiguration();
+    final var leaving = request.leavingMember();
+
+    // A late leave of a replaced incarnation must not remove the member that replaced it.
+    if (raft.isFencingEnabled()
+        && currentConfiguration.newMembers().stream()
+            .anyMatch(
+                member ->
+                    member.memberId().equals(leaving.memberId())
+                        && member.incarnation() != leaving.incarnation())) {
+      return CompletableFuture.completedFuture(
+          logResponse(
+              LeaveResponse.builder()
+                  .withStatus(Status.ERROR)
+                  .withError(
+                      Type.CONFIGURATION_ERROR,
+                      "Expected incarnation %d of %s to leave, but the configuration has another"
+                          .formatted(leaving.incarnation(), leaving.memberId()))
+                  .build()));
+    }
 
     final var updatedMembers =
         currentConfiguration.newMembers().stream()
-            .filter(member -> !member.memberId().equals(request.leavingMember().memberId()))
+            .filter(member -> !member.memberId().equals(leaving.memberId()))
             .toList();
     return onReconfigure(
             ReconfigureRequest.builder()
