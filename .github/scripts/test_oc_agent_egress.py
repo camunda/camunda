@@ -377,6 +377,12 @@ def test_the_container_rules_the_setup_adds_are_the_ones_checked():
     for text in (setup, check):
         assert "for bridge in docker0 'br-+'; do" in text
         assert '-C DOCKER-USER -i "$bridge" -j OC_CONTAINER_OUT' in text
+    # The check compares the whole chain with what the setup builds.
+    built = re.findall(r'sudo "\$ipt" -A OC_CONTAINER_OUT (.*)$', setup, re.M)
+    assert built == ["-o docker0 -j RETURN", "-o br-+ -j RETURN", "-j REJECT"]
+    expected = re.search(r'expected="-N OC_CONTAINER_OUT\n(.*?)"\n', check, re.S).group(1).splitlines()
+    assert [line.removeprefix("-A OC_CONTAINER_OUT ") for line in expected] == [
+        *built[:-1], "-j REJECT --reject-with ${reject}"]
 
 
 def test_the_container_check_runs_wherever_the_agents_code_meets_a_stack():

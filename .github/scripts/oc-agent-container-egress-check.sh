@@ -24,6 +24,17 @@ for ipt in iptables ip6tables; do
       problem "${ipt} does not hold traffic from ${bridge} to OC_CONTAINER_OUT"
     fi
   done
+  # The whole chain, in order: an empty chain, or a RETURN before the REJECT,
+  # would let traffic out while the jumps above still pass.
+  reject=icmp-port-unreachable
+  [ "$ipt" = ip6tables ] && reject=icmp6-port-unreachable
+  expected="-N OC_CONTAINER_OUT
+-A OC_CONTAINER_OUT -o docker0 -j RETURN
+-A OC_CONTAINER_OUT -o br-+ -j RETURN
+-A OC_CONTAINER_OUT -j REJECT --reject-with ${reject}"
+  if [ "$(sudo -n "$ipt" -S OC_CONTAINER_OUT 2>/dev/null)" != "$expected" ]; then
+    problem "${ipt}'s OC_CONTAINER_OUT chain does not reject the containers' outside traffic"
+  fi
 done
 
 if [ "$(sudo -n jq -c '.dns' /etc/docker/daemon.json 2>/dev/null)" != '["192.0.2.53"]' ] \
