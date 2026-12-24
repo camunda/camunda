@@ -53,6 +53,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -222,6 +223,54 @@ final class RaftFencingTest {
     assertThat(onRaftThread(leader, () -> leader.getContext().getLeader().memberId()))
         .isEqualTo(successorId);
     assertThat(onRaftThread(leader, leader.getContext()::getCurrentSnapshotIndex)).isEqualTo(index);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldInstallAHigherTermSnapshotBeforeCampaigningAgainAsTheOnlyVoter(
+      final boolean senderKnownAsPassive) {
+    // given the next leader is passive or missing in the local configuration
+    final var sender = protocolFactory.newServerProtocol(id2);
+    final var server = createServer(id1, true, List.of(id2));
+    final var members =
+        senderKnownAsPassive
+            ? Map.of(id1, Type.ACTIVE, id2, Type.PASSIVE)
+            : Map.of(id1, Type.ACTIVE);
+    server.bootstrap(members).orTimeout(10, TimeUnit.SECONDS).join();
+    assertThat(server.getRole()).isEqualTo(Role.LEADER);
+    final var term = server.getTerm() + 1;
+    final var index = onRaftThread(server, () -> server.getContext().getLog().getLastIndex()) + 1;
+    final var snapshot =
+        InMemorySnapshot.newPersistedSnapshot(
+            id2.nodeIdx(), index, term, 2, new TestSnapshotStore(new AtomicReference<>()));
+
+    try (final var reader = snapshot.newChunkReader()) {
+      // when the first chunk makes the sole voter step down
+      final var first = nextChunk(id2, snapshot, reader, true).withCurrentTerm(term).build();
+      assertThat(errorTypeOf(sender.install(id1, first))).isNull();
+
+      // then a retransmitted chunk keeps the transfer alive past the maximum election timeout
+      Awaitility.await("the snapshot sender is still in contact")
+          .during(server.getContext().getElectionTimeout().multipliedBy(2))
+          .untilAsserted(
+              () -> {
+                assertThat(errorTypeOf(sender.install(id1, first))).isNull();
+                assertThat(server.getRole()).isEqualTo(Role.FOLLOWER);
+                assertThat(server.getTerm()).isEqualTo(term);
+              });
+      final var last = nextChunk(id2, snapshot, reader, false).withCurrentTerm(term).build();
+      assertThat(errorTypeOf(sender.install(id1, last))).isNull();
+      assertThat(onRaftThread(server, server.getContext()::getCurrentSnapshotIndex))
+          .isEqualTo(index);
+    }
+
+    // and the normal election timer lets it recover when the sender falls silent
+    Awaitility.await("the sole voter can campaign again")
+        .untilAsserted(
+            () -> {
+              assertThat(server.getRole()).isEqualTo(Role.LEADER);
+              assertThat(server.getTerm()).isGreaterThan(term);
+            });
   }
 
   @Test
