@@ -184,3 +184,43 @@ export async function getDecisionInstance(
     {headers: jsonHeaders(token)},
   );
 }
+
+export async function deleteDecisionInstance(
+  request: APIRequestContext,
+  decisionEvaluationKey: string,
+  token?: string,
+) {
+  return request.post(
+    buildUrl('/decision-instances/{decisionEvaluationKey}/deletion', {
+      decisionEvaluationKey,
+    }),
+    {headers: jsonHeaders(token)},
+  );
+}
+
+export async function deleteDecisionInstancesBatch(
+  request: APIRequestContext,
+  filter: Record<string, unknown>,
+  token?: string,
+) {
+  return request.post(buildUrl('/decision-instances/deletion'), {
+    headers: jsonHeaders(token),
+    data: {filter},
+  });
+}
+
+/**
+ * Returns the decision evaluation key of the only instance of the given
+ * decision, as the single-delete endpoint expects it.
+ */
+export async function getDecisionEvaluationKey(
+  request: APIRequestContext,
+  decisionDefinitionId: string,
+): Promise<string> {
+  const body = await searchDecisionInstancesByDecisionDefinitionId(
+    request,
+    decisionDefinitionId,
+  );
+  expect(body.page.totalItems).toBe(1);
+  return body.items[0].decisionEvaluationKey;
+}
