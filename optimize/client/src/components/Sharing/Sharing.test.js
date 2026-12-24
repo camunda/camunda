@@ -42,6 +42,10 @@ jest.mock('hooks', () => ({
   })),
 }));
 
+afterEach(() => {
+  useLocation.mockReturnValue({search: ''});
+});
+
 it('should render without crashing', () => {
   shallow(<Sharing />);
 });
@@ -204,6 +208,82 @@ it('should render an href directing to view mode ignoring /external sub url', ()
   runLastEffect();
 
   expect(node.find('Link').prop('href')).toBe('http://example.com/subUrl/#/dashboard/dashboardId/');
+});
+
+it('should keep the collection in the href of a shared dashboard inside a collection', () => {
+  // given
+  useParams.mockReturnValue({type: 'dashboard', id: 123});
+  delete window.location;
+  window.location = new URL('http://example.com/external/#/share/dashboard/shareId');
+  evaluateEntity.mockReturnValueOnce({id: 'dashboardId', collectionId: 'collectionId'});
+
+  // when
+  const node = shallow(<Sharing />);
+  runLastEffect();
+
+  // then
+  expect(node.find('Link').prop('href')).toBe(
+    'http://example.com/#/collection/collectionId/dashboard/dashboardId/'
+  );
+});
+
+it('should keep the collection in the href of an embedded shared report inside a collection', () => {
+  // given
+  useParams.mockReturnValue({type: 'report', id: 123});
+  useLocation.mockReturnValue({search: '?mode=embed'});
+  delete window.location;
+  window.location = new URL('http://example.com/external/#/share/report/shareId');
+  evaluateEntity.mockReturnValueOnce({id: 'reportId', collectionId: 'collectionId'});
+
+  // when
+  const node = shallow(<Sharing />);
+  runLastEffect();
+
+  // then
+  const expectedHref = 'http://example.com/#/collection/collectionId/report/reportId/';
+  expect(node.find('Link').prop('href')).toBe(expectedHref);
+  expect(node.find('.iconLink').prop('href')).toBe(expectedHref);
+});
+
+it('should keep the collection in the href of a shared report that fails to evaluate', () => {
+  // given
+  useParams.mockReturnValue({type: 'report', id: 123});
+  delete window.location;
+  window.location = new URL('http://example.com/external/#/share/report/shareId');
+  const testError = {
+    status: 400,
+    reportDefinition: {id: 'reportId', collectionId: 'collectionId'},
+  };
+  useErrorHandling.mockImplementationOnce(() => ({
+    mightFail: (_promise, _cb, err, final) => {
+      err(testError);
+      final();
+    },
+  }));
+
+  // when
+  const node = shallow(<Sharing />);
+  runLastEffect();
+
+  // then
+  expect(node.find('Link').prop('href')).toBe(
+    'http://example.com/#/collection/collectionId/report/reportId/'
+  );
+});
+
+it('should not add a collection to the href of a shared report outside a collection', () => {
+  // given
+  useParams.mockReturnValue({type: 'report', id: 123});
+  delete window.location;
+  window.location = new URL('http://example.com/external/#/share/report/shareId');
+  evaluateEntity.mockReturnValueOnce({id: 'reportId', collectionId: null});
+
+  // when
+  const node = shallow(<Sharing />);
+  runLastEffect();
+
+  // then
+  expect(node.find('Link').prop('href')).toBe('http://example.com/#/report/reportId/');
 });
 
 it('should show a compact version and lock scroll when a shared report is embedded', () => {
