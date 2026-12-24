@@ -24,6 +24,8 @@ const FINISHED_BATCH_STATES = /^(completed|partially_completed|failed)$/i;
 // the lifecycle budget the batch request helpers already use.
 const CANCEL_ACCEPTANCE_TIMEOUT_MS = 240_000;
 
+export class BatchFinishedBeforeSuspendError extends Error {}
+
 export class OperateOperationsDetailsPage {
   private page: Page;
   private tileElement: Locator;
@@ -105,7 +107,7 @@ export class OperateOperationsDetailsPage {
         return;
       }
       if (/completed|failed/i.test(status)) {
-        throw new Error(
+        throw new BatchFinishedBeforeSuspendError(
           `Batch reached "${status}" before the suspend command was accepted; ` +
             `a finished batch can no longer be suspended.`,
         );
