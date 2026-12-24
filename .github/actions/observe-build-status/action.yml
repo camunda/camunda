@@ -137,7 +137,7 @@ runs:
         fi
         echo "resolved_owner=${resolved_owner}" >> "$GITHUB_OUTPUT"
    ######################## Report build result #############################
-    - uses: camunda/infra-global-github-actions/submit-build-status@9547751e1748d096c559639f012fd6c20315e8ab # submit-build-status-1.4.1
+    - uses: camunda/infra-global-github-actions/submit-build-status@00818ae9b5eac1a6937144ae568add6f59dd1c28 # submit-build-status-1.4.2
       if: ${{ always() && steps.reporting.outputs.enabled == 'true' }}
       with:
         job_name_override: "${{ inputs.job_name }}"
