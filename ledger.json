@@ -1145,10 +1145,10 @@
       "Batch Operations",
       "Suspend state persists after page reload (BE command reaches engine)"
     ],
-    "last_action": "delete_branch",
-    "last_reason": "iter2 70% vs baseline 90% (+-20pp); below 80% in e2e 70%",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/50819016815",
-    "updated_at": "2026-12-21T16:35:43Z",
-    "cooldown_until": "2026-12-28T16:35:43Z"
+    "last_action": "blocked",
+    "last_reason": "baseline produced no score",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/51577410087",
+    "updated_at": "2026-12-24T11:48:10Z",
+    "cooldown_until": "2026-12-25T11:48:10Z"
   }
 }
