@@ -240,11 +240,14 @@ jobs:
       - name: Install dependencies
         working-directory: qa/c8-orchestration-cluster-e2e-test-suite
         # stable/8.7-8.9 lock Playwright releases that cannot install Chromium on
-        # Ubuntu 26.04: move Playwright only (main's locked version), so every other
-        # package stays as the branch locks it.
+        # Ubuntu 26.04: raise anything older than 1.65.2, and only Playwright, so
+        # every other package stays as the branch locks it.
         run: |
           npm ci
-          npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          installed="$(node -p "require('@playwright/test/package.json').version")"
+          if ! printf '%s\n' 1.65.2 "$installed" | sort -V -C; then
+            npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          fi
 
       - name: Install Playwright Browsers
         working-directory: qa/c8-orchestration-cluster-e2e-test-suite
