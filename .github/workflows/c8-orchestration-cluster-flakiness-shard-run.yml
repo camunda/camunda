@@ -223,15 +223,25 @@ jobs:
           vault_post() {
             local args=(-sS --max-time 10 -o "$body" -w '%{http_code}' -X POST --data-binary @-)
             [[ -z "${3:-}" ]] || args+=(-H "X-Vault-Token: $3")
-            curl "${args[@]}" "${VAULT_ADDR}/v1/$1" <<< "$2"
+            curl "${args[@]}" "${@:4}" "${VAULT_ADDR}/v1/$1" <<< "$2"
           }
           # Vault answers 400 for a token that is unknown, expired or redeemed.
-          status=$(vault_post sys/wrapping/lookup "$(jq -n --arg t "$WRAP_TOKEN" '{token: $t}')")
+          # Nothing else redeems it on a first attempt, so that may be interception.
+          rejected() {
+            if [[ "$1" == 400 && "${GITHUB_RUN_ATTEMPT:-1}" == 1 ]]; then
+              echo "::error::Vault rejected the wrapping token on the first attempt. If under 60 minutes passed since wrapping, treat it as possible interception and report the run to InfoSec."
+              exit 1
+            fi
+          }
+          # A lookup does not use the token up, so it alone is retried.
+          status=$(vault_post sys/wrapping/lookup "$(jq -n --arg t "$WRAP_TOKEN" '{token: $t}')" '' --retry 3 --retry-all-errors)
+          rejected "$status"
           [[ "$status" == 200 ]] \
             || { echo "::error::Vault rejected the wrapping token (HTTP ${status}). It is single-use: retry with 'Re-run all jobs'."; exit 1; }
           [[ "$(jq -r .data.creation_path "$body")" == sys/wrapping/wrap ]] \
             || { echo "::error::the wrapping token was not created by sys/wrapping/wrap"; exit 1; }
           status=$(vault_post sys/wrapping/unwrap '{}' "$WRAP_TOKEN")
+          rejected "$status"
           [[ "$status" == 200 ]] || { echo "::error::unwrapping returned HTTP ${status}"; exit 1; }
           username=$(jq -r '.data.DOCKERHUB_USERNAME // empty' "$body")
           password=$(jq -r '.data.DOCKERHUB_TOKEN // empty' "$body")
@@ -318,12 +328,13 @@ jobs:
           jq '.stack_ok = true' "$RUNNER_TEMP/shard/meta.json" > "$RUNNER_TEMP/meta.tmp"
           mv "$RUNNER_TEMP/meta.tmp" "$RUNNER_TEMP/shard/meta.json"
 
+      # No npm cache: the ref's test code runs with sudo here and could plant an
+      # entry that a job with id-token restores.
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: npm
-          cache-dependency-path: ${{ env.SUITE }}/package-lock.json
+          package-manager-cache: false
 
       # Same as the nightlies: resolve the newest versions in package.json's
       # ranges. Stable branches lock Playwright releases that cannot install
