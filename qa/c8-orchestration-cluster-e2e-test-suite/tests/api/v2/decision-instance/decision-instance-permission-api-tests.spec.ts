@@ -288,6 +288,8 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
   let userWithDeleteProcessInstanceBatchPermissionToken: string;
   let userWithDeleteDecisionInstanceBatchPermission: TestUser;
   let userWithDeleteDecisionInstanceBatchPermissionToken: string;
+  let userWithCreateBatchPermission: TestUser;
+  let userWithCreateBatchPermissionToken: string;
 
   test.beforeAll(async ({request}) => {
     await deployAndEvaluateUniqueDecision(request, deletableDecisionId);
@@ -356,6 +358,22 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
     userWithDeleteDecisionInstanceBatchPermissionToken = encode(
       `${userWithDeleteDecisionInstanceBatchPermission.username}:${userWithDeleteDecisionInstanceBatchPermission.password}`,
     );
+
+    userWithCreateBatchPermission = await createUser(request);
+    await grantUserResourceAuthorization(
+      request,
+      userWithCreateBatchPermission,
+    );
+    await createComponentAuthorization(request, {
+      ownerId: userWithCreateBatchPermission.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'BATCH',
+      permissionTypes: ['CREATE'],
+    });
+    userWithCreateBatchPermissionToken = encode(
+      `${userWithCreateBatchPermission.username}:${userWithCreateBatchPermission.password}`,
+    );
   });
 
   test.afterAll(async ({request}) => {
@@ -364,6 +382,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       userWithReadInstancePermission.username,
       userWithDeleteProcessInstanceBatchPermission.username,
       userWithDeleteDecisionInstanceBatchPermission.username,
+      userWithCreateBatchPermission.username,
     ]);
   });
 
@@ -448,6 +467,31 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       // then
       // BATCH:CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE is enough to
       // create the batch operation without BATCH:CREATE.
+      await assertStatusCode(res, 200);
+      await validateResponse(
+        {path: '/decision-instances/deletion', method: 'POST', status: '200'},
+        res,
+      );
+      const body = await res.json();
+      expect(body.batchOperationType).toBe('DELETE_DECISION_INSTANCE');
+    }).toPass(defaultAssertionOptions);
+  });
+
+  test('Delete decision instances (batch) - allowed with BATCH:CREATE only', async ({
+    request,
+  }) => {
+    await expect(async () => {
+      // when
+      const res = await deleteDecisionInstancesBatch(
+        request,
+        batchFilter,
+        userWithCreateBatchPermissionToken,
+      );
+
+      // then
+      // BATCH:CREATE covers every batch operation type, so the
+      // type-specific CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE is not
+      // needed.
       await assertStatusCode(res, 200);
       await validateResponse(
         {path: '/decision-instances/deletion', method: 'POST', status: '200'},
