@@ -93,4 +93,26 @@ describe('useMigrationStatisticsFilter', () => {
 
     expect(result.current.filter?.processInstanceKey).toEqual({$notIn: ['2']});
   });
+
+  it('should keep the process instance key filter in EXCLUDE mode', () => {
+    // given
+    processInstanceMigrationStore.setBatchOperationQuery({
+      ids: [],
+      excludeIds: ['2'],
+    });
+
+    // when
+    const {result} = renderHook(() => useMigrationStatisticsFilter(), {
+      wrapper: getWrapper({
+        active: 'true',
+        processInstanceKey: '1,2,3,4',
+      }),
+    });
+
+    // then
+    expect(result.current.filter?.processInstanceKey).toEqual({
+      $in: ['1', '2', '3', '4'],
+      $notIn: ['2'],
+    });
+  });
 });

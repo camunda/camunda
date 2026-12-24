@@ -37,7 +37,11 @@ const buildMutationRequestBody = ({
     includeSuspended,
   });
 
-  const keyCriterion = buildInstanceKeyCriterion(includeIds, excludeIds);
+  const keyCriterion = buildInstanceKeyCriterion(
+    includeIds,
+    excludeIds,
+    baseFilter?.processInstanceKey,
+  );
 
   let filter = baseFilter ?? {};
 

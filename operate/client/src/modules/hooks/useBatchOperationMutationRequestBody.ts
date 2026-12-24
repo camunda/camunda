@@ -115,10 +115,14 @@ const useDeleteDecisionInstancesBatchOperationRequestBody =
     const {selectedIds, excludedIds, checkedIds} =
       decisionInstancesSelectionStore;
 
-    const includeIds = selectedIds.length > 0 ? checkedIds : [];
-    const keyCriterion = buildInstanceKeyCriterion(includeIds, excludedIds);
-
     const baseFilter = parseDecisionInstancesSearchFilter(searchParams) ?? {};
+    const includeIds = selectedIds.length > 0 ? checkedIds : [];
+    const keyCriterion = buildInstanceKeyCriterion(
+      includeIds,
+      excludedIds,
+      baseFilter.decisionEvaluationInstanceKey,
+    );
+
     const filter = keyCriterion
       ? {...baseFilter, decisionEvaluationInstanceKey: keyCriterion}
       : baseFilter;

@@ -11,12 +11,16 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {
   useBatchOperationMutationRequestBody,
   useCancelProcessInstancesBatchOperationMutationRequestBody,
+  useDeleteDecisionInstancesBatchOperationRequestBody,
   useDeleteProcessInstancesBatchOperationMutationRequestBody,
   useResumeProcessInstancesBatchOperationMutationRequestBody,
   useSuspendProcessInstancesBatchOperationMutationRequestBody,
 } from './useBatchOperationMutationRequestBody';
 import {variableFilterStore} from 'modules/stores/variableFilter';
-import {processInstancesSelectionStore} from 'modules/stores/instancesSelection';
+import {
+  decisionInstancesSelectionStore,
+  processInstancesSelectionStore,
+} from 'modules/stores/instancesSelection';
 
 const getWrapper = (initialSearchParams?: Record<string, string>) => {
   const Wrapper = ({children}: {children: React.ReactNode}) => {
@@ -343,6 +347,29 @@ describe('useBatchOperationMutationRequestBody', () => {
     });
   });
 
+  it('should keep the process instance key filter when in EXCLUDE mode', () => {
+    // given
+    processInstancesSelectionStore.state.selectionMode = 'EXCLUDE';
+    processInstancesSelectionStore.state.selectedIds = ['222'];
+
+    // when
+    const {result} = renderHook(() => useBatchOperationMutationRequestBody(), {
+      wrapper: getWrapper({
+        active: 'true',
+        processInstanceKey: '111,222,333',
+      }),
+    });
+
+    // then
+    expect(result.current).toEqual({
+      filter: {
+        state: {$eq: 'ACTIVE'},
+        hasIncident: false,
+        processInstanceKey: {$in: ['111', '222', '333'], $notIn: ['222']},
+      },
+    });
+  });
+
   it('should not include excludeIds when in ALL mode', () => {
     processInstancesSelectionStore.state.selectionMode = 'ALL';
     processInstancesSelectionStore.state.selectedIds = [];
@@ -562,6 +589,56 @@ describe('useBatchOperationMutationRequestBody', () => {
         state: {$eq: 'ACTIVE'},
         hasIncident: false,
       },
+    });
+  });
+});
+
+describe('useDeleteDecisionInstancesBatchOperationRequestBody', () => {
+  afterEach(() => {
+    decisionInstancesSelectionStore.reset();
+  });
+
+  it('should keep the decision instance key filter in EXCLUDE mode', () => {
+    // given
+    decisionInstancesSelectionStore.selectAll();
+    decisionInstancesSelectionStore.select('222-1');
+
+    // when
+    const {result} = renderHook(
+      () => useDeleteDecisionInstancesBatchOperationRequestBody(),
+      {
+        wrapper: getWrapper({
+          evaluated: 'true',
+          decisionEvaluationInstanceKey: '111-1,222-1,333-1',
+        }),
+      },
+    );
+
+    // then
+    expect(result.current.filter.decisionEvaluationInstanceKey).toEqual({
+      $in: ['111-1', '222-1', '333-1'],
+      $notIn: ['222-1'],
+    });
+  });
+
+  it('should only request the selected decision instances in INCLUDE mode', () => {
+    // given
+    decisionInstancesSelectionStore.select('111-1');
+
+    // when
+    const {result} = renderHook(
+      () => useDeleteDecisionInstancesBatchOperationRequestBody(),
+      {
+        wrapper: getWrapper({
+          evaluated: 'true',
+          decisionEvaluationInstanceKey: '111-1,222-1,333-1',
+        }),
+      },
+    );
+
+    // then
+    expect(result.current.filter.decisionEvaluationInstanceKey).toEqual({
+      $in: ['111-1'],
     });
   });
 });
