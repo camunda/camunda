@@ -1363,6 +1363,19 @@ final class RaftClusterContextTest {
   }
 
   @Test
+  void shouldGiveTermZeroInTheViewOfTheInitialConfigurationWithWrongStoredTerm() {
+    // given
+    final var raft =
+        raftWithStoredConfiguration(configuration(0, 5, active(1), active(2), active(3)));
+
+    // when
+    final var context = bootstrap(raft);
+
+    // then
+    assertThat(context.configurationView().term()).isZero();
+  }
+
+  @Test
   void shouldFallBackToStoredTermWhenConfigurationEntryIsMissing() {
     // given
     final var raft =
