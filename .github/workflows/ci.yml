@@ -514,6 +514,10 @@ jobs:
           dockerfile: tasklist.Dockerfile
           push: true
           distball: ${{ steps.build-zeebe.outputs.distball }}
+      - uses: ./.github/actions/build-cpt-camunda-image
+        if: ${{ matrix.group == 'qa-camunda-process-test' }}
+        with:
+          distball: ${{ steps.build-zeebe.outputs.distball }}
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> $GITHUB_ENV
       - name: Maven Test Build
@@ -1262,8 +1266,9 @@ jobs:
     name: "[Spring-Boot-Compatibility] ${{ matrix.name }}"
     needs: [detect-changes]
     runs-on: gcp-perf-core-8-default
-    # The 4.1 entry runs Camunda Process Test integration tests, which start a broker container.
-    timeout-minutes: 15
+    # The 4.1 entry runs Camunda Process Test integration tests, which start a broker container,
+    # and both entries build the Camunda image for them first (about 2 min).
+    timeout-minutes: 20
     permissions:
       id-token: write # Vault JWT login
     strategy:
@@ -1297,9 +1302,14 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          minimus: true
       - uses: ./.github/actions/build-zeebe
+        id: build-zeebe
         with:
           maven-extra-args: -T1C -PskipFrontendBuild
+      - uses: ./.github/actions/build-cpt-camunda-image
+        with:
+          distball: ${{ steps.build-zeebe.outputs.distball }}
       - name: Create build output log file
         run: echo "BUILD_OUTPUT_FILE_PATH=$(mktemp)" >> $GITHUB_ENV
       - name: Maven Test Build

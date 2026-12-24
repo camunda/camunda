@@ -1,0 +1,56 @@
+---
+name: Build Camunda image for CPT
+
+# owner: @camunda/camundaex
+
+description: |
+  Builds the Camunda Docker image from the given distball and loads it into the local Docker
+  daemon under the tag that Camunda Process Test (CPT) derives from the project version, so the
+  CPT tests run against this commit instead of pulling the image from Docker Hub.
+
+  CPT pulls camunda/camunda:<version>, where the version is the release itself on a release
+  commit and the previous patch release on a maintenance SNAPSHOT version (see
+  ContainerRuntimeVersionUtil). A release image is only published after the release build, so
+  without a local image the tests fail on every release commit. CPT uses the default
+  Testcontainers pull policy, which takes a local image over pulling.
+
+inputs:
+  distball:
+    description: 'The path to the Camunda platform distribution TAR ball'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve CPT Camunda image tag
+      id: resolve-tag
+      shell: bash
+      run: |
+        project_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)
+        # Mirrors ContainerRuntimeVersionUtil#resolveCamundaVersion
+        if [[ "${project_version}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-.*)?$ ]]; then
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          patch="${BASH_REMATCH[3]}"
+          label="${BASH_REMATCH[4]}"
+          if [[ -z "${label}" ]]; then
+            tag="${major}.${minor}.${patch}"
+          elif [[ "${patch}" == "0" ]]; then
+            tag="SNAPSHOT"
+          else
+            tag="${major}.${minor}.$((patch - 1))"
+          fi
+        else
+          tag="SNAPSHOT"
+        fi
+        echo "Project version ${project_version} -> CPT image camunda/camunda:${tag}"
+        echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+    - name: Build Camunda image
+      uses: ./.github/actions/build-platform-docker
+      with:
+        repository: camunda/camunda
+        version: ${{ steps.resolve-tag.outputs.tag }}
+        dockerfile: camunda.Dockerfile
+        push: false
+        distball: ${{ inputs.distball }}
