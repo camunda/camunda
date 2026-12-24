@@ -42,7 +42,7 @@ runs:
         secrets: |
           secret/data/products/zeebe/ci/ci-analytics gcloud_sa_key;
 
-    - uses: camunda/infra-global-github-actions/submit-aborted-gha-status@9547751e1748d096c559639f012fd6c20315e8ab # submit-aborted-gha-status-1.1.1
+    - uses: camunda/infra-global-github-actions/submit-aborted-gha-status@00818ae9b5eac1a6937144ae568add6f59dd1c28 # submit-aborted-gha-status-1.1.2
       if: ${{ always() && fromJSON(steps.secrets.outputs.secrets || '{}').gcloud_sa_key != '' }}
       with:
         gcp_credentials_json: "${{ fromJSON(steps.secrets.outputs.secrets).gcloud_sa_key }}"
