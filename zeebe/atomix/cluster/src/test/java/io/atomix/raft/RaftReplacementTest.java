@@ -393,6 +393,8 @@ final class RaftReplacementTest {
                           assertThat(configuration.requiresJointConsensus()).isFalse();
                           assertThat(configuration.fenced())
                               .containsExactly(new FencedMember(leaving, 0L));
+                          assertThat(onRaftThread(server, server.getContext()::getCommitIndex))
+                              .isGreaterThanOrEqualTo(configuration.index());
                         }));
   }
 
@@ -686,6 +688,64 @@ final class RaftReplacementTest {
     assertThat(response.status()).isEqualTo(Status.ERROR);
     assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
     assertThat(configurationOf(leader).requiresJointConsensus()).isFalse();
+    assertThat(configurationOf(leader).newMembers()).hasSize(2);
+  }
+
+  @Test
+  void shouldRejectATargetThatDemotesAndFencesAVoter() {
+    // given a cluster
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var stays = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var demoted = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+
+    // when the target demotes a voter and fences it in the same change
+    final var response =
+        reconfigure(
+            leader,
+            List.of(
+                member(idOf(leader), Type.ACTIVE, 0L),
+                member(stays, Type.ACTIVE, 0L),
+                member(demoted, Type.PASSIVE, 0L)),
+            List.of(new FencedMember(demoted, 0L)),
+            1L);
+
+    // then it is rejected, as the voter still counts for the old quorum in the joint phase
+    assertThat(response.status()).isEqualTo(Status.ERROR);
+    assertThat(response.error().type()).isEqualTo(RaftError.Type.CONFIGURATION_ERROR);
+    assertThat(configurationOf(leader).fenced()).isEmpty();
+    assertThat(configurationOf(leader).newMembers())
+        .extracting(RaftMember::getType)
+        .containsOnly(Type.ACTIVE);
+  }
+
+  @Test
+  void shouldRemoveAPassiveMemberThatIsAlreadyFenced() {
+    // given a passive member that is fenced
+    final var cluster = startCluster(true, ID1, ID2, ID3);
+    final var leader = awaitLeader(cluster);
+    final var stays = idOf(votersOtherThan(cluster, leader, 1).getFirst());
+    final var passive = idOf(votersOtherThan(cluster, leader, 2).getFirst());
+    final var withPassive =
+        List.of(
+            member(idOf(leader), Type.ACTIVE, 0L),
+            member(stays, Type.ACTIVE, 0L),
+            member(passive, Type.PASSIVE, 0L));
+    assertThat(reconfigure(leader, withPassive, List.of(), 1L).status()).isEqualTo(Status.OK);
+    final var fence = List.of(new FencedMember(passive, 0L));
+    assertThat(reconfigure(leader, withPassive, fence, 2L).status()).isEqualTo(Status.OK);
+
+    // when it is removed
+    final var response =
+        reconfigure(
+            leader,
+            List.of(member(idOf(leader), Type.ACTIVE, 0L), member(stays, Type.ACTIVE, 0L)),
+            fence,
+            3L);
+
+    // then the removal is accepted and the fence stays
+    assertThat(response.status()).isEqualTo(Status.OK);
+    assertThat(configurationOf(leader).fenced()).containsExactly(new FencedMember(passive, 0L));
     assertThat(configurationOf(leader).newMembers()).hasSize(2);
   }
 
