@@ -26,6 +26,7 @@ import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.RaftRequest;
 import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
 import io.camunda.zeebe.util.Either;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
@@ -47,9 +48,11 @@ public abstract class AbstractRole implements RaftRole {
   @Override
   public Either<RaftError, Void> shouldAcceptRequest(final RaftRequest request) {
     // Reject only if we are in force configuration change and the request is not from the members
-    // of forced configuration
+    // of forced configuration. A configuration read is for any member that is not fenced, which
+    // RaftContext checked before.
     final boolean shouldReject =
-        raft.getCluster().getConfiguration() != null
+        !(request instanceof ReadConfigurationRequest)
+            && raft.getCluster().getConfiguration() != null
             && raft.getCluster().getConfiguration().force()
             && !raft.getCluster().getConfiguration().hasMember(request.from());
     if (shouldReject) {
