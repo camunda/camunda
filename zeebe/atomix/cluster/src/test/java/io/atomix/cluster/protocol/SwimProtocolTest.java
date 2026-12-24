@@ -74,6 +74,7 @@ public class SwimProtocolTest extends ConcurrentTestCase {
   private static final Duration SYNC_INTERVAL = Duration.ofMillis(1000);
   private static final long PREVIOUS_INSTANCE_ID = 0xB0071D01L;
   private static final long CURRENT_INSTANCE_ID = 0xB0071D02L;
+  private static final long NEXT_INSTANCE_ID = 0xB0071D03L;
   private static final long UNKNOWN_INSTANCE_ID = SwimMembershipProtocol.UNKNOWN_INSTANCE_ID;
   private Map<String, Long> versions;
   private final Version version1 = Version.from("1.0.0");
@@ -638,6 +639,15 @@ public class SwimProtocolTest extends ConcurrentTestCase {
    * its view of the cluster through {@link SwimMembershipProtocol#updateState} alone.
    */
   private SwimMembershipProtocol startIsolatedProtocol(final SwimMember member) {
+    return startIsolatedProtocol(member, Duration.ofSeconds(30));
+  }
+
+  /**
+   * Like {@link #startIsolatedProtocol(SwimMember)}, with the given failure timeout, for a test
+   * that waits for something measured in failure timeouts.
+   */
+  private SwimMembershipProtocol startIsolatedProtocol(
+      final SwimMember member, final Duration failureTimeout) {
     return startProtocol(
         member,
         config ->
@@ -645,7 +655,7 @@ public class SwimProtocolTest extends ConcurrentTestCase {
                 .setProbeInterval(Duration.ofSeconds(30))
                 .setGossipInterval(Duration.ofSeconds(30))
                 .setSyncInterval(Duration.ofSeconds(30))
-                .setFailureTimeout(Duration.ofSeconds(30)),
+                .setFailureTimeout(failureTimeout),
         member.id().toString());
   }
 
@@ -1122,6 +1132,149 @@ public class SwimProtocolTest extends ConcurrentTestCase {
       // member for good
       checkEvent(member1, MEMBER_ADDED, member2);
       assertThat(trackedInstanceId(protocol, member2)).isEqualTo(CURRENT_INSTANCE_ID);
+    }
+
+    @Test
+    public void shouldNotAddBackAnEarlierRunOfARemovedMember() throws InterruptedException {
+      // given - a member which restarted, and whose new run we then removed
+      reset(false);
+      final var protocol = startIsolatedProtocol(member1);
+      final var incarnationNumber = System.currentTimeMillis();
+      removeRestartedMember(protocol, incarnationNumber);
+
+      // when - a third member which still tracks the previous run passes it on to us
+      protocol.updateState(aliveUpdate(member2, incarnationNumber - 1, PREVIOUS_INSTANCE_ID));
+
+      // then - the previous run is not added back with the values it had
+      checkNoEvent(member1, Duration.ofMillis(500));
+      assertThat(protocol.getMember(member2.id())).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = SwimMembershipProtocol.State.class,
+        names = {"SUSPECT", "DEAD"})
+    public void shouldNotAddBackThePreviousRunOfARestartReportedAsUnreachable(
+        final SwimMembershipProtocol.State state) throws InterruptedException {
+      // given - a member whose restart we only heard of as unreachable, and which we therefore
+      // removed
+      reset(false);
+      final var protocol = startIsolatedProtocol(member1);
+      final var incarnationNumber = System.currentTimeMillis();
+      protocol.updateState(aliveUpdate(member2, incarnationNumber - 1, PREVIOUS_INSTANCE_ID));
+      // events are posted asynchronously, so wait for the ones the setup produces instead of
+      // clearing the queue underneath them
+      checkEvent(member1, MEMBER_ADDED, member1);
+      checkEvent(member1, MEMBER_ADDED, member2);
+      protocol.updateState(update(member2, incarnationNumber, CURRENT_INSTANCE_ID, state));
+      checkEvent(member1, MEMBER_REMOVED, member2);
+
+      // when - a third member which has not seen the restart yet passes on the previous run
+      protocol.updateState(aliveUpdate(member2, incarnationNumber - 1, PREVIOUS_INSTANCE_ID));
+
+      // then - the previous run is not added back with the values it had
+      checkNoEvent(member1, Duration.ofMillis(500));
+      assertThat(protocol.getMember(member2.id())).isNull();
+    }
+
+    @Test
+    public void shouldAddAHigherNodeVersionOfARemovedMemberWithALowerIncarnation()
+        throws InterruptedException {
+      // given - a member which restarted, and whose new run we then removed
+      reset(false);
+      final var protocol = startIsolatedProtocol(member1);
+      final var incarnationNumber = System.currentTimeMillis();
+      removeRestartedMember(protocol, incarnationNumber);
+      final var replacement =
+          member(
+              member2.id().id(),
+              member2.nodeVersion() + 1,
+              member2.address().host(),
+              member2.address().port(),
+              member2.version());
+
+      // when - a replacement takes over the member's ID on a host whose clock is behind
+      protocol.updateState(aliveUpdate(replacement, incarnationNumber - 1, NEXT_INSTANCE_ID));
+
+      // then - it is added, as the node version comes before the incarnation number, like it does
+      // for a member we still track
+      checkEvent(member1, MEMBER_ADDED, replacement);
+      assertThat(trackedInstanceId(protocol, member2)).isEqualTo(NEXT_INSTANCE_ID);
+    }
+
+    @Test
+    public void shouldAddBackTheRemovedRunWhenItIsReportedAlive() throws InterruptedException {
+      // given - a member which restarted, and whose new run we then removed
+      reset(false);
+      final var protocol = startIsolatedProtocol(member1);
+      final var incarnationNumber = System.currentTimeMillis();
+      removeRestartedMember(protocol, incarnationNumber);
+
+      // when - the run we removed turns out to be alive, as when we wrongly declared it dead
+      protocol.updateState(aliveUpdate(member2, incarnationNumber, CURRENT_INSTANCE_ID));
+
+      // then - it is added back, because a member never disputes its own death and has no other
+      // way back
+      checkEvent(member1, MEMBER_ADDED, member2);
+      assertThat(trackedInstanceId(protocol, member2)).isEqualTo(CURRENT_INSTANCE_ID);
+    }
+
+    @Test
+    public void shouldAddALaterRunOfARemovedMember() throws InterruptedException {
+      // given - a member which restarted, and whose new run we then removed
+      reset(false);
+      final var protocol = startIsolatedProtocol(member1);
+      final var incarnationNumber = System.currentTimeMillis();
+      removeRestartedMember(protocol, incarnationNumber);
+
+      // when - it restarts again
+      protocol.updateState(aliveUpdate(member2, incarnationNumber + 1, NEXT_INSTANCE_ID));
+
+      // then
+      checkEvent(member1, MEMBER_ADDED, member2);
+      assertThat(trackedInstanceId(protocol, member2)).isEqualTo(NEXT_INSTANCE_ID);
+    }
+
+    @Test
+    public void shouldAddAnEarlierRunOnceTheRemovedRunIsForgotten() throws InterruptedException {
+      // given - a member which restarted, and whose new run we then removed, seen by a member
+      // which forgets removed runs after six failure timeouts
+      reset(false);
+      final var protocol = startIsolatedProtocol(member1, Duration.ofMillis(250));
+      final var incarnationNumber = System.currentTimeMillis();
+      removeRestartedMember(protocol, incarnationNumber);
+      final var earlierRun = aliveUpdate(member2, incarnationNumber - 1, PREVIOUS_INSTANCE_ID);
+      assertThat(protocol.updateState(earlierRun)).isFalse();
+
+      // when - the earlier run keeps being reported alive, as it is when its clock went back
+      Awaitility.await("Earlier run of member 2 added once the removed run is forgotten")
+          .atMost(Duration.ofSeconds(10))
+          .until(() -> protocol.updateState(earlierRun));
+
+      // then - it is held off only for a while, not for good
+      checkEvent(member1, MEMBER_ADDED, member2);
+      assertThat(trackedInstanceId(protocol, member2)).isEqualTo(PREVIOUS_INSTANCE_ID);
+    }
+
+    /**
+     * Has the given protocol see member 2 restart from its previous run into its current one, and
+     * then remove the current run as dead, so that it no longer tracks the member.
+     */
+    private void removeRestartedMember(
+        final SwimMembershipProtocol protocol, final long incarnationNumber)
+        throws InterruptedException {
+      protocol.updateState(aliveUpdate(member2, incarnationNumber - 1, PREVIOUS_INSTANCE_ID));
+      // events are posted asynchronously, so wait for the ones the setup produces instead of
+      // clearing the queue underneath them
+      checkEvent(member1, MEMBER_ADDED, member1);
+      checkEvent(member1, MEMBER_ADDED, member2);
+      protocol.updateState(aliveUpdate(member2, incarnationNumber, CURRENT_INSTANCE_ID));
+      checkEvent(member1, MEMBER_REMOVED, member2);
+      checkEvent(member1, MEMBER_ADDED, member2);
+      protocol.updateState(
+          update(
+              member2, incarnationNumber, CURRENT_INSTANCE_ID, SwimMembershipProtocol.State.DEAD));
+      checkEvent(member1, MEMBER_REMOVED, member2);
     }
   }
 }

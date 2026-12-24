@@ -90,6 +90,14 @@ public class SwimMembershipProtocol
   private static final Logger SYNC_LOGGER =
       LoggerFactory.getLogger("io.atomix.cluster.protocol.swim.sync");
   private static final Duration FAILURE_LOG_INTERVAL = Duration.ofSeconds(30);
+
+  /**
+   * How long we remember the last run of a removed member, in failure timeouts. A peer which still
+   * tracks an earlier run keeps passing it on until its own failure detection or a newer update
+   * drops it, which takes about one or two failure timeouts. The rest is a safety margin.
+   */
+  private static final int REMOVED_RUN_RETENTION_FACTOR = 6;
+
   private static final String MEMBERSHIP_SYNC = "atomix-membership-sync";
   private static final String MEMBERSHIP_GOSSIP = "atomix-membership-gossip";
   private static final String MEMBERSHIP_PROBE = "atomix-membership-probe";
@@ -118,6 +126,13 @@ public class SwimMembershipProtocol
 
   private final AtomicBoolean started = new AtomicBoolean();
   private final Map<MemberId, SwimMember> members = Maps.newConcurrentMap();
+
+  /**
+   * The last run of each member we removed, so that a late update about an earlier run of the same
+   * member does not add it back with the values of a run that is gone.
+   */
+  private final Map<MemberId, RemovedRun> removedRuns = Maps.newConcurrentMap();
+
   private final List<SwimMember> randomMembers = Lists.newCopyOnWriteArrayList();
   private final Map<MemberId, ImmutableMember> updates = new LinkedHashMap<>();
   private final List<SwimMember> syncMembers = new ArrayList<>();
@@ -376,6 +391,14 @@ public class SwimMembershipProtocol
     // If the local member is not present, add the member in the ALIVE state.
     if (swimMember == null) {
       if (member.state() == State.ALIVE) {
+        if (isEarlierRunOfRemovedMember(member)) {
+          LOGGER.debug(
+              "{} - Ignoring update about an earlier run of removed member {}",
+              localMember.id(),
+              member);
+          return false;
+        }
+        removedRuns.remove(member.id());
         swimMember = new SwimMember(member);
         members.put(swimMember.id(), swimMember);
         randomMembers.add(swimMember);
@@ -490,6 +513,10 @@ public class SwimMembershipProtocol
           swimMember,
           member.state());
       tryRemoveMember(swimMember);
+      // The update is about a later run than the one we removed, so late updates must be compared
+      // with it: an update about the run we removed is then older and is ignored.
+      rememberRemovedRun(
+          member.id(), member.instanceId(), member.nodeVersion(), member.incarnationNumber());
       // Gossip the update on, so the death or suspicion of the new run keeps spreading instead of
       // stopping here.
       recordUpdate(member);
@@ -611,7 +638,52 @@ public class SwimMembershipProtocol
       Collections.shuffle(randomMembers);
       LOGGER.info("{} - Member removed {}", localMember.id(), member.id());
       post(new GroupMembershipEvent(GroupMembershipEvent.Type.MEMBER_REMOVED, member.copy()));
+      rememberRemovedRun(
+          member.id(),
+          member.lastKnownInstanceId(),
+          member.nodeVersion(),
+          member.getIncarnationNumber());
     }
+  }
+
+  private void rememberRemovedRun(
+      final MemberId id,
+      final long instanceId,
+      final long nodeVersion,
+      final long incarnationNumber) {
+    final long now = System.currentTimeMillis();
+    removedRuns.values().removeIf(run -> isExpired(run, now));
+    removedRuns.put(id, new RemovedRun(instanceId, nodeVersion, incarnationNumber, now));
+  }
+
+  /**
+   * Whether the update describes a run that is older than the last run we removed of this member. A
+   * peer which has not yet noticed the member restarted can still pass on such an update after we
+   * removed the newer run, and adding it would bring back the values of a run that is gone.
+   *
+   * <p>Runs are ordered as for a member we track: a run is older when its node version is lower,
+   * or, for the same node version, when its incarnation number is lower, because each run starts
+   * counting from the time it started at. The removed run itself is never ignored: a member we
+   * wrongly declared dead never disputes that, and it comes back only through its next update which
+   * says it is alive. An {@link #UNKNOWN_INSTANCE_ID} on either side gives no answer, as in {@link
+   * #hasRebooted}. A removed run is forgotten after a while, so that a run whose clock went back is
+   * only held off for that long.
+   */
+  private boolean isEarlierRunOfRemovedMember(final ImmutableMember member) {
+    final var removedRun = removedRuns.get(member.id());
+    return removedRun != null
+        && !isExpired(removedRun, System.currentTimeMillis())
+        && member.instanceId() != UNKNOWN_INSTANCE_ID
+        && removedRun.instanceId() != UNKNOWN_INSTANCE_ID
+        && member.instanceId() != removedRun.instanceId()
+        && (member.nodeVersion() != removedRun.nodeVersion()
+            ? member.nodeVersion() < removedRun.nodeVersion()
+            : member.incarnationNumber() < removedRun.incarnationNumber());
+  }
+
+  private boolean isExpired(final RemovedRun run, final long now) {
+    return now - run.removedAt()
+        > config.getFailureTimeout().toMillis() * REMOVED_RUN_RETENTION_FACTOR;
   }
 
   /**
@@ -1214,6 +1286,10 @@ public class SwimMembershipProtocol
       return instanceId;
     }
   }
+
+  /** A run of a member we removed, and the time we removed it at. */
+  private record RemovedRun(
+      long instanceId, long nodeVersion, long incarnationNumber, long removedAt) {}
 
   /**
    * Swim member.
