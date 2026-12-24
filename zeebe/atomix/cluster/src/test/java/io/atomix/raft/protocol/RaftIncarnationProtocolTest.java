@@ -11,14 +11,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftError;
+import io.atomix.raft.cluster.RaftMember.Type;
+import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.partition.impl.RaftNamespaces;
 import io.atomix.raft.protocol.RaftResponse.Status;
 import io.atomix.utils.serializer.Namespace;
 import io.atomix.utils.serializer.Namespaces;
 import java.nio.ByteBuffer;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The requests and responses carry the incarnation of the sender. A message of a member that does
@@ -142,6 +147,28 @@ final class RaftIncarnationProtocolTest {
     assertThat(configureRead.incarnation()).isEqualTo(12);
     assertThat(installRead.incarnation()).isEqualTo(13);
     assertThat(pollResponseRead.term()).isEqualTo(3);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, Long.MIN_VALUE, Long.MAX_VALUE})
+  void shouldKeepTheReceivedMarkerLocalWhenForwardingAJoin(final long incarnation) {
+    // given
+    final var member =
+        new DefaultRaftMember(MemberId.from("east_1"), Type.PASSIVE, Instant.now(), incarnation);
+    final var join = JoinRequest.builder().withJoiningMember(member).build();
+    join.stampIncarnation(incarnation);
+    final var original = RaftNamespaces.RAFT_PROTOCOL.serialize(join);
+
+    // when
+    join.markReceived();
+    final var forwarded = RaftNamespaces.RAFT_PROTOCOL.serialize(join);
+    final JoinRequest decoded = RaftNamespaces.RAFT_PROTOCOL.deserialize(forwarded);
+
+    // then
+    assertThat(forwarded).isEqualTo(original);
+    assertThat(decoded.isReceived()).isFalse();
+    assertThat(decoded.from()).isEqualTo(member.memberId());
+    assertThat(decoded.incarnation()).isEqualTo(incarnation);
   }
 
   @Test

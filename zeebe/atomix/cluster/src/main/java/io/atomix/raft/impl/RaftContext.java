@@ -287,7 +287,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     lastHeartbeat = System.currentTimeMillis();
 
     // Register protocol listeners.
-    registerHandlers(protocol);
+    registerHandlers(this.protocol);
     started = true;
 
     if (meta.hasCommitIndex()) {

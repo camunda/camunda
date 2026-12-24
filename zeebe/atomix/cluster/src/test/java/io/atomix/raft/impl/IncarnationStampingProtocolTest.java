@@ -10,20 +10,28 @@ package io.atomix.raft.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.RaftServerProtocol;
+import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -43,23 +51,36 @@ final class IncarnationStampingProtocolTest {
   private final IncarnationStampingProtocol protocol =
       new IncarnationStampingProtocol(transport, local, () -> LOCAL_INCARNATION);
 
-  @Test
-  void shouldStampTheIncarnationOfThisServerOnARequestThatItSends() {
+  // Discover sends from the interface so a new request cannot silently bypass stamping.
+  static Stream<Method> sends() {
+    return Arrays.stream(RaftServerProtocol.class.getMethods())
+        .filter(method -> method.getReturnType() == CompletableFuture.class);
+  }
+
+  @ParameterizedTest
+  @MethodSource("sends")
+  void shouldStampEveryLocalRequestBeforeItReachesTheTransport(final Method send) throws Exception {
     // given
-    final var poll =
-        PollRequest.builder()
-            .withTerm(1)
-            .withCandidate(local)
-            .withLastLogIndex(0)
-            .withLastLogTerm(0)
-            .build();
+    final var requestType = send.getParameterTypes()[1].asSubclass(AbstractRaftRequest.class);
+    final var request = mock(requestType, CALLS_REAL_METHODS);
+    doReturn(local).when(request).from();
+    final var reply = new CompletableFuture<>();
+    final var delegate =
+        mock(
+            RaftServerProtocol.class,
+            invocation -> {
+              assertThat(invocation.getMethod()).isEqualTo(send);
+              assertThat(invocation.getArguments()).containsExactly(other, request);
+              assertThat(request.incarnation()).isEqualTo(LOCAL_INCARNATION);
+              return reply;
+            });
+    final var sender = new IncarnationStampingProtocol(delegate, local, () -> LOCAL_INCARNATION);
 
     // when
-    protocol.poll(other, poll);
+    final var result = send.invoke(sender, other, request);
 
     // then
-    verify(transport).poll(other, poll);
-    assertThat(poll.incarnation()).isEqualTo(LOCAL_INCARNATION);
+    assertThat(result).isSameAs(reply);
   }
 
   @Test
@@ -103,12 +124,12 @@ final class IncarnationStampingProtocolTest {
     assertThat(join.incarnation()).isEqualTo(earlierIncarnation);
   }
 
-  @Test
-  void shouldStampTheIncarnationThatThisServerHasWhenItSends() {
-    // given a server whose incarnation changes after the protocol is created
+  @ParameterizedTest
+  @ValueSource(longs = {0L, OTHER_INCARNATION})
+  void shouldStampTheIncarnationThatThisServerHasWhenItSends(final long currentIncarnation) {
+    // given a local request sent before and after the incarnation changes
     final var incarnation = new AtomicLong(LOCAL_INCARNATION);
     final var stamping = new IncarnationStampingProtocol(transport, local, incarnation::get);
-    incarnation.set(OTHER_INCARNATION);
     final var poll =
         PollRequest.builder()
             .withTerm(1)
@@ -116,11 +137,14 @@ final class IncarnationStampingProtocolTest {
             .withLastLogIndex(0)
             .withLastLogTerm(0)
             .build();
+    stamping.poll(other, poll);
+    assertThat(poll.incarnation()).isEqualTo(LOCAL_INCARNATION);
 
     // when
+    incarnation.set(currentIncarnation);
     stamping.poll(other, poll);
 
-    // then the request has the incarnation at the time it is sent
-    assertThat(poll.incarnation()).isEqualTo(OTHER_INCARNATION);
+    // then
+    assertThat(poll.incarnation()).isEqualTo(currentIncarnation);
   }
 }
