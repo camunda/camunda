@@ -296,6 +296,13 @@ jobs:
           for user in oc-claude agent; do
             /usr/libexec/oc-agent/oc-agent-kill "$user" || { echo "::error::processes of ${user} survived the agent run"; exit 1; }
           done
+          # A test run Claude Code started can still be setting up as root, past the
+          # kill above. It holds this lock until it becomes the agent user's, and
+          # exec.closed turns away a later one; then the agent user is killed again.
+          touch /run/oc-agent/exec.closed
+          exec 8>>/run/oc-agent/exec.lock
+          flock -w 300 8 || { echo "::error::a test run the agent started is still starting"; exit 1; }
+          /usr/libexec/oc-agent/oc-agent-kill agent || { echo "::error::processes of agent survived the agent run"; exit 1; }
           # agent-git runs git as the runner and holds this lock until git ends;
           # git.closed turns away a call still queued for the lock.
           exec 9>>/run/oc-agent/git.lock

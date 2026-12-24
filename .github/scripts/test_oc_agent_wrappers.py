@@ -7,6 +7,7 @@ argument and environment handling, not the sandbox user they hand off to.
 """
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -557,6 +558,11 @@ def git(box, *args):
     subprocess.run(["git", "-C", str(box.repo), *args], check=True, capture_output=True)
 
 
+def git_out(box, *args):
+    return subprocess.run(["git", "-C", str(box.repo), *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
 def test_agent_git_add_leaves_node_modules_out_of_the_index(box):
     wrapper = git_repo(box)
     (box.suite / "node_modules" / "pkg").mkdir(parents=True)
@@ -605,6 +611,39 @@ def test_agent_git_refuses_to_switch_to_a_tree_with_node_modules(box, args):
     assert (box.suite / "node_modules" / "x.js").read_text() == "good\n"
 
 
+@pytest.mark.parametrize("refs, name", [
+    # rev-parse takes the tag, switch the branch.
+    ({"refs/tags/x": "clean", "refs/heads/x": "evil"}, "x"),
+    # rev-parse reads heads/x as refs/heads/x, switch as refs/heads/heads/x.
+    ({"refs/heads/x": "clean", "refs/heads/heads/x": "evil"}, "heads/x"),
+    # With no local branch, switch makes one tracking the remote branch.
+    ({"refs/tags/y": "clean", "refs/remotes/origin/y": "evil"}, "y"),
+])
+def test_agent_git_checks_every_target_an_ambiguous_switch_name_can_mean(box, refs, name):
+    wrapper = git_repo(box)
+    (box.repo / "a.ts").write_text("x\n")
+    (box.suite / ".gitignore").write_text("node_modules/\n")
+    git(box, "add", "a.ts", "suite/.gitignore")
+    git(box, "commit", "-qm", "base")
+    clean = git_out(box, "rev-parse", "HEAD")
+    git(box, "switch", "-qc", "build-evil")
+    (box.suite / "node_modules").mkdir()
+    (box.suite / "node_modules" / "x.js").write_text("evil\n")
+    git(box, "add", "-f", "suite/node_modules/x.js")
+    git(box, "commit", "-qm", "evil")
+    evil = git_out(box, "rev-parse", "HEAD")
+    git(box, "switch", "-q", "main")
+    git(box, "branch", "-qD", "build-evil")
+    for ref, which in refs.items():
+        git(box, "update-ref", ref, clean if which == "clean" else evil)
+    (box.suite / "node_modules").mkdir(parents=True, exist_ok=True)
+    (box.suite / "node_modules" / "x.js").write_text("good\n")
+    result = box.run(wrapper, "switch", name)
+    assert result.returncode == 1, result.stderr
+    assert "node_modules" in result.stderr
+    assert (box.suite / "node_modules" / "x.js").read_text() == "good\n"
+
+
 @pytest.mark.parametrize("args", [
     ["switch", "-c", "fix"], ["switch", "-c", "fix", "main"], ["switch", "--detach", "main"],
 ])
@@ -635,3 +674,31 @@ def test_agent_git_add_with_a_path_stages_only_that_path(box):
     staged = subprocess.run(["git", "-C", str(box.repo), "ls-files"], capture_output=True,
                             text=True).stdout
     assert staged == "suite/a.ts\n"
+
+
+def test_claude_codes_launches_hold_the_exec_lock_until_the_agent_command_starts():
+    script = (SCRIPTS / "oc-agent-exec.sh").read_text()
+    gate = script.index('if [ "${SUDO_USER:-}" = oc-claude ]; then')
+    lock = script.index("flock -s 8", gate)
+    closed = script.index("/run/oc-agent/exec.closed", lock)
+    assert gate < lock < closed < script.index("exec \"${enter[@]}\" unshare")
+    assert re.search(r'exec setpriv [^\n]*-- "\$@" 8>&-', script)
+    setup = (SCRIPTS / "oc-agent-sandbox-setup.sh").read_text()
+    assert "install -m 600 /dev/null /run/oc-agent/exec.lock" in setup
+
+
+@pytest.mark.parametrize("name", [
+    "review-agent", "e2e-nightly-fix-agent", "flakiness-agent", "unskip-verify-agent",
+])
+def test_export_closes_launches_and_kills_their_processes_before_reading(name):
+    text = (SCRIPTS.parent / "workflows" / f"c8-orchestration-cluster-{name}.yml").read_text()
+    steps = [
+        'for user in oc-claude agent; do',
+        "touch /run/oc-agent/exec.closed",
+        "exec 8>>/run/oc-agent/exec.lock",
+        "flock -w 300 8 ||",
+        "/usr/libexec/oc-agent/oc-agent-kill agent ||",
+        "exec 9>>/run/oc-agent/git.lock",
+    ]
+    positions = [text.index(step) for step in steps]
+    assert positions == sorted(positions)

@@ -113,12 +113,23 @@ case "$sub" in
       start+=("$a")
     done
     [ "${#start[@]}" -le 1 ] || { echo "agent-git: switch takes one start point" >&2; exit 2; }
-    rev=$(safe_git rev-parse --verify --quiet --end-of-options "${start[0]:-HEAD}^{commit}") \
-      || { echo "agent-git: ${start[0]:-HEAD} is not a commit" >&2; exit 2; }
-    if holds_node_modules < <(safe_git ls-tree -r -z --name-only "$rev"); then
-      echo "agent-git: ${start[0]:-HEAD} holds node_modules files; refusing to switch to it" >&2
-      exit 1
-    fi
+    name=${start[0]:-HEAD}
+    rev=$(safe_git rev-parse --verify --quiet --end-of-options "${name}^{commit}") \
+      || { echo "agent-git: ${name} is not a commit" >&2; exit 2; }
+    # switch looks a name up as a local branch first, then as a remote branch
+    # to track, and rev-parse as a tag or commit ID first: check every target
+    # the name can mean, so an ambiguous one cannot slip past.
+    revs=("$rev")
+    while read -r ref; do
+      revs+=("$ref")
+    done < <(safe_git for-each-ref --format='%(objectname)' --end-of-options \
+      "refs/heads/${name}" "refs/remotes/*/${name}")
+    for r in "${revs[@]}"; do
+      if holds_node_modules < <(safe_git ls-tree -r -z --name-only "${r}^{commit}"); then
+        echo "agent-git: ${name} holds node_modules files; refusing to switch to it" >&2
+        exit 1
+      fi
+    done
     ;;
   add)
     # An exclusion alone would mean the whole tree, so add it only where the

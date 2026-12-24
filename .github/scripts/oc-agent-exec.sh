@@ -44,6 +44,16 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$#" -gt 0 ] || usage
 [ "$(id -u)" = 0 ] || { echo "oc-agent-exec: must run as root, through sudo" >&2; exit 1; }
+# A launch from Claude Code holds this lock while it runs as root, up to the
+# exec below, so the job can wait for it, close launches, then kill what it
+# started before reading anything the agent user wrote.
+if [ "${SUDO_USER:-}" = oc-claude ]; then
+  { exec 8>>/run/oc-agent/exec.lock && flock -s 8; } || { echo "oc-agent-exec: cannot take the exec lock" >&2; exit 1; }
+  if [ -e /run/oc-agent/exec.closed ]; then
+    echo "oc-agent-exec: the job is reading the agent's outputs; refusing to start" >&2
+    exit 1
+  fi
+fi
 
 # shellcheck disable=SC2016 # expanded by the inner shell
 exec "${enter[@]}" unshare "${unshare_args[@]}" -- /bin/bash -c '
@@ -69,4 +79,4 @@ exec "${enter[@]}" unshare "${unshare_args[@]}" -- /bin/bash -c '
       mount --bind /dev/null "$hidden" || exit 1
     fi
   done
-  exec setpriv --reuid=agent --regid=agent --init-groups -- "$@"' "$private_tmp" "$@"
+  exec setpriv --reuid=agent --regid=agent --init-groups -- "$@" 8>&-' "$private_tmp" "$@"
