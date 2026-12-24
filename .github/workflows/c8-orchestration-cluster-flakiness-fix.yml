@@ -607,6 +607,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/pick"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -673,6 +674,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/janitor"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -759,6 +761,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/prepare"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -852,6 +855,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/fix1-secrets"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -955,6 +959,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/plan-iter2"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -1024,6 +1029,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/fix2-secrets"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -1464,6 +1470,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/decide"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -1593,6 +1600,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/board"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
@@ -1721,6 +1729,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-fix/review-followup"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}

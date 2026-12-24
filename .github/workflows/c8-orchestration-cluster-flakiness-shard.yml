@@ -124,6 +124,7 @@ jobs:
         continue-on-error: true
         uses: ./.github/actions/observe-build-status
         with:
+          user_description: ${{ env.TEST_OWNER }}
           job_name: "c8-orchestration-cluster-flakiness-shard/secrets/${{ inputs.label }}-${{ inputs.cell }}-s${{ inputs.shard }}"
           build_status: ${{ job.status }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
