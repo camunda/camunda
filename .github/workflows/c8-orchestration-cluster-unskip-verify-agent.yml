@@ -156,6 +156,8 @@ jobs:
             echo "${SUITE_PATH}/scripts/start-verify-env.sh"
             echo "${SUITE_PATH}/scripts/stop-verify-env.sh"
             echo "${SUITE_PATH}/.env"
+            # The H2 cell unpacks the distribution it runs here.
+            echo "/dev-dist/"
           } >> "$WS_DIR/.git/info/exclude"
 
       - name: Setup Node.js
@@ -259,9 +261,18 @@ jobs:
           set -euo pipefail
           ./scripts/start-verify-env.sh "$DATABASE" "$TASKLIST_MODE"
           # The H2 cell runs a JVM as the runner from files built after the sandbox
-          # setup, which inherited Claude Code's user's default ACL entries.
+          # setup, which inherited Claude Code's user's default ACL entries. Each
+          # directory is mounted on itself, so it cannot be moved aside and replaced
+          # while the JVM runs; agent-git refuses to write into it.
           for dir in "$WS_DIR/dev-dist" "$WS_DIR/dist/target"; do
-            if [ -d "$dir" ]; then sudo setfacl -R -b "$dir"; fi
+            if [ -d "$dir" ]; then
+              sudo setfacl -R -b "$dir"
+              sudo mount --bind "$dir" "$dir"
+              if sudo -n -u oc-claude mv -T -- "$dir" "$dir.moved" 2>/dev/null; then
+                echo "::error::Claude Code's user can move away the distribution the verify environment runs"
+                exit 1
+              fi
+            fi
           done
           if [ -n "$(sudo -n -u oc-claude find "$WS_DIR/dev-dist" "$WS_DIR/dist/target" -writable -print -quit 2>/dev/null)" ]; then
             echo "::error::Claude Code's user can still write the distribution the verify environment runs"
@@ -346,7 +357,7 @@ jobs:
             | sort -z > "$RUNNER_TEMP/ignored-before"
           # The final run loads the runner-written .env, which git ignores and
           # Claude Code's user may write: a changed setting would not show in the export.
-          { stat -c '%F' -- "$SUITE_DIR/.env" && sha256sum < "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-before" 2>/dev/null || true
+          { stat -c '%F' -- "$SUITE_DIR/.env" && timeout 10 sha256sum -- "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-before" 2>/dev/null || true
 
       - name: Seed the result manifest
         if: ${{ steps.need.outputs.agent == 'true' }}
@@ -506,7 +517,7 @@ jobs:
           fi
           git -C "$WS_DIR" ls-files --others --ignored --exclude-standard --directory -z -- "$SUITE_PATH" \
             | sort -z > "$RUNNER_TEMP/ignored-after"
-          { stat -c '%F' -- "$SUITE_DIR/.env" && sha256sum < "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-after" 2>/dev/null || true
+          { stat -c '%F' -- "$SUITE_DIR/.env" && timeout 10 sha256sum -- "$SUITE_DIR/.env"; } > "$RUNNER_TEMP/env-after" 2>/dev/null || true
           if ! cmp -s "$RUNNER_TEMP/env-before" "$RUNNER_TEMP/env-after"; then
             echo "::error::the agent changed the suite's .env, which the final run loads"
             exit 1

@@ -586,6 +586,36 @@ def test_agent_git_refuses_an_index_that_holds_node_modules(box):
     assert "node_modules" in result.stderr
 
 
+@pytest.mark.parametrize("path", ["dev-dist/lib/x.jar", "dist/target/x.jar"])
+def test_agent_git_refuses_an_index_that_holds_the_runner_build(box, path):
+    wrapper = git_repo(box)
+    (box.repo / path).parent.mkdir(parents=True)
+    (box.repo / path).write_text("x\n")
+    git(box, "add", "-f", path)
+    result = box.run(wrapper, "commit", "-m", "fix: x")
+    assert result.returncode == 1
+    assert "dev-dist or dist/target" in result.stderr
+
+
+def test_agent_git_refuses_to_switch_to_a_tree_with_the_runner_build(box):
+    wrapper = git_repo(box)
+    (box.repo / "a.ts").write_text("x\n")
+    git(box, "add", "a.ts")
+    git(box, "commit", "-qm", "base")
+    git(box, "switch", "-qc", "evil")
+    (box.repo / "dev-dist" / "lib").mkdir(parents=True)
+    (box.repo / "dev-dist" / "lib" / "x.jar").write_text("evil\n")
+    git(box, "add", "dev-dist/lib/x.jar")
+    git(box, "commit", "-qm", "evil")
+    git(box, "switch", "-q", "main")
+    (box.repo / "dev-dist" / "lib").mkdir(parents=True, exist_ok=True)
+    (box.repo / "dev-dist" / "lib" / "x.jar").write_text("good\n")
+    result = box.run(wrapper, "switch", "--discard-changes", "evil")
+    assert result.returncode == 1, result.stderr
+    assert "dev-dist or dist/target" in result.stderr
+    assert (box.repo / "dev-dist" / "lib" / "x.jar").read_text() == "good\n"
+
+
 @pytest.mark.parametrize("args", [
     ["switch", "--discard-changes", "evil"], ["switch", "--detach", "evil"],
     ["switch", "-c", "new", "evil"], ["switch", "-c", "new", "--", "evil"],
@@ -747,3 +777,20 @@ def test_unskip_export_refuses_a_changed_env_file():
     after = text.index("- name: Run the specs on the change")
     assert record < agent < check < after
     assert '"$SUITE_DIR/.env"' in text[record - 200:record]
+    # A FIFO or a link to /dev/zero at .env must not hang the export.
+    assert "sha256sum <" not in text
+    assert text.count('timeout 10 sha256sum -- "$SUITE_DIR/.env"') == 2
+
+
+def test_unskip_h2_distribution_cannot_be_moved_aside_by_the_agent():
+    text = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-unskip-verify-agent.yml").read_text()
+    assert 'echo "/dev-dist/"' in text
+    steps = [
+        "./scripts/start-verify-env.sh",
+        'sudo setfacl -R -b "$dir"',
+        'sudo mount --bind "$dir" "$dir"',
+        'sudo -n -u oc-claude mv -T -- "$dir" "$dir.moved"',
+        "- name: Run Claude Code unskip-verify agent",
+    ]
+    positions = [text.index(step) for step in steps]
+    assert positions == sorted(positions)

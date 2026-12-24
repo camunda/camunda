@@ -98,6 +98,13 @@ if holds_node_modules < <(safe_git ls-files -z); then
   echo "agent-git: the index holds node_modules files; refusing to run git" >&2
   exit 1
 fi
+# The unskip H2 cell runs the distribution in dev-dist, built from dist/target,
+# as the runner while the agent works.
+holds_runner_build() { grep -qzE '^(dev-dist|dist/target)(/|$)'; }
+if holds_runner_build < <(safe_git ls-files -z); then
+  echo "agent-git: the index holds dev-dist or dist/target files; refusing to run git" >&2
+  exit 1
+fi
 case "$sub" in
   switch)
     start=() create=0 dashdash=0
@@ -127,6 +134,10 @@ case "$sub" in
     for r in "${revs[@]}"; do
       if holds_node_modules < <(safe_git ls-tree -r -z --name-only "${r}^{commit}"); then
         echo "agent-git: ${name} holds node_modules files; refusing to switch to it" >&2
+        exit 1
+      fi
+      if holds_runner_build < <(safe_git ls-tree -r -z --name-only "${r}^{commit}"); then
+        echo "agent-git: ${name} holds dev-dist or dist/target files; refusing to switch to it" >&2
         exit 1
       fi
       # Checked out, a gitlink would put a nested repository in the index.
