@@ -83,7 +83,8 @@ else
   if [ -n "$repo" ] && as_agent test -w "$repo"; then
     problem "the sandbox user can write ${repo}"
   fi
-  if [ -S /var/run/docker.sock ] && as_agent test -w /var/run/docker.sock; then
+  # The test runs cover the socket with /dev/null, which anyone may write.
+  if [ -S /var/run/docker.sock ] && as_agent test -S /var/run/docker.sock -a -w /var/run/docker.sock; then
     problem "the sandbox user can use Docker"
   fi
   if as_agent sudo -n true 2>/dev/null; then

@@ -287,6 +287,12 @@ def test_every_socket_the_test_runs_hide_is_probed_as_the_sandbox_user():
     assert {"/run/snapd.socket", "/run/snapd-snap.socket", "/run/docker.sock"} <= hidden <= probed
 
 
+def test_the_docker_probe_does_not_mistake_the_hiding_dev_null_for_the_socket():
+    check = (SCRIPTS / "oc-agent-boundary-check.sh").read_text()
+    probes = re.findall(r"as_agent test [^;\n]*docker\.sock[^;\n]*", check)
+    assert probes and all(" -S " in p for p in probes)
+
+
 def test_the_node_modules_listing_carries_ctime_wherever_it_is_taken():
     # A rename away and back keeps the inode; only the ctime shows it.
     listing = "-printf '%i %y %C@ %p\\n'"
