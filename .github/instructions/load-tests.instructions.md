@@ -47,6 +47,11 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
    `cd load-tests/setup/test && make update-golden`, then review `git diff golden/`. Alternatively
    apply the `generate-golden` label to a same-repository PR. Renovate PRs are handled by
    `.github/workflows/load-test-golden-update.yml`. Details: `load-tests/setup/test/README.md`.
+   - Do not raise a blocking or "must change" review for missing golden files on an initial
+     same-repository Renovate commit. The golden update workflow is expected to push a follow-up
+     commit that regenerates and commits them. Review the follow-up commit too; only report a
+     golden mismatch if the follow-up commit is absent and the update workflow has failed, or if
+     the regenerated diff contains an unexpected manifest change.
 3. **Versioned setup folders**: `stable-*/` folders are versioned, `main/` is the current dev
    version, and `saas-default/` is cloud-only and not version-partitioned. List them with
    `git ls-tree HEAD load-tests/setup/ --name-only`. A new versioned folder needs this annotation
