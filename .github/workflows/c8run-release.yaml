@@ -256,7 +256,7 @@ jobs:
 
       - name: Camunda Download Center - Upload artifact in own release
         if: inputs.publishToCamundaDownloadCenter
-        uses: camunda/infra-global-github-actions/download-center-upload@9547751e1748d096c559639f012fd6c20315e8ab # download-center-upload-1.0.3
+        uses: camunda/infra-global-github-actions/download-center-upload@00818ae9b5eac1a6937144ae568add6f59dd1c28 # download-center-upload-1.0.4
         with:
           gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaVersion }}
@@ -265,7 +265,7 @@ jobs:
 
       - name: Camunda Download Center - Upload artifact in Camunda apps version
         if: inputs.publishToCamundaDownloadCenter
-        uses: camunda/infra-global-github-actions/download-center-upload@9547751e1748d096c559639f012fd6c20315e8ab # download-center-upload-1.0.3
+        uses: camunda/infra-global-github-actions/download-center-upload@00818ae9b5eac1a6937144ae568add6f59dd1c28 # download-center-upload-1.0.4
         with:
           gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaAppsRelease }}
