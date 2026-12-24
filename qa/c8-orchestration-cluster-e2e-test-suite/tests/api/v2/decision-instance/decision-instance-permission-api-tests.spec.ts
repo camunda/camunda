@@ -8,23 +8,19 @@
 
 import {randomUUID} from 'node:crypto';
 import {expect, test} from '@playwright/test';
-import {
-  assertForbiddenRequest,
-  assertStatusCode,
-  encode,
-} from '../../../../utils/http';
+import {assertForbiddenRequest, assertStatusCode} from '../../../../utils/http';
 import {validateResponse} from '../../../../json-body-assertions';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {
   createComponentAuthorization,
-  createUser,
   deleteDecisionInstance,
   deleteDecisionInstancesBatch,
   deployAndEvaluateUniqueDecision,
   getDecisionEvaluationKey,
   getDecisionInstance,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   searchDecisionInstancesByDecisionDefinitionId,
 } from '@requestHelpers';
 
@@ -34,13 +30,6 @@ const DELETE_FORBIDDEN_DETAIL =
   "Insufficient permissions to perform operation 'DELETE_DECISION_INSTANCE' on resource 'DECISION_DEFINITION'";
 const BATCH_DELETE_FORBIDDEN_DETAIL =
   "Insufficient permissions to perform operation 'CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE' on resource 'BATCH'";
-
-type TestUser = {
-  username: string;
-  name: string;
-  email: string;
-  password: string;
-};
 
 test.describe.serial('Decision Instance Permission API - Forbidden', () => {
   const suffix = randomUUID().slice(0, 8);
@@ -52,12 +41,9 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
   let readableInstanceKey: string;
   let restrictedInstanceKey: string;
 
-  let userWithoutPermissions: TestUser;
-  let userWithoutPermissionsToken: string;
-  let userWithReadInstancePermission: TestUser;
-  let userWithReadInstancePermissionToken: string;
-  let userWithReadDefinitionPermission: TestUser;
-  let userWithReadDefinitionPermissionToken: string;
+  let userWithoutPermissions: UserWithToken;
+  let userWithReadInstancePermission: UserWithToken;
+  let userWithReadDefinitionPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     readableInstanceKey = await deployAndEvaluateUniqueDecision(
@@ -69,17 +55,9 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       restrictedDecisionId,
     );
 
-    userWithoutPermissions = await createUser(request);
-    await grantUserResourceAuthorization(request, userWithoutPermissions);
-    userWithoutPermissionsToken = encode(
-      `${userWithoutPermissions.username}:${userWithoutPermissions.password}`,
-    );
+    userWithoutPermissions = await createUserWithResourceGrant(request);
 
-    userWithReadInstancePermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithReadInstancePermission,
-    );
+    userWithReadInstancePermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadInstancePermission.username,
       ownerType: 'USER',
@@ -87,15 +65,9 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['READ_DECISION_INSTANCE'],
     });
-    userWithReadInstancePermissionToken = encode(
-      `${userWithReadInstancePermission.username}:${userWithReadInstancePermission.password}`,
-    );
 
-    userWithReadDefinitionPermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithReadDefinitionPermission,
-    );
+    userWithReadDefinitionPermission =
+      await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadDefinitionPermission.username,
       ownerType: 'USER',
@@ -103,17 +75,15 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['READ_DECISION_DEFINITION'],
     });
-    userWithReadDefinitionPermissionToken = encode(
-      `${userWithReadDefinitionPermission.username}:${userWithReadDefinitionPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithoutPermissions.username,
-      userWithReadInstancePermission.username,
-      userWithReadDefinitionPermission.username,
-    ]);
+    if (userWithoutPermissions)
+      await cleanupUsers(request, [userWithoutPermissions.username]);
+    if (userWithReadInstancePermission)
+      await cleanupUsers(request, [userWithReadInstancePermission.username]);
+    if (userWithReadDefinitionPermission)
+      await cleanupUsers(request, [userWithReadDefinitionPermission.username]);
   });
 
   test('Search decision instances - filtered out without READ_DECISION_INSTANCE permission', async ({
@@ -131,7 +101,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const body = await searchDecisionInstancesByDecisionDefinitionId(
         request,
         readableDecisionId,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -157,13 +127,13 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const readableBody = await searchDecisionInstancesByDecisionDefinitionId(
         request,
         readableDecisionId,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
       const restrictedBody =
         await searchDecisionInstancesByDecisionDefinitionId(
           request,
           restrictedDecisionId,
-          userWithReadInstancePermissionToken,
+          userWithReadInstancePermission.token,
         );
 
       // then
@@ -189,7 +159,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithoutPermissionsToken,
+        userWithoutPermissions.token,
       );
 
       // then
@@ -210,7 +180,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
 
       // then
@@ -241,7 +211,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
 
       // then
@@ -262,7 +232,7 @@ test.describe.serial('Decision Instance Permission API - Forbidden', () => {
       const res = await getDecisionInstance(
         request,
         decisionEvaluationInstanceKey,
-        userWithReadDefinitionPermissionToken,
+        userWithReadDefinitionPermission.token,
       );
 
       // then
@@ -280,26 +250,18 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
   // Matches no decision instance, so the batch operation deletes nothing.
   const batchFilter = {decisionDefinitionId: `di-del-perm-batch-${suffix}`};
 
-  let userWithDeleteInstancePermission: TestUser;
-  let userWithDeleteInstancePermissionToken: string;
-  let userWithReadInstancePermission: TestUser;
-  let userWithReadInstancePermissionToken: string;
-  let userWithDeleteProcessInstanceBatchPermission: TestUser;
-  let userWithDeleteProcessInstanceBatchPermissionToken: string;
-  let userWithDeleteDecisionInstanceBatchPermission: TestUser;
-  let userWithDeleteDecisionInstanceBatchPermissionToken: string;
-  let userWithCreateBatchPermission: TestUser;
-  let userWithCreateBatchPermissionToken: string;
+  let userWithDeleteInstancePermission: UserWithToken;
+  let userWithReadInstancePermission: UserWithToken;
+  let userWithDeleteProcessInstanceBatchPermission: UserWithToken;
+  let userWithDeleteDecisionInstanceBatchPermission: UserWithToken;
+  let userWithCreateBatchPermission: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     await deployAndEvaluateUniqueDecision(request, deletableDecisionId);
     await deployAndEvaluateUniqueDecision(request, restrictedDecisionId);
 
-    userWithDeleteInstancePermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithDeleteInstancePermission,
-    );
+    userWithDeleteInstancePermission =
+      await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithDeleteInstancePermission.username,
       ownerType: 'USER',
@@ -307,15 +269,8 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['DELETE_DECISION_INSTANCE'],
     });
-    userWithDeleteInstancePermissionToken = encode(
-      `${userWithDeleteInstancePermission.username}:${userWithDeleteInstancePermission.password}`,
-    );
 
-    userWithReadInstancePermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithReadInstancePermission,
-    );
+    userWithReadInstancePermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithReadInstancePermission.username,
       ownerType: 'USER',
@@ -323,15 +278,9 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       resourceType: 'DECISION_DEFINITION',
       permissionTypes: ['READ_DECISION_INSTANCE'],
     });
-    userWithReadInstancePermissionToken = encode(
-      `${userWithReadInstancePermission.username}:${userWithReadInstancePermission.password}`,
-    );
 
-    userWithDeleteProcessInstanceBatchPermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithDeleteProcessInstanceBatchPermission,
-    );
+    userWithDeleteProcessInstanceBatchPermission =
+      await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithDeleteProcessInstanceBatchPermission.username,
       ownerType: 'USER',
@@ -339,15 +288,9 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       resourceType: 'BATCH',
       permissionTypes: ['CREATE_BATCH_OPERATION_DELETE_PROCESS_INSTANCE'],
     });
-    userWithDeleteProcessInstanceBatchPermissionToken = encode(
-      `${userWithDeleteProcessInstanceBatchPermission.username}:${userWithDeleteProcessInstanceBatchPermission.password}`,
-    );
 
-    userWithDeleteDecisionInstanceBatchPermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithDeleteDecisionInstanceBatchPermission,
-    );
+    userWithDeleteDecisionInstanceBatchPermission =
+      await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithDeleteDecisionInstanceBatchPermission.username,
       ownerType: 'USER',
@@ -355,15 +298,8 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       resourceType: 'BATCH',
       permissionTypes: ['CREATE_BATCH_OPERATION_DELETE_DECISION_INSTANCE'],
     });
-    userWithDeleteDecisionInstanceBatchPermissionToken = encode(
-      `${userWithDeleteDecisionInstanceBatchPermission.username}:${userWithDeleteDecisionInstanceBatchPermission.password}`,
-    );
 
-    userWithCreateBatchPermission = await createUser(request);
-    await grantUserResourceAuthorization(
-      request,
-      userWithCreateBatchPermission,
-    );
+    userWithCreateBatchPermission = await createUserWithResourceGrant(request);
     await createComponentAuthorization(request, {
       ownerId: userWithCreateBatchPermission.username,
       ownerType: 'USER',
@@ -371,19 +307,23 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       resourceType: 'BATCH',
       permissionTypes: ['CREATE'],
     });
-    userWithCreateBatchPermissionToken = encode(
-      `${userWithCreateBatchPermission.username}:${userWithCreateBatchPermission.password}`,
-    );
   });
 
   test.afterAll(async ({request}) => {
-    await cleanupUsers(request, [
-      userWithDeleteInstancePermission.username,
-      userWithReadInstancePermission.username,
-      userWithDeleteProcessInstanceBatchPermission.username,
-      userWithDeleteDecisionInstanceBatchPermission.username,
-      userWithCreateBatchPermission.username,
-    ]);
+    if (userWithDeleteInstancePermission)
+      await cleanupUsers(request, [userWithDeleteInstancePermission.username]);
+    if (userWithReadInstancePermission)
+      await cleanupUsers(request, [userWithReadInstancePermission.username]);
+    if (userWithDeleteProcessInstanceBatchPermission)
+      await cleanupUsers(request, [
+        userWithDeleteProcessInstanceBatchPermission.username,
+      ]);
+    if (userWithDeleteDecisionInstanceBatchPermission)
+      await cleanupUsers(request, [
+        userWithDeleteDecisionInstanceBatchPermission.username,
+      ]);
+    if (userWithCreateBatchPermission)
+      await cleanupUsers(request, [userWithCreateBatchPermission.username]);
   });
 
   test('Delete decision instance - forbidden when DELETE_DECISION_INSTANCE is granted on another decision only', async ({
@@ -400,7 +340,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       const res = await deleteDecisionInstance(
         request,
         decisionEvaluationKey,
-        userWithDeleteInstancePermissionToken,
+        userWithDeleteInstancePermission.token,
       );
 
       // then
@@ -424,7 +364,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       const res = await deleteDecisionInstance(
         request,
         decisionEvaluationKey,
-        userWithReadInstancePermissionToken,
+        userWithReadInstancePermission.token,
       );
 
       // then
@@ -442,7 +382,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       const res = await deleteDecisionInstancesBatch(
         request,
         batchFilter,
-        userWithDeleteProcessInstanceBatchPermissionToken,
+        userWithDeleteProcessInstanceBatchPermission.token,
       );
 
       // then
@@ -461,7 +401,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       const res = await deleteDecisionInstancesBatch(
         request,
         batchFilter,
-        userWithDeleteDecisionInstanceBatchPermissionToken,
+        userWithDeleteDecisionInstanceBatchPermission.token,
       );
 
       // then
@@ -485,7 +425,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       const res = await deleteDecisionInstancesBatch(
         request,
         batchFilter,
-        userWithCreateBatchPermissionToken,
+        userWithCreateBatchPermission.token,
       );
 
       // then
@@ -516,7 +456,7 @@ test.describe.serial('Decision Instance Deletion Permission API', () => {
       const res = await deleteDecisionInstance(
         request,
         decisionEvaluationKey,
-        userWithDeleteInstancePermissionToken,
+        userWithDeleteInstancePermission.token,
       );
 
       // then
