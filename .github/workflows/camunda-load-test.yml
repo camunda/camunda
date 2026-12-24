@@ -298,7 +298,7 @@ jobs:
           if [[ "${DUAL_REGION}" == "true" ]]; then
             # a dual region run has no namespace of the bare name, only its two regions; the
             # dashboard's namespace variable is multi-value, so one link shows both
-            DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}-ra&var-namespace=${NAMESPACE}-rb"
+            DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}-ra&var-namespace=${NAMESPACE}-rb&var-namespace=${NAMESPACE}-rc"
           else
             DASHBOARD_LINK="${dashboard}?var-namespace=${NAMESPACE}"
           fi

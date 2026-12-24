@@ -84,10 +84,11 @@ physical_tenant_count ?= 0
 # with enable_optimize=true also what Optimize imports, which runs in region A only.
 dual_region ?= false
 # The cluster name is shared by both namespaces (brokers only join a cluster of their own name).
-_dual_region_letter = $(if $(filter %-ra,$(namespace)),a,$(if $(filter %-rb,$(namespace)),b))
+_dual_region_letter = $(if $(filter %-ra,$(namespace)),a,$(if $(filter %-rb,$(namespace)),b,$(if $(filter %-rc,$(namespace)),c)))
 _dual_region_cluster_name = $(patsubst %-r$(_dual_region_letter),%,$(namespace))
 _dual_region_namespace_a = $(_dual_region_cluster_name)-ra
 _dual_region_namespace_b = $(_dual_region_cluster_name)-rb
+_dual_region_namespace_c = $(_dual_region_cluster_name)-rc
 # Optional per-tenant traffic profiles for pt1..ptN: a space-separated list of
 # <starter-rate>[:<worker-replicas>] entries, the i-th entry applying to pt<i>. A tenant without an
 # entry keeps the scenario defaults. The default tenant is configured via the usual load test flags.
@@ -245,7 +246,7 @@ endif
 # does not deploy it. enable_optimize stays true there, which makes the generated override export
 # the zeebe-record indices from the brokers of both regions.
 # additional_load_test_configuration comes after these flags, so it can turn them back on.
-ifeq ($(_dual_region_letter),b)
+ifneq ($(filter b c,$(_dual_region_letter)),)
 platform_values += --set optimize.enabled=false
 _load_test_setup_flags += --set load-tester.enabled=false
 _load_test_setup_flags += --set k6.tests.default.enabled=false --set k6.tests.data-read.enabled=false
@@ -504,7 +505,7 @@ generate-dual-region-values:
 	for fragment in $(_dual_region_fragments); do \
 	  [ -f "$$fragment" ] || { echo "Error: $$fragment is missing, scaffold the namespace again with newLoadTest.sh" >&2; exit 1; }; \
 	done; \
-	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)'; \
+	export REGION_A_NAMESPACE='$(_dual_region_namespace_a)' REGION_B_NAMESPACE='$(_dual_region_namespace_b)' REGION_C_NAMESPACE='$(_dual_region_namespace_c)'; \
 	if [ '$(secondary_storage)' = elasticsearch ]; then \
 	  HISTORY="$$(yq eval --exit-status --output-format=json --indent=0 '.orchestration.history' camunda-platform-values-defaults.yaml)"; \
 	  if [ -n '$(_dual_region_archive_wait)' ]; then \
@@ -514,7 +515,7 @@ generate-dual-region-values:
 	  export HISTORY LEGACY_RETENTION; \
 	fi; \
 	for fragment in $(_dual_region_fragments); do \
-	  envsubst '$$REGION_A_NAMESPACE $$REGION_B_NAMESPACE $$HISTORY $$LEGACY_RETENTION' < "$$fragment"; echo '---'; \
+	  envsubst '$$REGION_A_NAMESPACE $$REGION_B_NAMESPACE $$REGION_C_NAMESPACE $$HISTORY $$LEGACY_RETENTION' < "$$fragment"; echo '---'; \
 	done | yq eval-all '(. as $$fragment ireduce ({}; . * $$fragment)) | ... comments=""' > camunda-platform-values-dual-region-override.yaml
 
 # Install/upgrade Camunda Platform helm chart

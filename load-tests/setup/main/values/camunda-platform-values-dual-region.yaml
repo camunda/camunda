@@ -9,7 +9,7 @@ orchestration:
   partitionCount: "3"
   # The chart derives both from the zone list and rejects values that contradict it, so they restate
   # the zone list totals over the single-region ones of camunda-platform-values-defaults.yaml.
-  clusterSize: "6"
+  clusterSize: "7"
   replicationFactor: "4"
   partitioning:
     scheme: zone-aware
@@ -22,3 +22,7 @@ orchestration:
         numberOfBrokers: 3
         numberOfReplicas: 2
         priority: 500
+      - name: region-c
+        numberOfBrokers: 1
+        numberOfReplicas: 0
+        priority: 1

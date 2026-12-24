@@ -211,7 +211,7 @@ jobs:
         id: namespaces
         run: |
           if [[ "${DUAL_REGION}" == "true" ]]; then
-            echo "list=${NAMESPACE}-ra ${NAMESPACE}-rb" >> "$GITHUB_OUTPUT"
+            echo "list=${NAMESPACE}-ra ${NAMESPACE}-rb ${NAMESPACE}-rc" >> "$GITHUB_OUTPUT"
           else
             echo "list=${NAMESPACE}" >> "$GITHUB_OUTPUT"
           fi
@@ -238,6 +238,7 @@ jobs:
               case "${namespace}" in
                 *-ra) zone_args=(--availability-zone europe-west1-b) ;;
                 *-rb) zone_args=(--availability-zone europe-west1-c) ;;
+                *-rc) zone_args=(--availability-zone europe-west1-d) ;;
               esac
             fi
             ./newLoadTest.sh --target-version "${TARGET_VERSION}" "${zone_args[@]}" "${scaffold_flags[@]}" "${namespace}" "${SECONDARY_STORAGE_TYPE}" "${TTL}" "${ENABLE_OPTIMIZE}"
@@ -310,6 +311,9 @@ jobs:
           # common.mk starts region B without load generators (load tester, k6) and without the
           # leader balancer. --load-test-load comes last, so it can turn them back on, e.g.
           # --set k6.tests.default.enabled=true.
+          install_namespace "${NAMESPACE}-rc" \
+            --load-test-load "${LOAD_TEST_CHART_ARGS}" \
+            --dual-region
           install_namespace "${NAMESPACE}-rb" \
             --load-test-load "${LOAD_TEST_CHART_ARGS}" \
             --dual-region

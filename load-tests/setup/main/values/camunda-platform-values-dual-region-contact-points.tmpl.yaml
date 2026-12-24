@@ -12,3 +12,26 @@ camunda:
       - camunda-region-b-0.camunda-region-b.${REGION_B_NAMESPACE}.svc.cluster.local:26502
       - camunda-region-b-1.camunda-region-b.${REGION_B_NAMESPACE}.svc.cluster.local:26502
       - camunda-region-b-2.camunda-region-b.${REGION_B_NAMESPACE}.svc.cluster.local:26502
+      - camunda-region-c-0.camunda-region-c.${REGION_C_NAMESPACE}.svc.cluster.local:26502
+  # TEMPORARY tri-region: the chart does not render the role of a zone, so the whole zone list is
+  # restated here with region-c as the control zone. Keep in step with
+  # camunda-platform-values-dual-region.yaml.
+  partitioning:
+    scheme: ZONE_AWARE
+    zone-aware:
+      zones:
+        - name: region-a
+          number-of-brokers: 3
+          number-of-replicas: 2
+          priority: 1000
+        - name: region-b
+          number-of-brokers: 3
+          number-of-replicas: 2
+          priority: 500
+        - name: region-c
+          number-of-brokers: 1
+          number-of-replicas: 0
+          priority: 1
+          role: control
+  failover:
+    enabled: true
