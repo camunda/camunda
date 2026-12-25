@@ -9,6 +9,10 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.common.Failure;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableExclusiveGateway;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableSequenceFlow;
 import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
@@ -90,6 +94,37 @@ public final class BpmnLoopDetectionBehavior {
       return Either.right(null);
     }
     return checkBreach(context, activationCount, max);
+  }
+
+  public boolean canDeferExclusiveGatewayBreach(final ExecutableExclusiveGateway gateway) {
+    return !maxActivationsByType.containsKey(BpmnElementType.EXCLUSIVE_GATEWAY)
+        && !gateway.hasExecutionListeners();
+  }
+
+  public boolean isSelectedActivityDueToBreach(
+      final BpmnElementContext context, final ExecutableSequenceFlow flow) {
+    if (!(flow.getTarget() instanceof final ExecutableActivity activity)
+        || activity instanceof ExecutableMultiInstanceBody) {
+      return false;
+    }
+    final var max = resolveMaxActivations(activity.getElementType());
+    if (max <= 0) {
+      return false;
+    }
+
+    final var processInstanceKey = context.getProcessInstanceKey();
+    final var nextActivityCount =
+        elementInstanceState.getElementActivationCounter(processInstanceKey, activity.getId()) + 1;
+    // The routing gateway can be one activation ahead. Give the activity that activation only
+    // when it is due to breach; if it is not reached, the gateway cannot defer again at this count.
+    return nextActivityCount > max
+        && nextActivityCount
+            == elementInstanceState.getElementActivationCounter(
+                processInstanceKey, context.getElementId())
+        && (shouldRaiseIncident(nextActivityCount - max)
+            || hasUnresolvedBreach(processInstanceKey, BufferUtil.bufferAsString(activity.getId())))
+        && !hasUnresolvedBreach(
+            processInstanceKey, BufferUtil.bufferAsString(context.getElementId()));
   }
 
   /**

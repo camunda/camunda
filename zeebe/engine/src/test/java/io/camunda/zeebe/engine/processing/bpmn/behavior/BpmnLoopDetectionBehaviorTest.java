@@ -12,6 +12,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableExclusiveGateway;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableSequenceFlow;
 import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
@@ -146,6 +150,70 @@ final class BpmnLoopDetectionBehaviorTest {
 
     assertThat(regularRaisesAt(behavior, 2)).isFalse();
     assertThat(regularRaisesAt(behavior, 3)).isTrue();
+  }
+
+  @Test
+  void shouldRaiseOnTheActivityWhenItsRoutingGatewayBreachesOneActivationEarlier() {
+    // given
+    final var activity = new ExecutableActivity("mi-task");
+    activity.setElementType(BpmnElementType.SERVICE_TASK);
+    final var gateway = exclusiveGatewayRoutingTo(activity);
+    final var gatewayContext = gatewayAtFirstBreach(gateway);
+    final var behavior = behavior(3, Map.of(), 3);
+    activationCount(3);
+
+    // when
+    final var defer =
+        behavior.isSelectedActivityDueToBreach(gatewayContext, gateway.getOutgoing().getFirst());
+
+    // then
+    assertThat(defer).isTrue();
+    assertThat(regularRaisesAt(behavior, 4)).isTrue();
+  }
+
+  @Test
+  void shouldStillEnforceGatewayOnlyLoopsAndExplicitLimits() {
+    // given
+    final var activity = new ExecutableActivity("mi-task");
+    activity.setElementType(BpmnElementType.SERVICE_TASK);
+    final var gateway = exclusiveGatewayRoutingTo(activity);
+    final var gatewayContext = gatewayAtFirstBreach(gateway);
+    final var gatewayOnly = exclusiveGatewayRoutingTo(new ExecutableExclusiveGateway("other-xor"));
+    activationCount(3);
+
+    // when / then
+    assertThat(
+            behavior(3, Map.of(), 3)
+                .isSelectedActivityDueToBreach(
+                    gatewayAtFirstBreach(gatewayOnly), gatewayOnly.getOutgoing().getFirst()))
+        .isFalse();
+    assertThat(
+            behavior(3, Map.of(BpmnElementType.EXCLUSIVE_GATEWAY, 3), 3)
+                .canDeferExclusiveGatewayBreach(gateway))
+        .isFalse();
+    assertThat(
+            behavior(3, Map.of(BpmnElementType.SERVICE_TASK, 0), 3)
+                .isSelectedActivityDueToBreach(gatewayContext, gateway.getOutgoing().getFirst()))
+        .isFalse();
+  }
+
+  private BpmnElementContext gatewayAtFirstBreach(final ExecutableExclusiveGateway gateway) {
+    final var context = mock(BpmnElementContext.class);
+    when(context.getProcessInstanceKey()).thenReturn(PROCESS_INSTANCE_KEY);
+    when(context.getBpmnElementType()).thenReturn(BpmnElementType.EXCLUSIVE_GATEWAY);
+    when(context.getElementId()).thenReturn(gateway.getId());
+    when(elementInstanceState.getElementActivationCounter(PROCESS_INSTANCE_KEY, gateway.getId()))
+        .thenReturn(4L);
+    return context;
+  }
+
+  private static ExecutableExclusiveGateway exclusiveGatewayRoutingTo(
+      final ExecutableFlowNode target) {
+    final var gateway = new ExecutableExclusiveGateway("xor");
+    final var flow = new ExecutableSequenceFlow("route-to-activity");
+    flow.setTarget(target);
+    gateway.addOutgoing(flow);
+    return gateway;
   }
 
   @Test

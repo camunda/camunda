@@ -24,6 +24,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.MultiInstanceInputCollec
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.common.ValidationException;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableExclusiveGateway;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
@@ -326,6 +327,11 @@ public final class BpmnStreamProcessor
       final BpmnElementContext context,
       final boolean isIncidentResolution) {
     if (!isIncidentResolution
+        && element instanceof final ExecutableExclusiveGateway gateway
+        && loopDetectionBehavior.canDeferExclusiveGatewayBreach(gateway)) {
+      return processors.getExclusiveGatewayProcessor().finalizeActivation(gateway, context, true);
+    }
+    if (!isIncidentResolution
         && element instanceof final ExecutableMultiInstanceBody multiInstanceBody) {
       final var emptyCollectionCheck =
           loopDetectionBehavior.checkEmptyMultiInstanceBodyActivationThreshold(
@@ -533,9 +539,14 @@ public final class BpmnStreamProcessor
     // Multi-instance children are gated on the body type being enabled and are checked against
     // their own (inner) element type; all other elements use the plain activation-threshold check.
     final var flowScopeInstance = stateBehavior.getFlowScopeInstance(context);
-    return LoopDetectionFilter.isMultiInstanceChild(flowScopeInstance)
-        ? loopDetectionBehavior.checkMultiInstanceChildActivationThreshold(context)
-        : loopDetectionBehavior.checkActivationThreshold(context);
+    if (LoopDetectionFilter.isMultiInstanceChild(flowScopeInstance)) {
+      return loopDetectionBehavior.checkMultiInstanceChildActivationThreshold(context);
+    }
+    if (element instanceof final ExecutableExclusiveGateway gateway
+        && loopDetectionBehavior.canDeferExclusiveGatewayBreach(gateway)) {
+      return BpmnElementProcessor.SUCCESS;
+    }
+    return loopDetectionBehavior.checkActivationThreshold(context);
   }
 
   private boolean isInputCollectionEmpty(

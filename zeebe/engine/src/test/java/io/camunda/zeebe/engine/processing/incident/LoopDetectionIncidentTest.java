@@ -26,6 +26,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
+import java.util.Map;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -67,6 +68,8 @@ public final class LoopDetectionIncidentTest {
           .withEngineConfig(
               cfg ->
                   cfg.setMaxElementActivationCount(MAX_ACTIVATIONS)
+                      .setMaxElementActivationCountByType(
+                          Map.of(BpmnElementType.PARALLEL_GATEWAY, MAX_ACTIVATIONS - 1))
                       .setElementActivationRetryCooldown(RETRY_COOLDOWN));
 
   // ---------------------------------------------------------------------------
@@ -148,8 +151,27 @@ public final class LoopDetectionIncidentTest {
   @Test
   public void shouldRaiseIncidentOnTheLoopingElementNotTheGateway() {
     // given
-    engine.deployment().withXmlResource(loopingProcess()).deploy();
-    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+    final var processId = "conditional-gateway-first-loop";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .exclusiveGateway(GATEWAY_ID)
+                .defaultFlow()
+                .endEvent()
+                .moveToLastExclusiveGateway()
+                .conditionExpression("keepLooping")
+                .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+                .connectTo(GATEWAY_ID)
+                .done())
+        .deploy();
+    final long processInstanceKey =
+        engine
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("keepLooping", true)
+            .create();
 
     // when: the task is activated one more time than its threshold allows
     for (int i = 0; i < MAX_ACTIVATIONS; i++) {
@@ -171,6 +193,55 @@ public final class LoopDetectionIncidentTest {
 
     assertThat(incident.getValue().getElementId()).isEqualTo(TASK_ID);
     assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+  }
+
+  @Test
+  public void shouldResolveParallelGatewayLoopIncidentWhenCanceling() {
+    // given
+    final var processId = "cancel-parallel-gateway-loop";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .exclusiveGateway("merge")
+                .defaultFlow()
+                .parallelGateway("fork")
+                .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+                .connectTo("merge")
+                .done())
+        .deploy();
+    final var processKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    for (int i = 0; i < MAX_ACTIVATIONS - 1; i++) {
+      final var job =
+          RecordingExporter.jobRecords(JobIntent.CREATED)
+              .withProcessInstanceKey(processKey)
+              .skip(i)
+              .getFirst();
+      engine.job().withKey(job.getKey()).complete();
+    }
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processKey)
+            .getFirst();
+    assertThat(incident.getValue().getElementId()).isEqualTo("fork");
+
+    // when
+    engine.processInstance().withInstanceKey(processKey).cancel();
+
+    // then
+    final var terminated =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+            .withRecordKey(processKey)
+            .getFirst();
+    assertThat(
+            RecordingExporter.records()
+                .takeWhile(record -> record.getPosition() < terminated.getPosition())
+                .anyMatch(
+                    record ->
+                        record.getKey() == incident.getKey()
+                            && record.getIntent() == IncidentIntent.RESOLVED))
+        .isTrue();
   }
 
   @Test

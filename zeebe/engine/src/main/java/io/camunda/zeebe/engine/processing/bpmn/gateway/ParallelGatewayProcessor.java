@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.bpmn.gateway;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
@@ -21,11 +22,13 @@ public final class ParallelGatewayProcessor implements BpmnElementProcessor<Exec
 
   private final BpmnStateTransitionBehavior stateTransitionBehavior;
   private final BpmnJobBehavior jobBehavior;
+  private final BpmnIncidentBehavior incidentBehavior;
 
   public ParallelGatewayProcessor(
       final BpmnBehaviors behaviors, final BpmnStateTransitionBehavior stateTransitionBehavior) {
     this.stateTransitionBehavior = stateTransitionBehavior;
     jobBehavior = behaviors.jobBehavior();
+    incidentBehavior = behaviors.incidentBehavior();
   }
 
   @Override
@@ -72,6 +75,7 @@ public final class ParallelGatewayProcessor implements BpmnElementProcessor<Exec
       jobBehavior.cancelJob(context);
     }
 
+    incidentBehavior.resolveIncidents(context);
     final var terminated =
         stateTransitionBehavior.transitionToTerminated(context, element.getEventType());
     stateTransitionBehavior.onElementTerminated(element, terminated);
