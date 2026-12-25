@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.Test;
 final class BpmnLoopDetectionBehaviorTest {
 
   private static final long PROCESS_INSTANCE_KEY = 42L;
-  private static final DirectBuffer ELEMENT_ID = BufferUtil.wrapString("task");
+  private static final DirectBuffer ELEMENT_ID = BufferUtil.wrapString("mi-task");
 
   private final MutableElementInstanceState elementInstanceState =
       mock(MutableElementInstanceState.class);
@@ -56,6 +57,22 @@ final class BpmnLoopDetectionBehaviorTest {
     activationCount(count);
     return behavior.checkActivationThreshold(serviceTaskContext).isLeft();
   }
+
+  private boolean lastChildRaisedIncidentAt(
+      final BpmnLoopDetectionBehavior behavior, final long childActivationCount) {
+    final var body = new ElementInstance();
+    body.setLastChildActivationCount(childActivationCount);
+    return behavior.didLastChildActivationRaiseIncident(body, BpmnElementType.SERVICE_TASK);
+  }
+
+  private boolean childRaisesAt(final BpmnLoopDetectionBehavior behavior, final long count) {
+    activationCount(count);
+    return behavior.checkMultiInstanceChildActivationThreshold(serviceTaskContext).isLeft();
+  }
+
+  // ---------------------------------------------------------------------------
+  // checkActivationThreshold
+  // ---------------------------------------------------------------------------
 
   @Test
   void shouldNotRaiseWithinThreshold() {
@@ -118,5 +135,137 @@ final class BpmnLoopDetectionBehaviorTest {
 
     assertThat(regularRaisesAt(behavior, 2)).isFalse();
     assertThat(regularRaisesAt(behavior, 3)).isTrue();
+  }
+
+  // ---------------------------------------------------------------------------
+  // didLastChildActivationRaiseIncident (batch boundary)
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void shouldNotReportIncidentWithinThreshold() {
+    final var behavior = behavior(4, Map.of(), 1);
+
+    assertThat(lastChildRaisedIncidentAt(behavior, 0)).isFalse();
+    assertThat(lastChildRaisedIncidentAt(behavior, 4)).isFalse();
+  }
+
+  @Test
+  void shouldReportLastChildRaisedIncidentOnCooldownBoundary() {
+    final var behavior = behavior(4, Map.of(), 3);
+
+    // the batch ends after the children raising an incident: 5, then every 3rd (8, 11)
+    assertThat(lastChildRaisedIncidentAt(behavior, 4)).isFalse();
+    assertThat(lastChildRaisedIncidentAt(behavior, 5)).isTrue();
+    assertThat(lastChildRaisedIncidentAt(behavior, 6)).isFalse();
+    assertThat(lastChildRaisedIncidentAt(behavior, 7)).isFalse();
+    assertThat(lastChildRaisedIncidentAt(behavior, 8)).isTrue();
+    assertThat(lastChildRaisedIncidentAt(behavior, 11)).isTrue();
+  }
+
+  @Test
+  void shouldReportLastChildIncidentFromBodySnapshotNotSharedCounter() {
+    // given: other body instances of the same element moved the shared counter past a breach point
+    final var behavior = behavior(4, Map.of(), 3);
+    activationCount(8);
+
+    // then: the decision follows the body's own latest child, not the shared counter
+    assertThat(lastChildRaisedIncidentAt(behavior, 5)).isTrue();
+    assertThat(lastChildRaisedIncidentAt(behavior, 6)).isFalse();
+  }
+
+  @Test
+  void shouldResolveBatchBoundaryAgainstInnerType() {
+    // MULTI_INSTANCE_BODY falls back to the global default (10, enabled); SERVICE_TASK caps at 2
+    final var behavior = behavior(10, Map.of(BpmnElementType.SERVICE_TASK, 2), 1);
+
+    assertThat(lastChildRaisedIncidentAt(behavior, 2)).isFalse();
+    assertThat(lastChildRaisedIncidentAt(behavior, 3)).isTrue();
+  }
+
+  @Test
+  void shouldNotEndBatchWhenBodyTypeDisabled() {
+    // disabling MULTI_INSTANCE_BODY turns the batch boundary off, even when the inner type breaches
+    final var behavior =
+        behavior(
+            10,
+            Map.of(
+                BpmnElementType.MULTI_INSTANCE_BODY, 0,
+                BpmnElementType.SERVICE_TASK, 2),
+            1);
+
+    assertThat(lastChildRaisedIncidentAt(behavior, 100)).isFalse();
+  }
+
+  @Test
+  void shouldNotEndBatchWhenInnerTypeDisabled() {
+    final var behavior = behavior(10, Map.of(BpmnElementType.SERVICE_TASK, 0), 1);
+
+    assertThat(lastChildRaisedIncidentAt(behavior, 100)).isFalse();
+  }
+
+  // ---------------------------------------------------------------------------
+  // checkMultiInstanceChildActivationThreshold
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void shouldNotRaiseChildWithinThreshold() {
+    final var behavior = behavior(4, Map.of(), 1);
+
+    assertThat(childRaisesAt(behavior, 4)).isFalse();
+  }
+
+  @Test
+  void shouldRaiseChildBeyondThreshold() {
+    final var behavior = behavior(4, Map.of(), 1);
+
+    assertThat(childRaisesAt(behavior, 5)).isTrue();
+  }
+
+  @Test
+  void shouldThrottleChildReRaisingByCooldown() {
+    final var behavior = behavior(4, Map.of(), 3);
+
+    // fires on the first breach (5), then every cooldown (3) activations after that
+    assertThat(childRaisesAt(behavior, 5)).isTrue();
+    assertThat(childRaisesAt(behavior, 6)).isFalse();
+    assertThat(childRaisesAt(behavior, 7)).isFalse();
+    assertThat(childRaisesAt(behavior, 8)).isTrue();
+  }
+
+  @Test
+  void shouldDisableChildCheckWhenBodyTypeDisabled() {
+    // MULTI_INSTANCE_BODY = 0 disables loop detection for MI children, even though SERVICE_TASK
+    // caps
+    // at 2
+    final var behavior =
+        behavior(
+            10,
+            Map.of(
+                BpmnElementType.MULTI_INSTANCE_BODY, 0,
+                BpmnElementType.SERVICE_TASK, 2),
+            1);
+
+    assertThat(childRaisesAt(behavior, 100)).isFalse();
+  }
+
+  @Test
+  void shouldHonorChildOverrideWhenGlobalLimitIsDisabled() {
+    // given
+    final var behavior = behavior(0, Map.of(BpmnElementType.SERVICE_TASK, 2), 1);
+
+    // when / then
+    assertThat(childRaisesAt(behavior, 2)).isFalse();
+    assertThat(childRaisesAt(behavior, 3)).isTrue();
+    assertThat(lastChildRaisedIncidentAt(behavior, 3)).isTrue();
+  }
+
+  @Test
+  void shouldResolveChildThresholdAgainstChildType() {
+    // MULTI_INSTANCE_BODY enabled via the global default (10); the child is capped by
+    // SERVICE_TASK=2
+    final var behavior = behavior(10, Map.of(BpmnElementType.SERVICE_TASK, 2), 1);
+
+    assertThat(childRaisesAt(behavior, 2)).isFalse();
+    assertThat(childRaisesAt(behavior, 3)).isTrue();
   }
 }

@@ -50,6 +50,18 @@ public class EngineLoopDetection {
    * Per-{@link BpmnElementType} overrides for {@link #maxElementActivationCount}. An element type
    * present in this map uses the mapped value instead of the global default; a value of {@code 0}
    * disables loop detection for that element type.
+   *
+   * <p><b>Multi-instance note:</b> for a multi-instance task the override is keyed by the inner
+   * element type (e.g. {@code SERVICE_TASK}) and applies to each child activation, including the
+   * parallel child-spawn batch bound; setting the inner type to {@code 0} disables both for those
+   * children. {@code MULTI_INSTANCE_BODY} acts as an on/off gate — setting it to {@code 0} disables
+   * detection for all multi-instance children regardless of their inner type.
+   *
+   * <p><b>Nesting note:</b> counters are keyed by process instance and element id, so elements
+   * nested inside an embedded subprocess used as a multi-instance inner activity accumulate on one
+   * shared counter across all of its children. Set per-type overrides for such nested elements
+   * above the largest expected collection to avoid raising incidents on legitimately large
+   * collections.
    */
   private Map<BpmnElementType, Integer> maxElementActivationCountByType = new HashMap<>();
 

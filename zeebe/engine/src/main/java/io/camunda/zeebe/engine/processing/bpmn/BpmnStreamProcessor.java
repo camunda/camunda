@@ -496,11 +496,15 @@ public final class BpmnStreamProcessor
       // incident again; the retry cooldown governs re-raising on later fresh activations.
       return BpmnElementProcessor.SUCCESS;
     }
-    if (!LoopDetectionFilter.shouldCount(
-        context.getRecordValue(), stateBehavior.getFlowScopeInstance(context))) {
+    if (!LoopDetectionFilter.shouldCount(context.getRecordValue())) {
       return BpmnElementProcessor.SUCCESS;
     }
-    return loopDetectionBehavior.checkActivationThreshold(context);
+    // Multi-instance children are gated on the body type being enabled and are checked against
+    // their own (inner) element type; all other elements use the plain activation-threshold check.
+    final var flowScopeInstance = stateBehavior.getFlowScopeInstance(context);
+    return LoopDetectionFilter.isMultiInstanceChild(flowScopeInstance)
+        ? loopDetectionBehavior.checkMultiInstanceChildActivationThreshold(context)
+        : loopDetectionBehavior.checkActivationThreshold(context);
   }
 
   private ExecutableFlowElement getElement(

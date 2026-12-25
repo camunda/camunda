@@ -26,36 +26,44 @@ final class LoopDetectionFilterTest {
     final var value = record(BpmnElementType.SERVICE_TASK, ELEMENT_ID);
 
     // when / then
-    assertThat(LoopDetectionFilter.shouldCount(value, null)).isTrue();
+    assertThat(LoopDetectionFilter.shouldCount(value)).isTrue();
   }
 
   @Test
-  void shouldNotCountMultiInstanceChild() {
-    // given
+  void shouldCountMultiInstanceChild() {
+    // given a child of a multi-instance body: its own type is not MULTI_INSTANCE_BODY
     final var value = record(BpmnElementType.SERVICE_TASK, ELEMENT_ID);
-    final var body = flowScope(BpmnElementType.MULTI_INSTANCE_BODY, ELEMENT_ID);
 
-    // when / then
-    assertThat(LoopDetectionFilter.shouldCount(value, body)).isFalse();
+    // when / then: the children accumulate the activation count (parallel and sequential alike)
+    assertThat(LoopDetectionFilter.shouldCount(value)).isTrue();
   }
 
   @Test
   void shouldNotCountMultiInstanceBody() {
-    // given
+    // given a multi-instance body: the container is never counted, its children are
     final var value = record(BpmnElementType.MULTI_INSTANCE_BODY, ELEMENT_ID);
 
     // when / then
-    assertThat(LoopDetectionFilter.shouldCount(value, null)).isFalse();
+    assertThat(LoopDetectionFilter.shouldCount(value)).isFalse();
   }
 
   @Test
-  void shouldCountElementInsideRegularFlowScope() {
-    // given
-    final var value = record(BpmnElementType.SERVICE_TASK, ELEMENT_ID);
+  void shouldNotDetectMultiInstanceChildWithoutFlowScope() {
+    assertThat(LoopDetectionFilter.isMultiInstanceChild(null)).isFalse();
+  }
+
+  @Test
+  void shouldNotDetectMultiInstanceChildInsideRegularFlowScope() {
     final var flowScope = flowScope(BpmnElementType.SUB_PROCESS, FLOW_SCOPE_ID);
 
-    // when / then
-    assertThat(LoopDetectionFilter.shouldCount(value, flowScope)).isTrue();
+    assertThat(LoopDetectionFilter.isMultiInstanceChild(flowScope)).isFalse();
+  }
+
+  @Test
+  void shouldDetectMultiInstanceChildInsideMultiInstanceBody() {
+    final var flowScope = flowScope(BpmnElementType.MULTI_INSTANCE_BODY, FLOW_SCOPE_ID);
+
+    assertThat(LoopDetectionFilter.isMultiInstanceChild(flowScope)).isTrue();
   }
 
   private static ProcessInstanceRecord record(final BpmnElementType elementType, final String id) {

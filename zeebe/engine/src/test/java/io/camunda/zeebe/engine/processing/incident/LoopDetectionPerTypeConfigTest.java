@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -20,13 +21,17 @@ import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.IncidentRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Verifies that the per-type threshold for {@code SERVICE_TASK} takes precedence over the global
- * default.
+ * Verifies per-{@link BpmnElementType} loop-detection configuration: a per-type override is applied
+ * instead of the global default, and a per-type value of {@code 0} disables detection for that
+ * type. {@code SERVICE_TASK} uses a threshold ({@value #SERVICE_TASK_MAX}) below the global default
+ * ({@value #GLOBAL_MAX}), while {@code MULTI_INSTANCE_BODY} is disabled.
  */
 public final class LoopDetectionPerTypeConfigTest {
 
@@ -37,6 +42,10 @@ public final class LoopDetectionPerTypeConfigTest {
   private static final String TASK_ID = "looping-task";
   private static final String GATEWAY_ID = "xor-gateway";
   private static final String JOB_TYPE = "loop-job";
+
+  private static final String MI_PROCESS_ID = "parallel-mi-process";
+  private static final String MI_TASK_ID = "mi-task";
+  private static final String MI_JOB_TYPE = "mi-job";
 
   @Rule
   public final RecordingExporterTestWatcher recordingExporterTestWatcher =
@@ -50,7 +59,11 @@ public final class LoopDetectionPerTypeConfigTest {
                   cfg.setMaxElementActivationCount(GLOBAL_MAX)
                       .setElementActivationRetryCooldown(1)
                       .setMaxElementActivationCountByType(
-                          Map.of(BpmnElementType.SERVICE_TASK, SERVICE_TASK_MAX)));
+                          Map.of(
+                              BpmnElementType.SERVICE_TASK,
+                              SERVICE_TASK_MAX,
+                              BpmnElementType.MULTI_INSTANCE_BODY,
+                              0)));
 
   @Test
   public void shouldRaiseIncidentAtPerTypeOverrideThreshold() {
@@ -85,6 +98,49 @@ public final class LoopDetectionPerTypeConfigTest {
         .contains(String.valueOf(SERVICE_TASK_MAX));
   }
 
+  @Test
+  public void shouldNotRaiseIncidentForDisabledElementType() {
+    // given: a parallel MI whose body would exceed the global threshold (collection > GLOBAL_MAX),
+    // but MULTI_INSTANCE_BODY is disabled via a per-type value of 0
+    final int collectionSize = GLOBAL_MAX * 2;
+    final List<Integer> items = IntStream.rangeClosed(1, collectionSize).boxed().toList();
+
+    engine.deployment().withXmlResource(parallelMiProcess()).deploy();
+    final long processInstanceKey =
+        engine
+            .processInstance()
+            .ofBpmnProcessId(MI_PROCESS_ID)
+            .withVariable("items", items)
+            .create();
+
+    // when: all child jobs are completed
+    for (int i = 0; i < collectionSize; i++) {
+      final long jobKey =
+          RecordingExporter.jobRecords(JobIntent.CREATED)
+              .withProcessInstanceKey(processInstanceKey)
+              .withType(MI_JOB_TYPE)
+              .skip(i)
+              .getFirst()
+              .getKey();
+      engine.job().withKey(jobKey).complete();
+    }
+
+    // then: the process completes without any loop-detection incident
+    RecordingExporter.processInstanceRecords()
+        .withProcessInstanceKey(processInstanceKey)
+        .limitToProcessInstanceCompleted()
+        .getLast();
+
+    assertThat(
+            RecordingExporter.records()
+                .betweenProcessInstance(processInstanceKey)
+                .filter(r -> r.getValueType() == ValueType.INCIDENT)
+                .filter(r -> r.getIntent() == IncidentIntent.CREATED)
+                .toList())
+        .as("loop detection disabled for MULTI_INSTANCE_BODY")
+        .isEmpty();
+  }
+
   private static BpmnModelInstance loopingProcess() {
     return Bpmn.createExecutableProcess(PROCESS_ID)
         .startEvent()
@@ -92,6 +148,20 @@ public final class LoopDetectionPerTypeConfigTest {
         .exclusiveGateway(GATEWAY_ID)
         .defaultFlow()
         .connectTo(TASK_ID)
+        .done();
+  }
+
+  private static BpmnModelInstance parallelMiProcess() {
+    return Bpmn.createExecutableProcess(MI_PROCESS_ID)
+        .startEvent()
+        .serviceTask(
+            MI_TASK_ID,
+            t ->
+                t.zeebeJobType(MI_JOB_TYPE)
+                    .multiInstance(
+                        mi ->
+                            mi.parallel().zeebeInputCollection("=items").zeebeInputElement("item")))
+        .endEvent()
         .done();
   }
 }

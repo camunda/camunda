@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.common.Failure;
+import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
@@ -23,7 +24,12 @@ import java.util.Map;
  * halts the loop.
  *
  * <p>The threshold can be overridden per {@link BpmnElementType}; a value of {@code 0} disables
- * detection for that type.
+ * detection for that type. Multi-instance children accumulate the count on the shared element-id
+ * counter and are checked individually via {@link #checkMultiInstanceChildActivationThreshold}. The
+ * activation batch of a parallel multi-instance body ends right after the child that raised an
+ * incident (see {@link #didLastChildActivationRaiseIncident}), so beyond the threshold each batch
+ * activates at most {@code retryCooldown} children and a runaway collection raises one incident per
+ * batch.
  */
 public final class BpmnLoopDetectionBehavior {
 
@@ -89,6 +95,55 @@ public final class BpmnLoopDetectionBehavior {
   }
 
   /**
+   * Runs the activation-threshold check for a child of a multi-instance body. Multi-instance
+   * children participate in loop detection only when detection is enabled for the {@code
+   * MULTI_INSTANCE_BODY} type, so disabling the body type also disables its children. The child is
+   * the inner activity, so the threshold and the retry-cooldown throttling are resolved against the
+   * child's own element type by delegating to {@link #checkActivationThreshold}.
+   *
+   * @param childContext the context of the multi-instance child being activated
+   * @return {@code Either.right(null)} when within bounds, or {@code Either.left} with a {@link
+   *     Failure} when the threshold is exceeded
+   */
+  public Either<Failure, Void> checkMultiInstanceChildActivationThreshold(
+      final BpmnElementContext childContext) {
+    if (!isMultiInstanceDetectionEnabled()) {
+      // Loop detection is disabled for the multi-instance body, so its children are not checked.
+      return Either.right(null);
+    }
+    return checkActivationThreshold(childContext);
+  }
+
+  /**
+   * Returns whether the most recent child activation of the given multi-instance body raised a
+   * loop-detection incident. Mirrors the gating of {@link
+   * #checkMultiInstanceChildActivationThreshold}.
+   *
+   * <p>The decision uses the body's own {@link ElementInstance#getLastChildActivationCount()
+   * snapshot} of the shared activation counter rather than the counter itself. Other body instances
+   * of the same element (nested or concurrent multi-instances, loop re-entries) keep moving the
+   * shared counter, so reading it later would not reflect this body's child. Only the activation
+   * batch uses this to decide whether to end; the decision is then persisted on the body, so
+   * resuming the batch doesn't re-evaluate it.
+   *
+   * @param multiInstanceBody the multi-instance body whose latest child activation is inspected
+   * @param innerElementType the {@link BpmnElementType} of the inner (child) activity
+   * @return {@code true} if the body's latest child activation raised an incident
+   */
+  public boolean didLastChildActivationRaiseIncident(
+      final ElementInstance multiInstanceBody, final BpmnElementType innerElementType) {
+    if (!isMultiInstanceDetectionEnabled()) {
+      return false;
+    }
+    final int max = resolveMaxActivations(innerElementType);
+    final long activationCount = multiInstanceBody.getLastChildActivationCount();
+    if (max <= 0 || activationCount <= max) {
+      return false;
+    }
+    return shouldRaiseIncident(activationCount - max);
+  }
+
+  /**
    * Decides whether an incident should be raised for this breach of the threshold. The incident is
    * always raised on the first breach so it is never skipped; after that, re-raising is throttled
    * to once every {@code retryCooldown} breaches. A {@code retryCooldown} of {@code 1} or less
@@ -100,6 +155,10 @@ public final class BpmnLoopDetectionBehavior {
    */
   private boolean shouldRaiseIncident(final long breachCount) {
     return retryCooldown <= 1 || (breachCount - 1) % retryCooldown == 0;
+  }
+
+  private boolean isMultiInstanceDetectionEnabled() {
+    return maxActivationsByType.getOrDefault(BpmnElementType.MULTI_INSTANCE_BODY, 1) > 0;
   }
 
   /**

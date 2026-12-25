@@ -7,7 +7,6 @@
  */
 package io.camunda.zeebe.engine.state.appliers;
 
-import io.camunda.zeebe.engine.processing.bpmn.behavior.LoopDetectionFilter;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEventElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEventSupplier;
@@ -55,7 +54,7 @@ final class ProcessInstanceElementActivatingV4Applier
     cleanupSequenceFlowsTaken(value);
     final var flowScopeInstance = elementInstanceState.getInstance(value.getFlowScopeKey());
 
-    if (LoopDetectionFilter.shouldCount(value, flowScopeInstance)) {
+    if (value.getBpmnElementType() != BpmnElementType.MULTI_INSTANCE_BODY) {
       elementInstanceState.incrementElementActivationCounter(
           value.getProcessInstanceKey(), value.getElementIdBuffer());
     }
@@ -85,7 +84,7 @@ final class ProcessInstanceElementActivatingV4Applier
       moveVariablesToNewEventScope(
           flowScopeEventTrigger, flowScopeInstance.getParentKey(), elementInstanceKey);
     }
-    manageMultiInstance(elementInstanceKey, flowScopeInstance, flowScopeElementType);
+    manageMultiInstance(elementInstanceKey, value, flowScopeInstance, flowScopeElementType);
   }
 
   private void cleanupSequenceFlowsTaken(final ProcessInstanceRecord value) {
@@ -259,6 +258,7 @@ final class ProcessInstanceElementActivatingV4Applier
 
   private void manageMultiInstance(
       final long elementInstanceKey,
+      final ProcessInstanceRecord value,
       final ElementInstance flowScopeInstance,
       final BpmnElementType flowScopeElementType) {
     if (flowScopeElementType == BpmnElementType.MULTI_INSTANCE_BODY) {
@@ -266,6 +266,11 @@ final class ProcessInstanceElementActivatingV4Applier
       flowScopeInstance.incrementMultiInstanceLoopCounter();
       // update the numberOfInstances of the multi-instance body
       flowScopeInstance.incrementNumberOfElementInstances();
+      // remember the shared loop-detection counter as of this child activation, so the body can
+      // tell whether its own latest child crossed the threshold
+      flowScopeInstance.setLastChildActivationCount(
+          elementInstanceState.getElementActivationCounter(
+              value.getProcessInstanceKey(), value.getElementIdBuffer()));
       elementInstanceState.updateInstance(flowScopeInstance);
       // set the loop counter of the inner instance
       final var loopCounter = flowScopeInstance.getMultiInstanceLoopCounter();

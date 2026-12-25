@@ -227,8 +227,6 @@ public final class MultiInstanceBodyProcessor
       final BpmnElementContext childContext,
       final Boolean satisfiesCompletionCondition) {
 
-    boolean childInstanceCreated = false;
-
     final var loopCharacteristics = element.getLoopCharacteristics();
 
     if (satisfiesCompletionCondition) {
@@ -242,6 +240,28 @@ public final class MultiInstanceBodyProcessor
       }
       return;
     }
+
+    if (stateBehavior.canBeCompleted(childContext)) {
+      continueOrCompleteBody(element, flowScopeContext, childContext);
+    }
+  }
+
+  private void continueOrCompleteBody(
+      final ExecutableMultiInstanceBody element,
+      final BpmnElementContext flowScopeContext,
+      final BpmnElementContext childContext) {
+    final var body = stateBehavior.getElementInstance(flowScopeContext);
+    final int loopCounter = body.getMultiInstanceLoopCounter();
+    final boolean batchSuspended = loopCounter == body.getSuspendedBatchLoopCounter();
+    // Only a suspended activation batch can leave work to resume after a child termination.
+    // Keep the original termination behavior for bodies without a suspension (including old logs).
+    if (body.isCompletionConditionFulfilled()
+        || (childContext.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATED
+            && !batchSuspended)) {
+      stateTransitionBehavior.completeElement(flowScopeContext);
+      return;
+    }
+
     final var inputCollectionOrFailure =
         multiInstanceInputCollectionBehavior.getInputCollection(element, flowScopeContext);
     if (inputCollectionOrFailure.isLeft()) {
@@ -250,28 +270,18 @@ public final class MultiInstanceBodyProcessor
       return;
     }
 
-    final ElementInstance multiInstanceElementInstance =
-        stateBehavior.getElementInstance(flowScopeContext);
-
-    if (loopCharacteristics.isSequential()) {
-      final var inputCollection = inputCollectionOrFailure.get();
-      final var loopCounter = multiInstanceElementInstance.getMultiInstanceLoopCounter();
-
-      if (loopCounter < inputCollection.size()) {
+    final int inputCollectionSize = inputCollectionOrFailure.get().size();
+    if (loopCounter < inputCollectionSize) {
+      if (element.getLoopCharacteristics().isSequential()) {
         createInnerInstance(element, flowScopeContext);
-
-        // canBeCompleted() doesn't take the created child instance into account because
-        // it wrote just a ACTIVATE command that create no new instance immediately
-        childInstanceCreated = true;
+      } else if (batchSuspended) {
+        // Only resume a batch that stopped on an incident. A running batch can temporarily have
+        // no active children while its next activation is still queued.
+        stateTransitionBehavior.activateChildInstancesInBatches(
+            flowScopeContext, inputCollectionSize - loopCounter);
       }
-    }
-
-    if (!childInstanceCreated && stateBehavior.canBeCompleted(childContext)) {
-      final int inputCollectionSize = inputCollectionOrFailure.get().size();
-      if (isAllChildrenHasCompletedOrTerminated(
-          multiInstanceElementInstance, inputCollectionSize)) {
-        stateTransitionBehavior.completeElement(flowScopeContext);
-      }
+    } else if (isAllChildrenHasCompletedOrTerminated(body, inputCollectionSize)) {
+      stateTransitionBehavior.completeElement(flowScopeContext);
     }
   }
 
@@ -284,10 +294,9 @@ public final class MultiInstanceBodyProcessor
       if (stateBehavior.canBeTerminated(childContext)) {
         terminate(element, flowScopeContext);
       }
-    } else if (stateBehavior.canBeCompleted(childContext)) {
-      // complete the multi-instance body because it's completion condition was met previously and
-      // all remaining child instances were terminated.
-      stateTransitionBehavior.completeElement(flowScopeContext);
+    } else if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_ACTIVATED
+        && stateBehavior.canBeCompleted(childContext)) {
+      continueOrCompleteBody(element, flowScopeContext, childContext);
     }
   }
 
