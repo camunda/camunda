@@ -41,8 +41,8 @@ public final class Foo extends MsgpackBufferValue<Foo> implements DbValue {
   calling the generated ops. `MsgpackCodec<T extends Recyclable>` and the processor make a class
   that is not `Recyclable` fail compilation.
 - `@MsgpackObject` and the field annotations are in the package
-  `io.camunda.zeebe.msgpack.pojo.annotation`. Import them with
-  `import io.camunda.zeebe.msgpack.pojo.annotation.*;`.
+  `io.camunda.zeebe.msgpack.pojo`. Import them with
+  `import io.camunda.zeebe.msgpack.pojo.*;`.
 - The codec stores every non-static field under its field name, in declaration order. `@Ignore`
   excludes a field. `@Key("key")` sets a different key. The key names and their order are the
   stored format.

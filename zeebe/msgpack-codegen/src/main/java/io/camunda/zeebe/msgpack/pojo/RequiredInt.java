@@ -7,8 +7,6 @@
  */
 package io.camunda.zeebe.msgpack.pojo;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
-
 /**
  * The {@code int} field of a {@link MsgpackObject} that has no default, like a {@code
  * IntegerProperty} declared without one: it is either unset or holds a value. Writing a POJO with

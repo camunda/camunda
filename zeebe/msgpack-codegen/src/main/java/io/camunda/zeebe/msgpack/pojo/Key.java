@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.msgpack.pojo.annotation;
+package io.camunda.zeebe.msgpack.pojo;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -13,9 +13,12 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * The codec stores the buffer field as a msgpack binary, not as a string. The codec reads it as a
- * view on the source buffer and does not copy it.
+ * Sets the map key of a stored field. Without this annotation, the key is the field name. The key
+ * is part of the stored format. Keys must not be empty and must be unique in the class.
  */
 @Retention(RetentionPolicy.CLASS)
 @Target(ElementType.FIELD)
-public @interface Binary {}
+public @interface Key {
+  /** The map key. */
+  String value();
+}
