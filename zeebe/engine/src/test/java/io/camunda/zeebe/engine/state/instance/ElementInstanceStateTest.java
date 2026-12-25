@@ -598,6 +598,54 @@ public final class ElementInstanceStateTest {
   }
 
   @Test
+  public void shouldRemoveAwaitResultMetadataWhenProcessInstanceIsRemoved() {
+    // given
+    final long processInstanceKey = 100L;
+    final ProcessInstanceRecord processInstanceRecord =
+        createProcessInstanceRecord().setBpmnElementType(BpmnElementType.PROCESS);
+    elementInstanceState.newInstance(
+        processInstanceKey, processInstanceRecord, ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.setAwaitResultRequestMetadata(
+        processInstanceKey,
+        new AwaitProcessInstanceResultMetadata().setRequestStreamId(1).setRequestId(2L));
+
+    // when
+    elementInstanceState.removeInstance(processInstanceKey);
+
+    // then
+    assertThat(elementInstanceState.getAwaitResultRequestMetadata(processInstanceKey)).isNull();
+  }
+
+  @Test
+  public void shouldKeepAwaitResultMetadataOfProcessInstanceWhenChildInstanceIsRemoved() {
+    // given
+    final long processInstanceKey = 100L;
+    final long childInstanceKey = 101L;
+    final ProcessInstanceRecord processInstanceRecord =
+        createProcessInstanceRecord().setBpmnElementType(BpmnElementType.PROCESS);
+    final ElementInstance processInstance =
+        elementInstanceState.newInstance(
+            processInstanceKey, processInstanceRecord, ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.newInstance(
+        processInstance,
+        childInstanceKey,
+        createProcessInstanceRecord(),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    elementInstanceState.setAwaitResultRequestMetadata(
+        processInstanceKey,
+        new AwaitProcessInstanceResultMetadata().setRequestStreamId(1).setRequestId(2L));
+
+    // when
+    elementInstanceState.removeInstance(childInstanceKey);
+
+    // then
+    final var metadata = elementInstanceState.getAwaitResultRequestMetadata(processInstanceKey);
+    assertThat(metadata).isNotNull();
+    assertThat(metadata.getRequestStreamId()).isEqualTo(1);
+    assertThat(metadata.getRequestId()).isEqualTo(2L);
+  }
+
+  @Test
   public void shouldReturnZeroWhenNoProcessInstances() {
     // when
     long count = elementInstanceState.getActiveProcessInstanceCount();

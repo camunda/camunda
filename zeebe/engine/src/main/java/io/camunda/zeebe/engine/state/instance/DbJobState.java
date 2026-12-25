@@ -195,7 +195,8 @@ public final class DbJobState implements JobState, MutableJobState {
 
     updateJobState(key, State.ACTIVATED);
 
-    makeJobNotActivatable(key, record);
+    jobKey.wrapLong(key);
+    makeJobNotActivatable(record.getTypeBuffer(), record.getTenantId(), record.getPriority(), true);
 
     addJobDeadline(key, deadline);
   }
@@ -399,7 +400,7 @@ public final class DbJobState implements JobState, MutableJobState {
     job.setPriority(newPriority);
 
     if (getState(jobKey) == State.ACTIVATABLE) {
-      makeJobNotActivatable(job.getTypeBuffer(), job.getTenantId(), oldPriority);
+      makeJobNotActivatable(job.getTypeBuffer(), job.getTenantId(), oldPriority, false);
       updateJobRecord(jobKey, job);
       makeJobActivatableByPriority(job.getTypeBuffer(), jobKey, job.getTenantId(), newPriority);
     } else {
@@ -487,7 +488,8 @@ public final class DbJobState implements JobState, MutableJobState {
   @Override
   public void makeJobNotActivatable(final long key, final JobRecord record) {
     jobKey.wrapLong(key);
-    makeJobNotActivatable(record.getTypeBuffer(), record.getTenantId(), record.getPriority());
+    makeJobNotActivatable(
+        record.getTypeBuffer(), record.getTenantId(), record.getPriority(), false);
   }
 
   @Override
@@ -886,7 +888,10 @@ public final class DbJobState implements JobState, MutableJobState {
   }
 
   private void makeJobNotActivatable(
-      final DirectBuffer type, final String tenantId, final int priority) {
+      final DirectBuffer type,
+      final String tenantId,
+      final int priority,
+      final boolean skipPriorityExistenceCheck) {
     EnsureUtil.ensureNotNullOrEmpty("type", type);
     EnsureUtil.ensureNotNullOrEmpty("tenantId", tenantId);
 
@@ -896,10 +901,18 @@ public final class DbJobState implements JobState, MutableJobState {
     invertedPriorityKey.wrapInt(Integer.MAX_VALUE - priority);
     // Requires jobKey to already be set by the caller (directly or via updateJobRecord).
     // This method does not set jobKey because it is not passed as a parameter.
-    priorityActivatableColumnFamily.deleteIfExists(tenantAwarePriorityKey);
-    // Legacy CF cleanup: pre-8.10 jobs live in JOB_ACTIVATABLE; deleteIfExists is a no-op
-    // when the key is absent. Do not remove this line!
-    deprecatedActivatableColumnFamily.deleteIfExists(tenantAwareTypeJobKey);
+    // Avoid tombstones for absent keys (complete/cancel/fail after activation; post-8.10 jobs in
+    // legacy CF): they sit in the range scanned on every activation. activate() skips the check
+    // because the activation scan just found the entry.
+    if (skipPriorityExistenceCheck
+        || priorityActivatableColumnFamily.exists(tenantAwarePriorityKey)) {
+      priorityActivatableColumnFamily.deleteIfExists(tenantAwarePriorityKey);
+    }
+    // Legacy CF cleanup: pre-8.10 jobs live in JOB_ACTIVATABLE and must be removed here the first
+    // time they are deactivated after the upgrade. Do not remove this cleanup!
+    if (deprecatedActivatableColumnFamily.exists(tenantAwareTypeJobKey)) {
+      deprecatedActivatableColumnFamily.deleteIfExists(tenantAwareTypeJobKey);
+    }
   }
 
   private void addJobDeadline(final long job, final long deadline) {
