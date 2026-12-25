@@ -56,6 +56,7 @@ public final class TimerTriggerProcessor
   private final ProcessState processState;
   private final ElementInstanceState elementInstanceState;
   private final TimerInstanceState timerInstanceState;
+  private final TimerExecutionLimitCheck executionLimitCheck;
   private final ExpressionProcessor expressionProcessor;
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
@@ -80,6 +81,7 @@ public final class TimerTriggerProcessor
     processState = processingState.getProcessState();
     elementInstanceState = processingState.getElementInstanceState();
     timerInstanceState = processingState.getTimerState();
+    executionLimitCheck = new TimerExecutionLimitCheck(processingState.getExecutionCounterState());
     keyGenerator = processingState.getKeyGenerator();
     eventHandle =
         new EventHandle(
@@ -155,6 +157,15 @@ public final class TimerTriggerProcessor
       final var elementInstance = elementInstanceState.getInstance(elementInstanceKey);
       if (!eventHandle.canTriggerElement(elementInstance, timer.getTargetElementIdBuffer())) {
         rejectNoActiveTimer(record);
+        return;
+      }
+
+      if (executionLimitCheck.isBlocked(timerInstance, catchEvent)) {
+        rejectionWriter.appendRejection(
+            record,
+            RejectionType.INVALID_STATE,
+            "Expected to trigger timer with key '%d', but its target has an unresolved execution limit incident"
+                .formatted(record.getKey()));
         return;
       }
 

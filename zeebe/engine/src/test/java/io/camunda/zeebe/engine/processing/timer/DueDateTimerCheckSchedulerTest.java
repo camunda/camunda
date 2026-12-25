@@ -20,8 +20,11 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.TriggerTimersSideEffect;
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.YieldingDecorator;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
+import io.camunda.zeebe.engine.state.immutable.TimerInstanceState.TimerPosition;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState.TimerVisitor;
 import io.camunda.zeebe.engine.state.instance.TimerInstance;
+import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
+import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -32,12 +35,55 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 
+@ExtendWith(ProcessingStateExtension.class)
 class DueDateTimerCheckSchedulerTest {
+
+  private MutableProcessingState processingState;
 
   @Nested
   final class TriggerTimersSideEffectTest {
+
+    @Test
+    void shouldContinuePastHeldTimersAfterYielding() {
+      // given
+      final var clock = new TestActorClock();
+      clock.setTime(100);
+      final var timers = processingState.getTimerState();
+      for (long key = 1; key <= 3; key++) {
+        final var timer = new TimerInstance();
+        timer.setKey(key);
+        timer.setElementInstanceKey(TimerInstance.NO_ELEMENT_INSTANCE);
+        timer.setDueDate(100);
+        timers.store(timer);
+      }
+      final var writer = mock(TaskResultBuilder.class);
+      when(writer.appendCommandRecord(anyLong(), any(), any())).thenReturn(true);
+      final var checker =
+          new TriggerTimersSideEffect(
+              timers,
+              timer -> {
+                if (timer.getKey() < 3) {
+                  clock.setTime(clock.millis() + 50);
+                  return true;
+                }
+                return false;
+              },
+              clock,
+              true);
+
+      // when
+      assertThat(checker.apply(writer)).isEqualTo(100);
+      assertThat(checker.apply(writer)).isEqualTo(100);
+      final long nextCheck = checker.apply(writer);
+
+      // then
+      verify(writer).appendCommandRecord(eq(3L), eq(TimerIntent.TRIGGER), any());
+      verify(writer, times(1)).appendCommandRecord(anyLong(), any(), any());
+      assertThat(nextCheck).isEqualTo(clock.millis() + 1_000);
+    }
 
     @Test
     void shouldAbortIterationAndGiveYieldAfterSomeTimeHasPassed() {
@@ -64,7 +110,8 @@ class DueDateTimerCheckSchedulerTest {
           new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(
               mockTimer, testActorClock);
 
-      final var sut = new TriggerTimersSideEffect(testTimerInstanceState, testActorClock, true);
+      final var sut =
+          new TriggerTimersSideEffect(testTimerInstanceState, timer -> false, testActorClock, true);
 
       // when
       sut.apply(mockTaskResultBuilder);
@@ -108,7 +155,8 @@ class DueDateTimerCheckSchedulerTest {
           new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(
               mockTimer, testActorClock);
 
-      final var sut = new TriggerTimersSideEffect(testTimerInstanceState, testActorClock, true);
+      final var sut =
+          new TriggerTimersSideEffect(testTimerInstanceState, timer -> false, testActorClock, true);
 
       // when
       sut.apply(mockTaskResultBuilder);
@@ -220,7 +268,8 @@ class DueDateTimerCheckSchedulerTest {
     }
 
     @Override
-    public long processTimersWithDueDateBefore(final long timestamp, final TimerVisitor consumer) {
+    public long processTimersWithDueDateBefore(
+        final long timestamp, final TimerPosition startAt, final TimerVisitor consumer) {
       var yield = false;
 
       while (!yield) {

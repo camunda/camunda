@@ -9,13 +9,19 @@ package io.camunda.zeebe.engine.state;
 
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.el.ExpressionLanguageMetrics;
+import io.camunda.zeebe.engine.EngineConfiguration;
+import io.camunda.zeebe.engine.processing.deployment.model.BpmnFactory;
 import io.camunda.zeebe.engine.state.batchoperation.DbBatchOperationState;
 import io.camunda.zeebe.engine.state.deployment.DbDeploymentState;
+import io.camunda.zeebe.engine.state.deployment.DbProcessState;
 import io.camunda.zeebe.engine.state.distribution.DbDistributionState;
+import io.camunda.zeebe.engine.state.executionlimit.DbExecutionCounterState;
 import io.camunda.zeebe.engine.state.hub.DbHubEventState;
 import io.camunda.zeebe.engine.state.immutable.BatchOperationState;
 import io.camunda.zeebe.engine.state.immutable.DeploymentState;
 import io.camunda.zeebe.engine.state.immutable.DistributionState;
+import io.camunda.zeebe.engine.state.immutable.ExecutionCounterState;
 import io.camunda.zeebe.engine.state.immutable.HubEventState;
 import io.camunda.zeebe.engine.state.immutable.JobState;
 import io.camunda.zeebe.engine.state.immutable.MessageStartProcessInstanceAskState;
@@ -25,6 +31,7 @@ import io.camunda.zeebe.engine.state.immutable.PendingMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.immutable.PendingProcessMessageSubscriptionState;
 import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.engine.state.immutable.ProbeState;
+import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.engine.state.immutable.SecretReferenceState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
@@ -44,7 +51,9 @@ import io.camunda.zeebe.engine.state.probe.DbProbeState;
 import io.camunda.zeebe.engine.state.routing.DbRoutingState;
 import io.camunda.zeebe.engine.state.secretreference.DbSecretReferenceState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import java.time.Instant;
 import java.time.InstantSource;
+import java.util.function.Supplier;
 
 /** Contains read-only state that can be accessed safely by scheduled tasks. */
 public final class ScheduledTaskDbState implements ScheduledTaskState {
@@ -52,6 +61,9 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   private final DistributionState distributionState;
   private final MessageState messageState;
   private final TimerInstanceState timerInstanceState;
+  private final ExecutionCounterState executionCounterState;
+  private final Supplier<ProcessState> processStateFactory;
+  private ProcessState processState;
   private final JobState jobState;
   private final DeploymentState deploymentState;
   private final PendingMessageSubscriptionState pendingMessageSubscriptionState;
@@ -73,10 +85,22 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
       final TransientPendingSubscriptionState transientMessageSubscriptionState,
       final TransientPendingSubscriptionState transientProcessMessageSubscriptionState,
       final TransientPendingMessageStartProcessInstanceAskState transientAskState,
-      final InstantSource clock) {
+      final InstantSource clock,
+      final EngineConfiguration config) {
     distributionState = new DbDistributionState(zeebeDb, transactionContext);
     messageState = new DbMessageState(zeebeDb, transactionContext, partitionId);
     timerInstanceState = new DbTimerInstanceState(zeebeDb, transactionContext);
+    executionCounterState = new DbExecutionCounterState(zeebeDb, transactionContext);
+    processStateFactory =
+        () ->
+            new DbProcessState(
+                zeebeDb,
+                transactionContext,
+                config,
+                BpmnFactory.createTransformer(
+                    InstantSource.fixed(Instant.EPOCH),
+                    ExpressionLanguageMetrics.noop(),
+                    Integer.MAX_VALUE));
     jobState = new DbJobState(zeebeDb, transactionContext);
     deploymentState = new DbDeploymentState(zeebeDb, transactionContext);
     pendingMessageSubscriptionState =
@@ -121,6 +145,19 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   @Override
   public TimerInstanceState getTimerState() {
     return timerInstanceState;
+  }
+
+  @Override
+  public ExecutionCounterState getExecutionCounterState() {
+    return executionCounterState;
+  }
+
+  @Override
+  public ProcessState getProcessState() {
+    if (processState == null) {
+      processState = processStateFactory.get();
+    }
+    return processState;
   }
 
   @Override

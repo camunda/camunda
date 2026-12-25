@@ -113,7 +113,8 @@ public class TypedRecordProcessorContextImpl implements TypedRecordProcessorCont
             transientMessageSubscriptionState,
             transientProcessMessageSubscriptionState,
             transientAskState,
-            clock);
+            clock,
+            config);
   }
 
   @Override

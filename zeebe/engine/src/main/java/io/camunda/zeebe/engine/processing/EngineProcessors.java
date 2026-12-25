@@ -180,8 +180,7 @@ public final class EngineProcessors {
     final StorageOrdinalProvider storageOrdinalProvider = getStorageOrdinalProvider(config);
 
     final var timerChecker =
-        new DueDateTimerCheckScheduler(
-            scheduledTaskStateFactory.get().getTimerState(), featureFlags, clock);
+        new DueDateTimerCheckScheduler(scheduledTaskStateFactory.get(), featureFlags, clock);
 
     final var jobMetrics = new JobProcessingMetrics(typedRecordProcessorContext.getMeterRegistry());
     final var processEngineMetrics =
