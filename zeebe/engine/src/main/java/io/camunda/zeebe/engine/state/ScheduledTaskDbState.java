@@ -27,6 +27,7 @@ import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.engine.state.immutable.ProbeState;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.engine.state.immutable.SecretReferenceState;
+import io.camunda.zeebe.engine.state.immutable.StorageOrdinalManagementState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.immutable.UserTaskState;
 import io.camunda.zeebe.engine.state.instance.DbJobState;
@@ -43,6 +44,7 @@ import io.camunda.zeebe.engine.state.policy.DbPolicyUpdateState;
 import io.camunda.zeebe.engine.state.probe.DbProbeState;
 import io.camunda.zeebe.engine.state.routing.DbRoutingState;
 import io.camunda.zeebe.engine.state.secretreference.DbSecretReferenceState;
+import io.camunda.zeebe.engine.state.storageordinal.DbStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import java.time.InstantSource;
 
@@ -65,6 +67,7 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   private final ProbeState probeState;
   private final HubEventState hubEventState;
   private final PolicyUpdateState policyUpdateState;
+  private final StorageOrdinalManagementState storageOrdinalManagementState;
 
   public ScheduledTaskDbState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb,
@@ -96,6 +99,8 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
     probeState = new DbProbeState(zeebeDb, transactionContext);
     hubEventState = new DbHubEventState(partitionId, zeebeDb, transactionContext);
     policyUpdateState = new DbPolicyUpdateState(zeebeDb, transactionContext);
+    storageOrdinalManagementState =
+        new DbStorageOrdinalManagementState(zeebeDb, transactionContext);
   }
 
   @Override
@@ -176,5 +181,10 @@ public final class ScheduledTaskDbState implements ScheduledTaskState {
   @Override
   public PolicyUpdateState getPolicyUpdateState() {
     return policyUpdateState;
+  }
+
+  @Override
+  public StorageOrdinalManagementState getStorageOrdinalManagementState() {
+    return storageOrdinalManagementState;
   }
 }
