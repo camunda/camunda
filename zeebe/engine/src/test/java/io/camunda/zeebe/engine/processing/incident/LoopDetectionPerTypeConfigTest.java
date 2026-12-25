@@ -16,11 +16,14 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.IncidentRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -62,8 +65,58 @@ public final class LoopDetectionPerTypeConfigTest {
                           Map.of(
                               BpmnElementType.SERVICE_TASK,
                               SERVICE_TASK_MAX,
+                              BpmnElementType.BOUNDARY_EVENT,
+                              2,
                               BpmnElementType.MULTI_INSTANCE_BODY,
                               0)));
+
+  @Test
+  public void shouldResumeBoundaryEventCompletionAfterReachingItsActivationLimit() {
+    // given
+    final var processId = "repeating-boundary-timer";
+    final var timerId = "repeating-timer";
+    final var process =
+        Bpmn.createExecutableProcess(processId)
+            .startEvent()
+            .serviceTask("wait", t -> t.zeebeJobType(processId))
+            .boundaryEvent(timerId, b -> b.cancelActivity(false).timerWithCycle("R3/PT1M"))
+            .endEvent()
+            .moveToActivity("wait")
+            .endEvent()
+            .done();
+    engine.deployment().withXmlResource(process).deploy();
+    final var processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    RecordingExporter.timerRecords(TimerIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .getFirst();
+
+    // when
+    for (var i = 0; i < 2; i++) {
+      engine.increaseTime(Duration.ofMinutes(1));
+      RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+          .withProcessInstanceKey(processInstanceKey)
+          .withElementId(timerId)
+          .skip(i)
+          .getFirst();
+    }
+    engine.increaseTime(Duration.ofMinutes(1));
+
+    // then
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(incident.getValue().getElementId()).isEqualTo(timerId);
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    final var resumed =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId(timerId)
+            .skip(2)
+            .getFirst();
+    assertThat(resumed.getKey()).isEqualTo(incident.getValue().getElementInstanceKey());
+  }
 
   @Test
   public void shouldRaiseIncidentAtPerTypeOverrideThreshold() {

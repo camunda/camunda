@@ -166,6 +166,17 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
 
     stateBehavior = new BpmnStateBehavior(processingState, variableBehavior);
 
+    incidentBehavior =
+        new BpmnIncidentBehavior(
+            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
+
+    loopDetectionBehavior =
+        new BpmnLoopDetectionBehavior(
+            processingState.getElementInstanceState(),
+            config.getMaxElementActivationCount(),
+            config.getMaxElementActivationCountByType(),
+            config.getElementActivationRetryCooldown());
+
     eventTriggerBehavior =
         new EventTriggerBehavior(
             processingState.getKeyGenerator(),
@@ -173,7 +184,9 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             writers,
             processingState,
             stateBehavior,
-            variableBehavior);
+            variableBehavior,
+            loopDetectionBehavior,
+            incidentBehavior);
 
     bpmnDecisionBehavior =
         new BpmnDecisionBehavior(
@@ -201,10 +214,6 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     eventSubscriptionBehavior =
         new BpmnEventSubscriptionBehavior(
             catchEventBehavior, eventTriggerBehavior, processingState);
-
-    incidentBehavior =
-        new BpmnIncidentBehavior(
-            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
 
     caseBehavior =
         new CaseBehavior(
@@ -328,13 +337,6 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             processingState);
 
     agentInstanceBehavior = new AgentInstanceBehavior(writers, processingState);
-
-    loopDetectionBehavior =
-        new BpmnLoopDetectionBehavior(
-            processingState.getElementInstanceState(),
-            config.getMaxElementActivationCount(),
-            config.getMaxElementActivationCountByType(),
-            config.getElementActivationRetryCooldown());
 
     processDeletionBehavior =
         new BpmnProcessDeletionBehavior(
