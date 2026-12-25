@@ -25,6 +25,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWr
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.engine.state.immutable.AsyncRequestState.AsyncRequest;
+import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.protocol.impl.record.value.multiinstance.MultiInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
@@ -442,6 +443,15 @@ public final class BpmnStateTransitionBehavior {
    * @param amount the amount of children for which we will write an activate command
    */
   public void activateChildInstancesInBatches(final BpmnElementContext context, final int amount) {
+    writeChildInstanceBatch(context, amount, false);
+  }
+
+  public void resumeChildInstanceBatch(final BpmnElementContext context, final int amount) {
+    writeChildInstanceBatch(context, amount, true);
+  }
+
+  private void writeChildInstanceBatch(
+      final BpmnElementContext context, final int amount, final boolean resume) {
     final var record =
         new ProcessInstanceBatchRecord()
             .setProcessInstanceKey(context.getProcessInstanceKey())
@@ -451,7 +461,12 @@ public final class BpmnStateTransitionBehavior {
             .setIndex(amount);
 
     final var key = keyGenerator.nextKey();
-    commandWriter.appendFollowUpCommand(key, ProcessInstanceBatchIntent.ACTIVATE, record);
+    if (resume) {
+      stateWriter.appendFollowUpEvent(key, ProcessInstanceBatchIntent.ACTIVATION_RESUMED, record);
+    }
+    if (!resume || amount > 0) {
+      commandWriter.appendFollowUpCommand(key, ProcessInstanceBatchIntent.ACTIVATE, record);
+    }
   }
 
   public void fulfillMultiInstanceCompletionCondition(final BpmnElementContext context) {
@@ -478,7 +493,8 @@ public final class BpmnStateTransitionBehavior {
 
   /**
    * Terminate all child instances of the given scope. Terminating is done in batches. It is
-   * triggered by writing the ProcessInstanceBatch TERMINATE command.
+   * triggered by writing the ProcessInstanceBatch TERMINATE command. Queued activations are
+   * discarded without waiting for their commands to run.
    *
    * @param context the scope to terminate the child instances of
    * @return {@code true} if the scope has no active child instances
@@ -486,8 +502,9 @@ public final class BpmnStateTransitionBehavior {
   public boolean terminateChildInstances(final BpmnElementContext context) {
     final var elementInstance = stateBehavior.getElementInstance(context);
     final var activeChildInstances = elementInstance.getNumberOfActiveElementInstances();
+    final var discardedActivation = discardPendingChildActivation(elementInstance);
 
-    if (activeChildInstances == 0) {
+    if (activeChildInstances == (discardedActivation ? 1 : 0)) {
       return true;
     } else {
       final var batchRecord =
@@ -500,6 +517,24 @@ public final class BpmnStateTransitionBehavior {
       commandWriter.appendFollowUpCommand(key, ProcessInstanceBatchIntent.TERMINATE, batchRecord);
       return false;
     }
+  }
+
+  public boolean discardPendingChildActivation(final ElementInstance body) {
+    final var childKey = body.getPendingChildActivationKey();
+    if (childKey < 0) {
+      return false;
+    }
+
+    final var value = body.getValue();
+    stateWriter.appendFollowUpEvent(
+        childKey,
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_DISCARDED,
+        new ProcessInstanceBatchRecord()
+            .setProcessInstanceKey(value.getProcessInstanceKey())
+            .setStorageOrdinal(value.getStorageOrdinal())
+            .setProcessDefinitionKey(value.getProcessDefinitionKey())
+            .setBatchElementInstanceKey(body.getKey()));
+    return true;
   }
 
   public <T extends ExecutableFlowNode> void takeOutgoingSequenceFlows(
@@ -647,13 +682,16 @@ public final class BpmnStateTransitionBehavior {
   }
 
   public Either<Failure, ?> onElementActivating(
-      final ExecutableFlowElement element, final BpmnElementContext childContext) {
+      final ExecutableFlowElement element,
+      final BpmnElementContext childContext,
+      final boolean isRetry) {
 
     return invokeElementContainerIfPresent(
         element,
         childContext,
         (containerProcessor, containerScope, containerContext) ->
-            containerProcessor.onChildActivating(containerScope, containerContext, childContext));
+            containerProcessor.onChildActivating(
+                containerScope, containerContext, childContext, isRetry));
   }
 
   private Either<Failure, ?> invokeElementContainerIfPresent(

@@ -265,6 +265,7 @@ final class ProcessInstanceElementActivatingV4Applier
       final ElementInstance flowScopeInstance,
       final BpmnElementType flowScopeElementType) {
     if (flowScopeElementType == BpmnElementType.MULTI_INSTANCE_BODY) {
+      flowScopeInstance.clearPendingChildActivation(elementInstanceKey);
       // update the loop counter of the multi-instance body (starting by 1)
       flowScopeInstance.incrementMultiInstanceLoopCounter();
       // update the numberOfInstances of the multi-instance body

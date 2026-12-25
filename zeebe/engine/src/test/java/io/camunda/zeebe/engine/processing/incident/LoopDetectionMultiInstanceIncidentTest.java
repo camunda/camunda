@@ -576,52 +576,35 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     assertThat(jobs).hasSize(LARGE_COLLECTION_SIZE);
   }
 
-  /**
-   * After the batch is throttled and its crossing-child incident is resolved, the parallel MI
-   * activates the remaining collection items in new batches, so the instance is not stuck with the
-   * collection half-processed and eventually completes.
-   */
   @Test
-  public void shouldDrainRemainingParallelMiChildrenAndCompleteAfterResolving() {
-    // given: collection larger than the batch bound, so the tail item(s) must be drained after the
-    // batch (MAX_ACTIVATIONS + 1 children) is activated
+  public void shouldResumeParallelBatchBeforeItsActiveChildrenComplete() {
+    // given
     final int collectionSize = MAX_ACTIVATIONS + 2;
-    final List<Integer> items =
-        IntStream.rangeClosed(1, collectionSize).boxed().collect(Collectors.toList());
-    engine.deployment().withXmlResource(parallelMiProcess()).deploy();
-    final long processInstanceKey =
-        engine
-            .processInstance()
-            .ofBpmnProcessId(PARALLEL_PROCESS_ID)
-            .withVariable("items", items)
-            .create();
-
-    // resolve the crossing child's incident so it can run and, once finished, drain the tail item
-    final Record<IncidentRecordValue> childIncident =
+    final var blocked = startSuspendedBatch(parallelMiProcess());
+    final var processInstanceKey = blocked.getValue().getProcessInstanceKey();
+    final var childIncident =
         RecordingExporter.incidentRecords(IncidentIntent.CREATED)
             .withProcessInstanceKey(processInstanceKey)
             .getFirst();
+
+    // when
     engine.incident().ofInstance(processInstanceKey).withKey(childIncident.getKey()).resolve();
 
-    // complete every child job; the tail item is activated once the batch children have finished
-    for (int i = 0; i < collectionSize; i++) {
-      final long jobKey =
-          RecordingExporter.jobRecords(JobIntent.CREATED)
-              .withProcessInstanceKey(processInstanceKey)
-              .withType(JOB_TYPE)
-              .skip(i)
-              .getFirst()
-              .getKey();
-      engine.job().withKey(jobKey).complete();
-    }
-
-    // then: the instance is not stuck — it completes with every collection item processed
-    final Record<ProcessInstanceRecordValue> completed =
-        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+    // then
+    final var jobs =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
             .withProcessInstanceKey(processInstanceKey)
-            .withElementType(BpmnElementType.PROCESS)
-            .getFirst();
-    assertThat(completed).isNotNull();
+            .withType(JOB_TYPE)
+            .limit(collectionSize)
+            .toList();
+    for (final var job : jobs) {
+      engine.job().withKey(job.getKey()).complete();
+    }
+    RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+        .withRecordKey(processInstanceKey)
+        .getFirst();
+    assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK))
+        .isEqualTo(collectionSize);
   }
 
   @Test
@@ -753,9 +736,15 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     // when: four completions must not terminate the fifth child (four of six is below 80%)
     completeSiblings(processInstanceKey);
     engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    final var lastJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(JOB_TYPE)
+            .skip(MAX_ACTIVATIONS + 1)
+            .getFirst();
     completeJobs(processInstanceKey, MAX_ACTIVATIONS, 1);
 
-    // then: completing the fifth item reaches 80% without having to activate the sixth
+    // then: completing the fifth item reaches 80% and terminates the sixth
     assertThat(
             RecordingExporter.processInstanceRecords()
                 .withProcessInstanceKey(processInstanceKey)
@@ -763,8 +752,14 @@ public final class LoopDetectionMultiInstanceIncidentTest {
                 .withIntent(ProcessInstanceIntent.ELEMENT_COMPLETED)
                 .withElementType(BpmnElementType.SERVICE_TASK))
         .hasSize(MAX_ACTIVATIONS + 1);
-    assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK))
-        .isEqualTo(MAX_ACTIVATIONS + 1);
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted()
+                .withIntent(ProcessInstanceIntent.ELEMENT_TERMINATED)
+                .withElementType(BpmnElementType.SERVICE_TASK))
+        .extracting(Record::getKey)
+        .containsExactly(lastJob.getValue().getElementInstanceKey());
   }
 
   @Test
@@ -779,7 +774,9 @@ public final class LoopDetectionMultiInstanceIncidentTest {
                     mi.parallel()
                         .zeebeInputCollection("=items")
                         .zeebeInputElement("item")
-                        .completionCondition("= numberOfActiveInstances = 0"))
+                        .completionCondition(
+                            "= numberOfActiveInstances = 1 and numberOfCompletedInstances = "
+                                + MAX_ACTIVATIONS))
             .endEvent()
             .done();
     final var blocked = startSuspendedBatch(process);

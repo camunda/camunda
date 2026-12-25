@@ -60,6 +60,8 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
       new StringValue("suspendedBatchLoopCounter");
   private final LongProperty parentKeyProp = new LongProperty(PARENT_KEY, -1L);
   private final IntegerProperty childCountProp = new IntegerProperty(CHILD_COUNT, 0);
+  private final LongProperty pendingChildActivationKeyProp =
+      new LongProperty("pendingChildActivationKey", -1L);
   private final IntegerProperty childActivatedCountProp =
       new IntegerProperty(CHILD_ACTIVATED_COUNT, 0);
   private final IntegerProperty childCompletedCountProp =
@@ -110,9 +112,10 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
    *     the property existed, will not have a correct depth.
    */
   public ElementInstance() {
-    super(21);
+    super(22);
     declareProperty(parentKeyProp)
         .declareProperty(childCountProp)
+        .declareProperty(pendingChildActivationKeyProp)
         .declareProperty(childActivatedCountProp)
         .declareProperty(childCompletedCountProp)
         .declareProperty(childTerminatedCountProp)
@@ -209,7 +212,21 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
   }
 
   public int getNumberOfActiveElementInstances() {
-    return childCountProp.getValue();
+    return childCountProp.getValue() + (getPendingChildActivationKey() >= 0 ? 1 : 0);
+  }
+
+  public void setPendingChildActivationKey(final long childKey) {
+    pendingChildActivationKeyProp.setValue(childKey);
+  }
+
+  public void clearPendingChildActivation(final long childKey) {
+    if (getPendingChildActivationKey() == childKey) {
+      pendingChildActivationKeyProp.setValue(-1L);
+    }
+  }
+
+  public long getPendingChildActivationKey() {
+    return pendingChildActivationKeyProp.getValue();
   }
 
   public int getNumberOfCompletedElementInstances() {

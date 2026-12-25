@@ -160,7 +160,8 @@ public final class MultiInstanceBodyProcessor
   public Either<Failure, ?> onChildActivating(
       final ExecutableMultiInstanceBody multiInstanceBody,
       final BpmnElementContext flowScopeContext,
-      final BpmnElementContext childContext) {
+      final BpmnElementContext childContext,
+      final boolean isRetry) {
 
     // loop counter is already set on the inner instance on activating
     final int loopCounter =
@@ -172,10 +173,7 @@ public final class MultiInstanceBodyProcessor
             collection -> {
               // the loop counter starts at 1
               final var index = loopCounter - 1;
-              if (index < collection.size()) {
-                final var item = collection.get(index);
-                return Either.right(item);
-              } else {
+              if (index >= collection.size()) {
                 final var incidentMessage =
                     String.format(
                         "Expected to read item at index %d of the multiInstanceBody input collection but it contains only %d elements. The input collection might be modified while iterating over it.",
@@ -183,11 +181,23 @@ public final class MultiInstanceBodyProcessor
                 final var failure = new Failure(incidentMessage, ErrorType.EXTRACT_VALUE_ERROR);
                 return Either.left(failure);
               }
-            })
-        .flatMap(
-            inputElement -> {
+
               setLoopVariables(
-                  multiInstanceBody, flowScopeContext, childContext, loopCounter, inputElement);
+                  multiInstanceBody,
+                  flowScopeContext,
+                  childContext,
+                  loopCounter,
+                  collection.get(index));
+              if (isRetry
+                  && flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_ACTIVATED) {
+                final var body = stateBehavior.getElementInstance(flowScopeContext);
+                if (body.getSuspendedBatchLoopCounter() == loopCounter
+                    && !body.isCompletionConditionFulfilled()) {
+                  stateTransitionBehavior.resumeChildInstanceBatch(
+                      flowScopeContext,
+                      Math.max(0, collection.size() - body.getMultiInstanceLoopCounter()));
+                }
+              }
               return Either.rightVoid();
             });
   }
@@ -272,7 +282,7 @@ public final class MultiInstanceBodyProcessor
       } else if (batchSuspended) {
         // Only resume a batch that stopped on an incident. A running batch can temporarily have
         // no active children while its next activation is still queued.
-        stateTransitionBehavior.activateChildInstancesInBatches(
+        stateTransitionBehavior.resumeChildInstanceBatch(
             flowScopeContext, inputCollectionSize - loopCounter);
       }
     } else if (isAllChildrenHasCompletedOrTerminated(body, inputCollectionSize)) {

@@ -148,9 +148,17 @@ public final class BpmnStreamProcessor
               LOGGER.trace("Process process instance event [context: {}]", context);
               processEvent(intent, processor, element);
             },
-            violation ->
-                rejectionWriter.appendRejection(
-                    record, RejectionType.INVALID_STATE, violation.getMessage()));
+            violation -> {
+              rejectionWriter.appendRejection(
+                  record, RejectionType.INVALID_STATE, violation.getMessage());
+              if (intent == ProcessInstanceIntent.ACTIVATE_ELEMENT) {
+                final var flowScope = stateBehavior.getFlowScopeInstance(context);
+                if (flowScope != null
+                    && flowScope.getPendingChildActivationKey() == record.getKey()) {
+                  stateTransitionBehavior.discardPendingChildActivation(flowScope);
+                }
+              }
+            });
   }
 
   @Override
@@ -219,7 +227,7 @@ public final class BpmnStreamProcessor
         final boolean isIncidentResolution = stateBehavior.getElementInstance(context) != null;
         final var activatingContext = stateTransitionBehavior.transitionToActivating(context);
         stateTransitionBehavior
-            .onElementActivating(element, activatingContext)
+            .onElementActivating(element, activatingContext, isIncidentResolution)
             .flatMap(ok -> runLoopDetection(element, activatingContext, isIncidentResolution))
             .flatMap(
                 ok -> beforeActivating(element, processor, activatingContext, isIncidentResolution))

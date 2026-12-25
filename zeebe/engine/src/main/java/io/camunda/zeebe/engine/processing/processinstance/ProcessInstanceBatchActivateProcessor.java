@@ -73,7 +73,8 @@ public final class ProcessInstanceBatchActivateProcessor
       return;
     }
 
-    if (parentElementInstance.isCompletionConditionFulfilled()) {
+    if (parentElementInstance.isTerminating()
+        || parentElementInstance.isCompletionConditionFulfilled()) {
       writeNextBatchCommand(0, record);
       return;
     }
@@ -84,14 +85,15 @@ public final class ProcessInstanceBatchActivateProcessor
         // End the batch right after the child that raised the loop-detection incident. Beyond the
         // threshold this bounds each batch to elementActivationRetryCooldown children. The event
         // reports the children left unactivated, which suspends the batch in the body's state;
-        // MultiInstanceBodyProcessor activates them in a new batch once all children finished.
+        // MultiInstanceBodyProcessor resumes the batch when the blocked child is retried or
+        // removed.
         stateWriter.appendFollowUpEvent(
             record.getKey(),
             ProcessInstanceBatchIntent.ACTIVATED,
             copyWithIndex(recordValue, remainingChildrenToActivate));
         return;
       }
-      writeActivateChildCommand(parentElementInstance, childElement);
+      writeActivateChildCommand(parentElementInstance, childElement, recordValue);
     }
 
     writeNextBatchCommand(remainingChildrenToActivate - 1, record);
@@ -106,10 +108,8 @@ public final class ProcessInstanceBatchActivateProcessor
    * body's own snapshot of the shared activation counter, which other body instances of the same
    * element can't change; reading the shared counter instead would mix in their activations.
    *
-   * <p>The first step of a resumed batch also sees a snapshot that raised an incident (the child
-   * that ended the previous batch), but the body has no active child then: a batch is only resumed
-   * once every activated child has finished. A blocked child is still active, since its incident
-   * can only be resolved by a command that is written after this step's command.
+   * <p>Resuming a batch clears the snapshot from the preceding batch so the first step cannot
+   * mistake a retried child for one that raised a new incident.
    */
   private boolean hasBlockedChildFromPreviousStep(
       final ElementInstance parentElementInstance, final ExecutableActivity childElement) {
@@ -119,12 +119,15 @@ public final class ProcessInstanceBatchActivateProcessor
   }
 
   private void writeActivateChildCommand(
-      final ElementInstance parentElementInstance, final ExecutableActivity childElement) {
-    final ProcessInstanceRecord childInstanceRecord =
-        createChildInstanceRecord(parentElementInstance, childElement);
-
+      final ElementInstance parentElementInstance,
+      final ExecutableActivity childElement,
+      final ProcessInstanceBatchRecord batchRecord) {
+    final var childInstanceRecord = createChildInstanceRecord(parentElementInstance, childElement);
+    final var childKey = keyGenerator.nextKey();
+    stateWriter.appendFollowUpEvent(
+        childKey, ProcessInstanceBatchIntent.CHILD_ACTIVATION_QUEUED, batchRecord);
     commandWriter.appendFollowUpCommand(
-        keyGenerator.nextKey(), ProcessInstanceIntent.ACTIVATE_ELEMENT, childInstanceRecord);
+        childKey, ProcessInstanceIntent.ACTIVATE_ELEMENT, childInstanceRecord);
   }
 
   private void writeNextBatchCommand(

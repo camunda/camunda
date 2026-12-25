@@ -126,6 +126,15 @@ public final class EventAppliers implements EventApplier {
         2,
         new ProcessInstanceBatchActivatedV2Applier(state.getElementInstanceState()));
     register(ProcessInstanceBatchIntent.TERMINATED, NOOP_EVENT_APPLIER);
+    register(
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_QUEUED,
+        new ProcessInstanceBatchChildActivationQueuedApplier(state.getElementInstanceState()));
+    register(
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_DISCARDED,
+        new ProcessInstanceBatchChildActivationDiscardedApplier(state.getElementInstanceState()));
+    register(
+        ProcessInstanceBatchIntent.ACTIVATION_RESUMED,
+        new ProcessInstanceBatchActivationResumedApplier(state.getElementInstanceState()));
     register(ElementInstanceWalkIntent.SUSPENDED, NOOP_EVENT_APPLIER);
 
     registerProcessAppliers(state);
