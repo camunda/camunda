@@ -185,6 +185,8 @@ public interface MutableElementInstanceState extends ElementInstanceState {
    */
   void incrementMultiInstanceBodyActivationCounter(long processInstanceKey, DirectBuffer elementId);
 
+  void recordEmptyMultiInstanceBodyBreach(long processInstanceKey, DirectBuffer elementId);
+
   /**
    * Deletes all element activation counters that belong to the given process instance. Called when
    * the process instance ends to avoid leaking state.

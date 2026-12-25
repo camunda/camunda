@@ -861,7 +861,8 @@ public final class EventAppliers implements EventApplier {
     register(
         IncidentIntent.CREATED,
         3,
-        new IncidentCreatedV3Applier(state.getIncidentState(), state.getJobState()));
+        new IncidentCreatedV3Applier(
+            state.getIncidentState(), state.getJobState(), state.getElementInstanceState()));
     register(
         IncidentIntent.RESOLVED,
         1,

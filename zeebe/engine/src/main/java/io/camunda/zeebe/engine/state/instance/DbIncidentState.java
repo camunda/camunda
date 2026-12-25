@@ -157,9 +157,9 @@ public final class DbIncidentState implements MutableIncidentState {
   }
 
   @Override
-  public void indexLoopDetectionIncident(final IncidentRecord incident) {
+  public boolean indexLoopDetectionIncident(final IncidentRecord incident) {
     if (!isLoopDetectionIncident(incident)) {
-      return;
+      return false;
     }
     loopDetectionProcessInstanceKey.wrapLong(incident.getProcessInstanceKey());
     loopDetectionElementId.wrapBuffer(incident.getElementIdBuffer());
@@ -167,6 +167,7 @@ public final class DbIncidentState implements MutableIncidentState {
     final int newCount = existing == null ? 1 : existing.getValue() + 1;
     loopDetectionIncidentCount.wrapInt(newCount);
     loopDetectionIncidentColumnFamily.upsert(loopDetectionIncidentKey, loopDetectionIncidentCount);
+    return true;
   }
 
   @Override

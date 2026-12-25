@@ -22,6 +22,7 @@ import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,43 @@ public final class IncidentStateTest {
     assertIncident(incident, incidentState.getIncidentRecord(5_000));
     assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "process")).isFalse();
     assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "migrated")).isFalse();
+  }
+
+  @Test
+  void shouldKeepTheLastEmptyBodyBreachAfterIncidentResolution() {
+    // given
+    final var appliers = new EventAppliers().registerEventAppliers(processingState);
+    final var incidentKey = 5_000L;
+    final var processKey = 4321L;
+    final var bodyKey = 1235L;
+    final var elementId = wrapString("mi-task");
+    elementInstanceState.createInstance(
+        new ElementInstance(
+            bodyKey,
+            ProcessInstanceIntent.ELEMENT_ACTIVATING,
+            new ProcessInstanceRecord()
+                .setProcessInstanceKey(processKey)
+                .setElementId(elementId)
+                .setBpmnElementType(BpmnElementType.MULTI_INSTANCE_BODY)));
+    elementInstanceState.incrementMultiInstanceBodyActivationCounter(processKey, elementId);
+    final var incident =
+        new IncidentRecord()
+            .setProcessInstanceKey(processKey)
+            .setElementInstanceKey(bodyKey)
+            .setElementId(elementId)
+            .setErrorType(ErrorType.CONDITION_ERROR)
+            .setErrorMessage("Expected to activate element 'mi-task'");
+
+    // when
+    appliers.applyState(incidentKey, IncidentIntent.CREATED, incident, 3);
+    elementInstanceState.incrementMultiInstanceBodyActivationCounter(processKey, elementId);
+    appliers.applyState(incidentKey, IncidentIntent.RESOLVED, incident, 5);
+
+    // then
+    assertThat(elementInstanceState.getLastEmptyMultiInstanceBodyBreach(processKey, elementId))
+        .isOne();
+    assertThat(elementInstanceState.getMultiInstanceBodyActivationCounter(processKey, elementId))
+        .isEqualTo(2);
   }
 
   private IncidentRecord createConditionIncident(final long elementKey, final String message) {

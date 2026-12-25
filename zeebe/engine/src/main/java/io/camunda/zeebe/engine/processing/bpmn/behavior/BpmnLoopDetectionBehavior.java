@@ -96,8 +96,8 @@ public final class BpmnLoopDetectionBehavior {
    * Checks a multi-instance body activation whose input collection is empty. Such a body creates no
    * children, so its children's counter never moves and a loop through it would go undetected. Body
    * activations are therefore counted separately and, once beyond the inner activity's threshold,
-   * an activation with an empty collection is checked like a regular activation. A non-empty
-   * collection is left to the children's own checks, so nothing is counted twice.
+   * the first empty activation raises an incident. Subsequent breaches are throttled from the last
+   * actual body incident, not from an activation with a non-empty collection.
    *
    * @param bodyContext the context of the multi-instance body that is being activated
    * @param innerElementType the {@link BpmnElementType} of the inner activity
@@ -122,7 +122,19 @@ public final class BpmnLoopDetectionBehavior {
     if (activationCount <= max || !isInputCollectionEmpty.getAsBoolean()) {
       return Either.right(null);
     }
-    return checkBreach(bodyContext, activationCount, max);
+    final var processInstanceKey = bodyContext.getProcessInstanceKey();
+    final var elementId = BufferUtil.bufferAsString(bodyContext.getElementId());
+    if (retryCooldown > 1) {
+      final var lastBreach =
+          elementInstanceState.getLastEmptyMultiInstanceBodyBreach(
+              processInstanceKey, bodyContext.getElementId());
+      if (lastBreach > 0
+          && activationCount - lastBreach < retryCooldown
+          && !hasUnresolvedBreach(processInstanceKey, elementId)) {
+        return Either.right(null);
+      }
+    }
+    return activationFailure(processInstanceKey, elementId, activationCount, max);
   }
 
   private Either<Failure, Void> checkBreach(
@@ -137,9 +149,17 @@ public final class BpmnLoopDetectionBehavior {
       return Either.right(null);
     }
 
-    final String message =
+    return activationFailure(context.getProcessInstanceKey(), elementId, activationCount, max);
+  }
+
+  private static Either<Failure, Void> activationFailure(
+      final long processInstanceKey,
+      final String elementId,
+      final long activationCount,
+      final int max) {
+    final var message =
         CONDITION_ERROR_ACTIVATION_COUNT_EXCEEDED.formatted(
-            elementId, context.getProcessInstanceKey(), activationCount, max);
+            elementId, processInstanceKey, activationCount, max);
     return Either.left(new Failure(message, ErrorType.CONDITION_ERROR));
   }
 

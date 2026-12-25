@@ -18,7 +18,7 @@ public interface MutableIncidentState extends IncidentState {
 
   void migrateIncident(long incidentKey, IncidentRecord incident);
 
-  void indexLoopDetectionIncident(IncidentRecord incident);
+  boolean indexLoopDetectionIncident(IncidentRecord incident);
 
   void unindexLoopDetectionIncident(long incidentKey);
 }

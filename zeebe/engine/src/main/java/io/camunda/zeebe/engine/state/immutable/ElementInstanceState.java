@@ -227,6 +227,8 @@ public interface ElementInstanceState {
    */
   long getMultiInstanceBodyActivationCounter(long processInstanceKey, DirectBuffer elementId);
 
+  long getLastEmptyMultiInstanceBodyBreach(long processInstanceKey, DirectBuffer elementId);
+
   @FunctionalInterface
   interface TakenSequenceFlowVisitor {
     void visit(

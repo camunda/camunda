@@ -194,6 +194,31 @@ final class BpmnLoopDetectionBehaviorTest {
     assertThat(regularRaisesAt(behavior, 3)).isFalse();
   }
 
+  @Test
+  void shouldRaiseOnTheFirstEligibleEmptyBodyAfterNonEmptyBreaches() {
+    // given
+    final var behavior = behavior(3, Map.of(), 100);
+
+    // when / then
+    assertThat(emptyBodyRaisesAt(behavior, 4, false)).isFalse();
+    assertThat(emptyBodyRaisesAt(behavior, 5, true)).isTrue();
+  }
+
+  @Test
+  void shouldThrottleEmptyBodyFromTheLastIncidentUnlessItIsStillOpen() {
+    // given
+    final var behavior = behavior(3, Map.of(), 3);
+    when(elementInstanceState.getLastEmptyMultiInstanceBodyBreach(PROCESS_INSTANCE_KEY, ELEMENT_ID))
+        .thenReturn(5L);
+    // when / then
+    unresolvedLoopIncident("mi-task");
+    assertThat(emptyBodyRaisesAt(behavior, 6, true)).isTrue();
+    when(incidentState.hasUnresolvedLoopDetectionIncident(PROCESS_INSTANCE_KEY, "mi-task"))
+        .thenReturn(false);
+    assertThat(emptyBodyRaisesAt(behavior, 7, true)).isFalse();
+    assertThat(emptyBodyRaisesAt(behavior, 8, true)).isTrue();
+  }
+
   // ---------------------------------------------------------------------------
   // didLastChildActivationRaiseIncident (batch boundary)
   // ---------------------------------------------------------------------------
@@ -342,13 +367,10 @@ final class BpmnLoopDetectionBehaviorTest {
   }
 
   @Test
-  void shouldRaiseForEmptyBodyBeyondThresholdWithCooldown() {
+  void shouldNotRaiseForAnEmptyBodyWithinThreshold() {
     final var behavior = behavior(3, Map.of(), 3);
 
     assertThat(emptyBodyRaisesAt(behavior, 3, true)).isFalse();
-    assertThat(emptyBodyRaisesAt(behavior, 4, true)).isTrue();
-    assertThat(emptyBodyRaisesAt(behavior, 5, true)).isFalse();
-    assertThat(emptyBodyRaisesAt(behavior, 7, true)).isTrue();
   }
 
   @Test

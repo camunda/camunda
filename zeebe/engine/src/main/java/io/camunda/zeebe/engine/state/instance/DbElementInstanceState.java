@@ -46,6 +46,7 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   // active process instance counter
   private static final long ACTIVE_PROCESS_INSTANCE_COUNTER_KEY = 1L;
   private static final String MULTI_INSTANCE_BODY_COUNTER_SUFFIX = "#multi-instance-body";
+  private static final String EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX = "#empty-mi-breach";
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbForeignKey<DbLong>>, DbNil>
       parentChildColumnFamily;
   private final DbCompositeKey<DbForeignKey<DbLong>, DbForeignKey<DbLong>> parentChildKey;
@@ -769,12 +770,34 @@ public final class DbElementInstanceState implements MutableElementInstanceState
     return getElementActivationCounter(processInstanceKey, multiInstanceBodyCounterKey(elementId));
   }
 
+  @Override
+  public long getLastEmptyMultiInstanceBodyBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    return getElementActivationCounter(
+        processInstanceKey, suffixedCounterKey(elementId, EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX));
+  }
+
+  @Override
+  public void recordEmptyMultiInstanceBodyBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    final var count = getMultiInstanceBodyActivationCounter(processInstanceKey, elementId);
+    activationCounterProcessInstanceKey.wrapLong(processInstanceKey);
+    activationCounterElementId.wrapBuffer(
+        suffixedCounterKey(elementId, EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX));
+    elementActivationCount.wrapLong(count);
+    elementActivationCountersColumnFamily.upsert(
+        elementActivationCounterKey, elementActivationCount);
+  }
+
   private DirectBuffer multiInstanceBodyCounterKey(final DirectBuffer elementId) {
+    return suffixedCounterKey(elementId, MULTI_INSTANCE_BODY_COUNTER_SUFFIX);
+  }
+
+  private DirectBuffer suffixedCounterKey(final DirectBuffer elementId, final String suffix) {
     final int length = elementId.capacity();
     multiInstanceBodyCounterElementId.putBytes(0, elementId, 0, length);
     final int suffixLength =
-        multiInstanceBodyCounterElementId.putStringWithoutLengthAscii(
-            length, MULTI_INSTANCE_BODY_COUNTER_SUFFIX);
+        multiInstanceBodyCounterElementId.putStringWithoutLengthAscii(length, suffix);
     multiInstanceBodyCounterElementIdView.wrap(
         multiInstanceBodyCounterElementId, 0, length + suffixLength);
     return multiInstanceBodyCounterElementIdView;
