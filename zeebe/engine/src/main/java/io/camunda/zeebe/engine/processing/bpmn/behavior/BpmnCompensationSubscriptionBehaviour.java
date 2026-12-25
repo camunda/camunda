@@ -252,8 +252,21 @@ public class BpmnCompensationSubscriptionBehaviour {
         .findSubscriptionsByThrowEventInstanceKey(
             tenantId, processInstanceKey, throwEventInstanceKey)
         .stream()
-        .anyMatch(
-            subscription -> subscription.getRecord().getDeferredBoundaryEventInstanceKey() > 0);
+        .anyMatch(BpmnCompensationSubscriptionBehaviour::isDeferred);
+  }
+
+  public void deleteSubscriptionsOfDeferredCompensation(
+      final String tenantId, final long processInstanceKey, final long throwEventInstanceKey) {
+    final var subscriptions =
+        compensationSubscriptionState.findSubscriptionsByThrowEventInstanceKey(
+            tenantId, processInstanceKey, throwEventInstanceKey);
+    if (subscriptions.stream().anyMatch(BpmnCompensationSubscriptionBehaviour::isDeferred)) {
+      subscriptions.forEach(this::appendCompensationSubscriptionDeleteEvent);
+    }
+  }
+
+  private static boolean isDeferred(final CompensationSubscription subscription) {
+    return subscription.getRecord().getDeferredBoundaryEventInstanceKey() > 0;
   }
 
   public boolean resumeDeferredCompensation(

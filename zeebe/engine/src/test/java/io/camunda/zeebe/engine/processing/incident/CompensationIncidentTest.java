@@ -292,6 +292,11 @@ public class CompensationIncidentTest {
             .withProcessInstanceKey(processInstanceKey)
             .withElementId("paused-boundary")
             .getFirst();
+    final var deferred =
+        RecordingExporter.compensationSubscriptionRecords()
+            .withIntent(CompensationSubscriptionIntent.TRIGGER_DEFERRED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
 
     // when
     ENGINE
@@ -308,11 +313,16 @@ public class CompensationIncidentTest {
                 .withRecordKey(incident.getKey())
                 .exists())
         .isTrue();
-    assertThat(
-            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
-                .withRecordKey(outerKey)
-                .exists())
-        .isTrue();
+    final var terminated =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+            .withRecordKey(outerKey)
+            .getFirst();
+    final var deleted =
+        RecordingExporter.compensationSubscriptionRecords()
+            .withIntent(CompensationSubscriptionIntent.DELETED)
+            .withRecordKey(deferred.getKey())
+            .getFirst();
+    assertThat(deleted.getPosition()).isLessThan(terminated.getPosition());
   }
 
   /** Starts a compensation whose second boundary is paused while a parallel branch keeps going. */

@@ -1510,6 +1510,14 @@ public final class ProcessInstanceModificationModifyProcessor
       userTaskBehavior.cancelUserTask(currentElement);
       incidentBehavior.resolveIncidents(elementInstanceKey);
       catchEventBehavior.unsubscribeFromEvents(elementInstanceKey);
+      if (elementInstanceRecord.getBpmnEventType() == BpmnEventType.COMPENSATION
+          && (elementType == BpmnElementType.END_EVENT
+              || elementType == BpmnElementType.INTERMEDIATE_THROW_EVENT)) {
+        compensationSubscriptionBehaviour.deleteSubscriptionsOfDeferredCompensation(
+            elementInstanceRecord.getTenantId(),
+            elementInstanceRecord.getProcessInstanceKey(),
+            elementInstanceKey);
+      }
 
       elementInstancesTerminating.addAll(
           getChildInstances(elementType, elementInstanceKey, currentElement));
