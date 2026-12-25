@@ -86,6 +86,7 @@ import io.camunda.zeebe.protocol.record.intent.RuntimeInstructionIntent;
 import io.camunda.zeebe.protocol.record.intent.SecretReferenceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
+import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.intent.UsageMetricIntent;
@@ -196,6 +197,9 @@ public final class EventAppliers implements EventApplier {
     registerProbeAppliers(state);
     registerProcessDefinitionSuspensionAppliers(state);
     registerClusterBehaviorAppliers(state);
+
+    registerStorageOrdinalManagementAppliers();
+
     return this;
   }
 
@@ -1266,6 +1270,11 @@ public final class EventAppliers implements EventApplier {
 
   private void registerHistoryDeletionAppliers() {
     register(HistoryDeletionIntent.DELETED, NOOP_EVENT_APPLIER);
+  }
+
+  private void registerStorageOrdinalManagementAppliers() {
+    register(StorageOrdinalManagementIntent.ROLLED_OVER, NOOP_EVENT_APPLIER);
+    register(StorageOrdinalManagementIntent.CLOSED, NOOP_EVENT_APPLIER);
   }
 
   private <I extends Intent> void register(final I intent, final TypedEventApplier<I, ?> applier) {
