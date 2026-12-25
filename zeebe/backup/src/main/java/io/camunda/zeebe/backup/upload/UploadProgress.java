@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.upload;
 
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /**
  * Tracks the last uploaded Raft log position for a single partition outside RocksDB so replicas cap
@@ -18,8 +19,23 @@ public interface UploadProgress {
 
   long NO_CLEAR_POSITION = -1L;
 
-  /** Returns the latest known uploaded position, or empty if none has been recorded yet. */
+  /** Returns the last recorded position, including unverified progress loaded from disk. */
   Optional<UploadedPosition> current();
+
+  /**
+   * Returns only progress confirmed by the current leader. Use this for compaction, replication and
+   * backups; {@link #current()} is only a hint.
+   */
+  Optional<UploadedPosition> verified();
+
+  /**
+   * Fence prior writers and keep their cursor as a lookup hint. Reads also check {@code
+   * stillCurrent} because Raft can advance its term without a role change or broadcast.
+   */
+  void beginTerm(BooleanSupplier stillCurrent);
+
+  /** Identifies the leadership allowed to persist upload results. */
+  long generation();
 
   /**
    * Returns the position of the latest {@code CLEAR_STATE} command this progress was recorded
@@ -58,28 +74,32 @@ public interface UploadProgress {
   /**
    * Applies progress replicated from the leader together with the leader's {@code
    * clearedAtPosition}. Ignored if older than the local {@link #clearedAtPosition()}; replaces the
-   * local progress if newer or on a different {@code historyId}; otherwise {@link #advance
-   * advances} monotonically.
+   * local progress if unverified, newer or on a different {@code historyId}; otherwise {@link
+   * #advance advances} monotonically.
    */
   void applyReplicated(UploadedPosition progress, long clearedAtPosition);
 
   /**
    * Like {@link #advance}, but only if {@link #clearedAtPosition()} still equals {@code
    * expectedClearedAtPosition}, so progress uploaded before a concurrent {@link #clearAt} is never
-   * recorded after it. Implementations must check and update atomically.
+   * recorded after it. The leadership generation must also still match. Implementations must check
+   * and update atomically.
    *
    * @return {@code true} if the stored progress changed, {@code false} if ignored or cleared since
    */
-  boolean advanceIfClearedAt(UploadedPosition progress, long expectedClearedAtPosition);
+  boolean advanceIfClearedAt(
+      UploadedPosition progress, long expectedClearedAtPosition, long generation);
 
   /**
    * Like {@link #reset}, but only if {@link #clearedAtPosition()} still equals {@code
    * expectedClearedAtPosition}, so progress uploaded before a concurrent {@link #clearAt} is never
-   * recorded after it. Implementations must check and update atomically.
+   * recorded after it. The leadership generation must also still match. Implementations must check
+   * and update atomically.
    *
    * @return {@code true} if the stored progress was replaced, {@code false} if cleared since
    */
-  boolean resetIfClearedAt(UploadedPosition progress, long expectedClearedAtPosition);
+  boolean resetIfClearedAt(
+      UploadedPosition progress, long expectedClearedAtPosition, long generation);
 
   /**
    * Drops stored progress of another history than {@code activeHistoryId} while keeping {@link
@@ -90,7 +110,7 @@ public interface UploadProgress {
    * @return {@code true} if the stored progress was dropped
    */
   boolean clearIfMismatchedHistoryAndClearedAt(
-      String activeHistoryId, long expectedClearedAtPosition);
+      String activeHistoryId, long expectedClearedAtPosition, long generation);
 
   /** Returns a no-op {@link UploadProgress} that is always empty. */
   static UploadProgress empty() {
@@ -103,6 +123,19 @@ public interface UploadProgress {
     @Override
     public Optional<UploadedPosition> current() {
       return Optional.empty();
+    }
+
+    @Override
+    public Optional<UploadedPosition> verified() {
+      return Optional.empty();
+    }
+
+    @Override
+    public void beginTerm(final BooleanSupplier stillCurrent) {}
+
+    @Override
+    public long generation() {
+      return 0L;
     }
 
     @Override
@@ -126,19 +159,23 @@ public interface UploadProgress {
 
     @Override
     public boolean advanceIfClearedAt(
-        final UploadedPosition progress, final long expectedClearedAtPosition) {
+        final UploadedPosition progress,
+        final long expectedClearedAtPosition,
+        final long generation) {
       return false;
     }
 
     @Override
     public boolean resetIfClearedAt(
-        final UploadedPosition progress, final long expectedClearedAtPosition) {
+        final UploadedPosition progress,
+        final long expectedClearedAtPosition,
+        final long generation) {
       return false;
     }
 
     @Override
     public boolean clearIfMismatchedHistoryAndClearedAt(
-        final String activeHistoryId, final long expectedClearedAtPosition) {
+        final String activeHistoryId, final long expectedClearedAtPosition, final long generation) {
       return false;
     }
   }

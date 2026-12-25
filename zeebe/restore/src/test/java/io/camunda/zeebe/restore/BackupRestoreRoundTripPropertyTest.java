@@ -1219,23 +1219,20 @@ final class BackupRestoreRoundTripPropertyTest {
       if (logUploads != null) {
         return;
       }
-      final var latestBackup = backups().isEmpty() ? null : backups().getLast();
-      final InitialUploadStart initialStart;
-      if (latestBackup == null) {
-        initialStart = InitialUploadStart.FROM_HEAD;
+      final var backups = backups();
+      final long startIndex;
+      if (backups.isEmpty()) {
+        startIndex = InitialUploadStart.FROM_HEAD.uploadStartIndex();
       } else if (switchoverSnapshot == SwitchoverSnapshot.TAKEN_AT_LATEST_BACKUP) {
-        takeSnapshotAt(latestBackup.index() - 1);
-        initialStart = InitialUploadStart.of(latestBackup.index());
+        startIndex = backups.getLast().index();
+        takeSnapshotAt(startIndex - 1);
       } else {
         final long snapshotTailStart = Math.max(journal.getFirstIndex(), lastSnapshotIndex + 1);
-        initialStart =
-            new InitialUploadStart(
-                Math.min(latestBackup.index(), snapshotTailStart), latestBackup.index());
+        startIndex = Math.min(backups.getLast().index(), snapshotTailStart);
       }
       // like the uploader, which starts a new range at the journal's first entry if compaction
       // removed the entry to start at
-      final long uploadStartIndex =
-          Math.max(journal.getFirstIndex(), initialStart.uploadStartIndex());
+      final long uploadStartIndex = Math.max(journal.getFirstIndex(), startIndex);
       try {
         final var uploadProgress = FileUploadProgress.open(dataDirectory);
         final var logUploader =
@@ -1246,7 +1243,7 @@ final class BackupRestoreRoundTripPropertyTest {
                 uploadProgress,
                 uploaded -> {},
                 HISTORY,
-                () -> initialStart,
+                () -> initialUploadStart(startIndex),
                 compressor,
                 Files.createDirectories(root.resolve("upload-scratch")),
                 new LogUploadMetrics(meterRegistry, InstantSource.system()),
@@ -1283,6 +1280,19 @@ final class BackupRestoreRoundTripPropertyTest {
       } catch (final IOException e) {
         throw new UncheckedIOException(e);
       }
+    }
+
+    // Deleting a backup changes the confirmed predecessor, not where this history began uploading.
+    private InitialUploadStart initialUploadStart(final long uploadStartIndex) {
+      final var backups = backups();
+      if (backups.isEmpty()) {
+        return new InitialUploadStart(uploadStartIndex, 0L, 0L);
+      }
+      final var latest = backups.getLast();
+      return new InitialUploadStart(
+          uploadStartIndex,
+          latest.index(),
+          descriptor(Layout.STREAMING, latest).checkpointPosition());
     }
 
     /**

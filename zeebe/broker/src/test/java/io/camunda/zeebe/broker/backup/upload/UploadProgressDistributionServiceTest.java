@@ -50,8 +50,9 @@ final class UploadProgressDistributionServiceTest {
     final var subjectA2 = UploadProgressDistributionService.subjectFor(new PartitionId("t1", 2));
 
     // then
-    assertThat(subjectA).isNotEqualTo(subjectB);
-    assertThat(subjectA).isNotEqualTo(subjectA2);
+    assertThat(subjectA).isEqualTo("backup-upload-progress-t1-1");
+    assertThat(subjectB).isEqualTo("backup-upload-progress-t2-1");
+    assertThat(subjectA2).isEqualTo("backup-upload-progress-t1-2");
   }
 
   @Test
@@ -115,6 +116,25 @@ final class UploadProgressDistributionServiceTest {
   }
 
   @Test
+  void shouldNotBroadcastUnverifiedProgressOnStartupOrPeriodicTicks(@TempDir final Path dir) {
+    // given
+    final var bus = new InMemoryMessagingBus();
+    FileUploadProgress.open(dir).advance(UploadedPosition.of("hist-1", 42, 420, true));
+    final var leader = newService(3L, Role.LEADER, FileUploadProgress.open(dir), bus);
+
+    // when
+    scheduler.submitActor(leader);
+    scheduler.workUntilDone();
+    clock.addTime(INTERVAL);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(bus.sentPayloads).isEmpty();
+    leader.closeAsync();
+    scheduler.workUntilDone();
+  }
+
+  @Test
   void shouldBroadcastExistingProgressImmediatelyOnLeaderStartAndStopAfterClose(
       @TempDir final Path leaderDir, @TempDir final Path followerDir) {
     // given - leader already has persisted progress before the actor starts
@@ -167,7 +187,7 @@ final class UploadProgressDistributionServiceTest {
 
     // when / then - term 5 and higher term 6 are accepted
     final var p1 = UploadedPosition.of("hist-1", 10, 100, true);
-    final var p2 = UploadedPosition.of("hist-1", 20, 200, false);
+    final var p2 = UploadedPosition.of("hist-1", 5, 50, false);
     bus.broadcast(subject, message(5L, -1L, p1));
     scheduler.workUntilDone();
     assertThat(followerProgress.current()).contains(p1);
@@ -332,6 +352,7 @@ final class UploadProgressDistributionServiceTest {
     final var bus = new InMemoryMessagingBus();
     final var liveTerm = new AtomicLong(5L);
     final var followerProgress = FileUploadProgress.open(tempDir.resolve("live-term"));
+    followerProgress.beginTerm(() -> liveTerm.get() <= 5L);
     final var follower =
         new UploadProgressDistributionService(
             PARTITION, 5L, liveTerm::get, Role.FOLLOWER, followerProgress, bus, INTERVAL);
@@ -344,16 +365,23 @@ final class UploadProgressDistributionServiceTest {
     assertThat(followerProgress.current()).contains(p1);
 
     // when - live term advances to 6 without role transition, then stale term-5 message arrives
+    assertThat(followerProgress.verified()).contains(p1);
     liveTerm.set(6L);
+    assertThat(followerProgress.verified()).isEmpty();
     bus.broadcast(subject, message(5L, -1L, UploadedPosition.of("hist-1", 20L, 200L, true)));
     scheduler.workUntilDone();
 
-    // then - stale term-5 message is rejected, while term-6 message is accepted
+    // then - the old term no longer enables compaction; the new leader can reset progress
     assertThat(followerProgress.current()).contains(p1);
-    final var p2 = UploadedPosition.of("hist-1", 20L, 200L, true);
+    assertThat(followerProgress.verified()).isEmpty();
+    final var p2 = UploadedPosition.of("hist-1", 5L, 50L, true);
     bus.broadcast(subject, message(6L, -1L, p2));
     scheduler.workUntilDone();
-    assertThat(followerProgress.current()).contains(p2);
+    assertThat(followerProgress.verified()).contains(p2);
+
+    // The next term change must invalidate the new leader's broadcast too.
+    liveTerm.set(7L);
+    assertThat(followerProgress.verified()).isEmpty();
 
     follower.closeAsync();
     scheduler.workUntilDone();
