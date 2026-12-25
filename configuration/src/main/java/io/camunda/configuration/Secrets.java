@@ -1387,13 +1387,16 @@ public class Secrets {
 
     /**
      * Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is
-     * required. The token is never renewed: once it expires, reads with it fail.
+     * required. The token is never renewed. When Vault answers a read with 403, the store reads the
+     * file again, so a replaced token is picked up; it does so at most once in 30 seconds.
      */
     private @Nullable String tokenFile;
 
     /**
      * Token sign-in: the environment variable holding the token. Exactly one of this and {@link
-     * #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
+     * #tokenFile} is required. The token is never renewed: once it expires, reads with it fail. The
+     * variable cannot change while the process runs, so a read that gets 403 is not tried again
+     * with a new token.
      */
     private @Nullable String tokenEnv;
 

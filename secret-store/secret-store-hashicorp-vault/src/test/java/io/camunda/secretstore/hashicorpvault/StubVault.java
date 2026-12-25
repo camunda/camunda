@@ -58,7 +58,10 @@ final class StubVault implements AutoCloseable {
   private volatile int status = 200;
   private volatile String body = OK_BODY;
   private final Map<String, Answer> routes = new ConcurrentHashMap<>();
+  private final Map<String, Answer> tokens = new ConcurrentHashMap<>();
+  private final Map<String, Duration> pathDelays = new ConcurrentHashMap<>();
   private final ConcurrentLinkedQueue<Answer> queued = new ConcurrentLinkedQueue<>();
+  private final Map<String, ConcurrentLinkedQueue<Answer>> queuedByPath = new ConcurrentHashMap<>();
   private volatile boolean hanging;
   private volatile boolean stallingBody;
   private volatile Duration delay = Duration.ZERO;
@@ -107,11 +110,40 @@ final class StubVault implements AutoCloseable {
     return this;
   }
 
+  /**
+   * Answers requests that carry {@code token} with {@code status} and {@code body}, as Vault does
+   * for a revoked token; other requests, those to {@code /v1/auth/} included, are answered as
+   * before. Queued answers still come first.
+   */
+  StubVault answeringForToken(final String token, final int status, final String body) {
+    tokens.put(token, new Answer(status, body));
+    return this;
+  }
+
+  /** Waits this long before answering requests whose path starts with {@code pathPrefix}. */
+  StubVault delayingAnswers(final String pathPrefix, final Duration delay) {
+    pathDelays.put(pathPrefix, delay);
+    return this;
+  }
+
   /** Answers every request from now on with a redirect, which a client must not follow. */
   StubVault redirectingTo(final int status, final String location) {
     this.status = status;
     this.body = "";
     this.location = location;
+    return this;
+  }
+
+  /**
+   * Answers the next request whose path starts with {@code pathPrefix}, with {@code status} and
+   * {@code body}: unlike {@link #answeringNextWith}, no request to another path can take it, so a
+   * test that reads while it waits cannot steal a sign-in's answer. Used in order, after the
+   * answers of {@link #answeringNextWith}.
+   */
+  StubVault answeringNextFor(final String pathPrefix, final int status, final String body) {
+    queuedByPath
+        .computeIfAbsent(pathPrefix, key -> new ConcurrentLinkedQueue<>())
+        .add(new Answer(status, body));
     return this;
   }
 
@@ -187,8 +219,9 @@ final class StubVault implements AutoCloseable {
         released.await();
         return;
       }
-      TimeUnit.NANOSECONDS.sleep(delay.toNanos());
-      final var answer = answerFor(exchange.getRequestURI().getRawPath());
+      final var path = exchange.getRequestURI().getRawPath();
+      TimeUnit.NANOSECONDS.sleep(delayFor(path).toNanos());
+      final var answer = answerFor(path, exchange.getRequestHeaders().getFirst("X-Vault-Token"));
       final var bytes = answer.body().getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().add("Content-Type", "application/json");
       final var redirect = location;
@@ -206,10 +239,32 @@ final class StubVault implements AutoCloseable {
     }
   }
 
-  private Answer answerFor(final String rawPath) {
+  private Duration delayFor(final String rawPath) {
+    return pathDelays.entrySet().stream()
+        .filter(delayed -> rawPath.startsWith(delayed.getKey()))
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElse(delay);
+  }
+
+  private Answer answerFor(final String rawPath, final @Nullable String token) {
     final var next = queued.poll();
     if (next != null) {
       return next;
+    }
+    for (final var entry : queuedByPath.entrySet()) {
+      if (rawPath.startsWith(entry.getKey())) {
+        final var nextForPath = entry.getValue().poll();
+        if (nextForPath != null) {
+          return nextForPath;
+        }
+      }
+    }
+    // reads only: a token that is refused for its reads is still renewed or looked up by Vault
+    final var forToken =
+        token == null || rawPath.startsWith("/v1/auth/") ? null : tokens.get(token);
+    if (forToken != null) {
+      return forToken;
     }
     return routes.entrySet().stream()
         .filter(route -> rawPath.startsWith(route.getKey()))
