@@ -157,6 +157,13 @@ public final class BpmnIncidentBehavior implements StreamProcessorLifecycleAware
     incidentState.forExistingProcessIncident(elementInstanceKey, this::resolveIncident);
   }
 
+  public boolean hasExecutionLimitIncident(final long elementInstanceKey) {
+    final long incidentKey = incidentState.getProcessInstanceIncidentKey(elementInstanceKey);
+    return incidentKey != IncidentState.MISSING_INCIDENT
+        && incidentState.getIncidentRecord(incidentKey).getErrorType()
+            == ErrorType.EXECUTION_LIMIT_EXCEEDED;
+  }
+
   void resolveExecutionLimitIncident(final BpmnElementContext context) {
     incidentState.forExistingProcessIncident(
         context.getElementInstanceKey(),

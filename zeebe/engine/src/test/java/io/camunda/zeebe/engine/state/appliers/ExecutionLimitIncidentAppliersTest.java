@@ -68,6 +68,28 @@ class ExecutionLimitIncidentAppliersTest {
   }
 
   @Test
+  void shouldUnblockOnlyTheBodyOfTheResolvedChild() {
+    // given
+    newIncident(2, BpmnElementType.MULTI_INSTANCE_BODY);
+    newIncident(3, BpmnElementType.MULTI_INSTANCE_BODY);
+    final var firstChild = newIncident(4, BpmnElementType.SERVICE_TASK, 2);
+    final var secondChild = newIncident(5, BpmnElementType.SERVICE_TASK, 3);
+    state.getExecutionCounterState().increment(1, ELEMENT, wrapString("task"));
+    state.getExecutionCounterState().increment(1, ELEMENT, wrapString("task"));
+
+    // when
+    apply(6, CREATED, firstChild);
+    apply(7, CREATED, secondChild);
+    apply(6, RESOLVED, firstChild);
+
+    // then
+    final var elements = state.getElementInstanceState();
+    assertThat(elements.getInstance(2).getBlockedChildren()).isZero();
+    assertThat(elements.getInstance(3).getBlockedChildren()).isOne();
+    assertThat(count(ELEMENT, "task").unresolved()).isOne();
+  }
+
+  @Test
   void shouldMoveOnlyTheOpenMarkWhenTheElementIdChanges() {
     // given
     final var incident = newIncident(2, BpmnElementType.SERVICE_TASK);
@@ -107,12 +129,18 @@ class ExecutionLimitIncidentAppliersTest {
   }
 
   private IncidentRecord newIncident(final long elementKey, final BpmnElementType elementType) {
+    return newIncident(elementKey, elementType, -1);
+  }
+
+  private IncidentRecord newIncident(
+      final long elementKey, final BpmnElementType elementType, final long flowScopeKey) {
     state
         .getElementInstanceState()
         .newInstance(
             elementKey,
             new ProcessInstanceRecord()
                 .setProcessInstanceKey(1)
+                .setFlowScopeKey(flowScopeKey)
                 .setBpmnElementType(elementType)
                 .setElementId("task"),
             ProcessInstanceIntent.ELEMENT_ACTIVATING);

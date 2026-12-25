@@ -43,6 +43,7 @@ import io.camunda.zeebe.engine.processing.batchoperation.BatchOperationSetupProc
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviorsImpl;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.clock.ClockProcessors;
 import io.camunda.zeebe.engine.processing.clusterbehavior.ClusterBehaviorProcessors;
 import io.camunda.zeebe.engine.processing.clustervariable.ClusterVariableProcessors;
@@ -438,6 +439,7 @@ public final class EngineProcessors {
         typedRecordProcessors,
         writers,
         bpmnBehaviors.jobActivationBehavior(),
+        bpmnBehaviors.multiInstanceChildActivator(),
         cslCheck,
         tenantCheck,
         incidentMetrics);
@@ -896,6 +898,7 @@ public final class EngineProcessors {
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
       final BpmnJobActivationBehavior jobActivationBehavior,
+      final MultiInstanceChildActivator multiInstanceChildActivator,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final IncidentMetrics incidentMetrics) {
@@ -906,6 +909,7 @@ public final class EngineProcessors {
         userTaskProcessor,
         writers,
         jobActivationBehavior,
+        multiInstanceChildActivator,
         cslCheck,
         tenantCheck,
         incidentMetrics);

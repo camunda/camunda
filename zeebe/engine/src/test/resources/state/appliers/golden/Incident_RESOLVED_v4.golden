@@ -73,6 +73,11 @@ final class IncidentResolvedV4Applier implements TypedEventApplier<IncidentInten
       final var kind =
           requireNonNull(ExecutionCounterKind.of(element.getValue().getBpmnElementType()));
       counters.clearBreach(instance, kind, elementId);
+      final var body = elementInstanceState.getInstance(element.getValue().getFlowScopeKey());
+      if (body != null && body.isMultiInstanceBodyOf(element.getValue())) {
+        body.unblockChild();
+        elementInstanceState.updateInstance(body);
+      }
     }
   }
 

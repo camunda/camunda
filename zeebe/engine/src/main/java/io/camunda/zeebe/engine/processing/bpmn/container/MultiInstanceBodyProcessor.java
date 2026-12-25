@@ -263,7 +263,12 @@ public final class MultiInstanceBodyProcessor
         terminate(element, flowScopeContext);
       }
     } else {
-      advanceAfterChild(element, flowScopeContext, childContext);
+      final var body = stateBehavior.getElementInstance(flowScopeContext);
+      if (body.isCompletionConditionFulfilled()) {
+        childActivator.completeIfReady(body, body.getMultiInstanceInputSize());
+      } else {
+        childActivator.resume(body);
+      }
     }
   }
 

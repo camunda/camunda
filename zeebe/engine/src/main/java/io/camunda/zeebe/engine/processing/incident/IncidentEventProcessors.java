@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.incident;
 
 import io.camunda.zeebe.engine.metrics.IncidentMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
@@ -29,6 +30,7 @@ public final class IncidentEventProcessors {
       final TypedRecordProcessor<UserTaskRecord> userTaskProcessor,
       final Writers writers,
       final BpmnJobActivationBehavior jobActivationBehavior,
+      final MultiInstanceChildActivator multiInstanceChildActivator,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final IncidentMetrics incidentMetrics) {
@@ -41,6 +43,7 @@ public final class IncidentEventProcessors {
             userTaskProcessor,
             writers,
             jobActivationBehavior,
+            multiInstanceChildActivator,
             cslCheck,
             tenantCheck,
             incidentMetrics));

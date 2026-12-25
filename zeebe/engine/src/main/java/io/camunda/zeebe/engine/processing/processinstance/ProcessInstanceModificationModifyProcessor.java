@@ -18,6 +18,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCompensationSubscrip
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnUserTaskBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior;
@@ -212,6 +213,7 @@ public final class ProcessInstanceModificationModifyProcessor
   private final BpmnJobBehavior jobBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
+  private final MultiInstanceChildActivator multiInstanceChildActivator;
   private final TypedRejectionWriter rejectionWriter;
   private final CatchEventBehavior catchEventBehavior;
   private final ElementActivationBehavior elementActivationBehavior;
@@ -237,6 +239,7 @@ public final class ProcessInstanceModificationModifyProcessor
     jobBehavior = bpmnBehaviors.jobBehavior();
     incidentBehavior = bpmnBehaviors.incidentBehavior();
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
+    multiInstanceChildActivator = bpmnBehaviors.multiInstanceChildActivator();
     catchEventBehavior = bpmnBehaviors.catchEventBehavior();
     elementActivationBehavior = bpmnBehaviors.elementActivationBehavior();
     variableBehavior =
@@ -401,8 +404,9 @@ public final class ProcessInstanceModificationModifyProcessor
 
                   return activatedElementKeys.getFlowScopeKeys().stream();
                 })
-            .collect(Collectors.toSet());
+            .collect(Collectors.toCollection(HashSet::new));
 
+    final var multiInstanceBodiesToResume = new HashSet<Long>();
     terminateInstructions.forEach(
         instruction -> {
           extendedRecord.addTerminateInstruction(instruction);
@@ -415,10 +419,24 @@ public final class ProcessInstanceModificationModifyProcessor
             return;
           }
           final var flowScopeKey = elementInstance.getValue().getFlowScopeKey();
+          final var scope = elementInstanceState.getInstance(flowScopeKey);
+          if (scope != null
+              && scope.isMultiInstanceBodyOf(elementInstance.getValue())
+              && incidentBehavior.hasExecutionLimitIncident(elementInstance.getKey())) {
+            requiredKeysForActivation.add(flowScopeKey);
+            multiInstanceBodiesToResume.add(flowScopeKey);
+          }
 
           terminateElement(elementInstance);
           terminateFlowScopes(flowScopeKey, requiredKeysForActivation, process);
         });
+
+    for (final long bodyKey : multiInstanceBodiesToResume) {
+      final var body = elementInstanceState.getInstance(bodyKey);
+      if (body != null) {
+        multiInstanceChildActivator.resume(body);
+      }
+    }
 
     stateWriter.appendFollowUpEvent(
         eventKey, ProcessInstanceModificationIntent.MODIFIED, extendedRecord);

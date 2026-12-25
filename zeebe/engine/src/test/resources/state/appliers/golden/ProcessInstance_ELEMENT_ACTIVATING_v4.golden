@@ -13,7 +13,6 @@ import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableExecutionCounterState;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
-import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 
 final class ProcessInstanceElementActivatingV4Applier
     implements TypedEventApplier<ProcessInstanceIntent, ProcessInstanceRecord> {
@@ -37,8 +36,7 @@ final class ProcessInstanceElementActivatingV4Applier
     if (value.getFlowScopeKey() > 0) {
       final var parent = elementInstanceState.getInstance(value.getFlowScopeKey());
       if (parent != null
-          && parent.getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY
-          && parent.getValue().getElementIdBuffer().equals(value.getElementIdBuffer())
+          && parent.isMultiInstanceBodyOf(value)
           && parent.getReservedChildren() > 0) {
         parent.consumeChildReservation();
         elementInstanceState.updateInstance(parent);

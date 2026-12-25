@@ -213,7 +213,7 @@ public final class BpmnStreamProcessor
                 && stateBehavior.getElementInstance(context) != null;
         final var activatingContext = stateTransitionBehavior.transitionToActivating(context);
         final var admission =
-            retry || element.getFlowScope() instanceof ExecutableMultiInstanceBody
+            retry
                 ? BpmnElementProcessor.SUCCESS
                 : executionLimitBehavior.admit(element, activatingContext);
         admission

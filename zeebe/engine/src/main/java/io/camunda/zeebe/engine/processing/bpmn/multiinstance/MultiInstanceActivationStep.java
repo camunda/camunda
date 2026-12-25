@@ -18,11 +18,16 @@ final class MultiInstanceActivationStep {
 
   static boolean canActivate(final ElementInstance body, final int inputSize, final int window) {
     // Wait for a written child command to be processed before scheduling another.
-    return isRunning(body)
-        && !body.isCompletionConditionFulfilled()
+    return canContinueActivating(body)
         && body.getReservedChildren() == 0
         && body.getNumberOfActiveElementInstances() < window
         && remaining(body, inputSize) > 0;
+  }
+
+  static boolean canContinueActivating(final ElementInstance body) {
+    return isRunning(body)
+        && !body.isCompletionConditionFulfilled()
+        && body.getBlockedChildren() == 0;
   }
 
   static boolean canComplete(final ElementInstance body, final int inputSize) {

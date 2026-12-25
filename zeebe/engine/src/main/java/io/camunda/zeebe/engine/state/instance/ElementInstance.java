@@ -20,6 +20,7 @@ import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import java.util.Iterator;
 import java.util.List;
 import org.agrona.DirectBuffer;
@@ -55,6 +56,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
   private static final StringValue MULTI_INSTANCE_INPUT_SIZE =
       new StringValue("multiInstanceInputSize");
   private static final StringValue RESERVED_CHILDREN = new StringValue("reservedChildren");
+  private static final StringValue BLOCKED_CHILDREN = new StringValue("blockedChildren");
   private static final StringValue PROCESS_DEPTH = new StringValue("processDepth");
   private static final StringValue AGENT_INSTANCE_KEY = new StringValue("agentInstanceKey");
   private final LongProperty parentKeyProp = new LongProperty(PARENT_KEY, -1L);
@@ -91,6 +93,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
   private final IntegerProperty multiInstanceInputSizeProp =
       new IntegerProperty(MULTI_INSTANCE_INPUT_SIZE, -1);
   private final IntegerProperty reservedChildrenProp = new IntegerProperty(RESERVED_CHILDREN, 0);
+  private final IntegerProperty blockedChildrenProp = new IntegerProperty(BLOCKED_CHILDREN, 0);
   private final LongProperty agentInstanceKeyProp = new LongProperty(AGENT_INSTANCE_KEY, -1L);
 
   /**
@@ -108,7 +111,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
    *     the property existed, will not have a correct depth.
    */
   public ElementInstance() {
-    super(21);
+    super(22);
     declareProperty(parentKeyProp)
         .declareProperty(childCountProp)
         .declareProperty(childActivatedCountProp)
@@ -129,7 +132,8 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
         .declareProperty(completionConditionFulfilledProp)
         .declareProperty(agentInstanceKeyProp)
         .declareProperty(multiInstanceInputSizeProp)
-        .declareProperty(reservedChildrenProp);
+        .declareProperty(reservedChildrenProp)
+        .declareProperty(blockedChildrenProp);
   }
 
   public ElementInstance(
@@ -408,6 +412,26 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
 
   public void consumeChildReservation() {
     reservedChildrenProp.decrement();
+  }
+
+  public boolean isMultiInstanceBodyOf(final ProcessInstanceRecord child) {
+    return getKey() == child.getFlowScopeKey()
+        && getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY
+        && getValue().getElementIdBuffer().equals(child.getElementIdBuffer());
+  }
+
+  public int getBlockedChildren() {
+    return blockedChildrenProp.getValue();
+  }
+
+  public void blockChild() {
+    blockedChildrenProp.increment();
+  }
+
+  public void unblockChild() {
+    if (getBlockedChildren() > 0) {
+      blockedChildrenProp.decrement();
+    }
   }
 
   public void setCompletionConditionFulfilled(final boolean fulfilled) {

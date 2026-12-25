@@ -73,6 +73,14 @@ public final class ProcessInstanceBatchActivateProcessor
           COMPLETION_CONDITION_FULFILLED_ERROR_MESSAGE.formatted(bodyKey));
       return;
     }
+    if (body.getBlockedChildren() > 0) {
+      rejectionWriter.appendRejection(
+          record,
+          RejectionType.INVALID_STATE,
+          "Expected to activate a multi-instance child, but body '%d' has a child with an unresolved execution limit incident."
+              .formatted(bodyKey));
+      return;
+    }
 
     final var bodyValue = body.getValue();
     final var element =
@@ -95,7 +103,8 @@ public final class ProcessInstanceBatchActivateProcessor
       }
       inputSize = collection.get().size();
     }
-    if (!childActivator.activateNext(body, element, inputSize)) {
+    if (childActivator.completeIfReady(body, inputSize)
+        || !childActivator.activateNext(body, element, inputSize)) {
       stateWriter.appendFollowUpEvent(
           record.getKey(), ProcessInstanceBatchIntent.ACTIVATED, recordValue);
     }

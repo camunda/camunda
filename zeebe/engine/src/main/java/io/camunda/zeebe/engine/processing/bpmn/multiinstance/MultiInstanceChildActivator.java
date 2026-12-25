@@ -36,13 +36,30 @@ public final class MultiInstanceChildActivator {
 
   public void advanceAfterChild(
       final ElementInstance body, final ExecutableMultiInstanceBody element, final int inputSize) {
-    if (MultiInstanceActivationStep.canComplete(body, inputSize)) {
-      writers
-          .command()
-          .appendFollowUpCommand(
-              body.getKey(), ProcessInstanceIntent.COMPLETE_ELEMENT, body.getValue());
-    } else if (element.getActivationWindow() == 1) {
+    if (!completeIfReady(body, inputSize) && element.getActivationWindow() == 1) {
       activateNext(body, element, inputSize);
+    }
+  }
+
+  public boolean completeIfReady(final ElementInstance body, final int inputSize) {
+    if (!MultiInstanceActivationStep.canComplete(body, inputSize)) {
+      return false;
+    }
+    writers
+        .command()
+        .appendFollowUpCommand(
+            body.getKey(), ProcessInstanceIntent.COMPLETE_ELEMENT, body.getValue());
+    return true;
+  }
+
+  public void resume(final ElementInstance body) {
+    if (!MultiInstanceActivationStep.canContinueActivating(body)) {
+      return;
+    }
+    final int size = body.getMultiInstanceInputSize();
+    final int remaining = MultiInstanceActivationStep.remaining(body, size);
+    if (size < 0 || remaining > 0 || MultiInstanceActivationStep.canComplete(body, size)) {
+      appendBatchCommand(batchRecord(body, Math.max(0, remaining)));
     }
   }
 

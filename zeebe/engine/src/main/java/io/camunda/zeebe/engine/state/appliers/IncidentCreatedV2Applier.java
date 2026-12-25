@@ -11,7 +11,7 @@ import static java.util.Objects.requireNonNull;
 
 import io.camunda.zeebe.engine.state.TypedEventApplier;
 import io.camunda.zeebe.engine.state.executionlimit.ExecutionCounterKind;
-import io.camunda.zeebe.engine.state.immutable.ElementInstanceState;
+import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableExecutionCounterState;
 import io.camunda.zeebe.engine.state.mutable.MutableIncidentState;
 import io.camunda.zeebe.engine.state.mutable.MutableJobState;
@@ -38,7 +38,7 @@ final class IncidentCreatedV2Applier implements TypedEventApplier<IncidentIntent
 
   private final MutableIncidentState incidentState;
   private final MutableJobState jobState;
-  private final ElementInstanceState elementInstanceState;
+  private final MutableElementInstanceState elementInstanceState;
   private final MutableExecutionCounterState counters;
 
   IncidentCreatedV2Applier(final MutableProcessingState state) {
@@ -60,6 +60,11 @@ final class IncidentCreatedV2Applier implements TypedEventApplier<IncidentIntent
       final var kind =
           requireNonNull(ExecutionCounterKind.of(element.getValue().getBpmnElementType()));
       counters.markBreach(value.getProcessInstanceKey(), kind, value.getElementIdBuffer());
+      final var body = elementInstanceState.getInstance(element.getValue().getFlowScopeKey());
+      if (body != null && body.isMultiInstanceBodyOf(element.getValue())) {
+        body.blockChild();
+        elementInstanceState.updateInstance(body);
+      }
       return;
     }
 

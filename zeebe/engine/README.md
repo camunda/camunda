@@ -103,6 +103,13 @@ the journey of a command record begins, once it enters the engine domain.
   that have timed out when the engine is in `processing` mode, and writes a `JobTimedOut` command
   using a `commandWriter`.
 
+Multi-instance bodies use the same child activation step with a window of one for sequential
+execution and no concurrency cap for parallel execution. An event reserves each pending activation
+until its command is applied. A child with an execution limit incident stops new activations in
+its body without stopping already active children. Resolving or skipping that child lets the body
+continue. Child activation counts are shared by all bodies of the same activity in one process
+instance, but are separate from the body activation count.
+
 ### `state` package
 
 The `state` package contains the state model of the engine. This is the next stop after a command
