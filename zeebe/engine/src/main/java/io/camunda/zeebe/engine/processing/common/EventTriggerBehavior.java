@@ -12,7 +12,9 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBusinessRuleTask;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEvent;
@@ -52,6 +54,9 @@ public class EventTriggerBehavior {
   private final ElementInstanceState elementInstanceState;
   private final EventScopeInstanceState eventScopeInstanceState;
   private final BpmnStateBehavior stateBehavior;
+  private final ExecutionLimitBehavior executionLimitBehavior;
+  private final BpmnIncidentBehavior incidentBehavior;
+  private final BpmnElementContextImpl triggeredEventContext = new BpmnElementContextImpl();
 
   private final VariableBehavior variableBehavior;
 
@@ -61,7 +66,9 @@ public class EventTriggerBehavior {
       final Writers writers,
       final ProcessingState processingState,
       final BpmnStateBehavior stateBehavior,
-      final VariableBehavior variableBehavior) {
+      final VariableBehavior variableBehavior,
+      final ExecutionLimitBehavior executionLimitBehavior,
+      final BpmnIncidentBehavior incidentBehavior) {
     this.keyGenerator = keyGenerator;
     this.catchEventBehavior = catchEventBehavior;
     commandWriter = writers.command();
@@ -72,6 +79,8 @@ public class EventTriggerBehavior {
 
     this.variableBehavior = variableBehavior;
     this.stateBehavior = stateBehavior;
+    this.executionLimitBehavior = executionLimitBehavior;
+    this.incidentBehavior = incidentBehavior;
   }
 
   public void triggerEventSubProcess(
@@ -296,8 +305,19 @@ public class EventTriggerBehavior {
       }
     }
 
-    commandWriter.appendFollowUpCommand(
-        eventInstanceKey, ProcessInstanceIntent.COMPLETE_ELEMENT, eventRecord);
+    triggeredEventContext.init(
+        eventInstanceKey, eventRecord, ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    executionLimitBehavior
+        .admit(triggeredEvent, triggeredEventContext)
+        .ifRightOrLeft(
+            ok ->
+                commandWriter.appendFollowUpCommand(
+                    eventInstanceKey, ProcessInstanceIntent.COMPLETE_ELEMENT, eventRecord),
+            failure -> {
+              stateWriter.appendFollowUpEvent(
+                  eventInstanceKey, ProcessInstanceIntent.ELEMENT_COMPLETING, eventRecord);
+              incidentBehavior.createIncident(failure, triggeredEventContext);
+            });
   }
 
   /**

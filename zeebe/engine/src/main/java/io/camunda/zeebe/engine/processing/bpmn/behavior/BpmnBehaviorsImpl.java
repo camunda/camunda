@@ -168,6 +168,9 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     stateBehavior = new BpmnStateBehavior(processingState, variableBehavior);
     executionLimitBehavior =
         new ExecutionLimitBehavior(config, processingState.getExecutionCounterState());
+    incidentBehavior =
+        new BpmnIncidentBehavior(
+            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
 
     eventTriggerBehavior =
         new EventTriggerBehavior(
@@ -176,7 +179,9 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             writers,
             processingState,
             stateBehavior,
-            variableBehavior);
+            variableBehavior,
+            executionLimitBehavior,
+            incidentBehavior);
 
     bpmnDecisionBehavior =
         new BpmnDecisionBehavior(
@@ -204,10 +209,6 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     eventSubscriptionBehavior =
         new BpmnEventSubscriptionBehavior(
             catchEventBehavior, eventTriggerBehavior, processingState);
-
-    incidentBehavior =
-        new BpmnIncidentBehavior(
-            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
 
     caseBehavior =
         new CaseBehavior(
