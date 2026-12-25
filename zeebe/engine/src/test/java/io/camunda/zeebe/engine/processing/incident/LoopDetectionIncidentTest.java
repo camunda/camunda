@@ -29,6 +29,7 @@ import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -248,6 +249,77 @@ public final class LoopDetectionIncidentTest {
                         record.getKey() == incident.getKey()
                             && record.getIntent() == IncidentIntent.RESOLVED))
         .isTrue();
+  }
+
+  @Test
+  public void shouldRecheckRejectedFinalTimerOccurrenceAfterIncidentResolution() {
+    // given
+    final var processId = "queued-final-timer-occurrences";
+    final var boundaryId = "shared-boundary";
+    final var interval = Duration.ofMinutes(1);
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess("scopes")
+                .multiInstance(mi -> mi.parallel().zeebeInputCollection("=items"))
+                .embeddedSubProcess()
+                .startEvent()
+                .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+                .boundaryEvent(boundaryId)
+                .cancelActivity(false)
+                .timerWithCycle("R2/PT1M")
+                .endEvent()
+                .moveToActivity(TASK_ID)
+                .endEvent()
+                .subProcessDone()
+                .endEvent()
+                .done())
+        .deploy();
+    final var processInstanceKey =
+        engine
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("items", IntStream.range(0, MAX_ACTIVATIONS).boxed().toList())
+            .create();
+    RecordingExporter.timerRecords(TimerIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withHandlerNodeId(boundaryId)
+        .skip(MAX_ACTIVATIONS - 1)
+        .getFirst();
+    engine.increaseTime(interval);
+    RecordingExporter.timerRecords(TimerIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withHandlerNodeId(boundaryId)
+        .skip(2L * MAX_ACTIVATIONS - 1)
+        .getFirst();
+
+    // when
+    engine.increaseTime(interval);
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId(boundaryId)
+            .getFirst();
+    final var rejected =
+        RecordingExporter.timerRecords(TimerIntent.TRIGGER)
+            .withProcessInstanceKey(processInstanceKey)
+            .withHandlerNodeId(boundaryId)
+            .onlyCommandRejections()
+            .getFirst();
+    engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    engine.increaseTime(Duration.ofSeconds(2));
+
+    // then
+    assertThat(rejected.getRejectionReason()).contains("unresolved loop incident");
+    assertThat(
+            RecordingExporter.timerRecords(TimerIntent.TRIGGERED)
+                .withRecordKey(rejected.getKey())
+                .getFirst()
+                .getValue()
+                .getRepetitions())
+        .isOne();
   }
 
   @Test

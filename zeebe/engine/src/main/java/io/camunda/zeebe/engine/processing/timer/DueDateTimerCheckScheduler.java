@@ -59,6 +59,10 @@ public class DueDateTimerCheckScheduler implements StreamProcessorLifecycleAware
     dueDateChecker.schedule(dueDate);
   }
 
+  void recheckBlockedTimers(final long now) {
+    scheduleTimer(now + BLOCKED_TIMER_RECHECK_INTERVAL);
+  }
+
   @Override
   public void onRecovered(final ReadonlyStreamProcessorContext context) {
     dueDateChecker.onRecovered(context);

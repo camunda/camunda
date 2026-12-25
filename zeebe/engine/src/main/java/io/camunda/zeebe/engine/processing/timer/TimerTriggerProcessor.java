@@ -18,6 +18,7 @@ import io.camunda.zeebe.engine.processing.storageordinals.StorageOrdinalProvider
 import io.camunda.zeebe.engine.processing.storageordinals.TimerStorageOrdinals;
 import io.camunda.zeebe.engine.processing.streamprocessor.SuspensionAware;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.SideEffectWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
@@ -62,6 +63,8 @@ public final class TimerTriggerProcessor
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedRejectionWriter rejectionWriter;
+  private final SideEffectWriter sideEffectWriter;
+  private final DueDateTimerCheckScheduler timerChecker;
 
   private final EventHandle eventHandle;
   private final StorageOrdinalProvider storageOrdinalProvider;
@@ -71,12 +74,15 @@ public final class TimerTriggerProcessor
       final MutableProcessingState processingState,
       final BpmnBehaviors bpmnBehaviors,
       final Writers writers,
+      final DueDateTimerCheckScheduler timerChecker,
       final InstantSource clock) {
     this.clock = clock;
+    this.timerChecker = timerChecker;
     catchEventBehavior = bpmnBehaviors.catchEventBehavior();
     expressionProcessor = bpmnBehaviors.expressionProcessor();
     stateWriter = writers.state();
     rejectionWriter = writers.rejection();
+    sideEffectWriter = writers.sideEffect();
     storageOrdinalProvider = bpmnBehaviors.storageOrdinalProvider();
 
     processState = processingState.getProcessState();
@@ -116,6 +122,7 @@ public final class TimerTriggerProcessor
           RejectionType.INVALID_STATE,
           "Expected to trigger timer with key '%d', but its target has an unresolved loop incident."
               .formatted(record.getKey()));
+      sideEffectWriter.appendSideEffect(() -> timerChecker.recheckBlockedTimers(clock.millis()));
       return;
     }
 
