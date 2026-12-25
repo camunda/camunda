@@ -49,6 +49,7 @@ import io.camunda.zeebe.model.bpmn.instance.Task;
 import io.camunda.zeebe.model.bpmn.instance.Transaction;
 import io.camunda.zeebe.model.bpmn.instance.UserTask;
 import io.camunda.zeebe.model.bpmn.instance.bpmndi.BpmnShape;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionLimitDefinition;
 import java.util.function.Consumer;
 import org.camunda.bpm.model.xml.instance.ModelElementInstance;
 
@@ -66,6 +67,18 @@ public abstract class AbstractFlowNodeBuilder<
   protected AbstractFlowNodeBuilder(
       final BpmnModelInstance modelInstance, final E element, final Class<?> selfType) {
     super(modelInstance, element, selfType);
+  }
+
+  public B zeebeMaxActivations(final int maxActivations) {
+    getCreateSingleExtensionElement(ZeebeExecutionLimitDefinition.class)
+        .setMaxActivations(Integer.toString(maxActivations));
+    return myself;
+  }
+
+  public B zeebeRetryActivations(final int retryActivations) {
+    getCreateSingleExtensionElement(ZeebeExecutionLimitDefinition.class)
+        .setRetryActivations(Integer.toString(retryActivations));
+    return myself;
   }
 
   protected SequenceFlowBuilder getCurrentSequenceFlowBuilder() {

@@ -33,6 +33,7 @@ import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionLimitDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionListeners;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeFormDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeIoMapping;
@@ -62,6 +63,10 @@ public class ExtensionElementDuplicationValidators {
                   ZeebeJobPriorityDefinition.class, ZeebeConstants.ELEMENT_JOB_PRIORITY_DEFINITION),
           ExtensionElementsDuplicationValidator.verifyThat(Process.class)
               .hasSingleExtensionElement(ZeebeCase.class, ZeebeConstants.ELEMENT_CASE),
+          ExtensionElementsDuplicationValidator.verifyThat(Process.class)
+              .hasSingleExtensionElement(
+                  ZeebeExecutionLimitDefinition.class,
+                  ZeebeConstants.ELEMENT_EXECUTION_LIMIT_DEFINITION),
 
           // flow node
           ExtensionElementsDuplicationValidator.verifyThat(FlowNode.class)
@@ -69,6 +74,10 @@ public class ExtensionElementDuplicationValidators {
           ExtensionElementsDuplicationValidator.verifyThat(FlowNode.class)
               .hasSingleExtensionElement(
                   ZeebeExecutionListeners.class, ZeebeConstants.ELEMENT_EXECUTION_LISTENERS),
+          ExtensionElementsDuplicationValidator.verifyThat(FlowNode.class)
+              .hasSingleExtensionElement(
+                  ZeebeExecutionLimitDefinition.class,
+                  ZeebeConstants.ELEMENT_EXECUTION_LIMIT_DEFINITION),
 
           // job worker element
           ExtensionElementsDuplicationValidator.verifyThat(ServiceTask.class)

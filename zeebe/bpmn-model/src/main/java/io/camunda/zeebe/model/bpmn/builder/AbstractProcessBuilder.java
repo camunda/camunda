@@ -19,6 +19,7 @@ package io.camunda.zeebe.model.bpmn.builder;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.ProcessType;
 import io.camunda.zeebe.model.bpmn.instance.Process;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionLimitDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeJobPriorityDefinition;
 
 /**
@@ -72,5 +73,17 @@ public abstract class AbstractProcessBuilder<B extends AbstractProcessBuilder<B>
 
   public B zeebeJobPriorityExpression(final String expression) {
     return zeebeJobPriority(asZeebeExpression(expression));
+  }
+
+  public B zeebeMaxActivations(final int maxActivations) {
+    getCreateSingleExtensionElement(ZeebeExecutionLimitDefinition.class)
+        .setMaxActivations(Integer.toString(maxActivations));
+    return myself;
+  }
+
+  public B zeebeRetryActivations(final int retryActivations) {
+    getCreateSingleExtensionElement(ZeebeExecutionLimitDefinition.class)
+        .setRetryActivations(Integer.toString(retryActivations));
+    return myself;
   }
 }

@@ -225,6 +225,7 @@ import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeCalledElementImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeCaseImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeConditionalFilterImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeDisplayNameDefinitionImpl;
+import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeExecutionLimitDefinitionImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeExecutionListenerImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeExecutionListenersImpl;
 import io.camunda.zeebe.model.bpmn.impl.instance.zeebe.ZeebeFormDefinitionImpl;
@@ -695,6 +696,7 @@ public class Bpmn {
     ZeebePriorityDefinitionImpl.registerType(bpmnModelBuilder);
     ZeebeDisplayNameDefinitionImpl.registerType(bpmnModelBuilder);
     ZeebeJobPriorityDefinitionImpl.registerType(bpmnModelBuilder);
+    ZeebeExecutionLimitDefinitionImpl.registerType(bpmnModelBuilder);
     ZeebeVersionTagImpl.registerType(bpmnModelBuilder);
     ZeebeCaseImpl.registerType(bpmnModelBuilder);
     ZeebeStageImpl.registerType(bpmnModelBuilder);
