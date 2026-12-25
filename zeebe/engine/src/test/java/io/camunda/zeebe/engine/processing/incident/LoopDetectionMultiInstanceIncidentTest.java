@@ -620,9 +620,28 @@ public final class LoopDetectionMultiInstanceIncidentTest {
         .modification()
         .terminateElement(blocked.getKey())
         .modify();
-    completeJobs(processInstanceKey, 0, MAX_ACTIVATIONS);
 
     // then
+    awaitRemainingJob(processInstanceKey);
+    completeSiblings(processInstanceKey);
+    assertRemainingItemProcessed(processInstanceKey);
+  }
+
+  @Test
+  public void shouldResumeWhenTerminatedBlockedChildLeavesActiveSiblings() {
+    // given
+    final var blocked = startSuspendedBatch(parallelMiProcess());
+    final var processInstanceKey = blocked.getValue().getProcessInstanceKey();
+
+    // when
+    engine.writeRecords(
+        RecordToWrite.command()
+            .key(blocked.getKey())
+            .processInstance(ProcessInstanceIntent.TERMINATE_ELEMENT, blocked.getValue()));
+
+    // then
+    awaitRemainingJob(processInstanceKey);
+    completeSiblings(processInstanceKey);
     assertRemainingItemProcessed(processInstanceKey);
   }
 
@@ -842,6 +861,14 @@ public final class LoopDetectionMultiInstanceIncidentTest {
         .withProcessInstanceKey(processInstanceKey)
         .withElementType(BpmnElementType.SERVICE_TASK)
         .skip(MAX_ACTIVATIONS - 1)
+        .getFirst();
+  }
+
+  private void awaitRemainingJob(final long processInstanceKey) {
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withType(JOB_TYPE)
+        .skip(MAX_ACTIVATIONS)
         .getFirst();
   }
 

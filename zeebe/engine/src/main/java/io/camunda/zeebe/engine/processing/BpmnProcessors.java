@@ -16,6 +16,7 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnStreamProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnLoopDetectionBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.conditional.ConditionalSubscriptionTriggerProcessor;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
@@ -165,7 +166,12 @@ public final class BpmnProcessors {
         config,
         cslCheck);
     addProcessInstanceModificationStreamProcessors(
-        typedRecordProcessors, processingState, writers, bpmnBehaviors, cslCheck);
+        typedRecordProcessors,
+        processingState,
+        writers,
+        bpmnBehaviors,
+        bpmnStreamProcessor.stateTransitionBehavior(),
+        cslCheck);
     addProcessInstanceMigrationStreamProcessors(
         typedRecordProcessors,
         processingState,
@@ -440,6 +446,7 @@ public final class BpmnProcessors {
       final ProcessingState processingState,
       final Writers writers,
       final BpmnBehaviors bpmnBehaviors,
+      final BpmnStateTransitionBehavior stateTransitionBehavior,
       final CslAuthorizationCheck cslCheck) {
     final var modificationProcessor =
         new ProcessInstanceModificationModifyProcessor(
@@ -448,6 +455,7 @@ public final class BpmnProcessors {
             processingState.getProcessState(),
             processingState.getAsyncRequestState(),
             bpmnBehaviors,
+            stateTransitionBehavior,
             cslCheck);
     typedRecordProcessors.onCommand(
         ValueType.PROCESS_INSTANCE_MODIFICATION,

@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 import io.camunda.zeebe.engine.metrics.ProcessEngineMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContainerProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.engine.processing.common.ElementTreePathBuilder.ElementTreePathProperties;
@@ -19,6 +20,7 @@ import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCal
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableIntermediateThrowEvent;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableSequenceFlow;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
@@ -67,6 +69,7 @@ public final class BpmnStateTransitionBehavior {
   private final TypedCommandWriter commandWriter;
   private final BpmnEventSubscriptionBehavior eventSubscriptionBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
+  private final MultiInstanceInputCollectionBehavior inputCollectionBehavior;
 
   public BpmnStateTransitionBehavior(
       final KeyGenerator keyGenerator,
@@ -74,6 +77,7 @@ public final class BpmnStateTransitionBehavior {
       final BpmnJobBehavior bpmnJobBehavior,
       final BpmnEventSubscriptionBehavior eventSubscriptionBehavior,
       final BpmnIncidentBehavior incidentBehavior,
+      final MultiInstanceInputCollectionBehavior inputCollectionBehavior,
       final BpmnUserTaskBehavior userTaskBehavior,
       final ProcessEngineMetrics metrics,
       final Function<BpmnElementType, BpmnElementContainerProcessor<ExecutableFlowElement>>
@@ -89,6 +93,7 @@ public final class BpmnStateTransitionBehavior {
     commandWriter = writers.command();
     this.eventSubscriptionBehavior = eventSubscriptionBehavior;
     this.incidentBehavior = incidentBehavior;
+    this.inputCollectionBehavior = inputCollectionBehavior;
   }
 
   public void continueTerminating(final BpmnElementContext context) {
@@ -316,10 +321,15 @@ public final class BpmnStateTransitionBehavior {
       final BpmnElementContext context,
       final BpmnEventType eventType,
       final AsyncRequest asyncRequest) {
+    final var suspendedBatchScope =
+        getBatchScopeBlockedBy(stateBehavior.getElementInstance(context));
     resetTreePathProperties(context);
 
     final var transitionedContext =
         transitionTo(context, ProcessInstanceIntent.ELEMENT_TERMINATED, asyncRequest);
+    if (suspendedBatchScope > 0 && !stateBehavior.canBeCompleted(transitionedContext)) {
+      resumeSuspendedChildInstanceBatch(suspendedBatchScope);
+    }
     metrics.elementInstanceTerminated(context, eventType);
     return transitionedContext;
   }
@@ -448,6 +458,51 @@ public final class BpmnStateTransitionBehavior {
 
   public void resumeChildInstanceBatch(final BpmnElementContext context, final int amount) {
     writeChildInstanceBatch(context, amount, true);
+  }
+
+  public long getBatchScopeBlockedBy(final ElementInstance child) {
+    if (child == null) {
+      return -1;
+    }
+    final var childIndex = child.getMultiInstanceLoopCounter();
+    final var scopeKey = child.getValue().getFlowScopeKey();
+    if (childIndex <= 0) {
+      return -1;
+    }
+    final var body = stateBehavior.getElementInstance(scopeKey);
+    return body != null && body.getSuspendedBatchLoopCounter() == childIndex ? scopeKey : -1;
+  }
+
+  public void resumeSuspendedChildInstanceBatch(final long scopeKey) {
+    final var body = stateBehavior.getElementInstance(scopeKey);
+    if (body == null
+        || body.getState() != ProcessInstanceIntent.ELEMENT_ACTIVATED
+        || body.isCompletionConditionFulfilled()
+        || body.getSuspendedBatchLoopCounter() < 0) {
+      return;
+    }
+
+    final var context = new BpmnElementContextImpl();
+    context.init(scopeKey, body.getValue(), body.getState());
+    final var loopCounter = body.getMultiInstanceLoopCounter();
+    final var process =
+        stateBehavior
+            .getProcess(context.getProcessDefinitionKey(), context.getTenantId())
+            .orElseThrow(
+                () ->
+                    new BpmnProcessingException(
+                        context,
+                        NO_PROCESS_FOUND_MESSAGE.formatted(
+                            BufferUtil.bufferAsString(context.getBpmnProcessId()))));
+    final var element =
+        process
+            .getProcess()
+            .getElementById(context.getElementId(), ExecutableMultiInstanceBody.class);
+    inputCollectionBehavior
+        .getInputCollection(element, context)
+        .ifRightOrLeft(
+            collection -> resumeChildInstanceBatch(context, collection.size() - loopCounter),
+            failure -> incidentBehavior.createIncident(failure, context));
   }
 
   private void writeChildInstanceBatch(

@@ -16,6 +16,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCompensationSubscriptionBehaviour;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnUserTaskBehavior;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
@@ -73,6 +74,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -218,6 +220,7 @@ public final class ProcessInstanceModificationModifyProcessor
   private final CaseBehavior caseBehavior;
   private final CslAuthorizationCheck cslCheck;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
+  private final BpmnStateTransitionBehavior stateTransitionBehavior;
 
   public ProcessInstanceModificationModifyProcessor(
       final Writers writers,
@@ -225,6 +228,7 @@ public final class ProcessInstanceModificationModifyProcessor
       final ProcessState processState,
       final AsyncRequestState asyncRequestState,
       final BpmnBehaviors bpmnBehaviors,
+      final BpmnStateTransitionBehavior stateTransitionBehavior,
       final CslAuthorizationCheck cslCheck) {
     stateWriter = writers.state();
     commandWriter = writers.command();
@@ -246,6 +250,7 @@ public final class ProcessInstanceModificationModifyProcessor
     userTaskBehavior = bpmnBehaviors.userTaskBehavior();
     caseBehavior = bpmnBehaviors.caseBehavior();
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
+    this.stateTransitionBehavior = stateTransitionBehavior;
     this.cslCheck = cslCheck;
   }
 
@@ -402,6 +407,7 @@ public final class ProcessInstanceModificationModifyProcessor
                 })
             .collect(Collectors.toSet());
 
+    final var suspendedBatchScopes = new LinkedHashSet<Long>();
     terminateInstructions.forEach(
         instruction -> {
           extendedRecord.addTerminateInstruction(instruction);
@@ -414,10 +420,16 @@ public final class ProcessInstanceModificationModifyProcessor
             return;
           }
           final var flowScopeKey = elementInstance.getValue().getFlowScopeKey();
+          final var suspendedBatchScope =
+              stateTransitionBehavior.getBatchScopeBlockedBy(elementInstance);
+          if (suspendedBatchScope > 0) {
+            suspendedBatchScopes.add(suspendedBatchScope);
+          }
 
           terminateElement(elementInstance);
           terminateFlowScopes(flowScopeKey, requiredKeysForActivation, process);
         });
+    suspendedBatchScopes.forEach(stateTransitionBehavior::resumeSuspendedChildInstanceBatch);
 
     stateWriter.appendFollowUpEvent(
         eventKey, ProcessInstanceModificationIntent.MODIFIED, extendedRecord);

@@ -102,6 +102,7 @@ public final class BpmnStreamProcessor
             bpmnBehaviors.jobBehavior(),
             bpmnBehaviors.eventSubscriptionBehavior(),
             bpmnBehaviors.incidentBehavior(),
+            bpmnBehaviors.inputCollectionBehavior(),
             bpmnBehaviors.userTaskBehavior(),
             processEngineMetrics,
             this::getContainerProcessor,
@@ -122,6 +123,10 @@ public final class BpmnStreamProcessor
     eventScopeInstanceState = processingState.getEventScopeInstanceState();
     loopDetectionBehavior = bpmnBehaviors.loopDetectionBehavior();
     inputCollectionBehavior = bpmnBehaviors.inputCollectionBehavior();
+  }
+
+  public BpmnStateTransitionBehavior stateTransitionBehavior() {
+    return stateTransitionBehavior;
   }
 
   private BpmnElementContainerProcessor<ExecutableFlowElement> getContainerProcessor(
