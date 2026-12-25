@@ -66,6 +66,7 @@ import io.camunda.zeebe.broker.system.configuration.backup.FilesystemBackupStore
 import io.camunda.zeebe.broker.system.configuration.backup.GcsBackupStoreConfig;
 import io.camunda.zeebe.broker.system.configuration.backup.GcsBackupStoreConfig.GcsBackupStoreAuth;
 import io.camunda.zeebe.broker.system.configuration.backup.S3BackupStoreConfig;
+import io.camunda.zeebe.broker.system.configuration.engine.ExecutionLimitCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.StorageOrdinalsCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
@@ -92,11 +93,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeanUtils;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 
 @Configuration
 @EnableConfigurationProperties(LegacyBrokerBasedProperties.class)
@@ -123,7 +127,16 @@ public class BrokerBasedPropertiesOverride {
 
   @Bean
   @Primary
-  public BrokerBasedProperties brokerBasedProperties() {
+  public BrokerBasedProperties brokerBasedProperties(final Environment environment) {
+    if (Binder.get(environment)
+        .bind(
+            "zeebe.broker.experimental.engine.execution-limit",
+            Bindable.mapOf(String.class, Object.class))
+        .isBound()) {
+      throw new IllegalArgumentException(
+          "Configure execution limits under camunda.processing.engine.execution-limit. "
+              + "The zeebe.broker.experimental.engine.execution-limit namespace is not supported.");
+    }
     final var override = new BrokerBasedProperties();
     BeanUtils.copyProperties(legacyBrokerBasedProperties, override);
 
@@ -277,6 +290,7 @@ public class BrokerBasedPropertiesOverride {
     populateFromExpression(override, camunda);
     populateFromProcessInstanceCreation(override, camunda);
     populateFromJobs(override, camunda);
+    populateFromExecutionLimit(override, camunda);
     populateFromCaches(override, camunda);
     populateFromMessages(override, camunda);
     populateFromValidators(override, camunda);
@@ -1510,6 +1524,16 @@ public class BrokerBasedPropertiesOverride {
     jobsCfg.setIncludeVariablesInJobCompletedEvent(job.isIncludeVariablesInJobCompletedEvent());
     jobsCfg.setTimeoutCheckerBatchLimit(job.getTimeoutCheckerBatchLimit());
     jobsCfg.setTimeoutCheckerPollingInterval(job.getTimeoutCheckerPollingInterval());
+  }
+
+  private static void populateFromExecutionLimit(
+      final BrokerBasedProperties override, final Camunda camunda) {
+    final var executionLimit = camunda.getProcessing().getEngine().getExecutionLimit();
+    final var executionLimitCfg = new ExecutionLimitCfg();
+    executionLimitCfg.setMaxActivations(executionLimit.getMaxActivations());
+    executionLimitCfg.setRetryActivations(executionLimit.getRetryActivations());
+    executionLimitCfg.setMaxActivationsByType(executionLimit.getMaxActivationsByType());
+    override.getExperimental().getEngine().configureExecutionLimit(executionLimitCfg);
   }
 
   private static void populateFromSecretResolution(

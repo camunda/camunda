@@ -7,8 +7,10 @@
  */
 package io.camunda.zeebe.engine;
 
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 public final class EngineConfiguration {
@@ -45,6 +47,8 @@ public final class EngineConfiguration {
   public static final boolean DEFAULT_ENABLE_AUTHORIZATION_CHECKS = false;
 
   public static final int DEFAULT_MAX_PROCESS_DEPTH = 1000;
+  public static final int DEFAULT_EXECUTION_LIMIT_MAX_ACTIVATIONS = Integer.MAX_VALUE;
+  public static final int DEFAULT_EXECUTION_LIMIT_RETRY_ACTIVATIONS = 100;
   public static final Duration DEFAULT_USAGE_METRICS_EXPORT_INTERVAL = Duration.ofMinutes(5);
   public static final Duration DEFAULT_JOB_METRICS_EXPORT_INTERVAL = Duration.ofMinutes(5);
   public static final int DEFAULT_JOB_METRICS_MAX_WORKER_NAME_LENGTH = 100;
@@ -148,6 +152,9 @@ public final class EngineConfiguration {
   private int maxResponseMessageSize = DEFAULT_MAX_RESPONSE_MESSAGE_SIZE;
   private boolean enableAuthorization = DEFAULT_ENABLE_AUTHORIZATION_CHECKS;
   private int maxProcessDepth = DEFAULT_MAX_PROCESS_DEPTH;
+  private int executionLimitMaxActivations = DEFAULT_EXECUTION_LIMIT_MAX_ACTIVATIONS;
+  private int executionLimitRetryActivations = DEFAULT_EXECUTION_LIMIT_RETRY_ACTIVATIONS;
+  private Map<BpmnElementType, Integer> executionLimitMaxActivationsByType = Map.of();
   private Duration batchOperationSchedulerInterval = DEFAULT_BATCH_OPERATION_SCHEDULER_INTERVAL;
   private int batchOperationChunkSize = DEFAULT_BATCH_OPERATION_CHUNK_SIZE;
   private int batchOperationQueryPageSize = DEFAULT_BATCH_OPERATION_QUERY_PAGE_SIZE;
@@ -398,6 +405,34 @@ public final class EngineConfiguration {
 
   public EngineConfiguration setMaxProcessDepth(final int maxProcessDepth) {
     this.maxProcessDepth = maxProcessDepth;
+    return this;
+  }
+
+  public int getExecutionLimitMaxActivations() {
+    return executionLimitMaxActivations;
+  }
+
+  public EngineConfiguration setExecutionLimitMaxActivations(final int maxActivations) {
+    executionLimitMaxActivations = maxActivations;
+    return this;
+  }
+
+  public int getExecutionLimitRetryActivations() {
+    return executionLimitRetryActivations;
+  }
+
+  public EngineConfiguration setExecutionLimitRetryActivations(final int retryActivations) {
+    executionLimitRetryActivations = retryActivations;
+    return this;
+  }
+
+  public Map<BpmnElementType, Integer> getExecutionLimitMaxActivationsByType() {
+    return executionLimitMaxActivationsByType;
+  }
+
+  public EngineConfiguration setExecutionLimitMaxActivationsByType(
+      final Map<BpmnElementType, Integer> maxActivationsByType) {
+    executionLimitMaxActivationsByType = Map.copyOf(maxActivationsByType);
     return this;
   }
 

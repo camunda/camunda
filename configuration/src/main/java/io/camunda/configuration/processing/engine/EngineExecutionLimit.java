@@ -7,15 +7,24 @@
  */
 package io.camunda.configuration.processing.engine;
 
+import static io.camunda.zeebe.engine.EngineConfiguration.DEFAULT_EXECUTION_LIMIT_MAX_ACTIVATIONS;
+import static io.camunda.zeebe.engine.EngineConfiguration.DEFAULT_EXECUTION_LIMIT_RETRY_ACTIVATIONS;
+
 import java.util.Map;
 
 public class EngineExecutionLimit {
 
-  /** Global cap on activations of a BPMN element in a process instance. Zero disables the cap. */
-  private int maxActivations = Integer.MAX_VALUE;
+  /**
+   * Global cap on activations of a BPMN element in a process instance. Defaults to unlimited
+   * ({@code Integer.MAX_VALUE}). Zero also disables the cap.
+   */
+  private int maxActivations = DEFAULT_EXECUTION_LIMIT_MAX_ACTIVATIONS;
 
-  /** New activations allowed after resolving an execution limit incident. Zero imposes no cap. */
-  private int retryActivations = 100;
+  /**
+   * New activations allowed after resolving an execution limit incident. Defaults to 100; zero
+   * imposes no cap.
+   */
+  private int retryActivations = DEFAULT_EXECUTION_LIMIT_RETRY_ACTIVATIONS;
 
   /** Activation caps by BPMN element type, overriding the global engine cap for those types. */
   private Map<String, Integer> maxActivationsByType = Map.of();
