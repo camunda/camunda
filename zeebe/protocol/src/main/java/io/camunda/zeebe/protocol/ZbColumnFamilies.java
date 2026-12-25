@@ -511,7 +511,15 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * distributionKey -> referenceId: the distributions as in {@link
    * #COMMAND_DISTRIBUTION_BY_REFERENCE_ID}, by distribution. Removed with it.
    */
-  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
+  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL),
+
+  /**
+   * [tenantId | bpmnProcessId | correlationKey] -> lock: the process instance that holds the
+   * message start lock of a tenant. Meant to replace {@link
+   * #MESSAGE_PROCESSES_ACTIVE_BY_CORRELATION_KEY}, which has no tenant and is still read. Nothing
+   * writes here yet.
+   */
+  MESSAGE_PROCESSES_ACTIVE_BY_TENANT_AND_CORRELATION_KEY(187, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;
