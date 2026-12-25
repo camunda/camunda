@@ -85,6 +85,12 @@ After `make update-golden`, always review `git diff golden/` before committing.
 Never hand-edit golden `.yaml` files — only `make update-golden` applies the
 correct normalization.
 
+The tests for the shell functions in `../utils.sh` only need `bats`:
+
+```bash
+bats utils.bats
+```
+
 ## Adding a stable version
 
 Versions under test are listed explicitly in the `versions` slice in

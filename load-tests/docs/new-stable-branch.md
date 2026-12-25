@@ -57,6 +57,9 @@ of `stable/8.10`.
 ### Delete the branch's own setup folder
 
 - The branch no longer needs `load-tests/setup/`: delete this folder.
+- In the `compute-namespace` job of
+  [`camunda-load-test.yml`](../../.github/workflows/camunda-load-test.yml), add `ref: main` to the
+  checkout step. The job uses `load-tests/setup/utils.sh`.
 - Update [`load-tests/README.md`](../README.md) with:
 
   ```
@@ -103,6 +106,7 @@ In [`ci.yml`](../../.github/workflows/ci.yml):
 - Remove `load-test-golden-tests` and `load-test-helm-lockfile`. These jobs test the deleted
   `load-tests/setup/` folder.
 - Remove their entries from any `needs:` lists.
+- Remove the `Run load test setup script tests` step from the `shell-script-tests` job.
 
 **Example:** [PR #61295](https://github.com/camunda/camunda/pull/61295):
 [`ci.yml`](https://github.com/camunda/camunda/blob/343b6cd748a93247989864da294360e0eb2e7823/.github/workflows/ci.yml#L242-L322)
