@@ -18,6 +18,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.common.ValidationException;
@@ -67,6 +68,7 @@ public final class BpmnStreamProcessor
   private final BpmnStateTransitionBehavior stateTransitionBehavior;
   private final TypedRejectionWriter rejectionWriter;
   private final BpmnIncidentBehavior incidentBehavior;
+  private final ExecutionLimitBehavior executionLimitBehavior;
   private final BpmnStateBehavior stateBehavior;
   private final BpmnJobBehavior jobBehavior;
   private final EventTriggerBehavior eventTriggerBehavior;
@@ -88,6 +90,7 @@ public final class BpmnStreamProcessor
 
     rejectionWriter = writers.rejection();
     incidentBehavior = bpmnBehaviors.incidentBehavior();
+    executionLimitBehavior = bpmnBehaviors.executionLimitBehavior();
     stateTransitionGuard = bpmnBehaviors.stateTransitionGuard();
     stateTransitionBehavior =
         new BpmnStateTransitionBehavior(
@@ -205,9 +208,16 @@ public final class BpmnStreamProcessor
 
     switch (intent) {
       case ACTIVATE_ELEMENT:
+        final boolean retry =
+            context.getElementInstanceKey() >= 0
+                && stateBehavior.getElementInstance(context) != null;
         final var activatingContext = stateTransitionBehavior.transitionToActivating(context);
-        stateTransitionBehavior
-            .onElementActivating(element, activatingContext)
+        final var admission =
+            retry || element.getFlowScope() instanceof ExecutableMultiInstanceBody
+                ? BpmnElementProcessor.SUCCESS
+                : executionLimitBehavior.admit(element, activatingContext);
+        admission
+            .flatMap(ok -> stateTransitionBehavior.onElementActivating(element, activatingContext))
             .flatMap(ok -> beforeActivating(element, processor, activatingContext))
             .ifLeft(failure -> incidentBehavior.createIncident(failure, activatingContext));
         break;

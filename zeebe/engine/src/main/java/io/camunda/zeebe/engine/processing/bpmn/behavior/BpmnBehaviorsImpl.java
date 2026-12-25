@@ -18,6 +18,7 @@ import io.camunda.zeebe.engine.metrics.MessageCorrelationMetrics;
 import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceStateTransitionGuard;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
+import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
@@ -58,6 +59,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   private final BpmnEventPublicationBehavior eventPublicationBehavior;
   private final BpmnEventSubscriptionBehavior eventSubscriptionBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
+  private final ExecutionLimitBehavior executionLimitBehavior;
   private final BpmnStateBehavior stateBehavior;
   private final ProcessInstanceStateTransitionGuard stateTransitionGuard;
   private final BpmnProcessResultSenderBehavior processResultSenderBehavior;
@@ -164,6 +166,8 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             evaluateBoundaryEventCorrelationKeyInActivityScope);
 
     stateBehavior = new BpmnStateBehavior(processingState, variableBehavior);
+    executionLimitBehavior =
+        new ExecutionLimitBehavior(config, processingState.getExecutionCounterState());
 
     eventTriggerBehavior =
         new EventTriggerBehavior(
@@ -409,6 +413,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   @Override
   public BpmnIncidentBehavior incidentBehavior() {
     return incidentBehavior;
+  }
+
+  @Override
+  public ExecutionLimitBehavior executionLimitBehavior() {
+    return executionLimitBehavior;
   }
 
   @Override

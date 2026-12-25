@@ -314,6 +314,8 @@ public final class BpmnStateTransitionBehavior {
       final BpmnEventType eventType,
       final AsyncRequest asyncRequest) {
     resetTreePathProperties(context);
+    // The incident applier needs the element type before termination removes the instance.
+    incidentBehavior.resolveExecutionLimitIncident(context);
 
     final var transitionedContext =
         transitionTo(context, ProcessInstanceIntent.ELEMENT_TERMINATED, asyncRequest);

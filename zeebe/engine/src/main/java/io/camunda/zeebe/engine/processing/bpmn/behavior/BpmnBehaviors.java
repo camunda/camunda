@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceStateTransitionGuard;
+import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior;
@@ -30,6 +31,8 @@ public interface BpmnBehaviors {
   BpmnEventSubscriptionBehavior eventSubscriptionBehavior();
 
   BpmnIncidentBehavior incidentBehavior();
+
+  ExecutionLimitBehavior executionLimitBehavior();
 
   BpmnStateBehavior stateBehavior();
 
