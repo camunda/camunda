@@ -26,8 +26,6 @@ import java.util.function.ObjLongConsumer;
 public final class DbIncidentState implements MutableIncidentState {
 
   public static final int MISSING_INCIDENT = -1;
-  private static final String LOOP_DETECTION_ERROR_MESSAGE_PREFIX =
-      "Expected to activate element '";
 
   /** incident key -> incident record */
   private final DbLong incidentKey;
@@ -196,9 +194,7 @@ public final class DbIncidentState implements MutableIncidentState {
   }
 
   private static boolean isLoopDetectionIncident(final IncidentRecord incident) {
-    return incident != null
-        && incident.getErrorType() == ErrorType.CONDITION_ERROR
-        && incident.getErrorMessage().startsWith(LOOP_DETECTION_ERROR_MESSAGE_PREFIX);
+    return incident != null && incident.getErrorType() == ErrorType.EXECUTION_LIMIT_EXCEEDED;
   }
 
   @Override

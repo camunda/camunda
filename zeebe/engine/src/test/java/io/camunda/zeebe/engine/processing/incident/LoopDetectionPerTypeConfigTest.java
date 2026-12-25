@@ -107,7 +107,7 @@ public final class LoopDetectionPerTypeConfigTest {
             .withProcessInstanceKey(processInstanceKey)
             .getFirst();
     assertThat(incident.getValue().getElementId()).isEqualTo(timerId);
-    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.EXECUTION_LIMIT_EXCEEDED);
     engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
     final var resumed =
         RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
@@ -145,7 +145,7 @@ public final class LoopDetectionPerTypeConfigTest {
             .getFirst();
 
     assertThat(incident.getValue().getElementId()).isEqualTo(TASK_ID);
-    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.EXECUTION_LIMIT_EXCEEDED);
     assertThat(incident.getValue().getErrorMessage())
         .contains(TASK_ID)
         .contains(String.valueOf(SERVICE_TASK_MAX));

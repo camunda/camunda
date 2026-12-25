@@ -243,7 +243,7 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     final var breach =
         RecordingExporter.incidentRecords(IncidentIntent.CREATED)
             .withProcessInstanceKey(processInstanceKey)
-            .withErrorType(ErrorType.CONDITION_ERROR)
+            .withErrorType(ErrorType.EXECUTION_LIMIT_EXCEEDED)
             .getFirst();
 
     // when
@@ -301,7 +301,7 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     assertIncidentCreated(incident, activatingRecord);
 
     Assertions.assertThat(incident.getValue())
-        .hasErrorType(ErrorType.CONDITION_ERROR)
+        .hasErrorType(ErrorType.EXECUTION_LIMIT_EXCEEDED)
         .hasProcessInstanceKey(processInstanceKey)
         .hasElementId(TASK_ID);
 
@@ -422,7 +422,7 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     assertIncidentCreated(incident, activatingRecord);
 
     Assertions.assertThat(incident.getValue())
-        .hasErrorType(ErrorType.CONDITION_ERROR)
+        .hasErrorType(ErrorType.EXECUTION_LIMIT_EXCEEDED)
         .hasProcessInstanceKey(processInstanceKey)
         .hasElementId(TASK_ID);
 
@@ -488,7 +488,7 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     assertIncidentCreated(incident, childActivatingRecord);
 
     Assertions.assertThat(incident.getValue())
-        .hasErrorType(ErrorType.CONDITION_ERROR)
+        .hasErrorType(ErrorType.EXECUTION_LIMIT_EXCEEDED)
         .hasProcessInstanceKey(processInstanceKey)
         .hasElementId(TASK_ID);
 
@@ -1218,7 +1218,7 @@ public final class LoopDetectionMultiInstanceIncidentTest {
             .getFirst();
     assertThat(firstIncident.getValue())
         .extracting(IncidentRecordValue::getErrorType, IncidentRecordValue::getElementId)
-        .containsExactly(ErrorType.CONDITION_ERROR, TASK_ID);
+        .containsExactly(ErrorType.EXECUTION_LIMIT_EXCEEDED, TASK_ID);
     assertThat(countActivations(processInstanceKey, BpmnElementType.MULTI_INSTANCE_BODY))
         .isEqualTo(MAX_ACTIVATIONS + 1);
 

@@ -47,9 +47,10 @@ public final class IncidentStateTest {
   void shouldTrackOpenLoopIncidentsAcrossResolutionAndMigration() {
     // given
     final var appliers = new EventAppliers().registerEventAppliers(processingState);
-    final var first = createConditionIncident(1235, "Expected to activate element 'process'");
-    final var second = createConditionIncident(1236, "Expected to activate element 'process'");
-    final var routing = createConditionIncident(1237, "No outgoing sequence flow matched");
+    final var first = createIncident(1235, ErrorType.EXECUTION_LIMIT_EXCEEDED, "Limit exceeded");
+    final var second = createIncident(1236, ErrorType.EXECUTION_LIMIT_EXCEEDED, "Limit exceeded");
+    final var routing =
+        createIncident(1237, ErrorType.CONDITION_ERROR, "Expected to activate element 'process'");
     appliers.applyState(5_000, IncidentIntent.CREATED, routing, 3);
     assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "process")).isFalse();
     appliers.applyState(5_001, IncidentIntent.CREATED, first, 3);
@@ -78,7 +79,7 @@ public final class IncidentStateTest {
   void shouldNotIndexIncidentsOnLegacyReplay() {
     // given
     final var appliers = new EventAppliers().registerEventAppliers(processingState);
-    final var incident = createConditionIncident(1235, "Expected to activate element 'process'");
+    final var incident = createIncident(1235, ErrorType.EXECUTION_LIMIT_EXCEEDED, "Limit exceeded");
 
     // when
     appliers.applyState(5_000, IncidentIntent.CREATED, incident, 2);
@@ -113,8 +114,8 @@ public final class IncidentStateTest {
             .setProcessInstanceKey(processKey)
             .setElementInstanceKey(bodyKey)
             .setElementId(elementId)
-            .setErrorType(ErrorType.CONDITION_ERROR)
-            .setErrorMessage("Expected to activate element 'mi-task'");
+            .setErrorType(ErrorType.EXECUTION_LIMIT_EXCEEDED)
+            .setErrorMessage("Limit exceeded");
 
     // when
     appliers.applyState(incidentKey, IncidentIntent.CREATED, incident, 3);
@@ -128,7 +129,8 @@ public final class IncidentStateTest {
         .isEqualTo(2);
   }
 
-  private IncidentRecord createConditionIncident(final long elementKey, final String message) {
+  private IncidentRecord createIncident(
+      final long elementKey, final ErrorType errorType, final String message) {
     elementInstanceState.createInstance(
         new ElementInstance(
             elementKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, new ProcessInstanceRecord()));
@@ -136,7 +138,7 @@ public final class IncidentStateTest {
         .setProcessInstanceKey(4321)
         .setElementInstanceKey(elementKey)
         .setElementId(wrapString("process"))
-        .setErrorType(ErrorType.CONDITION_ERROR)
+        .setErrorType(errorType)
         .setErrorMessage(message);
   }
 

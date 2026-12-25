@@ -26,8 +26,8 @@ import java.util.function.BooleanSupplier;
 /**
  * Detects unintended tight loops in a BPMN process by counting how many times each element is
  * activated within a single process instance. When the count exceeds the configured threshold a
- * {@link Failure} with {@link ErrorType#CONDITION_ERROR} is returned, raising an incident that
- * halts the loop.
+ * {@link Failure} with {@link ErrorType#EXECUTION_LIMIT_EXCEEDED} is returned, raising an incident
+ * that halts the loop.
  *
  * <p>The threshold can be overridden per {@link BpmnElementType}; a value of {@code 0} disables
  * detection for that type. Multi-instance children accumulate the count on the shared element-id
@@ -43,7 +43,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class BpmnLoopDetectionBehavior {
 
-  private static final String CONDITION_ERROR_ACTIVATION_COUNT_EXCEEDED =
+  private static final String ACTIVATION_COUNT_EXCEEDED =
       "Expected to activate element '%s' in process instance '%d', but the element has already"
           + " been activated %d times, exceeding the maximum activation threshold of %d.";
 
@@ -193,9 +193,8 @@ public final class BpmnLoopDetectionBehavior {
       final long activationCount,
       final int max) {
     final var message =
-        CONDITION_ERROR_ACTIVATION_COUNT_EXCEEDED.formatted(
-            elementId, processInstanceKey, activationCount, max);
-    return Either.left(new Failure(message, ErrorType.CONDITION_ERROR));
+        ACTIVATION_COUNT_EXCEEDED.formatted(elementId, processInstanceKey, activationCount, max);
+    return Either.left(new Failure(message, ErrorType.EXECUTION_LIMIT_EXCEEDED));
   }
 
   /**

@@ -12,6 +12,7 @@ import static io.camunda.search.entities.IncidentEntity.ErrorType.CALLED_DECISIO
 import static io.camunda.search.entities.IncidentEntity.ErrorType.CALLED_ELEMENT_ERROR;
 import static io.camunda.search.entities.IncidentEntity.ErrorType.CONDITION_ERROR;
 import static io.camunda.search.entities.IncidentEntity.ErrorType.DECISION_EVALUATION_ERROR;
+import static io.camunda.search.entities.IncidentEntity.ErrorType.EXECUTION_LIMIT_EXCEEDED;
 import static io.camunda.search.entities.IncidentEntity.ErrorType.EXECUTION_LISTENER_NO_RETRIES;
 import static io.camunda.search.entities.IncidentEntity.ErrorType.EXTRACT_VALUE_ERROR;
 import static io.camunda.search.entities.IncidentEntity.ErrorType.FORM_NOT_FOUND;
@@ -94,6 +95,7 @@ public class IncidentEntityTransformer
       case FORM_NOT_FOUND -> FORM_NOT_FOUND;
       case RESOURCE_NOT_FOUND -> RESOURCE_NOT_FOUND;
       case SECRET_RESOLUTION_ERROR -> SECRET_RESOLUTION_ERROR;
+      case EXECUTION_LIMIT_EXCEEDED -> EXECUTION_LIMIT_EXCEEDED;
     };
   }
 }

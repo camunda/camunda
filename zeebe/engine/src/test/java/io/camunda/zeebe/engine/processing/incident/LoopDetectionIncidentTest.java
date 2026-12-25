@@ -31,9 +31,8 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Tests for the loop-detection mechanism that raises a {@link ErrorType#CONDITION_ERROR} incident
- * when a BPMN element is activated more times than the configured threshold within one process
- * instance.
+ * Tests for loop detection, which raises a {@link ErrorType#EXECUTION_LIMIT_EXCEEDED} incident when
+ * a BPMN element is activated more times than the configured threshold within one process instance.
  *
  * <p>The engine is configured with a very low threshold (3 activations) and a retry cooldown of 1
  * (re-check on every single activation) so the tests run quickly without needing hundreds of loop
@@ -138,7 +137,7 @@ public final class LoopDetectionIncidentTest {
     assertIncidentCreated(incident, taskActivation);
 
     Assertions.assertThat(incident.getValue())
-        .hasErrorType(ErrorType.CONDITION_ERROR)
+        .hasErrorType(ErrorType.EXECUTION_LIMIT_EXCEEDED)
         .hasProcessInstanceKey(processInstanceKey)
         .hasElementId(TASK_ID);
 
@@ -192,7 +191,7 @@ public final class LoopDetectionIncidentTest {
             .getFirst();
 
     assertThat(incident.getValue().getElementId()).isEqualTo(TASK_ID);
-    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.EXECUTION_LIMIT_EXCEEDED);
   }
 
   @Test
