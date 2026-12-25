@@ -123,7 +123,7 @@ public class OptimizeCamundaSecurityConfig {
 
   /** SaaS resolves no memberships; see {@link OptimizeMembershipAdapter}. */
   @Bean
-  @Conditional(CCSaaSCondition.class)
+  @Conditional({CCSaaSCondition.class, CslAccessStoreCondition.Absent.class})
   public MembershipPort saasMembershipPort() {
     return new OptimizeMembershipAdapter();
   }

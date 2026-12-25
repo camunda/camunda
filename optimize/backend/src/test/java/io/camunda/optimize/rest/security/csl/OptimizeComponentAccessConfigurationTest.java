@@ -77,11 +77,27 @@ class OptimizeComponentAccessConfigurationTest {
   }
 
   @Test
-  void shouldKeepTheEditionCheckPortInSaasWhateverTheManagementIdentitySwitch() {
-    // given the switch means nothing in SaaS, where there is no store to decide
+  void shouldLeaveTheCheckPortToCslInSaasWhenTheAccessStoreDecides() {
+    // given CSL's own check port and no edition policy, as the org-role policy is off
+    final AuthorizationCheckPort cslCheckPort = mock(AuthorizationCheckPort.class);
+
+    // when
     runner
         .withPropertyValues(
             "spring.profiles.active=cloud", "optimize.security.management-identity.enabled=false")
+        .withBean(AuthorizationCheckPort.class, () -> cslCheckPort)
+        .run(
+            context -> {
+              // then the store decides, as in Self-Managed
+              assertThat(context.getBean(AuthorizationCheckPort.class)).isSameAs(cslCheckPort);
+              assertThat(context).hasBean("storeAuthorizedComponentsPort");
+            });
+  }
+
+  @Test
+  void shouldKeepTheEditionCheckPortInSaasWhileTheSwitchIsOn() {
+    runner
+        .withPropertyValues("spring.profiles.active=cloud")
         .withBean(OptimizeComponentAccessPolicy.class, () -> GRANT)
         .run(
             context ->

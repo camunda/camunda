@@ -10,13 +10,13 @@ package io.camunda.optimize.rest.security.csl;
 import static io.camunda.optimize.rest.security.csl.OptimizeCloudOrganizationValidator.ALLOWED_ORG_ROLES;
 import static io.camunda.optimize.rest.security.csl.OptimizeCloudOrganizationValidator.ORGANIZATIONS_CLAIM;
 
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.Either;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -32,11 +32,7 @@ import org.springframework.stereotype.Component;
  * machine-to-machine tokens, which never carry the claim.
  */
 @Component
-@Conditional(CCSaaSCondition.class)
-@ConditionalOnProperty(
-    name = "optimize.security.csl.enabled",
-    havingValue = "true",
-    matchIfMissing = true)
+@Conditional({CCSaaSCondition.class, CslAccessStoreCondition.Absent.class})
 public class OptimizeCloudComponentAccessPolicy implements OptimizeComponentAccessPolicy {
 
   private final String organizationId;

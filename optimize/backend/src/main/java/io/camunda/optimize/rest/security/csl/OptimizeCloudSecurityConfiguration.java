@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.optimize.service.util.configuration.security.CloudAuthConfiguration;
@@ -19,6 +20,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenDecoderFactory;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 
 /**
  * CCSaaS security wiring for the CSL adoption, active under the cloud profile whenever CSL is
@@ -31,11 +38,10 @@ import org.springframework.context.annotation.Configuration;
  * <p>Mirrors OC's {@code OidcOverrideBeansConfiguration}: one shared {@link TokenValidatorFactory}
  * carries an {@link OptimizeCloudOrganizationValidator} and an {@link
  * OptimizeCloudClusterValidator}. Both are lenient on claim absence, so the single chain serves
- * tokens that carry either claim. Unlike OC, Optimize keeps the org role gate.
- *
- * <p>The login id_token is not gated here. {@link OptimizeCloudComponentAccessPolicy} applies the
- * org role rule to every request of a session, and denies a missing claim, so the rule lives in one
- * place for both editions.
+ * tokens that carry either claim. While the switch keeps the access store off, Optimize also gates
+ * the org role here, and {@link OptimizeCloudComponentAccessPolicy} applies it to every request of
+ * a session. With the store on, the token and the login id_token are only checked for membership of
+ * the organization, as in OC, and the org roles are matched by the store's mapping rules.
  *
  * <p>The Auth0 {@code audience} authorize-request parameter and the clusterId-derived servlet
  * context path come from configuration, not code: the config compatibility bridge maps the legacy
@@ -60,21 +66,38 @@ public class OptimizeCloudSecurityConfiguration {
   public TokenValidatorFactory tokenValidatorFactory(
       final OidcProviderConfigurationPort oidcProviderConfigurationPort,
       final ConfigurationService configurationService,
-      final CamundaSecurityLibraryProperties cslProperties) {
+      final CamundaSecurityLibraryProperties cslProperties,
+      final Environment environment) {
     final CloudAuthConfiguration cloud = cloudConfig(configurationService);
     final String organizationId = requireConfigured(cloud.getOrganizationId(), "organizationId");
     final String clusterId = requireConfigured(cloud.getClusterId(), "clusterId");
     // Both gates are always added. CCSaaS access control must be enforced, so a blank org or
     // cluster id fails startup above rather than silently dropping a gate and failing open.
+    final OAuth2TokenValidator<Jwt> organizationValidator =
+        CslAccessStoreCondition.isAccessStoreEnabled(environment)
+            ? new OptimizeCloudOrganizationMembershipValidator(organizationId)
+            : new OptimizeCloudOrganizationValidator(
+                organizationId, OptimizeCloudOrganizationValidator.ALLOWED_ORG_ROLES);
     final var extraValidators =
-        List.of(
-            new OptimizeCloudOrganizationValidator(
-                organizationId, OptimizeCloudOrganizationValidator.ALLOWED_ORG_ROLES),
-            new OptimizeCloudClusterValidator(clusterId));
+        List.of(organizationValidator, new OptimizeCloudClusterValidator(clusterId));
     return new TokenValidatorFactory(
         oidcProviderConfigurationPort.getOidcAuthenticationConfigurations(),
         cslProperties.getAuthentication().getOidc().getClockSkew(),
         extraValidators);
+  }
+
+  /**
+   * Login id_token validation with the store on, as in OC: the shared {@link
+   * TokenValidatorFactory}, whose audiences include the webapp client id the id_token is issued to,
+   * so the login is checked for membership of the organization like a bearer token.
+   */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public JwtDecoderFactory<ClientRegistration> idTokenDecoderFactory(
+      final TokenValidatorFactory tokenValidatorFactory) {
+    final var decoderFactory = new OidcIdTokenDecoderFactory();
+    decoderFactory.setJwtValidatorFactory(tokenValidatorFactory::createTokenValidator);
+    return decoderFactory;
   }
 
   private static CloudAuthConfiguration cloudConfig(

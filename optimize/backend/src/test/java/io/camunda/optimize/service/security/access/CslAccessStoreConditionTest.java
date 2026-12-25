@@ -35,12 +35,35 @@ class CslAccessStoreConditionTest {
   }
 
   @Test
-  void shouldNeverUseTheStoreInSaas() {
+  void shouldUseTheStoreInSaasWhenTheSwitchIsOff() {
     // when / then
     assertThat(
             matches(
                 environment("cloud")
                     .withProperty(CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED, "false")))
+        .isTrue();
+  }
+
+  @Test
+  void shouldKeepTheOrganizationRoleChecksInSaasByDefault() {
+    // when / then
+    assertThat(matches(environment("cloud"))).isFalse();
+    assertThat(
+            new CslAccessStoreCondition.Absent()
+                .matches(context(environment("cloud")), mock(AnnotatedTypeMetadata.class)))
+        .isTrue();
+  }
+
+  @Test
+  void shouldNotKeepTheOrganizationRoleChecksWithoutCsl() {
+    // when / then
+    assertThat(
+            new CslAccessStoreCondition.Absent()
+                .matches(
+                    context(
+                        environment("cloud")
+                            .withProperty(CslAccessStoreCondition.CSL_ENABLED, "false")),
+                    mock(AnnotatedTypeMetadata.class)))
         .isFalse();
   }
 
@@ -62,8 +85,13 @@ class CslAccessStoreConditionTest {
   }
 
   private static boolean matches(final MockEnvironment environment) {
-    final ConditionContext context = mock(ConditionContext.class);
+    return new CslAccessStoreCondition()
+        .matches(context(environment), mock(AnnotatedTypeMetadata.class));
+  }
+
+  private static ConditionContext context(final MockEnvironment environment) {
+    final var context = mock(ConditionContext.class);
     when(context.getEnvironment()).thenReturn(environment);
-    return new CslAccessStoreCondition().matches(context, mock(AnnotatedTypeMetadata.class));
+    return context;
   }
 }

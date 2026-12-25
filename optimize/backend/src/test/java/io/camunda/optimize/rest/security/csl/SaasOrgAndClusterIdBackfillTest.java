@@ -29,6 +29,7 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -228,7 +229,8 @@ class SaasOrgAndClusterIdBackfillTest {
             .tokenValidatorFactory(
                 oidcProviderConfigurationPort,
                 configuration,
-                new CamundaSecurityLibraryProperties());
+                new CamundaSecurityLibraryProperties(),
+                new MockEnvironment());
     return factory.createTokenValidator(clientRegistration());
   }
 

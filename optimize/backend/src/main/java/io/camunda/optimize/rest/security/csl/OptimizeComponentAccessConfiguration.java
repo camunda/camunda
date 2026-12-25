@@ -56,7 +56,7 @@ public class OptimizeComponentAccessConfiguration {
    */
 
   @Bean
-  @Conditional(CCSaaSCondition.class)
+  @Conditional({CCSaaSCondition.class, CslAccessStoreCondition.Absent.class})
   public AuthorizationCheckPort saasAuthorizationCheckPort(
       final OptimizeComponentAccessPolicy policy) {
     return new OptimizeComponentAuthorizationAdapter(policy);
