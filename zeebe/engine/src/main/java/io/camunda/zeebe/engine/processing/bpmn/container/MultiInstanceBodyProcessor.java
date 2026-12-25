@@ -117,12 +117,17 @@ public final class MultiInstanceBodyProcessor
 
     eventSubscriptionBehavior.unsubscribeFromEvents(context);
 
-    multiInstanceOutputCollectionBehavior.propagateOutputCollection(element, context);
+    return completeBody(element, context);
+  }
 
-    compensationSubscriptionBehaviour.createCompensationSubscription(element, context);
+  private Either<Failure, ?> completeBody(
+      final ExecutableMultiInstanceBody element, final BpmnElementContext completing) {
+    multiInstanceOutputCollectionBehavior.propagateOutputCollection(element, completing);
+
+    compensationSubscriptionBehaviour.createCompensationSubscription(element, completing);
 
     return stateTransitionBehavior
-        .transitionToCompleted(element, context)
+        .transitionToCompleted(element, completing)
         .thenDo(
             completed -> {
               compensationSubscriptionBehaviour.completeCompensationHandler(completed);
@@ -231,14 +236,35 @@ public final class MultiInstanceBodyProcessor
 
     final var loopCharacteristics = element.getLoopCharacteristics();
 
-    if (satisfiesCompletionCondition) {
-      // terminate all remaining child instances because the completion condition evaluates to true.
-      final boolean hasNoActiveChildren =
-          stateTransitionBehavior.terminateChildInstances(flowScopeContext);
+    if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETING) {
+      // The completion condition was met before. A child can still finish here through its end
+      // execution listener. Only the last one completes the body.
+      if (stateBehavior.canBeCompleted(childContext)) {
+        finishCompletion(element, flowScopeContext);
+      }
+      return;
+    }
 
-      if (hasNoActiveChildren || loopCharacteristics.isSequential()) {
+    if (satisfiesCompletionCondition) {
+      if (loopCharacteristics.isSequential()) {
+        // terminate all remaining child instances because the completion condition evaluates to
+        // true.
+        stateTransitionBehavior.terminateChildInstances(flowScopeContext);
         // complete the multi-instance body immediately
         stateTransitionBehavior.completeElement(flowScopeContext);
+        return;
+      }
+
+      if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATING) {
+        // the termination of the body is already in progress and finishes it
+        return;
+      }
+
+      // Complete synchronously: a queued COMPLETE_ELEMENT lets batch activation pass the guard.
+      final var completing = stateTransitionBehavior.transitionToCompleting(flowScopeContext);
+      eventSubscriptionBehavior.unsubscribeFromEvents(completing);
+      if (stateTransitionBehavior.terminateChildInstances(completing)) {
+        finishCompletion(element, completing);
       }
       return;
     }
@@ -284,11 +310,21 @@ public final class MultiInstanceBodyProcessor
       if (stateBehavior.canBeTerminated(childContext)) {
         terminate(element, flowScopeContext);
       }
+    } else if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETING) {
+      if (stateBehavior.canBeTerminated(childContext)) {
+        finishCompletion(element, flowScopeContext);
+      }
     } else if (stateBehavior.canBeCompleted(childContext)) {
       // complete the multi-instance body because it's completion condition was met previously and
       // all remaining child instances were terminated.
       stateTransitionBehavior.completeElement(flowScopeContext);
     }
+  }
+
+  private void finishCompletion(
+      final ExecutableMultiInstanceBody element, final BpmnElementContext completing) {
+    completeBody(element, completing)
+        .ifLeft(failure -> incidentBehavior.createIncident(failure, completing));
   }
 
   private static boolean isAllChildrenHasCompletedOrTerminated(

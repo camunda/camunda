@@ -692,6 +692,102 @@ public final class MultiInstanceIncidentTest {
         .isTrue();
   }
 
+  @Test
+  public void shouldResolveIncidentWhenCompletingBodyAfterCompletionConditionIsMet() {
+    // given an ad-hoc sub-process whose completion condition fails once the body has completed
+    final var processId = helper.getBpmnProcessId();
+    final var process =
+        Bpmn.createExecutableProcess(processId)
+            .startEvent()
+            .adHocSubProcess(
+                "ahsp",
+                ahsp -> {
+                  ahsp.zeebeActiveElementsCollectionExpression("[\"task\"]");
+                  ahsp.completionCondition("=done");
+                  ahsp.serviceTask(
+                      ELEMENT_ID,
+                      t ->
+                          t.zeebeJobType(jobType)
+                              .multiInstance(
+                                  b ->
+                                      b.parallel()
+                                          .zeebeInputCollectionExpression(INPUT_COLLECTION)
+                                          .zeebeInputElement(INPUT_ELEMENT)
+                                          .completionCondition(
+                                              "=numberOfCompletedInstances >= 1")));
+                })
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(process).deploy();
+
+    final long processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable(INPUT_COLLECTION, List.of(1, 2, 3))
+            .create();
+
+    // when the completion condition of the body is met, the body completes and the ad-hoc
+    // sub-process evaluates its own completion condition, which fails
+    completeNthJob(processInstanceKey, 1);
+
+    final Record<IncidentRecordValue> incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+
+    ENGINE
+        .variables()
+        .ofScope(processInstanceKey)
+        .withDocument(Maps.of(entry("done", true)))
+        .update();
+    ENGINE.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+
+    // then
+    assertThat(incident.getValue().getElementId()).isEqualTo("ahsp#innerInstance");
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.EXTRACT_VALUE_ERROR);
+
+    final var records =
+        RecordingExporter.processInstanceRecords()
+            .withProcessInstanceKey(processInstanceKey)
+            .limitToProcessInstanceCompleted()
+            .asList();
+
+    final var bodyRecords =
+        records.stream()
+            .filter(r -> r.getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY)
+            .toList();
+    assertThat(bodyRecords)
+        .extracting(Record::getIntent)
+        .describedAs("the body completes exactly once")
+        .containsOnlyOnce(ProcessInstanceIntent.ELEMENT_COMPLETED);
+
+    final long bodyCompletingPosition =
+        bodyRecords.stream()
+            .filter(r -> r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETING)
+            .findFirst()
+            .orElseThrow()
+            .getPosition();
+
+    assertThat(records)
+        .filteredOn(r -> r.getValue().getBpmnElementType() == BpmnElementType.SERVICE_TASK)
+        .filteredOn(r -> r.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATED)
+        .describedAs("the other iterations are terminated")
+        .hasSize(2);
+
+    assertThat(records)
+        .filteredOn(r -> r.getValue().getBpmnElementType() == BpmnElementType.SERVICE_TASK)
+        .filteredOn(r -> r.getIntent() == ProcessInstanceIntent.ELEMENT_ACTIVATED)
+        .describedAs("no iteration is activated after the body started completing")
+        .allMatch(r -> r.getPosition() < bodyCompletingPosition);
+
+    assertThat(records)
+        .filteredOn(r -> r.getValue().getBpmnElementType() == BpmnElementType.PROCESS)
+        .extracting(Record::getIntent)
+        .describedAs("the process completes after the incident is resolved")
+        .contains(ProcessInstanceIntent.ELEMENT_COMPLETED);
+  }
+
   private BpmnModelInstance createProcessThatModifiesOutputCollection(
       final String processId,
       final String initialValueForCollection,

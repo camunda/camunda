@@ -198,6 +198,49 @@ public final class MultiInstanceCallActivityTest {
   }
 
   @Test
+  public void shouldTerminateRemainingChildInstancesWhenParallelCompletionConditionIsMet() {
+    // given
+    final BpmnModelInstance parentProcess =
+        parentProcessWithCallActivity(
+            callActivity ->
+                callActivity.multiInstance(
+                    b ->
+                        b.zeebeInputCollectionExpression(INPUT_COLLECTION_VARIABLE)
+                            .parallel()
+                            .completionCondition("= numberOfCompletedInstances >= 1")));
+    ENGINE.deployment().withXmlResource("wf-parent.bpmn", parentProcess).deploy();
+
+    final long processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(PROCESS_ID_PARENT)
+            .withVariable(INPUT_COLLECTION_VARIABLE, INPUT_COLLECTION)
+            .create();
+    awaitJobsCreated(INPUT_COLLECTION.size());
+
+    // when
+    final long completedJobKey =
+        ENGINE.jobs().withType(jobType).activate().getValue().getJobKeys().getFirst();
+    ENGINE.job().withKey(completedJobKey).complete();
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+                .withParentProcessInstanceKey(processInstanceKey)
+                .filterRootScope()
+                .limit(INPUT_COLLECTION.size() - 1))
+        .describedAs("Expected the child instances that were not completed to be terminated")
+        .hasSize(INPUT_COLLECTION.size() - 1);
+
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted())
+        .extracting(r -> r.getValue().getBpmnElementType())
+        .contains(BpmnElementType.MULTI_INSTANCE_BODY, BpmnElementType.PROCESS);
+  }
+
+  @Test
   public void shouldCollectOutputFromChildInstance() {
     // given
     final BpmnModelInstance parentProcess =
