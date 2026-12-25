@@ -77,6 +77,22 @@ public final class Decoding {
     return value;
   }
 
+  /** Validates the keys of an embedded record without decoding its fields. */
+  public static UnsafeBuffer readRawMap(final MsgPackReader reader) {
+    return readRawMap(reader, new UnsafeBuffer(0, 0));
+  }
+
+  public static UnsafeBuffer readRawMap(final MsgPackReader reader, final UnsafeBuffer target) {
+    final int start = reader.getOffset();
+    final int size = reader.readMapHeader();
+    for (int i = 0; i < size; i++) {
+      reader.skipBytes(reader.readStringLength());
+      reader.skipValue();
+    }
+    target.wrap(reader.getBuffer(), start, reader.getOffset() - start);
+    return target;
+  }
+
   /** Reads a document as a new view on the source buffer. */
   public static UnsafeBuffer readDocument(final MsgPackReader reader) {
     return readDocument(reader, new UnsafeBuffer(0, 0));

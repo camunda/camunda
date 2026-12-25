@@ -71,6 +71,11 @@ public final class RequiredBuffer {
     isSet = true;
   }
 
+  public void readRawMap(final MsgPackReader reader) {
+    Decoding.readRawMap(reader, value);
+    isSet = true;
+  }
+
   public void readDocument(final MsgPackReader reader) {
     Decoding.readDocument(reader, value);
     isSet = true;

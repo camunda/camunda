@@ -26,6 +26,7 @@ enum Type {
   /** The same wire format, decoded into a String on read. */
   JAVA_STRING(false, true),
   RAW(false, true),
+  RAW_MAP(false, true),
   BINARY(false, true),
   DOCUMENT(false, true),
   ENUM(false, true),
