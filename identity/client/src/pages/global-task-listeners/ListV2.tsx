@@ -32,6 +32,7 @@ const List: FC = () => {
     data: globalTaskListeners,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery(globalTaskListenerQueries.search(pageParams));
@@ -62,7 +63,10 @@ const List: FC = () => {
   );
 
   const shouldShowEmptyState =
-    success && !search && !globalTaskListeners?.page?.totalItems;
+    success &&
+    !isPlaceholderData &&
+    !search &&
+    !globalTaskListeners?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -123,7 +127,10 @@ const List: FC = () => {
         ]}
         addEntityLabel={t("createListener")}
         onAddEntity={addGlobalTaskListener}
-        loading={loading}
+        loading={
+          loading ||
+          (isPlaceholderData && !globalTaskListeners?.page?.totalItems)
+        }
         menuItems={[
           {
             label: t("editGlobalTaskListener"),

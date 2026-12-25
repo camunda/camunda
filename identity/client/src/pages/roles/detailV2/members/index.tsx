@@ -30,15 +30,22 @@ type MembersProps = {
 const Members: FC<MembersProps> = ({ roleId, isOIDC }) => {
   const { t } = useTranslate("roles");
 
-  const { users, loading, success, reload, paginationProps, isFetching } =
-    useEnrichedUsers(
-      "roles",
-      getMembersByRole,
-      {
-        roleId,
-      },
-      isOIDC,
-    );
+  const {
+    users,
+    loading,
+    success,
+    reload,
+    paginationProps,
+    isFetching,
+    isPlaceholderData,
+  } = useEnrichedUsers(
+    "roles",
+    getMembersByRole,
+    {
+      roleId,
+    },
+    isOIDC,
+  );
   const { startPolling } = useListPollingReload(
     reload,
     users,
@@ -84,7 +91,7 @@ const Members: FC<MembersProps> = ({ roleId, isOIDC }) => {
       />
     );
 
-  if (success && isUsersListEmpty)
+  if (success && !isPlaceholderData && isUsersListEmpty)
     return (
       <>
         <TabEmptyState
@@ -116,7 +123,7 @@ const Members: FC<MembersProps> = ({ roleId, isOIDC }) => {
       <EntityList
         data={users}
         headers={membersListHeaders}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isUsersListEmpty)}
         addEntityLabel={t("assignUser")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByUsername")}

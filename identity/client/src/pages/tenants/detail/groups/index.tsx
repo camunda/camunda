@@ -28,15 +28,21 @@ type GroupsProps = {
 const Groups: FC<GroupsProps> = ({ tenantId, isCamundaGroupsEnabled }) => {
   const { t } = useTranslate("tenants");
 
-  const { groups, loading, success, reload, paginationProps } =
-    useEnrichedGroups(
-      "tenants",
-      getGroupsByTenantId,
-      {
-        tenantId,
-      },
-      isCamundaGroupsEnabled,
-    );
+  const {
+    groups,
+    loading,
+    success,
+    reload,
+    paginationProps,
+    isPlaceholderData,
+  } = useEnrichedGroups(
+    "tenants",
+    getGroupsByTenantId,
+    {
+      tenantId,
+    },
+    isCamundaGroupsEnabled,
+  );
   const noop = () => {};
 
   const isGroupsEmpty = !groups || groups.length === 0;
@@ -67,7 +73,7 @@ const Groups: FC<GroupsProps> = ({ tenantId, isCamundaGroupsEnabled }) => {
       />
     );
 
-  if (success && isGroupsEmpty)
+  if (success && !isPlaceholderData && isGroupsEmpty)
     return (
       <>
         <TabEmptyState
@@ -99,7 +105,7 @@ const Groups: FC<GroupsProps> = ({ tenantId, isCamundaGroupsEnabled }) => {
       <EntityList
         data={groups}
         headers={groupsListHeaders}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isGroupsEmpty)}
         addEntityLabel={t("assignGroup")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByGroupId")}

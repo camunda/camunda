@@ -39,6 +39,7 @@ const List: FC = () => {
     data: groupSearchResults,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -76,7 +77,10 @@ const List: FC = () => {
   );
 
   const shouldShowEmptyState =
-    success && !search && !groupSearchResults?.page?.totalItems;
+    success &&
+    !isPlaceholderData &&
+    !search &&
+    !groupSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -109,7 +113,10 @@ const List: FC = () => {
         onEntityClick={showDetails}
         addEntityLabel={t("createGroup")}
         onAddEntity={addGroup}
-        loading={loading}
+        loading={
+          loading ||
+          (isPlaceholderData && !groupSearchResults?.page?.totalItems)
+        }
         menuItems={[
           { label: t("edit"), icon: Pencil, onClick: updateGroup },
           {
