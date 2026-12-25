@@ -23,10 +23,13 @@ import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.protocol.impl.record.value.multiinstance.MultiInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
+import io.camunda.zeebe.protocol.record.intent.MultiInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
@@ -77,11 +80,14 @@ public final class MultiInstanceBodyProcessor
   private final MultiInstanceOutputCollectionBehavior multiInstanceOutputCollectionBehavior;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
   private final BpmnJobBehavior jobBehavior;
+  private final StateWriter stateWriter;
 
   public MultiInstanceBodyProcessor(
       final BpmnBehaviors bpmnBehaviors,
-      final BpmnStateTransitionBehavior stateTransitionBehavior) {
+      final BpmnStateTransitionBehavior stateTransitionBehavior,
+      final StateWriter stateWriter) {
     this.stateTransitionBehavior = stateTransitionBehavior;
+    this.stateWriter = stateWriter;
     eventSubscriptionBehavior = bpmnBehaviors.eventSubscriptionBehavior();
     stateBehavior = bpmnBehaviors.stateBehavior();
     expressionBehavior = bpmnBehaviors.expressionProcessor();
@@ -204,6 +210,10 @@ public final class MultiInstanceBodyProcessor
       return updatedOrFailure;
     }
 
+    if (stateBehavior.getElementInstance(flowScopeContext).isCompletionConditionFulfilled()) {
+      return Either.right(false);
+    }
+
     // test that completion condition can be evaluated correctly
     final Either<Failure, Boolean> satisfiesCompletionConditionOrFailure =
         satisfiesCompletionCondition(element, childContext);
@@ -227,11 +237,22 @@ public final class MultiInstanceBodyProcessor
       final BpmnElementContext childContext,
       final Boolean satisfiesCompletionCondition) {
 
-    boolean childInstanceCreated = false;
+    final var body = stateBehavior.getElementInstance(flowScopeContext);
+    if (body.isCompletionConditionFulfilled()) {
+      if (stateBehavior.canBeCompleted(childContext)) {
+        stateTransitionBehavior.completeElement(flowScopeContext);
+      }
+      return;
+    }
 
+    boolean childInstanceCreated = false;
     final var loopCharacteristics = element.getLoopCharacteristics();
 
     if (satisfiesCompletionCondition) {
+      stateWriter.appendFollowUpEvent(
+          flowScopeContext.getElementInstanceKey(),
+          MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+          new MultiInstanceRecord().setStorageOrdinal(flowScopeContext.getStorageOrdinal()));
       // terminate all remaining child instances because the completion condition evaluates to true.
       final boolean hasNoActiveChildren =
           stateTransitionBehavior.terminateChildInstances(flowScopeContext);

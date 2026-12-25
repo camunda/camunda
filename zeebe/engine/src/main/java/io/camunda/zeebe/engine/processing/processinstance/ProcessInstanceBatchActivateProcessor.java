@@ -33,6 +33,8 @@ public final class ProcessInstanceBatchActivateProcessor
 
   public static final String PARENT_NOT_FOUND_ERROR_MESSAGE =
       "Expected to activate child for batch element instance, but no parent element instance found for key '%s'. The parent was likely terminated before processing this batch activation.";
+  public static final String COMPLETION_CONDITION_FULFILLED_ERROR_MESSAGE =
+      "Expected to activate a multi-instance child, but the completion condition of its body '%d' was already fulfilled.";
   private final StateWriter stateWriter;
   private final TypedCommandWriter commandWriter;
   private final KeyGenerator keyGenerator;
@@ -65,6 +67,13 @@ public final class ProcessInstanceBatchActivateProcessor
           record,
           RejectionType.INVALID_STATE,
           PARENT_NOT_FOUND_ERROR_MESSAGE.formatted(batchElementInstanceKey));
+      return;
+    }
+    if (parentElementInstance.isCompletionConditionFulfilled()) {
+      rejectionWriter.appendRejection(
+          record,
+          RejectionType.INVALID_STATE,
+          COMPLETION_CONDITION_FULFILLED_ERROR_MESSAGE.formatted(batchElementInstanceKey));
       return;
     }
 

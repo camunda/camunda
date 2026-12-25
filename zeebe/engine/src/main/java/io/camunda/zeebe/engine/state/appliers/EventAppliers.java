@@ -377,6 +377,9 @@ public final class EventAppliers implements EventApplier {
         2,
         new MultiInstanceInputCollectionEvaluatedV2Applier(
             state.getMultiInstanceState(), state.getElementInstanceState()));
+    register(
+        MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+        new MultiInstanceCompletionConditionFulfilledApplier(state.getElementInstanceState()));
   }
 
   private void registerUsageMetricsAppliers(final MutableProcessingState state) {

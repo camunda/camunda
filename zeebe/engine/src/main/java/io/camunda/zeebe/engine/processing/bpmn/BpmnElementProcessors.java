@@ -111,7 +111,7 @@ public final class BpmnElementProcessors {
         new EventSubProcessProcessor(bpmnBehaviors, stateTransitionBehavior));
     processors.put(
         BpmnElementType.MULTI_INSTANCE_BODY,
-        new MultiInstanceBodyProcessor(bpmnBehaviors, stateTransitionBehavior));
+        new MultiInstanceBodyProcessor(bpmnBehaviors, stateTransitionBehavior, stateWriter));
     processors.put(
         BpmnElementType.CALL_ACTIVITY,
         new CallActivityProcessor(
