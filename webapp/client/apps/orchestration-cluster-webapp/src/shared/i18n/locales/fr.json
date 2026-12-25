@@ -2327,7 +2327,8 @@
 						"FORM_NOT_FOUND": "Formulaire introuvable.",
 						"RESOURCE_NOT_FOUND": "Ressource introuvable.",
 						"AD_HOC_SUB_PROCESS_NO_RETRIES": "Erreur du sous-processus ad hoc (plus aucune tentative).",
-						"SECRET_RESOLUTION_ERROR": "Erreur de résolution du secret."
+						"SECRET_RESOLUTION_ERROR": "Erreur de résolution du secret.",
+						"EXECUTION_LIMIT_EXCEEDED": "Limite d'exécution dépassée."
 					}
 				},
 				"variableHistory": {

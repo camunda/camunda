@@ -130,9 +130,15 @@ describe('<IncidentsTab />', () => {
 		worker.use(...enrichment());
 		worker.use(
 			mockQueryProcessInstanceIncidentsEndpoint({
-				schema: z.object({filter: z.object({errorType: z.object({$in: z.tuple([z.literal('IO_MAPPING_ERROR')])})})}),
+				schema: z.object({
+					filter: z.object({errorType: z.object({$in: z.tuple([z.literal('EXECUTION_LIMIT_EXCEEDED')])})}),
+				}),
 				successResponse: incidentsResponse([
-					createIncident({incidentKey: '2', errorType: 'IO_MAPPING_ERROR', errorMessage: 'Mapping failed'}),
+					createIncident({
+						incidentKey: '2',
+						errorType: 'EXECUTION_LIMIT_EXCEEDED',
+						errorMessage: 'The task reached its activation limit.',
+					}),
 				]),
 				failureResponse: incidentsResponse([createIncident()]),
 			}),
@@ -141,9 +147,15 @@ describe('<IncidentsTab />', () => {
 		await expect.element(incidentRow(screen, 'No more retries left.')).toBeVisible();
 
 		await userEvent.click(screen.getByRole('combobox', {name: 'Filter by Incident Type'}));
-		await userEvent.click(screen.getByRole('option', {name: 'IO mapping error.'}));
+		await userEvent.click(screen.getByRole('option', {name: 'Execution limit exceeded.'}));
 
-		await expect.element(incidentRow(screen, 'Mapping failed')).toBeVisible();
+		await expect
+			.element(
+				incidentRow(screen, 'The task reached its activation limit.').getByRole('cell', {
+					name: 'Execution limit exceeded.',
+				}),
+			)
+			.toBeVisible();
 		await expect.element(incidentRow(screen, 'No more retries left.')).not.toBeInTheDocument();
 
 		await userEvent.click(screen.getByRole('button', {name: 'Reset Filters'}));
