@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
 import io.camunda.zeebe.engine.state.deployment.PersistedProcess;
@@ -18,9 +19,11 @@ import io.camunda.zeebe.engine.state.immutable.BannedInstanceState;
 import io.camunda.zeebe.engine.state.immutable.ElementInstanceState;
 import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
+import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AgentDefinitionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.intent.ResourceDeletionIntent;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 
 /**
@@ -45,6 +48,7 @@ public final class BpmnProcessDeletionBehavior {
   private final ElementInstanceState elementInstanceState;
   private final BannedInstanceState bannedInstanceState;
   private final TypedCommandWriter commandWriter;
+  private final CommandDistributionBehavior commandDistributionBehavior;
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final ProcessDefinitionMetrics processDefinitionMetrics;
@@ -55,6 +59,7 @@ public final class BpmnProcessDeletionBehavior {
       final ElementInstanceState elementInstanceState,
       final BannedInstanceState bannedInstanceState,
       final TypedCommandWriter commandWriter,
+      final CommandDistributionBehavior commandDistributionBehavior,
       final StateWriter stateWriter,
       final KeyGenerator keyGenerator,
       final ProcessDefinitionMetrics processDefinitionMetrics) {
@@ -63,6 +68,7 @@ public final class BpmnProcessDeletionBehavior {
     this.elementInstanceState = elementInstanceState;
     this.bannedInstanceState = bannedInstanceState;
     this.commandWriter = commandWriter;
+    this.commandDistributionBehavior = commandDistributionBehavior;
     this.stateWriter = stateWriter;
     this.keyGenerator = keyGenerator;
     this.processDefinitionMetrics = processDefinitionMetrics;
@@ -119,9 +125,11 @@ public final class BpmnProcessDeletionBehavior {
 
   /**
    * Removes the definition from local state ({@link ProcessIntent#DELETING} / {@link
-   * ProcessIntent#DELETED}) and reports the drain to the deployment partition ({@link
-   * ProcessIntent#DELETE_COMPLETE}). Callers must ensure the definition is {@code DRAINING} and has
-   * no remaining active instances on this partition.
+   * ProcessIntent#DELETED}) and completes the deletion distributions that wait for this partition's
+   * drain. Also reports the drain the legacy way ({@link ProcessIntent#DELETE_COMPLETE}) for
+   * deletions that started before the deletion's distribution tracked the drains; the deployment
+   * partition rejects that report for any other deletion. Callers must ensure the definition is
+   * {@code DRAINING} and has no remaining active instances on this partition.
    */
   private void finalizeDrain(final PersistedProcess process) {
     final var processRecord =
@@ -145,6 +153,10 @@ public final class BpmnProcessDeletionBehavior {
     deleteAgentDefinitions(processRecord.getKey());
     stateWriter.appendFollowUpEvent(key, ProcessIntent.DELETED, processRecord);
     commandWriter.appendFollowUpCommand(key, ProcessIntent.DELETE_COMPLETE, processRecord);
+    commandDistributionBehavior.completeDeferral(
+        ValueType.RESOURCE_DELETION,
+        ResourceDeletionIntent.DELETE,
+        processRecord.getProcessDefinitionKey());
   }
 
   /**
