@@ -902,6 +902,76 @@ class AgentRunEnrichmentTest {
         .containsExactly("failed call");
   }
 
+  @Test
+  void shouldSumTheDurationsOfTheRunsElementInstances() {
+    // given -- the run went through the agent element twice, with a user task in between
+    final AgentRunDto run = run("1", 0, 600, "100", "102");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(
+                nodeLasting("100", AGENT, 60_000L),
+                nodeLasting("101", "askCustomer", 300_000L),
+                nodeLasting("102", AGENT, 45_000L)));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.durationMs()).isEqualTo(105_000L);
+  }
+
+  @Test
+  void shouldGiveEachRunOfAMultiInstanceAgentOnlyItsOwnDuration() {
+    // given -- a parallel multi-instance agent: one run for each child element instance
+    final AgentRunDto first = run("1", 0, 60, "100");
+    final AgentRunDto second = run("2", 0, 90, "101");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(nodeLasting("100", AGENT, 60_000L), nodeLasting("101", AGENT, 90_000L)));
+
+    // when
+    final Result firstResult =
+        AgentRunEnrichment.calculate(first, List.of(first, second), processInstance, null, NOW);
+    final Result secondResult =
+        AgentRunEnrichment.calculate(second, List.of(first, second), processInstance, null, NOW);
+
+    // then
+    assertThat(firstResult.durationMs()).isEqualTo(60_000L);
+    assertThat(secondResult.durationMs()).isEqualTo(90_000L);
+  }
+
+  @Test
+  void shouldGiveNoDurationWhenNoElementInstanceOfTheRunHasOne() {
+    // given -- the element instance is not stored, or has not ended
+    final AgentRunDto run = run("1", 0, 60, "100", "101");
+    final ProcessInstanceDto processInstance =
+        processInstance(List.of(node("101", AGENT), nodeLasting("102", AGENT, 30_000L)));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.durationMs()).isNull();
+  }
+
+  @Test
+  void shouldCountAnElementInstanceThatIsStoredTwiceOnlyOnce() {
+    // given
+    final AgentRunDto run = run("1", 0, 60, "100");
+    final ProcessInstanceDto processInstance =
+        processInstance(
+            List.of(nodeLasting("100", AGENT, 60_000L), nodeLasting("100", AGENT, 60_000L)));
+
+    // when
+    final Result result =
+        AgentRunEnrichment.calculate(run, List.of(run), processInstance, null, NOW);
+
+    // then
+    assertThat(result.durationMs()).isEqualTo(60_000L);
+  }
+
   private static AgentRunDto run(
       final String id,
       final long startSeconds,
@@ -944,6 +1014,14 @@ class AgentRunEnrichmentTest {
     node.setFlowNodeId(elementId);
     node.setStartDate(START.plusSeconds(startSeconds));
     node.setEndDate(endSeconds == null ? null : START.plusSeconds(endSeconds));
+    return node;
+  }
+
+  /** An element instance that ended after {@code durationMs}. */
+  private static FlowNodeInstanceDto nodeLasting(
+      final String instanceKey, final String elementId, final long durationMs) {
+    final FlowNodeInstanceDto node = node(instanceKey, elementId);
+    node.setTotalDurationInMs(durationMs);
     return node;
   }
 

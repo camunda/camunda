@@ -137,6 +137,54 @@ class AgentRunEnrichmentSchedulerServiceTest {
   }
 
   @Test
+  void shouldWriteTheDurationOfTheRunsElementInstances() {
+    // given
+    final AgentRunDto run = run(1);
+    run.setFlowNodeInstanceIds(List.of("10", "11"));
+    pending(new PendingRun(run, 1L, 1L));
+    processInstance(
+        ProcessInstanceConstants.COMPLETED_STATE,
+        flowNode("10", 4_000L),
+        flowNode("11", 1_500L),
+        flowNode("12", 9_000L));
+    when(reader.getRunsOfProcessInstances(any())).thenReturn(List.of(run));
+
+    // when
+    service.enrichPendingRuns();
+
+    // then
+    assertThat(writtenUpdates())
+        .singleElement()
+        .satisfies(
+            update ->
+                assertThat(update.fields())
+                    .containsEntry(AgentRunIndex.ACTIVE_DURATION_MS, 5_500L));
+  }
+
+  @Test
+  void shouldWriteNoDurationWhenNoElementInstanceOfTheRunIsStored() {
+    // given
+    final AgentRunDto run = run(1);
+    run.setFlowNodeInstanceIds(List.of("10"));
+    pending(new PendingRun(run, 1L, 1L));
+    processInstance(ProcessInstanceConstants.COMPLETED_STATE);
+    when(reader.getRunsOfProcessInstances(any())).thenReturn(List.of(run));
+
+    // when
+    service.enrichPendingRuns();
+
+    // then
+    assertThat(writtenUpdates())
+        .singleElement()
+        .satisfies(
+            update ->
+                assertThat(update.fields())
+                    .containsKey(AgentRunIndex.ACTIVE_DURATION_MS)
+                    .extractingByKey(AgentRunIndex.ACTIVE_DURATION_MS)
+                    .isNull());
+  }
+
+  @Test
   void shouldEnrichRunOfTerminatedProcessInstance() {
     // given
     pending(new PendingRun(run(1), 1L, 1L));
@@ -1092,21 +1140,22 @@ class AgentRunEnrichmentSchedulerServiceTest {
     when(reader.getPendingRuns(isNull(), anyInt())).thenReturn(List.of(runs));
   }
 
-  private void processInstance(final String state) {
+  private void processInstance(final String state, final FlowNodeInstanceDto... flowNodes) {
     when(reader.getProcessInstances(anyMap()))
-        .thenReturn(Map.of(PROCESS_INSTANCE_ID, processInstanceWithState(state)));
+        .thenReturn(Map.of(PROCESS_INSTANCE_ID, processInstanceWithState(state, flowNodes)));
   }
 
   private static ProcessInstanceDto endedProcessInstance() {
     return processInstanceWithState(ProcessInstanceConstants.COMPLETED_STATE);
   }
 
-  private static ProcessInstanceDto processInstanceWithState(final String state) {
+  private static ProcessInstanceDto processInstanceWithState(
+      final String state, final FlowNodeInstanceDto... flowNodes) {
     final ProcessInstanceDto processInstance = new ProcessInstanceDto();
     processInstance.setProcessInstanceId(PROCESS_INSTANCE_ID);
     processInstance.setProcessDefinitionKey(PROCESS);
     processInstance.setState(state);
-    processInstance.setFlowNodeInstances(new ArrayList<>());
+    processInstance.setFlowNodeInstances(new ArrayList<>(List.of(flowNodes)));
     processInstance.setIncidents(new ArrayList<>());
     return processInstance;
   }
@@ -1137,6 +1186,14 @@ class AgentRunEnrichmentSchedulerServiceTest {
     final ArgumentCaptor<List<RunUpdate>> updates = ArgumentCaptor.forClass(List.class);
     verify(writer, atLeast(0)).updateRuns(updates.capture());
     return updates.getAllValues();
+  }
+
+  private static FlowNodeInstanceDto flowNode(final String instanceKey, final long durationMs) {
+    final FlowNodeInstanceDto flowNode = new FlowNodeInstanceDto();
+    flowNode.setFlowNodeInstanceId(instanceKey);
+    flowNode.setFlowNodeId("agent");
+    flowNode.setTotalDurationInMs(durationMs);
+    return flowNode;
   }
 
   private static AgentRunDto run(final int sequence) {

@@ -46,6 +46,7 @@ import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PRO
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_OUTPUT_TOKENS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_CACHE_READ_TOKENS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_CACHE_WRITE_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_DURATION;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_FREQUENCY;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_INPUT_TOKENS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_OUTPUT_TOKENS;
@@ -749,6 +750,9 @@ public enum ProcessExecutionPlan implements ExecutionPlan {
       PROCESS_GROUP_BY_NONE,
       PROCESS_DISTRIBUTED_BY_NONE,
       NUMBER),
+  // Hub tile "Agent run duration": the duration that enrichment stores on each run.
+  AGENT_RUN_DURATION_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_DURATION, PROCESS_GROUP_BY_NONE, PROCESS_DISTRIBUTED_BY_NONE, NUMBER),
   // One raw row per agent, aggregated over its runs, for the Hub agent inventory.
   AGENT_RUN_INVENTORY(
       PROCESS_VIEW_AGENT_RUN_RAW_DATA,
