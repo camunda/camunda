@@ -216,6 +216,17 @@ public interface ElementInstanceState {
    */
   long getElementActivationCounter(long processInstanceKey, DirectBuffer elementId);
 
+  /**
+   * Returns how often a multi-instance body of the given element was activated, or {@code 0} when
+   * it has never been activated. Kept apart from {@link #getElementActivationCounter}, which counts
+   * the body's children under the same element id.
+   *
+   * @param processInstanceKey the key of the process instance
+   * @param elementId the BPMN element id of the multi-instance activity
+   * @return current body activation count, or {@code 0} if not yet activated
+   */
+  long getMultiInstanceBodyActivationCounter(long processInstanceKey, DirectBuffer elementId);
+
   @FunctionalInterface
   interface TakenSequenceFlowVisitor {
     void visit(

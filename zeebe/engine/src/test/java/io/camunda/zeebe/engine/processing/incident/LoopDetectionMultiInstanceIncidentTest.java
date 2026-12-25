@@ -30,6 +30,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
@@ -149,6 +150,115 @@ public final class LoopDetectionMultiInstanceIncidentTest {
   // ---------------------------------------------------------------------------
   // Tests
   // ---------------------------------------------------------------------------
+
+  @Test
+  public void shouldCheckEmptyCollectionAfterBeforeAllListenerCompletes() {
+    // given
+    final String processId = "empty-mi-before-all";
+    final String beforeAllJobType = "before-all";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(
+                    TASK_ID,
+                    task ->
+                        task.zeebeJobType(JOB_TYPE)
+                            .zeebeBeforeAllExecutionListener(beforeAllJobType)
+                            .multiInstance(
+                                mi ->
+                                    mi.parallel()
+                                        .zeebeInputCollectionExpression("=items")
+                                        .zeebeInputElement("item")))
+                .endEvent()
+                .done())
+        .deploy();
+
+    final long processInstanceKey =
+        engine
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("items", List.of())
+            .create();
+
+    // when: the listener replaces the initially empty collection
+    engine
+        .job()
+        .ofInstance(processInstanceKey)
+        .withType(beforeAllJobType)
+        .withVariables(Map.of("items", List.of(1, 2)))
+        .complete();
+    completeJobs(processInstanceKey, 0, 2);
+
+    // then: collection size is observed after the listener and loop detection is not raised
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .isTrue();
+    assertThat(
+            RecordingExporter.records()
+                .limit(
+                    r ->
+                        r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETED
+                            && r.getKey() == processInstanceKey)
+                .incidentRecords()
+                .withIntent(IncidentIntent.CREATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .exists())
+        .isFalse();
+  }
+
+  @Test
+  public void shouldResolveAnEmptyBodyLoopWithoutRepeatingCompletedBeforeAllListeners() {
+    // given
+    final var processId = "empty-mi-before-all-loop";
+    final var listenerType = "before-all-empty-loop";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(
+                    TASK_ID,
+                    task ->
+                        task.zeebeJobType(JOB_TYPE)
+                            .zeebeBeforeAllExecutionListener(listenerType)
+                            .multiInstance(mi -> mi.parallel().zeebeInputCollection("=items")))
+                .connectTo(TASK_ID)
+                .done())
+        .deploy();
+    final var processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    for (int i = 0; i <= MAX_ACTIVATIONS; i++) {
+      final var listener =
+          RecordingExporter.jobRecords(JobIntent.CREATED)
+              .withProcessInstanceKey(processInstanceKey)
+              .withType(listenerType)
+              .skip(i)
+              .getFirst();
+      engine.job().withKey(listener.getKey()).withVariables(Map.of("items", List.of())).complete();
+    }
+    final var breach =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withErrorType(ErrorType.CONDITION_ERROR)
+            .getFirst();
+
+    // when
+    engine.incident().ofInstance(processInstanceKey).withKey(breach.getKey()).resolve();
+
+    // then
+    final var nextListener =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(listenerType)
+            .skip(MAX_ACTIVATIONS + 1)
+            .getFirst();
+    assertThat(nextListener.getValue().getElementInstanceKey())
+        .isNotEqualTo(breach.getValue().getElementInstanceKey());
+  }
 
   /**
    * A <b>parallel</b> MI whose collection is larger than {@code maxActivations} is bounded by loop
@@ -1072,6 +1182,62 @@ public final class LoopDetectionMultiInstanceIncidentTest {
         .getFirst();
     assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK))
         .isEqualTo(collectionSize);
+  }
+
+  /**
+   * A multi-instance activity with an empty input collection creates no children, so the children's
+   * activation counter never moves. If the body loops back to itself, the body activations are the
+   * only recurring ones and must be bounded on their own.
+   */
+  @Test
+  public void shouldRaiseIncidentWhenEmptyMultiInstanceBodyLoopsBackToItself() {
+    // given
+    final String processId = "empty-mi-self-loop";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(
+                    TASK_ID,
+                    t ->
+                        t.zeebeJobType(JOB_TYPE)
+                            .multiInstance(
+                                mi ->
+                                    mi.parallel()
+                                        .zeebeInputCollectionExpression("=[]")
+                                        .zeebeInputElement("item")))
+                .connectTo(TASK_ID)
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+
+    // then: the body activation beyond the threshold raises the incident on the body
+    final Record<IncidentRecordValue> firstIncident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(firstIncident.getValue())
+        .extracting(IncidentRecordValue::getErrorType, IncidentRecordValue::getElementId)
+        .containsExactly(ErrorType.CONDITION_ERROR, TASK_ID);
+    assertThat(countActivations(processInstanceKey, BpmnElementType.MULTI_INSTANCE_BODY))
+        .isEqualTo(MAX_ACTIVATIONS + 1);
+
+    // when: the incident is resolved, the loop continues for the retry cooldown only
+    engine.incident().ofInstance(processInstanceKey).withKey(firstIncident.getKey()).resolve();
+
+    // then
+    final Record<IncidentRecordValue> secondIncident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .skip(1)
+            .getFirst();
+    assertThat(secondIncident.getValue().getElementId()).isEqualTo(TASK_ID);
+    assertThat(countActivations(processInstanceKey, BpmnElementType.MULTI_INSTANCE_BODY))
+        .isEqualTo(MAX_ACTIVATIONS + 1 + RETRY_COOLDOWN);
+    assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK)).isZero();
   }
 
   /**

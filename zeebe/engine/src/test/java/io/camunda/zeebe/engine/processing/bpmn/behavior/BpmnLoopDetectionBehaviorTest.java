@@ -351,4 +351,66 @@ final class BpmnLoopDetectionBehaviorTest {
     assertThat(childRaisesAt(behavior, 2)).isFalse();
     assertThat(childRaisesAt(behavior, 3)).isTrue();
   }
+
+  // ---------------------------------------------------------------------------
+  // checkEmptyMultiInstanceBodyActivationThreshold
+  // ---------------------------------------------------------------------------
+
+  private boolean emptyBodyRaisesAt(
+      final BpmnLoopDetectionBehavior behavior, final long count, final boolean empty) {
+    when(elementInstanceState.getMultiInstanceBodyActivationCounter(
+            PROCESS_INSTANCE_KEY, ELEMENT_ID))
+        .thenReturn(count);
+    return behavior
+        .checkEmptyMultiInstanceBodyActivationThreshold(
+            serviceTaskContext, BpmnElementType.SERVICE_TASK, () -> empty)
+        .isLeft();
+  }
+
+  @Test
+  void shouldRaiseForEmptyBodyBeyondThresholdWithCooldown() {
+    final var behavior = behavior(3, Map.of(), 3);
+
+    assertThat(emptyBodyRaisesAt(behavior, 3, true)).isFalse();
+    assertThat(emptyBodyRaisesAt(behavior, 4, true)).isTrue();
+    assertThat(emptyBodyRaisesAt(behavior, 5, true)).isFalse();
+    assertThat(emptyBodyRaisesAt(behavior, 7, true)).isTrue();
+  }
+
+  @Test
+  void shouldNotRaiseForNonEmptyBodyBeyondThreshold() {
+    final var behavior = behavior(3, Map.of(), 1);
+
+    assertThat(emptyBodyRaisesAt(behavior, 4, false)).isFalse();
+  }
+
+  @Test
+  void shouldNotEvaluateCollectionWithinThreshold() {
+    final var behavior = behavior(3, Map.of(), 1);
+    when(elementInstanceState.getMultiInstanceBodyActivationCounter(
+            PROCESS_INSTANCE_KEY, ELEMENT_ID))
+        .thenReturn(3L);
+
+    assertThat(
+            behavior
+                .checkEmptyMultiInstanceBodyActivationThreshold(
+                    serviceTaskContext,
+                    BpmnElementType.SERVICE_TASK,
+                    () -> {
+                      throw new AssertionError("collection must not be evaluated");
+                    })
+                .isRight())
+        .isTrue();
+  }
+
+  @Test
+  void shouldNotRaiseForEmptyBodyWhenBodyOrInnerTypeDisabled() {
+    assertThat(
+            emptyBodyRaisesAt(
+                behavior(3, Map.of(BpmnElementType.MULTI_INSTANCE_BODY, 0), 1), 100, true))
+        .isFalse();
+    assertThat(
+            emptyBodyRaisesAt(behavior(3, Map.of(BpmnElementType.SERVICE_TASK, 0), 1), 100, true))
+        .isFalse();
+  }
 }

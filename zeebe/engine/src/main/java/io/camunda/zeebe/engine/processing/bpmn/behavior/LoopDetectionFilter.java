@@ -22,7 +22,7 @@ import io.camunda.zeebe.protocol.record.value.BpmnElementType;
  * disabled element type may be counted but never checked. That direction is harmless: the counter
  * accumulates unused and is removed when the process instance ends.
  *
- * <p>Multi-instance bodies are the only elements excluded from counting: the body itself is a
+ * <p>Multi-instance bodies are excluded from the shared element counter: the body itself is a
  * container, and its children accumulate the count instead. This holds for both flavours:
  *
  * <ul>
@@ -35,6 +35,11 @@ import io.camunda.zeebe.protocol.record.value.BpmnElementType;
  * <p>Because a multi-instance body and its inner activity share the same {@code elementId},
  * counting the children accumulates on a single per-element counter across every body activation,
  * giving the exact number of child activations even when the body is re-activated in a loop.
+ *
+ * <p>A body with an empty input collection creates no children, so the applier counts body
+ * activations on a separate counter. It is only checked when the collection is empty (see {@code
+ * BpmnLoopDetectionBehavior#checkEmptyMultiInstanceBodyActivationThreshold}), so non-empty bodies
+ * are never checked twice.
  */
 public final class LoopDetectionFilter {
 
@@ -45,9 +50,9 @@ public final class LoopDetectionFilter {
    * @return {@code true} if this activation should be counted for loop detection
    */
   public static boolean shouldCount(final ProcessInstanceRecord value) {
-    // The multi-instance body itself is never counted; its children accumulate the activation count
-    // (sequential children one-by-one, parallel children through the activation batch). All other
-    // elements, including the MI children, are counted.
+    // The multi-instance body is not counted on the shared element counter; its children accumulate
+    // the activation count (sequential children one-by-one, parallel children through the
+    // activation batch). All other elements, including the MI children, are counted.
     return value.getBpmnElementType() != BpmnElementType.MULTI_INSTANCE_BODY;
   }
 

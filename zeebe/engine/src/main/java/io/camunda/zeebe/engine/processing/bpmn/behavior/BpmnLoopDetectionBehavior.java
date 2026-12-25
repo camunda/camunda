@@ -18,6 +18,7 @@ import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.ArrayDeque;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Detects unintended tight loops in a BPMN process by counting how many times each element is
@@ -89,6 +90,44 @@ public final class BpmnLoopDetectionBehavior {
     if (activationCount <= max) {
       return Either.right(null);
     }
+    return checkBreach(context, activationCount, max);
+  }
+
+  /**
+   * Checks a multi-instance body activation whose input collection is empty. Such a body creates no
+   * children, so its children's counter never moves and a loop through it would go undetected. Body
+   * activations are therefore counted separately and, once beyond the inner activity's threshold,
+   * an activation with an empty collection is checked like a regular activation. A non-empty
+   * collection is left to the children's own checks, so nothing is counted twice.
+   *
+   * @param bodyContext the context of the multi-instance body that is being activated
+   * @param innerElementType the {@link BpmnElementType} of the inner activity
+   * @param isInputCollectionEmpty evaluated only once the body is beyond the threshold
+   * @return {@code Either.right(null)} when within bounds, or {@code Either.left} with a {@link
+   *     Failure} when the threshold is exceeded
+   */
+  public Either<Failure, Void> checkEmptyMultiInstanceBodyActivationThreshold(
+      final BpmnElementContext bodyContext,
+      final BpmnElementType innerElementType,
+      final BooleanSupplier isInputCollectionEmpty) {
+    if (!isMultiInstanceDetectionEnabled()) {
+      return Either.right(null);
+    }
+    final int max = resolveMaxActivations(innerElementType);
+    if (max <= 0) {
+      return Either.right(null);
+    }
+    final long activationCount =
+        elementInstanceState.getMultiInstanceBodyActivationCounter(
+            bodyContext.getProcessInstanceKey(), bodyContext.getElementId());
+    if (activationCount <= max || !isInputCollectionEmpty.getAsBoolean()) {
+      return Either.right(null);
+    }
+    return checkBreach(bodyContext, activationCount, max);
+  }
+
+  private Either<Failure, Void> checkBreach(
+      final BpmnElementContext context, final long activationCount, final int max) {
     // The incident always fires on the first activation beyond the threshold and is then throttled
     // to every retryCooldown activations after that (see shouldRaiseIncident), but only once the
     // previous breach of this element was resolved.
@@ -158,8 +197,8 @@ public final class BpmnLoopDetectionBehavior {
 
   /**
    * Returns whether an instance of the element in the process instance still holds an unresolved
-   * condition incident, e.g. from an earlier threshold breach. While such a breach is unresolved, no
-   * new cooldown budget is granted, so concurrent tokens reproducing the loop are each stopped
+   * condition incident, e.g. from an earlier threshold breach. While such a breach is unresolved,
+   * no new cooldown budget is granted, so concurrent tokens reproducing the loop are each stopped
    * instead of passing between the cooldown breach points.
    *
    * <p>Only runs once the element is beyond its threshold. It reads the parent-child and incident

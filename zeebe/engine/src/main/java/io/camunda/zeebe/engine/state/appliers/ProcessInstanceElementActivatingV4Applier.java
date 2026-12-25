@@ -54,7 +54,10 @@ final class ProcessInstanceElementActivatingV4Applier
     cleanupSequenceFlowsTaken(value);
     final var flowScopeInstance = elementInstanceState.getInstance(value.getFlowScopeKey());
 
-    if (value.getBpmnElementType() != BpmnElementType.MULTI_INSTANCE_BODY) {
+    if (value.getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY) {
+      elementInstanceState.incrementMultiInstanceBodyActivationCounter(
+          value.getProcessInstanceKey(), value.getElementIdBuffer());
+    } else {
       elementInstanceState.incrementElementActivationCounter(
           value.getProcessInstanceKey(), value.getElementIdBuffer());
     }
