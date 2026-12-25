@@ -93,7 +93,7 @@
 		"knip": "6.57.0",
 		"msw": "3.0.12",
 		"rollup-plugin-sbom": "5.0.4",
-		"typescript": "7.0.2",
+		"typescript": "7.1.2",
 		"vite": "8.4.4",
 		"vitest": "5.1.2",
 		"vitest-browser-react": "2.3.0"
