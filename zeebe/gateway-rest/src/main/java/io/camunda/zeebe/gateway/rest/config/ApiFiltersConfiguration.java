@@ -17,11 +17,13 @@ import io.camunda.authentication.pt.PhysicalTenantCamundaGroups;
 import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.spring.annotation.ConditionalOnAuthenticationMethod;
 import io.camunda.zeebe.gateway.rest.ConditionalOnRestGatewayEnabled;
+import io.camunda.zeebe.gateway.rest.controller.CamundaApiDialectFilter;
 import io.camunda.zeebe.gateway.rest.controller.EndpointAccessErrorFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantStatusScopeFilter;
 import io.camunda.zeebe.gateway.rest.controller.PhysicalTenantSwaggerFilter;
 import io.camunda.zeebe.util.VisibleForTesting;
+import jakarta.servlet.DispatcherType;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -54,19 +56,40 @@ public class ApiFiltersConfiguration {
       "Tenants API is disabled. Enable the API by setting '%s' to true."
           .formatted(API_ENABLED_PROPERTY);
 
-  private static final PathPatternParser PATTERN_PARSER = new PathPatternParser();
-
   // Spring Security's FilterChainProxy registers at SecurityProperties.DEFAULT_FILTER_ORDER (-100);
   // the physical-tenant filter must run just before it so components inside the security chain can
   // read the tenant id. We inline the value rather than depend on spring-boot-security for one
   // constant — and DEFAULT_FILTER_ORDER is a compile-time constant, so a reference would inline the
   // value anyway and leave the dependency flagged as unused by dependency:analyze. See ADR-0003.
-  private static final int PHYSICAL_TENANT_FILTER_ORDER = -101;
+  @VisibleForTesting public static final int PHYSICAL_TENANT_FILTER_ORDER = -101;
+
+  // Strictly earlier than PHYSICAL_TENANT_FILTER_ORDER: PhysicalTenantStatusScopeFilter writes a
+  // 404 and returns without continuing the chain, so a tied order that places it first would skip
+  // this filter. Spring Security's FilterChainProxy is at -100.
+  @VisibleForTesting public static final int CAMUNDA_API_DIALECT_FILTER_ORDER = -102;
+
+  private static final PathPatternParser PATTERN_PARSER = new PathPatternParser();
 
   private static final int PHYSICAL_TENANT_SWAGGER_FILTER_ORDER = 1;
 
   private static List<PathPattern> patterns(final String... patterns) {
     return Arrays.stream(patterns).map(PATTERN_PARSER::parse).toList();
+  }
+
+  /**
+   * Writes {@code Camunda-Api-Dialect} on Orchestration Cluster REST responses, except 401s. See
+   * {@link CamundaApiDialectFilter}.
+   */
+  @Bean
+  public FilterRegistrationBean<CamundaApiDialectFilter> camundaApiDialectFilter() {
+    final FilterRegistrationBean<CamundaApiDialectFilter> registration =
+        new FilterRegistrationBean<>(new CamundaApiDialectFilter());
+    registration.addUrlPatterns("/*");
+    registration.setOrder(CAMUNDA_API_DIALECT_FILTER_ORDER);
+    // ERROR: responses rendered by the error page (500 from an escaped exception, sendError 4xx)
+    registration.setDispatcherTypes(
+        DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
+    return registration;
   }
 
   /**
