@@ -511,7 +511,10 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
    * distributionKey -> referenceId: the distributions as in {@link
    * #COMMAND_DISTRIBUTION_BY_REFERENCE_ID}, by distribution. Removed with it.
    */
-  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL);
+  COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL),
+
+  /** [processInstanceKey | counterKind | elementId] -> execution limit counter. */
+  EXECUTION_COUNTERS(185, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

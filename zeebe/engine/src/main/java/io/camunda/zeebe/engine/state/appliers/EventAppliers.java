@@ -446,6 +446,7 @@ public final class EventAppliers implements EventApplier {
     final var bufferedStartMessageEventStateApplier =
         new BufferedStartMessageEventStateApplier(processState, state.getMessageState());
     final var multiInstanceState = state.getMultiInstanceState();
+    final var executionCounterState = state.getExecutionCounterState();
 
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATING,
@@ -457,11 +458,14 @@ public final class EventAppliers implements EventApplier {
         2,
         new ProcessInstanceElementActivatingV2Applier(
             elementInstanceState, processState, eventScopeInstanceState));
+    final var elementActivatingV3 =
+        new ProcessInstanceElementActivatingV3Applier(
+            elementInstanceState, processState, eventScopeInstanceState);
+    register(ProcessInstanceIntent.ELEMENT_ACTIVATING, 3, elementActivatingV3);
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATING,
-        3,
-        new ProcessInstanceElementActivatingV3Applier(
-            elementInstanceState, processState, eventScopeInstanceState));
+        4,
+        new ProcessInstanceElementActivatingV4Applier(elementActivatingV3, executionCounterState));
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATED,
         new ProcessInstanceElementActivatedApplier(elementInstanceState));
@@ -488,16 +492,19 @@ public final class EventAppliers implements EventApplier {
             processState,
             multiInstanceState,
             bufferedStartMessageEventStateApplier));
-    register(
-        ProcessInstanceIntent.ELEMENT_COMPLETED,
-        3,
+    final var elementCompletedV3 =
         new ProcessInstanceElementCompletedV3Applier(
             elementInstanceState,
             eventScopeInstanceState,
             variableState,
             processState,
             multiInstanceState,
-            bufferedStartMessageEventStateApplier));
+            bufferedStartMessageEventStateApplier);
+    register(ProcessInstanceIntent.ELEMENT_COMPLETED, 3, elementCompletedV3);
+    register(
+        ProcessInstanceIntent.ELEMENT_COMPLETED,
+        4,
+        new ProcessInstanceElementCompletedV4Applier(elementCompletedV3, executionCounterState));
     register(
         ProcessInstanceIntent.ELEMENT_TERMINATING,
         new ProcessInstanceElementTerminatingApplier(elementInstanceState));
@@ -517,15 +524,18 @@ public final class EventAppliers implements EventApplier {
             eventScopeInstanceState,
             multiInstanceState,
             bufferedStartMessageEventStateApplier));
-    register(
-        ProcessInstanceIntent.ELEMENT_TERMINATED,
-        3,
+    final var elementTerminatedV3 =
         new ProcessInstanceElementTerminatedV3Applier(
             elementInstanceState,
             eventScopeInstanceState,
             multiInstanceState,
             bufferedStartMessageEventStateApplier,
-            state.getSuspensionState()));
+            state.getSuspensionState());
+    register(ProcessInstanceIntent.ELEMENT_TERMINATED, 3, elementTerminatedV3);
+    register(
+        ProcessInstanceIntent.ELEMENT_TERMINATED,
+        4,
+        new ProcessInstanceElementTerminatedV4Applier(elementTerminatedV3, executionCounterState));
     register(
         ProcessInstanceIntent.SEQUENCE_FLOW_TAKEN,
         new ProcessInstanceSequenceFlowTakenApplier(elementInstanceState, processState));

@@ -114,6 +114,8 @@ public interface ProcessingState extends StreamProcessorLifecycleAware {
 
   MultiInstanceState getMultiInstanceState();
 
+  ExecutionCounterState getExecutionCounterState();
+
   ConditionalSubscriptionState getConditionalSubscriptionState();
 
   GlobalListenersState getGlobalListenersState();
