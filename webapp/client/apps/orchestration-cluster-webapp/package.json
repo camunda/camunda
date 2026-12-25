@@ -24,7 +24,7 @@
 		"@bpmn-io/form-js-viewer": "2.3.0",
 		"@bpmn-io/shadcn-theme": "0.0.1",
 		"@camunda/camunda-api-zod-schemas": "0.0.98",
-		"@camunda/camunda-composite-components": "0.25.5",
+		"@camunda/camunda-composite-components": "0.26.0",
 		"@camunda/design-system": "2.0.0",
 		"@camunda/oc-saas-notifications": "0.0.2",
 		"@camunda/session-heartbeat": "0.0.1",
