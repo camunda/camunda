@@ -109,7 +109,8 @@ public final class TimerTriggerProcessor
     }
 
     restoreStorageOrdinal(timer, timerInstance);
-    if (DueDateTimerCheckScheduler.isBlockedByLoopIncident(timerInstance, incidentState)) {
+    if (DueDateTimerCheckScheduler.isBlockedByLoopIncident(
+        timerInstance, incidentState, processState)) {
       rejectionWriter.appendRejection(
           record,
           RejectionType.INVALID_STATE,

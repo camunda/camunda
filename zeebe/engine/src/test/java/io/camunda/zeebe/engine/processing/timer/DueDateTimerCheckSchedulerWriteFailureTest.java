@@ -57,6 +57,7 @@ final class DueDateTimerCheckSchedulerWriteFailureTest {
         new DueDateTimerCheckScheduler(
             processingState.getTimerState(),
             processingState.getIncidentState(),
+            processingState.getProcessState(),
             featureFlags,
             actorScheduler.getClock());
 

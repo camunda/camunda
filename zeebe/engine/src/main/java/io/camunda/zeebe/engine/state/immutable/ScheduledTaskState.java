@@ -23,6 +23,8 @@ public interface ScheduledTaskState {
 
   IncidentState getIncidentState();
 
+  ProcessState getProcessState();
+
   JobState getJobState();
 
   DeploymentState getDeploymentState();

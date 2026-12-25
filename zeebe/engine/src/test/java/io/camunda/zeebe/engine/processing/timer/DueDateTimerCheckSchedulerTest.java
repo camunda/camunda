@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.TriggerTimersSideEffect;
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.YieldingDecorator;
 import io.camunda.zeebe.engine.state.immutable.IncidentState;
+import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState.TimerVisitor;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
@@ -87,7 +88,15 @@ class DueDateTimerCheckSchedulerTest {
       final var builder = mock(TaskResultBuilder.class);
       when(builder.appendCommandRecord(anyLong(), eq(TimerIntent.TRIGGER), any()))
           .thenAnswer(invocation -> triggers.add(invocation.getArgument(0)));
-      final var checker = new TriggerTimersSideEffect(timerState, incidents, clock, true);
+      final var processes = mock(ProcessState.class);
+      final var checker =
+          new TriggerTimersSideEffect(
+              timerState,
+              candidate ->
+                  DueDateTimerCheckScheduler.isBlockedByLoopIncident(
+                      candidate, incidents, processes),
+              clock,
+              true);
 
       // when
       checker.apply(builder);
@@ -132,8 +141,7 @@ class DueDateTimerCheckSchedulerTest {
               mockTimer, testActorClock);
 
       final var sut =
-          new TriggerTimersSideEffect(
-              testTimerInstanceState, mock(IncidentState.class), testActorClock, true);
+          new TriggerTimersSideEffect(testTimerInstanceState, timer -> false, testActorClock, true);
 
       // when
       sut.apply(mockTaskResultBuilder);
@@ -178,8 +186,7 @@ class DueDateTimerCheckSchedulerTest {
               mockTimer, testActorClock);
 
       final var sut =
-          new TriggerTimersSideEffect(
-              testTimerInstanceState, mock(IncidentState.class), testActorClock, true);
+          new TriggerTimersSideEffect(testTimerInstanceState, timer -> false, testActorClock, true);
 
       // when
       sut.apply(mockTaskResultBuilder);

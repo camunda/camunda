@@ -11,10 +11,12 @@ import static io.camunda.zeebe.engine.processing.incident.IncidentHelper.assertI
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.engine.util.EngineRule;
+import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.protocol.record.Assertions;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -68,7 +70,11 @@ public final class LoopDetectionIncidentTest {
               cfg ->
                   cfg.setMaxElementActivationCount(MAX_ACTIVATIONS)
                       .setMaxElementActivationCountByType(
-                          Map.of(BpmnElementType.PARALLEL_GATEWAY, MAX_ACTIVATIONS - 1))
+                          Map.of(
+                              BpmnElementType.PARALLEL_GATEWAY,
+                              MAX_ACTIVATIONS - 1,
+                              BpmnElementType.START_EVENT,
+                              0))
                       .setElementActivationRetryCooldown(RETRY_COOLDOWN));
 
   // ---------------------------------------------------------------------------
@@ -250,7 +256,6 @@ public final class LoopDetectionIncidentTest {
     final var processId = "repeating-boundary-loop";
     final var boundaryId = "repeating-loop-timer";
     final var unrelatedTimerId = "unrelated-timer";
-    final var interval = Duration.ofMinutes(1);
     engine
         .deployment()
         .withXmlResource(
@@ -270,11 +275,51 @@ public final class LoopDetectionIncidentTest {
                 .endEvent()
                 .done())
         .deploy();
+    assertRepeatingTimerPausesAndResumes(processId, boundaryId, boundaryId, unrelatedTimerId);
+  }
+
+  @Test
+  public void shouldPauseRepeatingTimerWhenItsEventSubprocessBreachesTheLimit() {
+    // given
+    final var processId = "repeating-event-subprocess-loop";
+    final var subprocessId = "event-subprocess";
+    final var timerId = "repeating-start-timer";
+    final var unrelatedTimerId = "unrelated-subprocess-timer";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .eventSubProcess(
+                    subprocessId,
+                    sub ->
+                        sub.startEvent(timerId)
+                            .interrupting(false)
+                            .timerWithCycle("R5/PT1M")
+                            .endEvent())
+                .startEvent()
+                .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+                .boundaryEvent(unrelatedTimerId)
+                .cancelActivity(false)
+                .timerWithDuration("PT5M30S")
+                .endEvent()
+                .moveToActivity(TASK_ID)
+                .endEvent()
+                .done())
+        .deploy();
+    assertRepeatingTimerPausesAndResumes(processId, timerId, subprocessId, unrelatedTimerId);
+  }
+
+  private void assertRepeatingTimerPausesAndResumes(
+      final String processId,
+      final String repeatingTimerId,
+      final String incidentElementId,
+      final String unrelatedTimerId) {
+    final var interval = Duration.ofMinutes(1);
     final var processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
     for (int i = 0; i <= MAX_ACTIVATIONS; i++) {
       RecordingExporter.timerRecords(TimerIntent.CREATED)
           .withProcessInstanceKey(processInstanceKey)
-          .withHandlerNodeId(boundaryId)
+          .withHandlerNodeId(repeatingTimerId)
           .skip(i)
           .getFirst();
       engine.increaseTime(interval);
@@ -282,8 +327,29 @@ public final class LoopDetectionIncidentTest {
     final var breach =
         RecordingExporter.incidentRecords(IncidentIntent.CREATED)
             .withProcessInstanceKey(processInstanceKey)
-            .withElementId(boundaryId)
+            .withElementId(incidentElementId)
             .getFirst();
+    final var remainingTimer =
+        RecordingExporter.timerRecords(TimerIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withHandlerNodeId(repeatingTimerId)
+            .skip(MAX_ACTIVATIONS + 1)
+            .getFirst();
+
+    // when: a trigger command reaches the processor while the timer is paused
+    engine.writeRecords(
+        RecordToWrite.command()
+            .timer(TimerIntent.TRIGGER, remainingTimer.getValue())
+            .key(remainingTimer.getKey()));
+
+    // then
+    final var rejection =
+        RecordingExporter.timerRecords(TimerIntent.TRIGGER)
+            .onlyCommandRejections()
+            .withRecordKey(remainingTimer.getKey())
+            .getFirst();
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.INVALID_STATE);
+    assertThat(rejection.getRejectionReason()).contains("unresolved loop incident");
 
     // when
     engine.increaseTime(interval.plusSeconds(30));
@@ -308,10 +374,11 @@ public final class LoopDetectionIncidentTest {
     final var lastOccurrence =
         RecordingExporter.timerRecords(TimerIntent.TRIGGERED)
             .withProcessInstanceKey(processInstanceKey)
-            .withHandlerNodeId(boundaryId)
+            .withHandlerNodeId(repeatingTimerId)
             .skip(MAX_ACTIVATIONS + 1)
             .getFirst();
     assertThat(lastOccurrence.getValue().getRepetitions()).isOne();
+    assertThat(lastOccurrence.getKey()).isEqualTo(remainingTimer.getKey());
   }
 
   @Test

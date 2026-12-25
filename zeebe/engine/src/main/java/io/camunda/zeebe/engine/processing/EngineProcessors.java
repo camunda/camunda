@@ -184,6 +184,7 @@ public final class EngineProcessors {
         new DueDateTimerCheckScheduler(
             scheduledTaskState.getTimerState(),
             scheduledTaskState.getIncidentState(),
+            scheduledTaskState.getProcessState(),
             featureFlags,
             clock);
 
