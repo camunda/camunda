@@ -45,6 +45,7 @@ import io.camunda.gateway.protocol.model.MessageSubscriptionStateFilterProperty;
 import io.camunda.gateway.protocol.model.MessageSubscriptionTypeFilterProperty;
 import io.camunda.gateway.protocol.model.OperationTypeFilterProperty;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstruction;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceModificationTerminateInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceStateFilterProperty;
 import io.camunda.gateway.protocol.model.SearchQueryPageRequest;
@@ -81,6 +82,7 @@ import io.camunda.zeebe.gateway.rest.deserializer.JobStateFilterPropertyDeserial
 import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionStatePropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionTypePropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationInstructionDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationRuntimeInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceModificationTerminateInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.SearchQueryPageRequestDeserializer;
@@ -141,6 +143,9 @@ public class JacksonConfig {
     module.addDeserializer(
         ProcessInstanceCreationInstruction.class,
         new ProcessInstanceCreationInstructionDeserializer());
+    module.addDeserializer(
+        ProcessInstanceCreationRuntimeInstruction.class,
+        new ProcessInstanceCreationRuntimeInstructionDeserializer());
     module.addDeserializer(
         DecisionEvaluationInstruction.class, new DecisionEvaluationInstructionDeserializer());
     module.addDeserializer(
