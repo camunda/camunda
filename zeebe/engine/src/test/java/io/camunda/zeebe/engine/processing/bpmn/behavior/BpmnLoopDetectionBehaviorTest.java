@@ -65,6 +65,11 @@ final class BpmnLoopDetectionBehaviorTest {
         .thenReturn(count);
   }
 
+  private void lastBreach(final long count) {
+    when(elementInstanceState.getLastElementActivationBreach(PROCESS_INSTANCE_KEY, ELEMENT_ID))
+        .thenReturn(count);
+  }
+
   private boolean regularRaisesAt(final BpmnLoopDetectionBehavior behavior, final long count) {
     activationCount(count);
     return behavior.checkActivationThreshold(serviceTaskContext).isLeft();
@@ -107,16 +112,15 @@ final class BpmnLoopDetectionBehaviorTest {
 
   @Test
   void shouldThrottleRegularReRaisingByCooldown() {
-    final var behavior = behavior(3, Map.of(), 3);
+    // given: the limit is enabled after this element has already run many times
+    final var behavior = behavior(3, Map.of(), 100);
 
-    // fires on the first breach (4), then every cooldown (3) activations after that
-    assertThat(regularRaisesAt(behavior, 4)).isTrue();
-    assertThat(regularRaisesAt(behavior, 5)).isFalse();
-    assertThat(regularRaisesAt(behavior, 6)).isFalse();
-    assertThat(regularRaisesAt(behavior, 7)).isTrue();
-    assertThat(regularRaisesAt(behavior, 8)).isFalse();
-    assertThat(regularRaisesAt(behavior, 9)).isFalse();
-    assertThat(regularRaisesAt(behavior, 10)).isTrue();
+    // when / then: the first breach is immediate; later checks use the recorded breach
+    assertThat(regularRaisesAt(behavior, 51)).isTrue();
+    lastBreach(51);
+    assertThat(regularRaisesAt(behavior, 52)).isFalse();
+    assertThat(regularRaisesAt(behavior, 150)).isFalse();
+    assertThat(regularRaisesAt(behavior, 151)).isTrue();
   }
 
   @Test
@@ -220,6 +224,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldNotGrantCooldownWhileEarlierBreachIsUnresolved() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
+    lastBreach(4);
     unresolvedLoopIncident("mi-task");
 
     // when / then
@@ -231,6 +236,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldGrantCooldownOnceEarlierBreachIsResolved() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
+    lastBreach(4);
     unresolvedLoopIncident("mi-task");
 
     // when
@@ -246,6 +252,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldGrantCooldownWhileOnlyOtherElementsHaveUnresolvedIncidents() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
+    lastBreach(4);
     unresolvedLoopIncident("other-task");
 
     // when / then
@@ -303,13 +310,13 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldReportLastChildRaisedIncidentOnCooldownBoundary() {
     final var behavior = behavior(4, Map.of(), 3);
 
-    // the batch ends after the children raising an incident: 5, then every 3rd (8, 11)
+    lastBreach(5);
     assertThat(lastChildRaisedIncidentAt(behavior, 4)).isFalse();
     assertThat(lastChildRaisedIncidentAt(behavior, 5)).isTrue();
     assertThat(lastChildRaisedIncidentAt(behavior, 6)).isFalse();
     assertThat(lastChildRaisedIncidentAt(behavior, 7)).isFalse();
+    lastBreach(8);
     assertThat(lastChildRaisedIncidentAt(behavior, 8)).isTrue();
-    assertThat(lastChildRaisedIncidentAt(behavior, 11)).isTrue();
   }
 
   @Test
@@ -317,6 +324,7 @@ final class BpmnLoopDetectionBehaviorTest {
     // given: other body instances of the same element moved the shared counter past a breach point
     final var behavior = behavior(4, Map.of(), 3);
     activationCount(8);
+    lastBreach(5);
 
     // then: the decision follows the body's own latest child, not the shared counter
     assertThat(lastChildRaisedIncidentAt(behavior, 5)).isTrue();
@@ -327,6 +335,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldResolveBatchBoundaryAgainstInnerType() {
     // MULTI_INSTANCE_BODY falls back to the global default (10, enabled); SERVICE_TASK caps at 2
     final var behavior = behavior(10, Map.of(BpmnElementType.SERVICE_TASK, 2), 1);
+    lastBreach(3);
 
     assertThat(lastChildRaisedIncidentAt(behavior, 2)).isFalse();
     assertThat(lastChildRaisedIncidentAt(behavior, 3)).isTrue();
@@ -377,6 +386,7 @@ final class BpmnLoopDetectionBehaviorTest {
 
     // fires on the first breach (5), then every cooldown (3) activations after that
     assertThat(childRaisesAt(behavior, 5)).isTrue();
+    lastBreach(5);
     assertThat(childRaisesAt(behavior, 6)).isFalse();
     assertThat(childRaisesAt(behavior, 7)).isFalse();
     assertThat(childRaisesAt(behavior, 8)).isTrue();
@@ -406,6 +416,7 @@ final class BpmnLoopDetectionBehaviorTest {
     // when / then
     assertThat(childRaisesAt(behavior, 2)).isFalse();
     assertThat(childRaisesAt(behavior, 3)).isTrue();
+    lastBreach(3);
     assertThat(lastChildRaisedIncidentAt(behavior, 3)).isTrue();
   }
 

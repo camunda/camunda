@@ -22,6 +22,7 @@ import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.agrona.DirectBuffer;
 
 /**
  * Detects unintended tight loops in a BPMN process by counting how many times each element is
@@ -44,8 +45,9 @@ import java.util.function.BooleanSupplier;
 public final class BpmnLoopDetectionBehavior {
 
   private static final String ACTIVATION_COUNT_EXCEEDED =
-      "Expected to activate element '%s' in process instance '%d', but the element has already"
-          + " been activated %d times, exceeding the maximum activation threshold of %d.";
+      // The activation count stays last: Operate groups incidents by message, so the part before
+      // it must not vary between instances or breaches.
+      "Expected to activate element '%s' at most %d times, but it was activated %d times.";
 
   private final MutableElementInstanceState elementInstanceState;
   private final IncidentState incidentState;
@@ -121,8 +123,7 @@ public final class BpmnLoopDetectionBehavior {
         && nextActivityCount
             == elementInstanceState.getElementActivationCounter(
                 processInstanceKey, context.getElementId())
-        && (shouldRaiseIncident(nextActivityCount - max)
-            || hasUnresolvedBreach(processInstanceKey, BufferUtil.bufferAsString(activity.getId())))
+        && shouldRaiseIncident(processInstanceKey, activity.getId(), nextActivityCount)
         && !hasUnresolvedBreach(
             processInstanceKey, BufferUtil.bufferAsString(context.getElementId()));
   }
@@ -169,31 +170,23 @@ public final class BpmnLoopDetectionBehavior {
         return Either.right(null);
       }
     }
-    return activationFailure(processInstanceKey, elementId, activationCount, max);
+    return activationFailure(elementId, max, activationCount);
   }
 
   private Either<Failure, Void> checkBreach(
       final BpmnElementContext context, final long activationCount, final int max) {
-    // The incident always fires on the first activation beyond the threshold and is then throttled
-    // to every retryCooldown activations after that (see shouldRaiseIncident), but only once the
-    // previous breach of this element was resolved.
-    final String elementId = BufferUtil.bufferAsString(context.getElementId());
-    final long activationsBeyondThreshold = activationCount - max;
-    if (!shouldRaiseIncident(activationsBeyondThreshold)
-        && !hasUnresolvedBreach(context.getProcessInstanceKey(), elementId)) {
+    if (!shouldRaiseIncident(
+        context.getProcessInstanceKey(), context.getElementId(), activationCount)) {
       return Either.right(null);
     }
 
-    return activationFailure(context.getProcessInstanceKey(), elementId, activationCount, max);
+    return activationFailure(
+        BufferUtil.bufferAsString(context.getElementId()), max, activationCount);
   }
 
   private static Either<Failure, Void> activationFailure(
-      final long processInstanceKey,
-      final String elementId,
-      final long activationCount,
-      final int max) {
-    final var message =
-        ACTIVATION_COUNT_EXCEEDED.formatted(elementId, processInstanceKey, activationCount, max);
+      final String elementId, final int max, final long activationCount) {
+    final var message = ACTIVATION_COUNT_EXCEEDED.formatted(elementId, max, activationCount);
     return Either.left(new Failure(message, ErrorType.EXECUTION_LIMIT_EXCEEDED));
   }
 
@@ -244,7 +237,9 @@ public final class BpmnLoopDetectionBehavior {
       return false;
     }
     final var body = multiInstanceBody.getValue();
-    return shouldRaiseIncident(activationCount - max)
+    return activationCount
+            == elementInstanceState.getLastElementActivationBreach(
+                body.getProcessInstanceKey(), body.getElementIdBuffer())
         || hasUnresolvedBreach(body.getProcessInstanceKey(), body.getElementId());
   }
 
@@ -260,18 +255,16 @@ public final class BpmnLoopDetectionBehavior {
     return incidentState.hasUnresolvedLoopDetectionIncident(processInstanceKey, elementId);
   }
 
-  /**
-   * Decides whether an incident should be raised for this breach of the threshold. The incident is
-   * always raised on the first breach so it is never skipped; after that, re-raising is throttled
-   * to once every {@code retryCooldown} breaches. A {@code retryCooldown} of {@code 1} or less
-   * disables throttling (every breach raises an incident) and avoids a divide-by-zero in the modulo
-   * below.
-   *
-   * @param breachCount how many activations have occurred at or beyond the breach point, counting
-   *     from {@code 1} for the first activation that breaches the threshold
-   */
-  private boolean shouldRaiseIncident(final long breachCount) {
-    return retryCooldown <= 1 || (breachCount - 1) % retryCooldown == 0;
+  private boolean shouldRaiseIncident(
+      final long processInstanceKey, final DirectBuffer elementId, final long activationCount) {
+    if (retryCooldown <= 1) {
+      return true;
+    }
+    final var lastBreach =
+        elementInstanceState.getLastElementActivationBreach(processInstanceKey, elementId);
+    return lastBreach == 0
+        || activationCount - lastBreach >= retryCooldown
+        || hasUnresolvedBreach(processInstanceKey, BufferUtil.bufferAsString(elementId));
   }
 
   private boolean isMultiInstanceDetectionEnabled() {

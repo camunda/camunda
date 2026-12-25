@@ -141,10 +141,11 @@ public final class LoopDetectionIncidentTest {
         .hasProcessInstanceKey(processInstanceKey)
         .hasElementId(TASK_ID);
 
-    // error message should mention the element id and the threshold
+    // no instance key and the count last, so Operate can group these incidents by message
     assertThat(incident.getValue().getErrorMessage())
-        .contains(TASK_ID)
-        .contains(String.valueOf(MAX_ACTIVATIONS));
+        .isEqualTo(
+            "Expected to activate element '%s' at most %d times, but it was activated %d times."
+                .formatted(TASK_ID, MAX_ACTIVATIONS, MAX_ACTIVATIONS + 1));
   }
 
   @Test

@@ -47,6 +47,7 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   private static final long ACTIVE_PROCESS_INSTANCE_COUNTER_KEY = 1L;
   private static final String MULTI_INSTANCE_BODY_COUNTER_SUFFIX = "#multi-instance-body";
   private static final String EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX = "#empty-mi-breach";
+  private static final String ELEMENT_ACTIVATION_BREACH_SUFFIX = "#activation-breach";
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbForeignKey<DbLong>>, DbNil>
       parentChildColumnFamily;
   private final DbCompositeKey<DbForeignKey<DbLong>, DbForeignKey<DbLong>> parentChildKey;
@@ -781,9 +782,30 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   public void recordEmptyMultiInstanceBodyBreach(
       final long processInstanceKey, final DirectBuffer elementId) {
     final var count = getMultiInstanceBodyActivationCounter(processInstanceKey, elementId);
+    recordBreach(processInstanceKey, elementId, EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX, count);
+  }
+
+  @Override
+  public long getLastElementActivationBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    return getElementActivationCounter(
+        processInstanceKey, suffixedCounterKey(elementId, ELEMENT_ACTIVATION_BREACH_SUFFIX));
+  }
+
+  @Override
+  public void recordElementActivationBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    final var count = getElementActivationCounter(processInstanceKey, elementId);
+    recordBreach(processInstanceKey, elementId, ELEMENT_ACTIVATION_BREACH_SUFFIX, count);
+  }
+
+  private void recordBreach(
+      final long processInstanceKey,
+      final DirectBuffer elementId,
+      final String suffix,
+      final long count) {
     activationCounterProcessInstanceKey.wrapLong(processInstanceKey);
-    activationCounterElementId.wrapBuffer(
-        suffixedCounterKey(elementId, EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX));
+    activationCounterElementId.wrapBuffer(suffixedCounterKey(elementId, suffix));
     elementActivationCount.wrapLong(count);
     elementActivationCountersColumnFamily.upsert(
         elementActivationCounterKey, elementActivationCount);

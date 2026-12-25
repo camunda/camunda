@@ -39,6 +39,9 @@ final class IncidentCreatedV3Applier implements TypedEventApplier<IncidentIntent
           && instance.getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY) {
         elementInstanceState.recordEmptyMultiInstanceBodyBreach(
             value.getProcessInstanceKey(), value.getElementIdBuffer());
+      } else {
+        elementInstanceState.recordElementActivationBreach(
+            value.getProcessInstanceKey(), value.getElementIdBuffer());
       }
     }
   }
