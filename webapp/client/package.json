@@ -31,7 +31,7 @@
 	},
 	"packageManager": "npm@12.2.3",
 	"devDependencies": {
-		"@camunda/design-system": "2.0.0",
+		"@camunda/design-system": "2.0.1",
 		"@tanstack/eslint-plugin-query": "5.108.9",
 		"eslint-plugin-license-header": "0.9.0",
 		"oxlint": "1.99.0",
@@ -40,7 +40,7 @@
 	},
 	"overrides": {
 		"monaco-editor": {
-			"dompurify": "3.5.1"
+			"dompurify": "3.5.2"
 		}
 	},
 	"version": "8.11.0-SNAPSHOT"
