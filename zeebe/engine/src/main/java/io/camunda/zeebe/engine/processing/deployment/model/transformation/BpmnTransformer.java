@@ -25,6 +25,7 @@ import io.camunda.zeebe.engine.processing.deployment.model.transformer.EventBase
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ExclusiveGatewayTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.FlowElementInstantiationTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.FlowNodeTransformer;
+import io.camunda.zeebe.engine.processing.deployment.model.transformer.FlowNodeTransformerV2;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.InclusiveGatewayTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.IntermediateCatchEventTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.IntermediateThrowEventTransformer;
@@ -34,6 +35,7 @@ import io.camunda.zeebe.engine.processing.deployment.model.transformer.MessageTr
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.MultiInstanceActivityTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ProcessTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ProcessTransformerV2;
+import io.camunda.zeebe.engine.processing.deployment.model.transformer.ProcessTransformerV3;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ReceiveTaskTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ScriptTaskTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.SequenceFlowTransformer;
@@ -155,6 +157,8 @@ public final class BpmnTransformer {
     registerHandlerVersion(
         TransformerSlot.AD_HOC_SUB_PROCESS, 2, AdHocSubProcessTransformerV2::new);
     registerHandlerVersion(TransformerSlot.PROCESS, 2, ProcessTransformerV2::new);
+    registerHandlerVersion(TransformerSlot.PROCESS, 3, ProcessTransformerV3::new);
+    registerHandlerVersion(TransformerSlot.FLOW_NODE, 2, FlowNodeTransformerV2::new);
   }
 
   /**

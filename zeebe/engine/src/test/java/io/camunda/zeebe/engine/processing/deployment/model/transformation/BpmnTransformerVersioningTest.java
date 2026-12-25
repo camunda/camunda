@@ -15,11 +15,15 @@ import io.camunda.zeebe.el.ExpressionLanguageFactory;
 import io.camunda.zeebe.el.ExpressionLanguageMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutionLimit;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.SignalTransformer;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.instance.Process;
 import io.camunda.zeebe.model.bpmn.instance.Signal;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionLimitDefinition;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import java.time.InstantSource;
 import java.util.List;
@@ -139,27 +143,72 @@ class BpmnTransformerVersioningTest {
   }
 
   @Test
+  void shouldIgnoreExecutionLimitDefinitionWhenProcessTransformerIsPinnedToV2() {
+    // given
+    final var model =
+        Bpmn.createExecutableProcess().zeebeMaxActivations(1).startEvent().endEvent().done();
+    final var processElement = model.getModelElementsByType(Process.class).iterator().next();
+    processElement
+        .getExtensionElements()
+        .getElementsQuery()
+        .filterByType(ZeebeExecutionLimitDefinition.class)
+        .singleResult()
+        .setMaxActivations("=limit");
+    final var transformer = new BpmnTransformer(expressionLanguage());
+
+    // when
+    final var process =
+        transformer.transformDefinitions(model, Map.of(TransformerSlot.PROCESS, 2)).getFirst();
+
+    // then
+    assertThat(process.getExecutionLimit()).isEqualTo(ExecutionLimit.UNSET);
+  }
+
+  @Test
+  void shouldIgnoreExecutionLimitsWhenFlowNodeTransformerIsPinnedToV1() {
+    // given
+    final var model =
+        Bpmn.createExecutableProcess()
+            .zeebeMaxActivations(10)
+            .startEvent()
+            .manualTask("task")
+            .zeebeRetryActivations(2)
+            .endEvent()
+            .done();
+    final var transformer = new BpmnTransformer(expressionLanguage());
+
+    // when
+    final var process =
+        transformer.transformDefinitions(model, Map.of(TransformerSlot.PROCESS, 3)).getFirst();
+
+    // then
+    assertThat(process.getElementById("task", ExecutableFlowNode.class).getExecutionLimit())
+        .isEqualTo(ExecutionLimit.UNSET);
+  }
+
+  @Test
   void shouldReturnOnlyProductionRegisteredVersionsByDefault() {
-    // given / when / then — only the real production v2 handlers are registered by default; every
+    // given / when / then — only the real production versioned handlers are registered; every
     // other slot stays implicit v1 and is omitted (sparse representation)
     assertThat(new BpmnTransformer(expressionLanguage(), Integer.MAX_VALUE).currentVersionsById())
         .containsExactlyInAnyOrderEntriesOf(
             Map.of(
                 TransformerSlot.SERVICE_TASK_JOB_WORKER.id(), 2,
                 TransformerSlot.AD_HOC_SUB_PROCESS.id(), 2,
-                TransformerSlot.PROCESS.id(), 2));
+                TransformerSlot.FLOW_NODE.id(), 2,
+                TransformerSlot.PROCESS.id(), 3));
   }
 
   @Test
   void shouldReturnOnlySlotsAboveDefaultVersionInCurrentVersionsById() {
-    // given — one extra slot bumped to v2, on top of the production-registered v2 slots
+    // given — one extra slot bumped to v2, on top of the versioned production slots
     final var transformer = new BpmnTransformer(expressionLanguage(), Integer.MAX_VALUE);
     transformer.registerHandlerVersion(TransformerSlot.SIGNAL, 2, SignalTransformer::new);
 
     // when
     final var result = transformer.currentVersionsById();
 
-    // then — the probe slot appears alongside the production v2 slots; all other v1 slots are
+    // then — the probe slot appears alongside the versioned production slots; all v1 slots are
     // omitted (sparse representation)
     assertThat(result)
         .containsExactlyInAnyOrderEntriesOf(
@@ -167,19 +216,20 @@ class BpmnTransformerVersioningTest {
                 TransformerSlot.SIGNAL.id(), 2,
                 TransformerSlot.SERVICE_TASK_JOB_WORKER.id(), 2,
                 TransformerSlot.AD_HOC_SUB_PROCESS.id(), 2,
-                TransformerSlot.PROCESS.id(), 2));
+                TransformerSlot.FLOW_NODE.id(), 2,
+                TransformerSlot.PROCESS.id(), 3));
   }
 
   @Test
   void shouldExposeRegisteredVersionsViaBpmnTransformerInstance() {
-    // given — a transformer with a probe v2 for SIGNAL, on top of the production v2 slots
+    // given — a transformer with a probe v2 for SIGNAL, on top of the versioned production slots
     final var transformer = new BpmnTransformer(expressionLanguage(), Integer.MAX_VALUE);
     transformer.registerHandlerVersion(TransformerSlot.SIGNAL, 2, SignalTransformer::new);
 
     // when — the same instance that transforms is the one that stamps
     final var stampedVersions = transformer.currentVersionsById();
 
-    // then — the stamped map carries the probe registration plus the production v2 slots,
+    // then — the stamped map carries the probe registration plus the versioned production slots,
     // matching what writeRecords would stamp
     assertThat(stampedVersions)
         .containsExactlyInAnyOrderEntriesOf(
@@ -187,7 +237,8 @@ class BpmnTransformerVersioningTest {
                 TransformerSlot.SIGNAL.id(), 2,
                 TransformerSlot.SERVICE_TASK_JOB_WORKER.id(), 2,
                 TransformerSlot.AD_HOC_SUB_PROCESS.id(), 2,
-                TransformerSlot.PROCESS.id(), 2));
+                TransformerSlot.FLOW_NODE.id(), 2,
+                TransformerSlot.PROCESS.id(), 3));
   }
 
   /** Delegating marker handler — SignalTransformer is final, so we wrap rather than subclass. */
