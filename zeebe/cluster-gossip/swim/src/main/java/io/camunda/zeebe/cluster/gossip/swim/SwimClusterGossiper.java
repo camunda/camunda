@@ -60,8 +60,7 @@ import org.slf4j.LoggerFactory;
  * it no longer fits; probes and syncs over TCP still deliver it, but more slowly. Keep values
  * small.
  */
-public final class SwimClusterGossiper
-    implements ClusterGossiper, ClusterMembershipEventListener, AutoCloseable {
+public final class SwimClusterGossiper implements ClusterGossiper, ClusterMembershipEventListener {
 
   private static final Logger LOG = LoggerFactory.getLogger(SwimClusterGossiper.class);
   private static final String GLOBAL_UNSUPPORTED =

@@ -454,4 +454,48 @@ final class InMemoryGossipClusterTest {
           .hasMessageContaining("no longer in the cluster");
     }
   }
+
+  @Nested
+  final class Closing {
+
+    @Test
+    void shouldStopNotifyingListenersOfClosedGossiper() {
+      // given
+      final var received = new ArrayList<String>();
+      a.subscribe(FLAG, Runnable::run, received::add);
+
+      // when
+      a.close();
+      b.put(FLAG, "on");
+      cluster.sync();
+
+      // then
+      assertThat(received).containsExactly("off");
+    }
+
+    @Test
+    void shouldKeepValuesOfClosedGossiperOnOtherMembers() {
+      // given
+      a.put(ROLE, "leader");
+      cluster.sync();
+
+      // when
+      a.close();
+      cluster.sync();
+
+      // then
+      assertThat(b.get(ROLE, A)).contains("leader");
+    }
+
+    @Test
+    void shouldRejectUseOfClosedGossiper() {
+      // given
+      a.close();
+
+      // when - then
+      assertThatThrownBy(() -> a.get(FLAG))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("was closed");
+    }
+  }
 }

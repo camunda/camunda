@@ -44,7 +44,7 @@ import java.util.function.UnaryOperator;
  *   <li>Implementations may limit the size of encoded values, so values should be kept small.
  * </ul>
  */
-public interface ClusterGossiper {
+public interface ClusterGossiper extends AutoCloseable {
 
   /**
    * Writes a GLOBAL value. The stored value is {@code merge(stored, value)}, or {@code value}
@@ -100,4 +100,11 @@ public interface ClusterGossiper {
    *     the gossiper's own thread
    */
   <T> Subscription subscribe(MemberKey<T> key, Executor executor, MemberListener<T> listener);
+
+  /**
+   * Stops this gossiper; it must not be used afterwards. Closing does not take the member out of
+   * the cluster: the values it shared stay visible to the other members until the member leaves.
+   */
+  @Override
+  void close();
 }
