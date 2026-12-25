@@ -12,11 +12,41 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableKind;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableScope;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
 final class ClusterVariableRecordTest {
+
+  @Test
+  void shouldKeepMetadataWhenCallerReusesWrapper() {
+    // given
+    final var metadata = Map.of("version", "1");
+    final var buffer = new UnsafeBuffer(MsgPackConverter.convertToMsgPack(metadata));
+    final var record = new ClusterVariableRecord().setName("config").setMetadata(buffer);
+
+    // when
+    buffer.wrap(MsgPackConverter.convertToMsgPack(Map.of("version", "2")));
+    final var decoded = new ClusterVariableRecord();
+    decoded.wrap(BufferUtil.createCopy(record));
+
+    // then
+    assertThat(decoded.getMetadata()).containsExactlyEntriesOf(metadata);
+  }
+
+  @Test
+  void shouldKeepValueViewWhenCallerReusesWrapper() {
+    // given
+    final var buffer = new UnsafeBuffer(MsgPackConverter.convertToMsgPack("123"));
+    final var record = new ClusterVariableRecord().setValue(buffer);
+
+    // when
+    buffer.wrap(MsgPackConverter.convertToMsgPack("456"));
+
+    // then
+    assertThat(record.getValue()).isEqualTo("123");
+  }
 
   @Test
   void shouldRoundTripFieldsViaMsgPack() {

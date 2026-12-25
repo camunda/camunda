@@ -7,87 +7,82 @@
  */
 package io.camunda.zeebe.protocol.impl.record.value.escalation;
 
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.value.EscalationRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public class EscalationRecord extends UnifiedRecordValue implements EscalationRecordValue {
+@MsgpackObject
+@NullMarked
+public final class EscalationRecord extends MsgpackBufferValue<EscalationRecord>
+    implements MsgpackRecordValue, EscalationRecordValue {
 
-  private final LongProperty processInstanceKeyProp = new LongProperty("processInstanceKey", -1L);
-  private final StringProperty escalationCodeProp = new StringProperty("escalationCode", "");
-  private final StringProperty throwElementIdProp = new StringProperty("throwElementId", "");
-  private final StringProperty catchElementIdProp = new StringProperty("catchElementId", "");
-  private final IntegerProperty storageOrdinalProp = new IntegerProperty("storageOrdinal", 0);
-
-  public EscalationRecord() {
-    super(5);
-    declareProperty(processInstanceKeyProp)
-        .declareProperty(escalationCodeProp)
-        .declareProperty(throwElementIdProp)
-        .declareProperty(catchElementIdProp)
-        .declareProperty(storageOrdinalProp);
-  }
+  long processInstanceKey = -1L;
+  DirectBuffer escalationCode = Decoding.EMPTY;
+  DirectBuffer throwElementId = Decoding.EMPTY;
+  DirectBuffer catchElementId = Decoding.EMPTY;
+  int storageOrdinal = 0;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public void wrap(final EscalationRecord record) {
-    processInstanceKeyProp.setValue(record.getProcessInstanceKey());
-    escalationCodeProp.setValue(record.getEscalationCode());
-    throwElementIdProp.setValue(record.getThrowElementId());
-    catchElementIdProp.setValue(record.getCatchElementId());
-    storageOrdinalProp.setValue(record.getStorageOrdinal());
+    processInstanceKey = record.getProcessInstanceKey();
+    escalationCode = BufferUtil.wrapString(record.getEscalationCode());
+    throwElementId = BufferUtil.wrapString(record.getThrowElementId());
+    catchElementId = BufferUtil.wrapString(record.getCatchElementId());
+    storageOrdinal = record.getStorageOrdinal();
   }
 
   @Override
   public long getProcessInstanceKey() {
-    return processInstanceKeyProp.getValue();
+    return processInstanceKey;
   }
 
   @Override
   public String getEscalationCode() {
-    return BufferUtil.bufferAsString(escalationCodeProp.getValue());
+    return BufferUtil.bufferAsString(escalationCode);
   }
 
   public EscalationRecord setEscalationCode(final String escalationCode) {
-    escalationCodeProp.setValue(escalationCode);
+    this.escalationCode = BufferUtil.wrapString(escalationCode);
     return this;
   }
 
   @Override
   public String getThrowElementId() {
-    return BufferUtil.bufferAsString(throwElementIdProp.getValue());
+    return BufferUtil.bufferAsString(throwElementId);
   }
 
   @Override
   public String getCatchElementId() {
-    return BufferUtil.bufferAsString(catchElementIdProp.getValue());
+    return BufferUtil.bufferAsString(catchElementId);
   }
 
   public EscalationRecord setCatchElementId(final DirectBuffer catchElementId) {
-    catchElementIdProp.setValue(catchElementId);
+    this.catchElementId = new UnsafeBuffer(catchElementId);
     return this;
   }
 
   public EscalationRecord setThrowElementId(final DirectBuffer throwElementId) {
-    throwElementIdProp.setValue(throwElementId);
+    this.throwElementId = new UnsafeBuffer(throwElementId);
     return this;
   }
 
   public EscalationRecord setProcessInstanceKey(final long processInstanceKey) {
-    processInstanceKeyProp.setValue(processInstanceKey);
+    this.processInstanceKey = processInstanceKey;
     return this;
   }
 
   @Override
   public int getStorageOrdinal() {
-    return storageOrdinalProp.getValue();
+    return storageOrdinal;
   }
 
   public EscalationRecord setStorageOrdinal(final int storageOrdinal) {
-    storageOrdinalProp.setValue(storageOrdinal);
+    this.storageOrdinal = storageOrdinal;
     return this;
   }
 
@@ -95,5 +90,15 @@ public class EscalationRecord extends UnifiedRecordValue implements EscalationRe
   public String getTenantId() {
     // todo(#13774): replace dummy implementation
     return TenantOwned.DEFAULT_TENANT_IDENTIFIER;
+  }
+
+  @Override
+  protected MsgpackCodec<EscalationRecord> codec() {
+    return EscalationRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<EscalationRecord> ops() {
+    return EscalationRecordOps.INSTANCE;
   }
 }

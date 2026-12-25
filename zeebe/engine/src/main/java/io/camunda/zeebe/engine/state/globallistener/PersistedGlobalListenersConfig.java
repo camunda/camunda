@@ -8,25 +8,33 @@
 package io.camunda.zeebe.engine.state.globallistener;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerBatchRecord;
+import org.jspecify.annotations.NullMarked;
 
-public final class PersistedGlobalListenersConfig extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class PersistedGlobalListenersConfig
+    extends MsgpackBufferValue<PersistedGlobalListenersConfig> implements DbValue {
 
-  private final ObjectProperty<GlobalListenerBatchRecord> globalListeners =
-      new ObjectProperty<>("globalListeners", new GlobalListenerBatchRecord());
-
-  public PersistedGlobalListenersConfig() {
-    super(1);
-    declareProperty(globalListeners);
-  }
+  final GlobalListenerBatchRecord globalListeners = new GlobalListenerBatchRecord();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public GlobalListenerBatchRecord getGlobalListeners() {
-    return globalListeners.getValue();
+    return globalListeners;
   }
 
   public void setGlobalListeners(final GlobalListenerBatchRecord record) {
-    globalListeners.getValue().copyFrom(record);
+    globalListeners.copyFrom(record);
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedGlobalListenersConfig> codec() {
+    return PersistedGlobalListenersConfigCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedGlobalListenersConfig> ops() {
+    return PersistedGlobalListenersConfigOps.INSTANCE;
   }
 }

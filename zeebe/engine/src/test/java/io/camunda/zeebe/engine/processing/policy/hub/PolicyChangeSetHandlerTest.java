@@ -30,7 +30,7 @@ import io.camunda.zeebe.engine.processing.hub.InMemoryHub;
 import io.camunda.zeebe.engine.state.immutable.HubEventState;
 import io.camunda.zeebe.engine.state.immutable.PolicyUpdateState;
 import io.camunda.zeebe.engine.state.policy.PersistedPolicyUpdate;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
@@ -558,7 +558,7 @@ final class PolicyChangeSetHandlerTest {
     public boolean appendCommandRecord(
         final long key,
         final Intent intent,
-        final UnifiedRecordValue value,
+        final MsgpackRecordValue value,
         final FollowUpCommandMetadata metadata) {
       if (noCommandFits) {
         return false;
@@ -578,7 +578,7 @@ final class PolicyChangeSetHandlerTest {
 
     @Override
     public boolean canAppendRecords(
-        final List<? extends UnifiedRecordValue> value, final FollowUpCommandMetadata metadata) {
+        final List<? extends MsgpackRecordValue> value, final FollowUpCommandMetadata metadata) {
       throw new UnsupportedOperationException("The task writes without asking first");
     }
 

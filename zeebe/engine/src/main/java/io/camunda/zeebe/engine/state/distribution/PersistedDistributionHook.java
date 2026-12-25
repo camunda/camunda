@@ -8,23 +8,21 @@
 package io.camunda.zeebe.engine.state.distribution;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
+import org.jspecify.annotations.NullMarked;
 
 /** The hook of a command distribution for one trigger. */
-public final class PersistedDistributionHook extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class PersistedDistributionHook extends MsgpackBufferValue<PersistedDistributionHook>
+    implements DbValue {
 
-  private final ObjectProperty<CommandDistributionHook> hookProperty =
-      new ObjectProperty<>("hook", new CommandDistributionHook());
-
-  public PersistedDistributionHook() {
-    super(1);
-    declareProperty(hookProperty);
-  }
+  final CommandDistributionHook hook = new CommandDistributionHook();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public PersistedDistributionHook setHook(final CommandDistributionHook hook) {
-    hookProperty.getValue().copyFrom(hook);
+    this.hook.copyFrom(hook);
     return this;
   }
 
@@ -32,6 +30,16 @@ public final class PersistedDistributionHook extends UnpackedObject implements D
    * @return the hook, backed by this object: copy it to keep it beyond the next read of this object
    */
   public CommandDistributionHook getHook() {
-    return hookProperty.getValue();
+    return hook;
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedDistributionHook> codec() {
+    return PersistedDistributionHookCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedDistributionHook> ops() {
+    return PersistedDistributionHookOps.INSTANCE;
   }
 }

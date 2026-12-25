@@ -40,6 +40,7 @@ import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.BufferedCommandIntent;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -1198,6 +1199,26 @@ final class LogRecordReaderTest {
   }
 
   @Test
+  void shouldRejectNonMapEmbeddedCommandWhileDecodingParent() {
+    // given
+    final var metadata =
+        encodeMetadata(
+            new RecordMetadata()
+                .recordType(RecordType.EVENT)
+                .valueType(ValueType.BUFFERED_COMMAND)
+                .intent(BufferedCommandIntent.BUFFERED));
+    final var value =
+        MsgPackConverter.convertToMsgPack(Map.of("valueType", "JOB", "commandValue", 42));
+    final var record = singleRecord(metadata, value);
+
+    // when / then
+    assertThatThrownBy(() -> LogRecordReader.readAll(PARTITION_ID, RawLogRecord.readFrom(record)))
+        .isInstanceOf(MalformedLogEntryException.class)
+        .hasMessageContaining("BUFFERED_COMMAND")
+        .hasMessageContaining("byte offset");
+  }
+
+  @Test
   void shouldRejectEmptyRecordValueAndCorruptedMsgPackAndInvalidSlices() {
     final var meta =
         encodeMetadata(
@@ -1386,7 +1407,7 @@ final class LogRecordReaderTest {
   }
 
   private static byte[] encodeValue(
-      final io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue value) {
+      final io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue value) {
     final var buf = new ExpandableArrayBuffer();
     final int len = value.write(buf, 0);
     final var bytes = new byte[len];

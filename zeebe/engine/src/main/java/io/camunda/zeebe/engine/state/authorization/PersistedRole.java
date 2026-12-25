@@ -8,55 +8,49 @@
 package io.camunda.zeebe.engine.state.authorization;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import org.jspecify.annotations.NullMarked;
 
-public class PersistedRole extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class PersistedRole extends MsgpackBufferValue<PersistedRole> implements DbValue {
 
-  private final LongProperty roleKeyProp = new LongProperty("roleKey");
-  private final StringProperty roleIdProp = new StringProperty("roleId");
-  private final StringProperty descriptionProp = new StringProperty("description");
-  private final StringProperty nameProp = new StringProperty("name");
-
-  public PersistedRole() {
-    super(4);
-    declareProperty(roleKeyProp)
-        .declareProperty(roleIdProp)
-        .declareProperty(nameProp)
-        .declareProperty(descriptionProp);
-  }
+  final RequiredLong roleKey = new RequiredLong();
+  final RequiredBuffer roleId = new RequiredBuffer();
+  final RequiredBuffer name = new RequiredBuffer();
+  final RequiredBuffer description = new RequiredBuffer();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public long getRoleKey() {
-    return roleKeyProp.getValue();
+    return roleKey.get();
   }
 
   public PersistedRole setRoleKey(final long roleKey) {
-    roleKeyProp.setValue(roleKey);
+    this.roleKey.set(roleKey);
     return this;
   }
 
   public String getRoleId() {
-    return BufferUtil.bufferAsString(roleIdProp.getValue());
+    return BufferUtil.bufferAsString(roleId.get());
   }
 
   public String getName() {
-    return BufferUtil.bufferAsString(nameProp.getValue());
+    return BufferUtil.bufferAsString(name.get());
   }
 
   public PersistedRole setName(final String name) {
-    nameProp.setValue(name);
+    this.name.set(BufferUtil.wrapString(name));
     return this;
   }
 
   public String getDescription() {
-    return BufferUtil.bufferAsString(descriptionProp.getValue());
+    return BufferUtil.bufferAsString(description.get());
   }
 
   public PersistedRole setDescription(final String description) {
-    descriptionProp.setValue(description);
+    this.description.set(BufferUtil.wrapString(description));
     return this;
   }
 
@@ -74,9 +68,19 @@ public class PersistedRole extends UnpackedObject implements DbValue {
    * @param roleRecord the RoleRecord from which to copy the data
    */
   public void from(final RoleRecord roleRecord) {
-    roleKeyProp.setValue(roleRecord.getRoleKey());
-    roleIdProp.setValue(roleRecord.getRoleId());
-    nameProp.setValue(roleRecord.getName());
-    descriptionProp.setValue(roleRecord.getDescription());
+    roleKey.set(roleRecord.getRoleKey());
+    roleId.set(BufferUtil.wrapString(roleRecord.getRoleId()));
+    name.set(BufferUtil.wrapString(roleRecord.getName()));
+    description.set(BufferUtil.wrapString(roleRecord.getDescription()));
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedRole> codec() {
+    return PersistedRoleCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedRole> ops() {
+    return PersistedRoleOps.INSTANCE;
   }
 }

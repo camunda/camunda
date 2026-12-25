@@ -1,10 +1,10 @@
 {
   "authInfo" : {
-    "type" : "object<AuthInfo>",
+    "type" : "map",
     "hasDefault" : true
   },
   "commandValue" : {
-    "type" : "object<UnifiedRecordValue>",
+    "type" : "map",
     "hasDefault" : true
   },
   "completionDeferred" : {

@@ -65,7 +65,7 @@ final class AuthInfoPropertyTest {
 
     // when
     final var decoded = new CommandDistributionRecord();
-    decoded.wrap(encode(record));
+    decoded.wrap(BufferUtil.createCopy(record));
 
     // then
     assertThat(decoded.getAuthInfo()).isEqualTo(authInfo);

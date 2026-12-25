@@ -7,10 +7,20 @@
  */
 package io.camunda.zeebe.msgpack.value;
 
+import java.util.List;
 import java.util.RandomAccess;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 public interface ValueArray<T> extends Iterable<T>, RandomAccess {
+  /**
+   * Returns a view backed by the supplied list. Both add methods create an element with the factory
+   * and insert it into the list. An unmodifiable list yields a read-only view.
+   */
+  static <T> ValueArray<T> wrap(final List<T> elements, final Supplier<T> factory) {
+    return new ListValueArray<>(elements, factory);
+  }
+
   T add();
 
   T add(final int index);

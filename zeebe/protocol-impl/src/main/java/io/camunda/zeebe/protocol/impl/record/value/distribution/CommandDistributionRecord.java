@@ -9,147 +9,69 @@ package io.camunda.zeebe.protocol.impl.record.value.distribution;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import io.camunda.zeebe.msgpack.property.ArrayProperty;
-import io.camunda.zeebe.msgpack.property.BooleanProperty;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.msgpack.spec.MsgPackReader;
-import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.msgpack.value.ValueArray;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
-import io.camunda.zeebe.protocol.impl.encoding.AuthInfoProperty;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
-import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
-import io.camunda.zeebe.protocol.impl.record.value.authorization.IdentitySetupRecord;
-import io.camunda.zeebe.protocol.impl.record.value.authorization.MappingRuleRecord;
-import io.camunda.zeebe.protocol.impl.record.value.authorization.RoleRecord;
-import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationCreationRecord;
-import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationLifecycleManagementRecord;
-import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationPartitionLifecycleRecord;
-import io.camunda.zeebe.protocol.impl.record.value.clock.ClockRecord;
-import io.camunda.zeebe.protocol.impl.record.value.clustervariable.ClusterVariableRecord;
-import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
-import io.camunda.zeebe.protocol.impl.record.value.deployment.ProcessRecord;
-import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerBatchRecord;
-import io.camunda.zeebe.protocol.impl.record.value.globallistener.GlobalListenerRecord;
-import io.camunda.zeebe.protocol.impl.record.value.group.GroupRecord;
-import io.camunda.zeebe.protocol.impl.record.value.message.MessageSubscriptionRecord;
-import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
-import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
-import io.camunda.zeebe.protocol.impl.record.value.resource.ResourceDeletionRecord;
-import io.camunda.zeebe.protocol.impl.record.value.scaling.ScaleRecord;
-import io.camunda.zeebe.protocol.impl.record.value.signal.SignalRecord;
-import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
-import io.camunda.zeebe.protocol.impl.record.value.user.UserRecord;
+import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
 import io.camunda.zeebe.util.buffer.BufferUtil;
-import java.util.EnumMap;
-import java.util.Map;
-import java.util.function.Supplier;
-import org.agrona.concurrent.UnsafeBuffer;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
-public final class CommandDistributionRecord extends UnifiedRecordValue
-    implements CommandDistributionRecordValue {
+@MsgpackObject
+public final class CommandDistributionRecord extends MsgpackBufferValue<CommandDistributionRecord>
+    implements MsgpackRecordValue, CommandDistributionRecordValue {
+  private static final EnumSet<ValueType> DISTRIBUTABLE_TYPES =
+      EnumSet.of(
+          ValueType.DEPLOYMENT,
+          ValueType.PROCESS,
+          ValueType.MESSAGE_SUBSCRIPTION,
+          ValueType.RESOURCE_DELETION,
+          ValueType.SIGNAL,
+          ValueType.USER,
+          ValueType.CLOCK,
+          ValueType.AUTHORIZATION,
+          ValueType.ROLE,
+          ValueType.TENANT,
+          ValueType.MAPPING_RULE,
+          ValueType.POLICY_UPDATE,
+          ValueType.PROCESS_DEFINITION_SUSPENSION,
+          ValueType.GROUP,
+          ValueType.SCALE,
+          ValueType.IDENTITY_SETUP,
+          ValueType.BATCH_OPERATION_CREATION,
+          ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
+          ValueType.BATCH_OPERATION_PARTITION_LIFECYCLE,
+          ValueType.CLUSTER_VARIABLE,
+          ValueType.GLOBAL_LISTENER_BATCH,
+          ValueType.GLOBAL_LISTENER,
+          ValueType.COMMAND_DISTRIBUTION);
 
-  private static final Map<ValueType, Supplier<UnifiedRecordValue>> RECORDS_BY_TYPE =
-      new EnumMap<>(ValueType.class);
-  /*
-   NOTE! When adding a new property here it must also be added to the ProtocolFactory! This class
-   contains a randomizer implementation which is used to generate a random
-   CommandDistributionRecord. The new property must be added there. Without it we won't generate a
-   complete record.
-  */
-  // Static StringValue keys for property names
-  private static final StringValue PARTITION_ID_KEY = new StringValue("partitionId");
-  private static final StringValue QUEUE_ID_KEY = new StringValue("queueId");
-  private static final StringValue VALUE_TYPE_KEY = new StringValue("valueType");
-  private static final StringValue INTENT_KEY = new StringValue("intent");
-  private static final StringValue COMMAND_VALUE_KEY = new StringValue("commandValue");
-  private static final StringValue AUTH_INFO_KEY = new StringValue("authInfo");
-  private static final StringValue START_TIME_KEY = new StringValue("startTime");
-  private static final StringValue HOOKS_KEY = new StringValue("hooks");
-  private static final StringValue DISTRIBUTION_KEY_KEY = new StringValue("distributionKey");
-  private static final StringValue COMPLETION_DEFERRED_KEY = new StringValue("completionDeferred");
-  private static final StringValue REFERENCE_KEY_KEY = new StringValue("referenceKey");
+  final RequiredInt partitionId = new RequiredInt();
+  DirectBuffer queueId = Decoding.EMPTY;
+  ValueType valueType = ValueType.NULL_VAL;
+  int intent = Intent.NULL_VAL;
 
-  // You'll need to register any of the records value's that you want to distribute
-  static {
-    RECORDS_BY_TYPE.put(ValueType.DEPLOYMENT, DeploymentRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.PROCESS, ProcessRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.MESSAGE_SUBSCRIPTION, MessageSubscriptionRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.RESOURCE_DELETION, ResourceDeletionRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.SIGNAL, SignalRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.USER, UserRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.CLOCK, ClockRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.AUTHORIZATION, AuthorizationRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.ROLE, RoleRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.TENANT, TenantRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.MAPPING_RULE, MappingRuleRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.POLICY_UPDATE, PolicyUpdateRecord::new);
-    RECORDS_BY_TYPE.put(
-        ValueType.PROCESS_DEFINITION_SUSPENSION, ProcessDefinitionSuspensionRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.GROUP, GroupRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.SCALE, ScaleRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.IDENTITY_SETUP, IdentitySetupRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.BATCH_OPERATION_CREATION, BatchOperationCreationRecord::new);
-    RECORDS_BY_TYPE.put(
-        ValueType.BATCH_OPERATION_LIFECYCLE_MANAGEMENT,
-        BatchOperationLifecycleManagementRecord::new);
-    RECORDS_BY_TYPE.put(
-        ValueType.BATCH_OPERATION_PARTITION_LIFECYCLE, BatchOperationPartitionLifecycleRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.CLUSTER_VARIABLE, ClusterVariableRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.GLOBAL_LISTENER_BATCH, GlobalListenerBatchRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.GLOBAL_LISTENER, GlobalListenerRecord::new);
-    RECORDS_BY_TYPE.put(ValueType.COMMAND_DISTRIBUTION, CommandDistributionRecord::new);
-  }
+  @Raw(map = true)
+  DirectBuffer commandValue = EmbeddedRecordValues.EMPTY_MAP;
 
-  private final IntegerProperty partitionIdProperty = new IntegerProperty(PARTITION_ID_KEY);
-  private final StringProperty queueIdProperty = new StringProperty(QUEUE_ID_KEY, "");
-  private final EnumProperty<ValueType> valueTypeProperty =
-      new EnumProperty<>(VALUE_TYPE_KEY, ValueType.class, ValueType.NULL_VAL);
-  private final IntegerProperty intentProperty = new IntegerProperty(INTENT_KEY, Intent.NULL_VAL);
-  private final ObjectProperty<UnifiedRecordValue> commandValueProperty =
-      new ObjectProperty<>(COMMAND_VALUE_KEY, new UnifiedRecordValue(10));
-  private final AuthInfoProperty authInfoProperty = new AuthInfoProperty(AUTH_INFO_KEY);
-  private final MsgPackWriter commandValueWriter = new MsgPackWriter();
-  private final MsgPackReader commandValueReader = new MsgPackReader();
-  private final LongProperty startTimeProperty = new LongProperty(START_TIME_KEY, -1L);
+  AuthInfo authInfo = AuthInfo.EMPTY;
 
-  // only set on STARTED; persisted in COMMAND_DISTRIBUTION_HOOKS; not exported
-  private final ArrayProperty<CommandDistributionHook> hooksProperty =
-      new ArrayProperty<>(HOOKS_KEY, CommandDistributionHook::new);
+  long startTime = -1L;
 
-  // only set on COMPLETE_PARTITION: the key of the completed distribution, as the record key is
-  // the key of the COMPLETE_PARTITION's own distribution
-  private final LongProperty distributionKeyProperty = new LongProperty(DISTRIBUTION_KEY_KEY, -1L);
-
-  // only set on ACKNOWLEDGE: the partition completes the command's work later
-  private final BooleanProperty completionDeferredProperty =
-      new BooleanProperty(COMPLETION_DEFERRED_KEY, false);
-
-  // only set on COMPLETION_DEFERRED and DEFERRAL_COMPLETED
-  private final StringProperty referenceKeyProperty = new StringProperty(REFERENCE_KEY_KEY, "");
-
-  public CommandDistributionRecord() {
-    super(11);
-    declareProperty(partitionIdProperty)
-        .declareProperty(queueIdProperty)
-        .declareProperty(valueTypeProperty)
-        .declareProperty(intentProperty)
-        .declareProperty(commandValueProperty)
-        .declareProperty(authInfoProperty)
-        .declareProperty(startTimeProperty)
-        .declareProperty(hooksProperty)
-        .declareProperty(distributionKeyProperty)
-        .declareProperty(completionDeferredProperty)
-        .declareProperty(referenceKeyProperty);
-  }
+  // Only set on STARTED; persisted in COMMAND_DISTRIBUTION_HOOKS; not exported.
+  final List<CommandDistributionHook> hooks = new ArrayList<>();
+  // On COMPLETE_PARTITION the record key is the key of the completion command's own distribution.
+  long distributionKey = -1L;
+  boolean completionDeferred;
+  DirectBuffer referenceKey = Decoding.EMPTY;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public CommandDistributionRecord wrap(final CommandDistributionRecord other) {
     setPartitionId(other.getPartitionId())
@@ -163,23 +85,23 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
 
   @Override
   public int getPartitionId() {
-    return partitionIdProperty.getValue();
+    return partitionId.get();
   }
 
   @Override
   public String getQueueId() {
-    final var value = BufferUtil.bufferAsString(queueIdProperty.getValue());
+    final var value = BufferUtil.bufferAsString(queueId);
     return value.isEmpty() ? null : value;
   }
 
   @Override
   public ValueType getValueType() {
-    return valueTypeProperty.getValue();
+    return valueType;
   }
 
   @Override
   public Intent getIntent() {
-    return toIntent(getValueType(), intentProperty.getValue());
+    return toIntent(getValueType(), intent);
   }
 
   /** Reads the stored intent value back into the intent of the given value type. */
@@ -194,94 +116,54 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
   }
 
   @Override
-  public UnifiedRecordValue getCommandValue() {
-    return toConcreteCommandValue(
-        getValueType(), commandValueProperty.getValue(), commandValueWriter);
+  public @Nullable MsgpackRecordValue getCommandValue() {
+    return decodeCommand(valueType, commandValue);
   }
 
-  /**
-   * Reads the stored command value back into a concrete instance of the record value of the given
-   * type, e.g. a {@link DeploymentRecord} for {@link ValueType#DEPLOYMENT}.
-   */
-  static UnifiedRecordValue toConcreteCommandValue(
-      final ValueType valueType,
-      final UnifiedRecordValue storedCommandValue,
-      final MsgPackWriter commandValueWriter) {
-    // fetch a concrete instance of the record value by type
-    if (valueType == ValueType.NULL_VAL) {
-      return null;
+  static @Nullable MsgpackRecordValue decodeCommand(
+      final ValueType type, final DirectBuffer bytes) {
+    if (type != ValueType.NULL_VAL
+        && !EmbeddedRecordValues.EMPTY_MAP.equals(bytes)
+        && !DISTRIBUTABLE_TYPES.contains(type)) {
+      throw new IllegalStateException("Unsupported distributed command type: " + type);
     }
-
-    if (storedCommandValue.isEmpty()) {
-      return storedCommandValue;
-    }
-
-    final var concrecteCommandValueSupplier = RECORDS_BY_TYPE.get(valueType);
-    if (concrecteCommandValueSupplier == null) {
-      throw new IllegalStateException(
-          "Expected to read the record value, but it's type `"
-              + valueType.name()
-              + "` is unknown. Please add it to CommandDistributionRecord.RECORDS_BY_TYPE");
-    }
-    final var concreteCommandValue = concrecteCommandValueSupplier.get();
-
-    // write the command value property's content into a buffer
-    final var commandValueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = storedCommandValue.getEncodedLength();
-    commandValueBuffer.wrap(new byte[encodedLength]);
-    storedCommandValue.write(commandValueWriter.wrap(commandValueBuffer, 0));
-
-    // read the value back from the buffer into the concrete command value
-    concreteCommandValue.wrap(commandValueBuffer);
-    return concreteCommandValue;
+    return EmbeddedRecordValues.decode(type, bytes);
   }
 
-  public CommandDistributionRecord setCommandValue(final UnifiedRecordValue commandValue) {
-    if (commandValue == null) {
-      commandValueProperty.reset();
-      return this;
-    }
-
-    // inspired by IndexedRecord.setValue
-    final var valueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = commandValue.getLength();
-    valueBuffer.wrap(new byte[encodedLength]);
-
-    commandValue.write(valueBuffer, 0);
-    commandValueProperty.getValue().read(commandValueReader.wrap(valueBuffer, 0, encodedLength));
+  /** Snapshots the command and its type. A null command clears both. */
+  public CommandDistributionRecord setCommandValue(
+      final @Nullable MsgpackRecordValue commandValue) {
+    this.commandValue = EmbeddedRecordValues.encode(commandValue);
+    valueType = MsgpackRecordValue.valueTypeOf(commandValue, valueType);
     return this;
   }
 
   public CommandDistributionRecord setIntent(final Intent intent) {
-    intentProperty.setValue(intent.value());
+    this.intent = intent.value();
     return this;
   }
 
   public CommandDistributionRecord setValueType(final ValueType valueType) {
-    valueTypeProperty.setValue(valueType);
+    this.valueType = valueType;
     return this;
   }
 
   public CommandDistributionRecord setQueueId(final String queueId) {
-    if (queueId == null) {
-      queueIdProperty.reset();
-    } else {
-      queueIdProperty.setValue(queueId);
-    }
+    this.queueId = queueId == null ? Decoding.EMPTY : BufferUtil.wrapString(queueId);
     return this;
   }
 
   public CommandDistributionRecord setPartitionId(final int partitionId) {
-    partitionIdProperty.setValue(partitionId);
+    this.partitionId.set(partitionId);
     return this;
   }
 
   public long getStartTime() {
-    return startTimeProperty.getValue();
+    return startTime;
   }
 
   public CommandDistributionRecord setStartTime(final long startTimeProperty) {
-    this.startTimeProperty.setValue(startTimeProperty);
+    this.startTime = startTimeProperty;
     return this;
   }
 
@@ -290,7 +172,7 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
    */
   @JsonIgnore
   public ValueArray<CommandDistributionHook> getHooks() {
-    return hooksProperty;
+    return ValueArray.wrap(hooks, CommandDistributionHook::new);
   }
 
   /**
@@ -298,47 +180,57 @@ public final class CommandDistributionRecord extends UnifiedRecordValue
    * trigger.
    */
   public CommandDistributionRecord addHook(final CommandDistributionHook hook) {
-    hooksProperty.add().copyFrom(hook);
+    getHooks().add().copyFrom(hook);
     return this;
   }
 
   @Override
   public long getDistributionKey() {
-    return distributionKeyProperty.getValue();
+    return distributionKey;
   }
 
   public CommandDistributionRecord setDistributionKey(final long distributionKey) {
-    distributionKeyProperty.setValue(distributionKey);
+    this.distributionKey = distributionKey;
     return this;
   }
 
   @Override
   public boolean isCompletionDeferred() {
-    return completionDeferredProperty.getValue();
+    return completionDeferred;
   }
 
   public CommandDistributionRecord setCompletionDeferred(final boolean completionDeferred) {
-    completionDeferredProperty.setValue(completionDeferred);
+    this.completionDeferred = completionDeferred;
     return this;
   }
 
   @Override
   public String getReferenceKey() {
-    return BufferUtil.bufferAsString(referenceKeyProperty.getValue());
+    return BufferUtil.bufferAsString(referenceKey);
   }
 
   public CommandDistributionRecord setReferenceKey(final String referenceKey) {
-    referenceKeyProperty.setValue(referenceKey);
+    this.referenceKey = BufferUtil.wrapString(referenceKey);
     return this;
   }
 
   @JsonIgnoreProperties
   public AuthInfo getAuthInfo() {
-    return authInfoProperty.getValue();
+    return authInfo;
   }
 
   public CommandDistributionRecord setAuthInfo(final AuthInfo authInfo) {
-    authInfoProperty.setValue(authInfo);
+    this.authInfo = java.util.Objects.requireNonNull(authInfo);
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<CommandDistributionRecord> codec() {
+    return CommandDistributionRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<CommandDistributionRecord> ops() {
+    return CommandDistributionRecordOps.INSTANCE;
   }
 }

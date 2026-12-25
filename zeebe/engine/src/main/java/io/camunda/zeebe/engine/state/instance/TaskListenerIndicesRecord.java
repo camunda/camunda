@@ -9,57 +9,57 @@ package io.camunda.zeebe.engine.state.instance;
 
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListenerEventType;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.pojo.*;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 
+@MsgpackObject
 @NullMarked
-public final class TaskListenerIndicesRecord extends UnpackedObject implements DbValue {
+public final class TaskListenerIndicesRecord extends MsgpackBufferValue<TaskListenerIndicesRecord>
+    implements DbValue {
 
-  private static final StringValue CREATING_TASK_LISTENER_INDEX =
-      new StringValue("creatingTaskListenerIndex");
-  private static final StringValue ASSIGNING_TASK_LISTENER_INDEX =
-      new StringValue("assigningTaskListenerIndex");
-  private static final StringValue UPDATING_TASK_LISTENER_INDEX =
-      new StringValue("updatingTaskListenerIndex");
-  private static final StringValue COMPLETING_TASK_LISTENER_INDEX =
-      new StringValue("completingTaskListenerIndex");
-  private static final StringValue CANCELING_TASK_LISTENER_INDEX =
-      new StringValue("cancelingTaskListenerIndex");
-
-  private final IntegerProperty creatingTaskListenerIndexProp =
-      new IntegerProperty(CREATING_TASK_LISTENER_INDEX, 0);
-  private final IntegerProperty assigningTaskListenerIndexProp =
-      new IntegerProperty(ASSIGNING_TASK_LISTENER_INDEX, 0);
-  private final IntegerProperty updatingTaskListenerIndexProp =
-      new IntegerProperty(UPDATING_TASK_LISTENER_INDEX, 0);
-  private final IntegerProperty completingTaskListenerIndexProp =
-      new IntegerProperty(COMPLETING_TASK_LISTENER_INDEX, 0);
-  private final IntegerProperty cancelingTaskListenerIndexProp =
-      new IntegerProperty(CANCELING_TASK_LISTENER_INDEX, 0);
-
-  TaskListenerIndicesRecord() {
-    super(5);
-    declareProperty(creatingTaskListenerIndexProp)
-        .declareProperty(assigningTaskListenerIndexProp)
-        .declareProperty(updatingTaskListenerIndexProp)
-        .declareProperty(completingTaskListenerIndexProp)
-        .declareProperty(cancelingTaskListenerIndexProp);
-  }
+  int creatingTaskListenerIndex = 0;
+  int assigningTaskListenerIndex = 0;
+  int updatingTaskListenerIndex = 0;
+  int completingTaskListenerIndex = 0;
+  int cancelingTaskListenerIndex = 0;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public int getTaskListenerIndex(final ZeebeTaskListenerEventType eventType) {
-    return getTaskListenerIndexProp(eventType).getValue();
+    return switch (eventType) {
+      case creating -> creatingTaskListenerIndex;
+      case assigning -> assigningTaskListenerIndex;
+      case updating -> updatingTaskListenerIndex;
+      case completing -> completingTaskListenerIndex;
+      case canceling -> cancelingTaskListenerIndex;
+      default ->
+          throw new IllegalArgumentException("Unsupported ZeebeTaskListenerEventType " + eventType);
+    };
   }
 
   public void incrementTaskListenerIndex(final ZeebeTaskListenerEventType eventType) {
-    getTaskListenerIndexProp(eventType).increment();
+    switch (eventType) {
+      case creating -> creatingTaskListenerIndex++;
+      case assigning -> assigningTaskListenerIndex++;
+      case updating -> updatingTaskListenerIndex++;
+      case completing -> completingTaskListenerIndex++;
+      case canceling -> cancelingTaskListenerIndex++;
+      default ->
+          throw new IllegalArgumentException("Unsupported ZeebeTaskListenerEventType " + eventType);
+    }
   }
 
   public void resetTaskListenerIndex(final ZeebeTaskListenerEventType eventType) {
-    getTaskListenerIndexProp(eventType).reset();
+    switch (eventType) {
+      case creating -> creatingTaskListenerIndex = 0;
+      case assigning -> assigningTaskListenerIndex = 0;
+      case updating -> updatingTaskListenerIndex = 0;
+      case completing -> completingTaskListenerIndex = 0;
+      case canceling -> cancelingTaskListenerIndex = 0;
+      default ->
+          throw new IllegalArgumentException("Unsupported ZeebeTaskListenerEventType " + eventType);
+    }
   }
 
   @Override
@@ -70,15 +70,13 @@ public final class TaskListenerIndicesRecord extends UnpackedObject implements D
     super.wrap(mutableBuffer, 0, length);
   }
 
-  private IntegerProperty getTaskListenerIndexProp(final ZeebeTaskListenerEventType eventType) {
-    return switch (eventType) {
-      case creating -> creatingTaskListenerIndexProp;
-      case assigning -> assigningTaskListenerIndexProp;
-      case updating -> updatingTaskListenerIndexProp;
-      case completing -> completingTaskListenerIndexProp;
-      case canceling -> cancelingTaskListenerIndexProp;
-      default ->
-          throw new IllegalArgumentException("Unsupported ZeebeTaskListenerEventType " + eventType);
-    };
+  @Override
+  protected MsgpackCodec<TaskListenerIndicesRecord> codec() {
+    return TaskListenerIndicesRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<TaskListenerIndicesRecord> ops() {
+    return TaskListenerIndicesRecordOps.INSTANCE;
   }
 }
