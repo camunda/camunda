@@ -111,6 +111,8 @@ public final class DbJobState implements JobState, MutableJobState {
   /** In-memory, per-partition memory that the legacy JOB_ACTIVATABLE CF is globally drained. */
   private volatile boolean isLegacyCfDrained = false;
 
+  private final ActivatableJobsTracker activatableJobsTracker = new ActivatableJobsTracker();
+
   public DbJobState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb, final TransactionContext transactionContext) {
 
@@ -480,6 +482,10 @@ public final class DbJobState implements JobState, MutableJobState {
     tenantIdKey.wrapString(tenantId);
     // overflow for negative priorities is intentional (see invertedPriorityKey field comment above)
     invertedPriorityKey.wrapInt(Integer.MAX_VALUE - priority);
+    if (activatableJobsTracker.isEnabled()
+        && !priorityActivatableColumnFamily.exists(tenantAwarePriorityKey)) {
+      activatableJobsTracker.entryAdded();
+    }
     // upsert because a failed job with retries can be made activatable multiple times
     priorityActivatableColumnFamily.upsert(tenantAwarePriorityKey, DbNil.INSTANCE);
   }
@@ -537,6 +543,16 @@ public final class DbJobState implements JobState, MutableJobState {
         key -> visitor.test(key.second().inner().getValue());
     jobsByProcessInstanceColumnFamily.whileEqualPrefix(
         jobIndexProcessInstanceKey, startAt, keyVisitor);
+  }
+
+  @Override
+  public long countActivatableJobs() {
+    return priorityActivatableColumnFamily.count() + deprecatedActivatableColumnFamily.count();
+  }
+
+  @Override
+  public ActivatableJobsTracker activatableJobsTracker() {
+    return activatableJobsTracker;
   }
 
   private void createJob(final long key, final JobRecord record, final DirectBuffer type) {
@@ -881,6 +897,10 @@ public final class DbJobState implements JobState, MutableJobState {
     jobTypeKey.wrapBuffer(type);
     jobKey.wrapLong(key);
     tenantIdKey.wrapString(tenantId);
+    if (activatableJobsTracker.isEnabled()
+        && !deprecatedActivatableColumnFamily.exists(tenantAwareTypeJobKey)) {
+      activatableJobsTracker.entryAdded();
+    }
     // upsert because a failed job with retries can be made activatable multiple times
     deprecatedActivatableColumnFamily.upsert(tenantAwareTypeJobKey, DbNil.INSTANCE);
   }
@@ -896,7 +916,17 @@ public final class DbJobState implements JobState, MutableJobState {
     invertedPriorityKey.wrapInt(Integer.MAX_VALUE - priority);
     // Requires jobKey to already be set by the caller (directly or via updateJobRecord).
     // This method does not set jobKey because it is not passed as a parameter.
+    if (activatableJobsTracker.isEnabled()
+        && priorityActivatableColumnFamily.exists(tenantAwarePriorityKey)) {
+      activatableJobsTracker.entryRemoved();
+    }
     priorityActivatableColumnFamily.deleteIfExists(tenantAwarePriorityKey);
+    // Once the legacy CF is globally drained it stays empty, so its existence check can be skipped.
+    if (activatableJobsTracker.isEnabled()
+        && !isLegacyCfDrained
+        && deprecatedActivatableColumnFamily.exists(tenantAwareTypeJobKey)) {
+      activatableJobsTracker.entryRemoved();
+    }
     // Legacy CF cleanup: pre-8.10 jobs live in JOB_ACTIVATABLE; deleteIfExists is a no-op
     // when the key is absent. Do not remove this line!
     deprecatedActivatableColumnFamily.deleteIfExists(tenantAwareTypeJobKey);

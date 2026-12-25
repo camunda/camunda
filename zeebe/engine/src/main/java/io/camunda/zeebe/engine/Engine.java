@@ -8,6 +8,7 @@
 package io.camunda.zeebe.engine;
 
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.engine.metrics.ActivatableJobsMetrics;
 import io.camunda.zeebe.engine.processing.processinstance.CommandBufferingBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.RecordProcessorMap;
 import io.camunda.zeebe.engine.processing.streamprocessor.SuspensionBehavior;
@@ -19,6 +20,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.EventApplier;
 import io.camunda.zeebe.engine.state.appliers.EventAppliers;
+import io.camunda.zeebe.engine.state.mutable.MutableJobState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.state.processing.DbBannedInstanceState;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
@@ -66,6 +68,8 @@ public class Engine implements EngineProcessor {
   private MutableProcessingState processingState;
   private CommandBufferingBehavior bufferingBehavior;
   private SuspensionBehavior suspensionBehavior;
+  private MutableJobState jobState;
+  private ActivatableJobsMetrics activatableJobsMetrics;
 
   private final ErrorRecord errorRecord = new ErrorRecord();
 
@@ -136,6 +140,8 @@ public class Engine implements EngineProcessor {
         new TypedRecordProcessorContextImpl(
             recordProcessorContext, writers, config, securityConfig);
     processingState = typedProcessorContext.getProcessingState();
+    jobState = processingState.getJobState();
+    activatableJobsMetrics = new ActivatableJobsMetrics(typedProcessorContext.getMeterRegistry());
     writers.setKeyValidator(processingState.getKeyGenerator());
     suspensionBehavior = new SuspensionBehavior(processingState);
     final var suspensionMetrics = typedProcessorContext.getSuspensionMetrics();
@@ -161,6 +167,8 @@ public class Engine implements EngineProcessor {
               @Override
               public void onRecovered(final ReadonlyStreamProcessorContext context) {
                 clock.applyModification(clockState.getModification());
+                activatableJobsMetrics.setActivatableJobs(jobState.countActivatableJobs());
+                jobState.activatableJobsTracker().enable();
               }
             }));
     recordProcessorContext.addLifecycleListeners(typedRecordProcessors.getLifecycleListeners());
@@ -181,53 +189,61 @@ public class Engine implements EngineProcessor {
   @Override
   public ProcessingResult process(
       final TypedRecord record, final ProcessingResultBuilder processingResultBuilder) {
-
+    // A batch retry calls process() again without onProcessingError, so drop what an aborted
+    // attempt left behind.
+    jobState.activatableJobsTracker().takeUncommittedDelta();
     try (final var scope = new ProcessingResultBuilderScope(processingResultBuilder)) {
-      TypedRecordProcessor<?> currentProcessor = null;
-
-      final var typedCommand = (TypedRecord<?>) record;
-      try {
-        currentProcessor =
-            recordProcessorMap.get(
-                typedCommand.getRecordType(),
-                typedCommand.getValueType(),
-                typedCommand.getIntent().value());
-      } catch (final Exception e) {
-        LOG.error(ERROR_MESSAGE_PROCESSOR_NOT_FOUND, typedCommand, e);
-      }
-
-      // special case handling
-      if (currentProcessor == null) {
-        return processingResultBuilder.build();
-      }
-      if (isBannedCommand(typedCommand)) {
-        // Reject commands for banned process instances
-        rejectBannedInstanceCommand(typedCommand);
-        return processingResultBuilder.build();
-      }
-
-      // regular case handling
-      if (currentProcessor.shouldProcessResultsInSeparateBatches()) {
-        processingResultBuilder.withProcessInASeparateBatch();
-      }
-
-      final var suspension = suspensionBehavior.process(typedCommand, currentProcessor);
-      switch (suspension.outcome()) {
-        case REJECT -> {
-          rejectInstanceCommand(typedCommand, suspension.rejectionReason());
-        }
-        case BUFFER -> {
-          bufferingBehavior.bufferCommand(
-              typedCommand.getKey(),
-              typedCommand.getValueType(),
-              typedCommand.getIntent(),
-              typedCommand.getValue(),
-              suspension.processInstanceKey());
-        }
-        default -> currentProcessor.processRecord(record, processingResultBuilder);
-      }
+      processCommand(record, processingResultBuilder);
+      publishActivatableJobsDelta(processingResultBuilder);
+      return processingResultBuilder.build();
     }
-    return processingResultBuilder.build();
+  }
+
+  private void processCommand(
+      final TypedRecord record, final ProcessingResultBuilder processingResultBuilder) {
+    TypedRecordProcessor<?> currentProcessor = null;
+
+    final var typedCommand = (TypedRecord<?>) record;
+    try {
+      currentProcessor =
+          recordProcessorMap.get(
+              typedCommand.getRecordType(),
+              typedCommand.getValueType(),
+              typedCommand.getIntent().value());
+    } catch (final Exception e) {
+      LOG.error(ERROR_MESSAGE_PROCESSOR_NOT_FOUND, typedCommand, e);
+    }
+
+    // special case handling
+    if (currentProcessor == null) {
+      return;
+    }
+    if (isBannedCommand(typedCommand)) {
+      // Reject commands for banned process instances
+      rejectBannedInstanceCommand(typedCommand);
+      return;
+    }
+
+    // regular case handling
+    if (currentProcessor.shouldProcessResultsInSeparateBatches()) {
+      processingResultBuilder.withProcessInASeparateBatch();
+    }
+
+    final var suspension = suspensionBehavior.process(typedCommand, currentProcessor);
+    switch (suspension.outcome()) {
+      case REJECT -> {
+        rejectInstanceCommand(typedCommand, suspension.rejectionReason());
+      }
+      case BUFFER -> {
+        bufferingBehavior.bufferCommand(
+            typedCommand.getKey(),
+            typedCommand.getValueType(),
+            typedCommand.getIntent(),
+            typedCommand.getValue(),
+            suspension.processInstanceKey());
+      }
+      default -> currentProcessor.processRecord(record, processingResultBuilder);
+    }
   }
 
   @Override
@@ -235,6 +251,9 @@ public class Engine implements EngineProcessor {
       final Throwable processingException,
       final TypedRecord record,
       final ProcessingResultBuilder processingResultBuilder) {
+    // The failed command's writes were rolled back, so the delta it left must not be published.
+    jobState.activatableJobsTracker().takeUncommittedDelta();
+
     try (final var scope = new ProcessingResultBuilderScope(processingResultBuilder)) {
 
       final var typedCommand = (TypedRecord<?>) record;
@@ -258,8 +277,18 @@ public class Engine implements EngineProcessor {
         final var errorRecord = getRejectionRecord(record);
         handleUnexpectedError(processingException, errorRecord);
       }
+
+      publishActivatableJobsDelta(processingResultBuilder);
+      return processingResultBuilder.build();
     }
-    return processingResultBuilder.build();
+  }
+
+  private void publishActivatableJobsDelta(final ProcessingResultBuilder processingResultBuilder) {
+    final long delta = jobState.activatableJobsTracker().takeUncommittedDelta();
+    if (delta != 0) {
+      // The post-commit task keeps the change of a rolled-back batch out of the gauge.
+      processingResultBuilder.appendPostCommitTask(() -> activatableJobsMetrics.add(delta));
+    }
   }
 
   private boolean isBannedCommand(final TypedRecord<?> typedCommand) {
