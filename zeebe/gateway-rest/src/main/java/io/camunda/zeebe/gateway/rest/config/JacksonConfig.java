@@ -7,12 +7,16 @@
  */
 package io.camunda.zeebe.gateway.rest.config;
 
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.DeserializationConfig;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
+import com.fasterxml.jackson.databind.deser.BeanDeserializerModifier;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -46,6 +50,7 @@ import io.camunda.gateway.protocol.model.MessageSubscriptionTypeFilterProperty;
 import io.camunda.gateway.protocol.model.OperationTypeFilterProperty;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceModificationTerminateInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceStateFilterProperty;
 import io.camunda.gateway.protocol.model.SearchQueryPageRequest;
@@ -83,6 +88,7 @@ import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionStateProper
 import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionTypePropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationRuntimeInstructionDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationTerminateInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceModificationTerminateInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.SearchQueryPageRequestDeserializer;
@@ -186,6 +192,19 @@ public class JacksonConfig {
         new WaitStateElementTypeFilterPropertyDeserializer());
     module.addDeserializer(
         WaitStateTypeFilterProperty.class, new WaitStateTypeFilterPropertyDeserializer());
+    module.setDeserializerModifier(
+        new BeanDeserializerModifier() {
+          @Override
+          public JsonDeserializer<?> modifyDeserializer(
+              final DeserializationConfig config,
+              final BeanDescription beanDesc,
+              final JsonDeserializer<?> deserializer) {
+            if (beanDesc.getBeanClass() == ProcessInstanceCreationTerminateInstruction.class) {
+              return new ProcessInstanceCreationTerminateInstructionDeserializer(deserializer);
+            }
+            return deserializer;
+          }
+        });
     return builder -> builder.modulesToInstall(modules -> modules.add(module));
   }
 
