@@ -114,6 +114,12 @@ public abstract class ZeebeProcessInstanceSubEntityImportService<T extends Zeebe
     return processInstanceDto;
   }
 
+  /**
+   * Called with the process instances of a page once they are stored. It must not throw: an error
+   * would make the import store the page again.
+   */
+  protected void afterPersist(final List<ProcessInstanceDto> processInstances) {}
+
   private void addDatabaseImportJobToQueue(
       final DatabaseImportJob<ProcessInstanceDto> databaseImportJob) {
     databaseImportJobExecutor.executeImportJob(databaseImportJob);
@@ -131,7 +137,8 @@ public abstract class ZeebeProcessInstanceSubEntityImportService<T extends Zeebe
             sourceExportIndex,
             databaseClient,
             recordType,
-            partitionId);
+            partitionId,
+            this::afterPersist);
     processInstanceImportJob.setEntitiesToImport(processInstanceDtos);
     return processInstanceImportJob;
   }

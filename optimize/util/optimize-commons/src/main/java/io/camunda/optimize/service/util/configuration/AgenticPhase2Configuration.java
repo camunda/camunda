@@ -7,11 +7,16 @@
  */
 package io.camunda.optimize.service.util.configuration;
 
+import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import java.util.Objects;
 
 public class AgenticPhase2Configuration {
 
+  /** The enrichment job's interval when the configuration has none. */
+  public static final int DEFAULT_ENRICHMENT_INTERVAL_IN_SECONDS = 10;
+
   private Boolean enabled;
+  private Integer enrichmentIntervalInSeconds;
 
   public AgenticPhase2Configuration() {}
 
@@ -33,9 +38,32 @@ public class AgenticPhase2Configuration {
     this.enabled = enabled;
   }
 
+  /** How often the agent run enrichment job looks for completed runs to enrich. */
+  public int getEnrichmentIntervalInSeconds() {
+    return enrichmentIntervalInSeconds == null
+        ? DEFAULT_ENRICHMENT_INTERVAL_IN_SECONDS
+        : enrichmentIntervalInSeconds;
+  }
+
+  public void setEnrichmentIntervalInSeconds(final Integer enrichmentIntervalInSeconds) {
+    this.enrichmentIntervalInSeconds = enrichmentIntervalInSeconds;
+  }
+
+  /**
+   * Rejects an enrichment interval below one second: with no delay between scans, the job would
+   * query the database without pause.
+   */
+  public void validate() {
+    if (enrichmentIntervalInSeconds != null && enrichmentIntervalInSeconds < 1) {
+      throw new OptimizeConfigurationException(
+          "agentic.phase2.enrichmentIntervalInSeconds must be at least 1, but is "
+              + enrichmentIntervalInSeconds);
+    }
+  }
+
   @Override
   public int hashCode() {
-    return Objects.hashCode(enabled);
+    return Objects.hash(enabled, enrichmentIntervalInSeconds);
   }
 
   @Override
@@ -46,11 +74,17 @@ public class AgenticPhase2Configuration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    return Objects.equals(enabled, ((AgenticPhase2Configuration) o).enabled);
+    final AgenticPhase2Configuration that = (AgenticPhase2Configuration) o;
+    return Objects.equals(enabled, that.enabled)
+        && Objects.equals(enrichmentIntervalInSeconds, that.enrichmentIntervalInSeconds);
   }
 
   @Override
   public String toString() {
-    return "AgenticPhase2Configuration(enabled=" + getEnabled() + ")";
+    return "AgenticPhase2Configuration(enabled="
+        + getEnabled()
+        + ", enrichmentIntervalInSeconds="
+        + enrichmentIntervalInSeconds
+        + ")";
   }
 }

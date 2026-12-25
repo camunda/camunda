@@ -171,6 +171,8 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
     final AgentRunDto runningRun =
         completedRun(processKey, "idle", ZEEBE_DEFAULT_TENANT_ID, 5L, null);
     runningRun.setStatus("ACTIVE");
+    // with enrichedAt, so that only the date range leaves it out
+    runningRun.setEnrichedAt(OffsetDateTime.now().minusMinutes(30));
     persistAgentRuns(
         completedRun(
             processKey, "kyc", ZEEBE_DEFAULT_TENANT_ID, 10L, OffsetDateTime.now().minusHours(1)),
@@ -415,6 +417,10 @@ class AgentInventoryReportIT extends AbstractBrokerlessZeebeCCSMIT {
     run.setTenantId(tenantId);
     run.setStartDate(OffsetDateTime.now().minusDays(90));
     run.setEndDate(endDate);
+    if (endDate != null) {
+      // the enrichment job has enriched the completed run, so the report shows it
+      run.setEnrichedAt(endDate.plusSeconds(10));
+    }
     run.setStatus("COMPLETED");
     run.setTotalTokens(totalTokens);
     return run;
