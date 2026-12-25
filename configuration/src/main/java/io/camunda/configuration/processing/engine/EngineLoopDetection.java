@@ -66,12 +66,14 @@ public class EngineLoopDetection {
   private Map<BpmnElementType, Integer> maxElementActivationCountByType = new HashMap<>();
 
   public int getMaxElementActivationCount() {
-    return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
-        PREFIX + ".max-element-activation-count",
-        maxElementActivationCount,
-        Integer.class,
-        BackwardsCompatibilityMode.SUPPORTED,
-        LEGACY_MAX_ELEMENT_ACTIVATION_COUNT_PROPERTIES);
+    final int limit =
+        UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+            PREFIX + ".max-element-activation-count",
+            maxElementActivationCount,
+            Integer.class,
+            BackwardsCompatibilityMode.SUPPORTED,
+            LEGACY_MAX_ELEMENT_ACTIVATION_COUNT_PROPERTIES);
+    return requireNonNegative(limit, PREFIX + ".max-element-activation-count");
   }
 
   public void setMaxElementActivationCount(final int maxElementActivationCount) {
@@ -92,12 +94,25 @@ public class EngineLoopDetection {
   }
 
   public Map<BpmnElementType, Integer> getMaxElementActivationCountByType() {
-    return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
-        PREFIX + ".max-element-activation-count-by-type",
-        maxElementActivationCountByType,
-        ResolvableType.forClassWithGenerics(Map.class, BpmnElementType.class, Integer.class),
-        BackwardsCompatibilityMode.SUPPORTED,
-        LEGACY_MAX_ELEMENT_ACTIVATION_COUNT_BY_TYPE_PROPERTIES);
+    final Map<BpmnElementType, Integer> limits =
+        UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+            PREFIX + ".max-element-activation-count-by-type",
+            maxElementActivationCountByType,
+            ResolvableType.forClassWithGenerics(Map.class, BpmnElementType.class, Integer.class),
+            BackwardsCompatibilityMode.SUPPORTED,
+            LEGACY_MAX_ELEMENT_ACTIVATION_COUNT_BY_TYPE_PROPERTIES);
+    limits.forEach(
+        (type, limit) ->
+            requireNonNegative(limit, PREFIX + ".max-element-activation-count-by-type." + type));
+    return limits;
+  }
+
+  private static int requireNonNegative(final int limit, final String property) {
+    if (limit < 0) {
+      throw new IllegalArgumentException(
+          "%s must be non-negative, but was %d".formatted(property, limit));
+    }
+    return limit;
   }
 
   public void setMaxElementActivationCountByType(

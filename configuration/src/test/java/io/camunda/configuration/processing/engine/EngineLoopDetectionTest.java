@@ -8,6 +8,7 @@
 package io.camunda.configuration.processing.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import io.camunda.configuration.UnifiedConfiguration;
 import io.camunda.configuration.UnifiedConfigurationHelper;
@@ -16,6 +17,7 @@ import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.zeebe.broker.system.configuration.engine.LoopDetectionCfg;
 import io.camunda.zeebe.engine.EngineConfiguration;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,27 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 })
 @ActiveProfiles("broker")
 public class EngineLoopDetectionTest {
+
+  @Test
+  void shouldRejectNegativeGlobalLimit() {
+    final var configuration = new EngineLoopDetection();
+    configuration.setMaxElementActivationCount(-1);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(configuration::getMaxElementActivationCount)
+        .withMessageContaining("max-element-activation-count must be non-negative");
+  }
+
+  @Test
+  void shouldRejectNegativeTypeOverride() {
+    final var configuration = new EngineLoopDetection();
+    configuration.setMaxElementActivationCountByType(Map.of(BpmnElementType.SERVICE_TASK, -1));
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(configuration::getMaxElementActivationCountByType)
+        .withMessageContaining(
+            "max-element-activation-count-by-type.SERVICE_TASK must be non-negative");
+  }
 
   @Nested
   @TestPropertySource(
