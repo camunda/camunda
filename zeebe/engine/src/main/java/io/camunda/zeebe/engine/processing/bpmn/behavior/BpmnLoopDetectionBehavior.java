@@ -9,12 +9,14 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.common.Failure;
+import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.ArrayDeque;
 import java.util.Map;
 
 /**
@@ -30,6 +32,10 @@ import java.util.Map;
  * incident (see {@link #didLastChildActivationRaiseIncident}), so beyond the threshold each batch
  * activates at most {@code retryCooldown} children and a runaway collection raises one incident per
  * batch.
+ *
+ * <p>The cooldown is only granted once the previous breach of the element was resolved: while an
+ * instance of the element still holds an unresolved condition incident, every activation beyond the
+ * threshold raises an incident.
  */
 public final class BpmnLoopDetectionBehavior {
 
@@ -38,16 +44,19 @@ public final class BpmnLoopDetectionBehavior {
           + " been activated %d times, exceeding the maximum activation threshold of %d.";
 
   private final MutableElementInstanceState elementInstanceState;
+  private final IncidentState incidentState;
   private final int maxActivations;
   private final Map<BpmnElementType, Integer> maxActivationsByType;
   private final int retryCooldown;
 
   public BpmnLoopDetectionBehavior(
       final MutableElementInstanceState elementInstanceState,
+      final IncidentState incidentState,
       final int maxActivations,
       final Map<BpmnElementType, Integer> maxActivationsByType,
       final int retryCooldown) {
     this.elementInstanceState = elementInstanceState;
+    this.incidentState = incidentState;
     this.maxActivations = maxActivations;
     this.maxActivationsByType = Map.copyOf(maxActivationsByType);
     this.retryCooldown = retryCooldown;
@@ -81,13 +90,15 @@ public final class BpmnLoopDetectionBehavior {
       return Either.right(null);
     }
     // The incident always fires on the first activation beyond the threshold and is then throttled
-    // to every retryCooldown activations after that (see shouldRaiseIncident).
+    // to every retryCooldown activations after that (see shouldRaiseIncident), but only once the
+    // previous breach of this element was resolved.
+    final String elementId = BufferUtil.bufferAsString(context.getElementId());
     final long activationsBeyondThreshold = activationCount - max;
-    if (!shouldRaiseIncident(activationsBeyondThreshold)) {
+    if (!shouldRaiseIncident(activationsBeyondThreshold)
+        && !hasUnresolvedBreach(context.getProcessInstanceKey(), elementId)) {
       return Either.right(null);
     }
 
-    final String elementId = BufferUtil.bufferAsString(context.getElementId());
     final String message =
         CONDITION_ERROR_ACTIVATION_COUNT_EXCEEDED.formatted(
             elementId, context.getProcessInstanceKey(), activationCount, max);
@@ -140,7 +151,47 @@ public final class BpmnLoopDetectionBehavior {
     if (max <= 0 || activationCount <= max) {
       return false;
     }
-    return shouldRaiseIncident(activationCount - max);
+    final var body = multiInstanceBody.getValue();
+    return shouldRaiseIncident(activationCount - max)
+        || hasUnresolvedBreach(body.getProcessInstanceKey(), body.getElementId());
+  }
+
+  /**
+   * Returns whether an instance of the element in the process instance still holds an unresolved
+   * condition incident, e.g. from an earlier threshold breach. While such a breach is unresolved, no
+   * new cooldown budget is granted, so concurrent tokens reproducing the loop are each stopped
+   * instead of passing between the cooldown breach points.
+   *
+   * <p>Only runs once the element is beyond its threshold. It reads the parent-child and incident
+   * column families only, so element instances read by the caller remain valid.
+   */
+  private boolean hasUnresolvedBreach(final long processInstanceKey, final String elementId) {
+    final var pendingScopes = new ArrayDeque<Long>();
+    pendingScopes.push(processInstanceKey);
+    while (!pendingScopes.isEmpty()) {
+      final long scopeKey = pendingScopes.pop();
+      if (scopeKey != processInstanceKey && isUnresolvedBreach(scopeKey, elementId)) {
+        return true;
+      }
+      elementInstanceState.forEachChildKey(
+          scopeKey,
+          childKey -> {
+            pendingScopes.push(childKey);
+            return true;
+          });
+    }
+    return false;
+  }
+
+  private boolean isUnresolvedBreach(final long elementInstanceKey, final String elementId) {
+    final long incidentKey = incidentState.getProcessInstanceIncidentKey(elementInstanceKey);
+    if (incidentKey == IncidentState.MISSING_INCIDENT) {
+      return false;
+    }
+    final var incident = incidentState.getIncidentRecord(incidentKey);
+    return incident != null
+        && incident.getErrorType() == ErrorType.CONDITION_ERROR
+        && elementId.equals(incident.getElementId());
   }
 
   /**

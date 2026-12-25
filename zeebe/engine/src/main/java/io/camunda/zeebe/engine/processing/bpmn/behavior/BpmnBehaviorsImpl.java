@@ -173,6 +173,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     loopDetectionBehavior =
         new BpmnLoopDetectionBehavior(
             processingState.getElementInstanceState(),
+            processingState.getIncidentState(),
             config.getMaxElementActivationCount(),
             config.getMaxElementActivationCountByType(),
             config.getElementActivationRetryCooldown());
