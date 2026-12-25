@@ -8,15 +8,19 @@
 package io.camunda.optimize.service.db.report.interpreter.plan.process;
 
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_AGENT_MODEL;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_END_DATE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_AGENT_MODEL;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_END_DATE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_DURATION_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_FREQUENCY_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_INPUT_TOKENS_GROUP_BY_AGENT_MODEL;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_INPUT_TOKENS_GROUP_BY_END_DATE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_INPUT_TOKENS_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_INVENTORY;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_AGENT_MODEL;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_END_DATE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_REASONING_TOKENS_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_AGENT_MODEL;
@@ -83,6 +87,10 @@ class AgentRunExecutionPlanInterpreterTest {
             AGENT_RUN_DURATION_GROUP_BY_NONE,
             AGENT_RUN_INVENTORY,
             AGENT_RUN_TOTAL_TOKENS_GROUP_BY_END_DATE_BY_AGENT_MODEL,
+            AGENT_RUN_INPUT_TOKENS_GROUP_BY_END_DATE,
+            AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_END_DATE,
+            AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_END_DATE,
+            AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_END_DATE,
             AGENT_RUN_TOTAL_TOKENS_GROUP_BY_AGENT_MODEL,
             AGENT_RUN_INPUT_TOKENS_GROUP_BY_AGENT_MODEL,
             AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_AGENT_MODEL,

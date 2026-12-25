@@ -13,6 +13,7 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_TYPE_OVER_TIME_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
@@ -40,6 +41,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.group.AggregateByDat
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessVisualization;
 import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.AgentModelDistributedByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.NoneDistributedByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.CompletedInstancesOnlyFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.HasAgentInstancesFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
@@ -151,7 +153,10 @@ class AgentInsightsDashboardServiceTest {
                 Map.of("section", "compareVersions", "tile", "versionDurationP50")),
             tuple(
                 VERSION_INCIDENT_RATE_REPORT_ID,
-                Map.of("section", "compareVersions", "tile", "versionIncidentRate")));
+                Map.of("section", "compareVersions", "tile", "versionIncidentRate")),
+            tuple(
+                TOKENS_BY_TYPE_OVER_TIME_REPORT_ID,
+                Map.of("section", "tokens", "tile", "tokensByTypeOverTime")));
   }
 
   @Test
@@ -339,6 +344,33 @@ class AgentInsightsDashboardServiceTest {
     assertThat(((DateGroupByValueDto) data.getGroupBy().getValue()).getUnit())
         .isEqualTo(AggregateByDateUnit.DAY);
     assertThat(data.getDistributedBy()).isInstanceOf(AgentModelDistributedByDto.class);
+    assertThat(data.getFilter())
+        .extracting(ProcessFilterDto::getClass)
+        .containsExactly(CompletedInstancesOnlyFilterDto.class);
+  }
+
+  @Test
+  void shouldSeedTokensByTypeOverTimeAsOneTokenSumPerTypeAndDay() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ProcessReportDataDto data = capturedReportData(TOKENS_BY_TYPE_OVER_TIME_REPORT_ID);
+    assertThat(data.isAgentInsightsReport()).isTrue();
+    assertThat(data.getDefinitions()).isEmpty();
+    assertThat(data.getView().getEntity()).isEqualTo(ProcessViewEntity.AGENT_RUN);
+    assertThat(data.getView().getProperties())
+        .containsExactly(
+            ViewProperty.INPUT_TOKENS,
+            ViewProperty.OUTPUT_TOKENS,
+            ViewProperty.CACHE_READ_TOKENS,
+            ViewProperty.CACHE_WRITE_TOKENS);
+    assertThat(data.getConfiguration().getAggregationTypes())
+        .containsExactly(new AggregationDto(AggregationType.SUM));
+    assertThat(data.getGroupBy()).isInstanceOf(EndDateGroupByDto.class);
+    assertThat(((DateGroupByValueDto) data.getGroupBy().getValue()).getUnit())
+        .isEqualTo(AggregateByDateUnit.DAY);
+    assertThat(data.getDistributedBy()).isInstanceOf(NoneDistributedByDto.class);
     assertThat(data.getFilter())
         .extracting(ProcessFilterDto::getClass)
         .containsExactly(CompletedInstancesOnlyFilterDto.class);
