@@ -29,10 +29,13 @@ public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
   private final WriteBatchWithIndex writeBatch;
   private final RocksDB db;
   private final WriteOptions writeOptions;
+  private final ColumnFamilyEmptiness emptiness;
 
   private boolean inCurrentTransaction;
 
-  public ZeebeTransaction(final RocksDB db, final WriteOptions writeOptions) {
+  ZeebeTransaction(
+      final RocksDB db, final WriteOptions writeOptions, final ColumnFamilyEmptiness emptiness) {
+    this.emptiness = emptiness;
     // overwriteKey=true collapses repeated writes for the same key into a single index entry.
     // This ensures the delta-only WriteBatchWithIndex#newIterator does not return duplicates per
     // key. While we don't use it, it's still good to be prepared for it, and there is no cost to
@@ -58,6 +61,7 @@ public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
       final byte[] value,
       final int valueLength)
       throws Exception {
+    emptiness.beforePut(key, keyLength);
     // WriteBatchWithIndex.put is an instance method; the receiver must be the first arg.
     try {
       RocksDbInternal.putWithHandle.invokeExact(
