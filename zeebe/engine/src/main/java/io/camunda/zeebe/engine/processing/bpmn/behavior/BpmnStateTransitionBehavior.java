@@ -25,10 +25,12 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWr
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.engine.state.immutable.AsyncRequestState.AsyncRequest;
+import io.camunda.zeebe.protocol.impl.record.value.multiinstance.MultiInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.RuntimeInstructionRecord;
 import io.camunda.zeebe.protocol.record.intent.AsyncRequestIntent;
+import io.camunda.zeebe.protocol.record.intent.MultiInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.RuntimeInstructionIntent;
@@ -450,6 +452,13 @@ public final class BpmnStateTransitionBehavior {
 
     final var key = keyGenerator.nextKey();
     commandWriter.appendFollowUpCommand(key, ProcessInstanceBatchIntent.ACTIVATE, record);
+  }
+
+  public void fulfillMultiInstanceCompletionCondition(final BpmnElementContext context) {
+    stateWriter.appendFollowUpEvent(
+        context.getElementInstanceKey(),
+        MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+        new MultiInstanceRecord().setStorageOrdinal(context.getStorageOrdinal()));
   }
 
   public void activateElementInstanceInFlowScope(

@@ -19,11 +19,13 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
+import io.camunda.zeebe.protocol.record.intent.MultiInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.IncidentRecordValue;
+import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
@@ -605,6 +607,104 @@ public final class LoopDetectionMultiInstanceIncidentTest {
         .containsExactly(blocked.getKey());
     assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK))
         .isEqualTo(MAX_ACTIVATIONS + 1);
+    final var completionDecision =
+        RecordingExporter.multiInstanceRecords(MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED)
+            .withRecordKey(blocked.getValue().getFlowScopeKey())
+            .getFirst();
+    final var terminationBatch =
+        RecordingExporter.processInstanceBatchRecords(ProcessInstanceBatchIntent.TERMINATE)
+            .withBatchElementInstanceKey(completionDecision.getKey())
+            .getFirst();
+    assertThat(completionDecision.getPosition()).isLessThan(terminationBatch.getPosition());
+  }
+
+  @Test
+  public void shouldUseFullCollectionSizeInParallelCompletionCondition() {
+    // given: five of six items have activated, and the fifth item has an incident
+    final var process =
+        Bpmn.createExecutableProcess(PARALLEL_PROCESS_ID)
+            .startEvent()
+            .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+            .multiInstance(
+                mi ->
+                    mi.parallel()
+                        .zeebeInputCollection("=items")
+                        .completionCondition(
+                            "= numberOfCompletedInstances / numberOfInstances >= 0.8"))
+            .endEvent()
+            .done();
+    final var blocked = startSuspendedBatch(process);
+    final var processInstanceKey = blocked.getValue().getProcessInstanceKey();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+
+    // when: four completions must not terminate the fifth child (four of six is below 80%)
+    completeSiblings(processInstanceKey);
+    engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    completeJobs(processInstanceKey, MAX_ACTIVATIONS, 1);
+
+    // then: completing the fifth item reaches 80% without having to activate the sixth
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted()
+                .withIntent(ProcessInstanceIntent.ELEMENT_COMPLETED)
+                .withElementType(BpmnElementType.SERVICE_TASK))
+        .hasSize(MAX_ACTIVATIONS + 1);
+    assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK))
+        .isEqualTo(MAX_ACTIVATIONS + 1);
+  }
+
+  @Test
+  public void shouldCountUnstartedItemsAsActiveInParallelCompletionCondition() {
+    // given
+    final var process =
+        Bpmn.createExecutableProcess(PARALLEL_PROCESS_ID)
+            .startEvent()
+            .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+            .multiInstance(
+                mi ->
+                    mi.parallel()
+                        .zeebeInputCollection("=items")
+                        .zeebeInputElement("item")
+                        .completionCondition("= numberOfActiveInstances = 0"))
+            .endEvent()
+            .done();
+    final var blocked = startSuspendedBatch(process);
+    final var processInstanceKey = blocked.getValue().getProcessInstanceKey();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+
+    // when
+    completeSiblings(processInstanceKey);
+    engine.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    completeJobs(processInstanceKey, MAX_ACTIVATIONS, 1);
+
+    // then
+    final var nextJobOrCompletion =
+        RecordingExporter.records()
+            .limit(
+                r ->
+                    (r.getIntent() == JobIntent.CREATED
+                            && r.getValue() instanceof final JobRecordValue job
+                            && job.getProcessInstanceKey() == processInstanceKey
+                            && job.getType().equals(JOB_TYPE)
+                            && job.getElementInstanceKey() > blocked.getKey())
+                        || (r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETED
+                            && r.getKey() == processInstanceKey))
+            .getLast();
+    assertThat(nextJobOrCompletion.getIntent()).isEqualTo(JobIntent.CREATED);
+    engine.job().withKey(nextJobOrCompletion.getKey()).complete();
+    RecordingExporter.processInstanceRecords()
+        .withProcessInstanceKey(processInstanceKey)
+        .limitToProcessInstanceCompleted()
+        .getLast();
+    assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK))
+        .isEqualTo(MAX_ACTIVATIONS + 2);
   }
 
   private Record<ProcessInstanceRecordValue> startSuspendedBatch(final BpmnModelInstance process) {

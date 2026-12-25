@@ -203,21 +203,15 @@ public final class MultiInstanceBodyProcessor
     if (updatedOrFailure.isLeft()) {
       return updatedOrFailure;
     }
-
-    // test that completion condition can be evaluated correctly
-    final Either<Failure, Boolean> satisfiesCompletionConditionOrFailure =
-        satisfiesCompletionCondition(element, childContext);
-    if (satisfiesCompletionConditionOrFailure.isLeft()) {
-      return satisfiesCompletionConditionOrFailure;
+    if (stateBehavior.getElementInstance(flowScopeContext).isCompletionConditionFulfilled()) {
+      return Either.right(false);
     }
 
-    // Test that input collection variable can be evaluated correctly.
-    // This should not be necessary now that we fetch the input collection from the state. However,
-    // to remain backwards compatible we need to keep this check, as there could be existing multi
-    // instance bodies that do not have an input collection stored in the state.
     return multiInstanceInputCollectionBehavior
         .getInputCollection(element, flowScopeContext)
-        .map(ok -> satisfiesCompletionConditionOrFailure.get());
+        .flatMap(
+            inputCollection ->
+                satisfiesCompletionCondition(element, childContext, inputCollection.size()));
   }
 
   @Override
@@ -230,6 +224,7 @@ public final class MultiInstanceBodyProcessor
     final var loopCharacteristics = element.getLoopCharacteristics();
 
     if (satisfiesCompletionCondition) {
+      stateTransitionBehavior.fulfillMultiInstanceCompletionCondition(flowScopeContext);
       // terminate all remaining child instances because the completion condition evaluates to true.
       final boolean hasNoActiveChildren =
           stateTransitionBehavior.terminateChildInstances(flowScopeContext);
@@ -450,29 +445,43 @@ public final class MultiInstanceBodyProcessor
   }
 
   private Either<Failure, Boolean> satisfiesCompletionCondition(
-      final ExecutableMultiInstanceBody element, final BpmnElementContext context) {
+      final ExecutableMultiInstanceBody element,
+      final BpmnElementContext context,
+      final int inputCollectionSize) {
     final Optional<Expression> completionCondition =
         element.getLoopCharacteristics().getCompletionCondition();
-
+    if (completionCondition.isEmpty()) {
+      return Either.right(false);
+    }
+    final var bodyKey = context.getFlowScopeKey();
+    final var sequential = element.getLoopCharacteristics().isSequential();
+    final var numberOfInstances =
+        sequential
+            ? stateBehavior.getElementInstance(bodyKey).getNumberOfElementInstances()
+            : inputCollectionSize;
     final ExpressionProcessor primaryContextExpressionProcessor =
         expressionBehavior.prependContext(
-            (variableName -> Either.left(getVariable(context.getFlowScopeKey(), variableName))));
-    if (completionCondition.isPresent()) {
-      return primaryContextExpressionProcessor.evaluateBooleanExpression(
-          completionCondition.get(),
-          context.getElementInstanceKey(),
-          context.getTenantId(),
-          ExpressionLabel.multiInstanceCompletionConditionExpression(context.getElementId()));
-    }
-    return Either.right(false);
+            variableName ->
+                Either.left(getVariable(bodyKey, variableName, numberOfInstances, sequential)));
+    return primaryContextExpressionProcessor.evaluateBooleanExpression(
+        completionCondition.get(),
+        context.getElementInstanceKey(),
+        context.getTenantId(),
+        ExpressionLabel.multiInstanceCompletionConditionExpression(context.getElementId()));
   }
 
   private @Nullable DirectBuffer getVariable(
-      final long elementInstanceKey, final String variableName) {
+      final long elementInstanceKey,
+      final String variableName,
+      final int numberOfInstances,
+      final boolean sequential) {
     return switch (variableName) {
-      case "numberOfInstances" -> getNumberOfInstancesVariable(elementInstanceKey);
+      case "numberOfInstances" ->
+          wrapVariable(
+              numberOfInstancesVariableBuffer, numberOfInstancesVariableView, numberOfInstances);
 
-      case "numberOfActiveInstances" -> getNumberOfActiveInstancesVariable(elementInstanceKey);
+      case "numberOfActiveInstances" ->
+          getNumberOfActiveInstancesVariable(elementInstanceKey, numberOfInstances, sequential);
 
       case "numberOfCompletedInstances" ->
           getNumberOfCompletedInstancesVariable(elementInstanceKey);
@@ -484,24 +493,20 @@ public final class MultiInstanceBodyProcessor
     };
   }
 
-  private DirectBuffer getNumberOfInstancesVariable(final long elementInstanceKey) {
+  private DirectBuffer getNumberOfActiveInstancesVariable(
+      final long elementInstanceKey, final int numberOfInstances, final boolean sequential) {
+    final var body = stateBehavior.getElementInstance(elementInstanceKey);
+    // Parallel children that have not been queued still count as unfinished work.
+    final var active =
+        sequential
+            ? body.getNumberOfActiveElementInstances()
+            : Math.max(
+                body.getNumberOfActiveElementInstances(),
+                numberOfInstances
+                    - body.getNumberOfCompletedElementInstances()
+                    - body.getNumberOfTerminatedElementInstances());
     return wrapVariable(
-        numberOfInstancesVariableBuffer,
-        numberOfInstancesVariableView,
-        stateBehavior.getElementInstance(elementInstanceKey).getNumberOfElementInstances());
-  }
-
-  private DirectBuffer getNumberOfActiveInstancesVariable(final long elementInstanceKey) {
-    // The getNumberOfActiveInstancesVariable method is called while the child instance is
-    // completing, but the active element instances value has not yet been decremented,
-    // which is why this variable has to be lowered by 1
-    final int numberOfActiveInstances =
-        stateBehavior.getElementInstance(elementInstanceKey).getNumberOfActiveElementInstances()
-            - 1;
-    return wrapVariable(
-        numberOfActiveInstancesVariableBuffer,
-        numberOfActiveInstancesVariableView,
-        numberOfActiveInstances);
+        numberOfActiveInstancesVariableBuffer, numberOfActiveInstancesVariableView, active - 1);
   }
 
   private DirectBuffer getNumberOfCompletedInstancesVariable(final long elementInstanceKey) {

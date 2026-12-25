@@ -126,10 +126,6 @@ public final class EventAppliers implements EventApplier {
         2,
         new ProcessInstanceBatchActivatedV2Applier(state.getElementInstanceState()));
     register(ProcessInstanceBatchIntent.TERMINATED, NOOP_EVENT_APPLIER);
-    register(
-        ProcessInstanceBatchIntent.TERMINATED,
-        2,
-        new ProcessInstanceBatchTerminatedV2Applier(state.getElementInstanceState()));
     register(ElementInstanceWalkIntent.SUSPENDED, NOOP_EVENT_APPLIER);
 
     registerProcessAppliers(state);
@@ -380,6 +376,9 @@ public final class EventAppliers implements EventApplier {
     register(
         MultiInstanceIntent.INPUT_COLLECTION_EVALUATED,
         new MultiInstanceInputCollectionEvaluatedApplier(state.getMultiInstanceState()));
+    register(
+        MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+        new MultiInstanceCompletionConditionFulfilledApplier(state.getElementInstanceState()));
   }
 
   private void registerUsageMetricsAppliers(final MutableProcessingState state) {

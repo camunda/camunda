@@ -73,6 +73,11 @@ public final class ProcessInstanceBatchActivateProcessor
       return;
     }
 
+    if (parentElementInstance.isCompletionConditionFulfilled()) {
+      writeNextBatchCommand(0, record);
+      return;
+    }
+
     if (remainingChildrenToActivate > 0) {
       final var childElement = getInnerActivity(parentElementInstance);
       if (hasBlockedChildFromPreviousStep(parentElementInstance, childElement)) {
