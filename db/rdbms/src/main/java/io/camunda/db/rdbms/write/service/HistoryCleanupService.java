@@ -7,25 +7,32 @@
  */
 package io.camunda.db.rdbms.write.service;
 
+import io.camunda.db.rdbms.read.service.AuditLogDbReader;
 import io.camunda.db.rdbms.read.service.ProcessInstanceDbReader;
 import io.camunda.db.rdbms.write.RdbmsWriterConfig;
 import io.camunda.db.rdbms.write.RdbmsWriterMetrics;
 import io.camunda.db.rdbms.write.RdbmsWriters;
-import io.camunda.search.entities.AuditLogEntity.AuditLogEntityType;
 import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class HistoryCleanupService {
 
   private static final Logger LOG = LoggerFactory.getLogger(HistoryCleanupService.class);
+
+  /** Oracle rejects an IN clause with more elements. */
+  private static final int MAX_KEYS_PER_DELETE = 1000;
 
   private final Duration defaultHistoryTTL;
   private final Duration batchOperationCancelProcessInstanceHistoryTTL;
@@ -53,6 +60,8 @@ public class HistoryCleanupService {
   private final UsageMetricTUWriter usageMetricTUWriter;
   private final JobMetricsBatchWriter jobMetricsBatchWriter;
   private final AuditLogWriter auditLogWriter;
+  private final AuditLogDbReader auditLogReader;
+  private final InstantSource clock;
   private final Map<String, ProcessInstanceDependant> rootProcessInstanceDependentChildWriters;
 
   private final Map<Integer, Duration> lastCleanupInterval = new HashMap<>();
@@ -60,7 +69,8 @@ public class HistoryCleanupService {
   public HistoryCleanupService(
       final RdbmsWriterConfig config,
       final RdbmsWriters rdbmsWriters,
-      final ProcessInstanceDbReader processInstanceReader) {
+      final ProcessInstanceDbReader processInstanceReader,
+      final AuditLogDbReader auditLogReader) {
     LOG.info(
         "Creating HistoryCleanupService with default history ttl {}",
         config.history().defaultHistoryTTL());
@@ -86,6 +96,8 @@ public class HistoryCleanupService {
     maxHistoryCleanupUsage = config.history().maxHistoryCleanupUsage();
     processInstanceWriter = rdbmsWriters.getProcessInstanceWriter();
     this.processInstanceReader = processInstanceReader;
+    this.auditLogReader = auditLogReader;
+    clock = config.clock();
     metrics = rdbmsWriters.getMetrics();
     decisionInstanceWriter = rdbmsWriters.getDecisionInstanceWriter();
     batchOperationWriter = rdbmsWriters.getBatchOperationWriter();
@@ -129,6 +141,11 @@ public class HistoryCleanupService {
     processInstanceWriter.scheduleForHistoryCleanup(processInstanceKey, historyCleanupDate);
   }
 
+  /**
+   * Sets the cleanup date of a batch operation, but not of its audit log entries. The history
+   * cleanup deletes those once the batch operation is gone, see {@link
+   * #deleteOrphanedBatchOperationAuditLogs}.
+   */
   public void scheduleBatchOperationForHistoryCleanup(
       final String batchOperationKey,
       final BatchOperationType batchOperationType,
@@ -142,8 +159,46 @@ public class HistoryCleanupService {
         batchOperationKey,
         historyCleanupDate);
     batchOperationWriter.scheduleForHistoryCleanup(batchOperationKey, historyCleanupDate);
-    auditLogWriter.scheduleEntityRelatedAuditLogsHistoryCleanupTime(
-        batchOperationKey, AuditLogEntityType.BATCH, historyCleanupDate);
+  }
+
+  /**
+   * Returns the cleanup date with which a partition other than the lead inserts a batch operation.
+   * If the partition is behind by more than the retention, the lead may already have deleted the
+   * batch operation. The insert then recreates it, and no later record is sure to date it, so it
+   * gets a full retention from now. If the creation itself reached the partition late, its date is
+   * too recent to tell; {@link #scheduleBatchOperationForHistoryCleanupIfUnset} covers a cancel.
+   *
+   * @return the cleanup date, or null if the batch operation cannot have been deleted yet
+   */
+  public @Nullable OffsetDateTime cleanupDateForLateBatchOperation(
+      final BatchOperationType batchOperationType, final OffsetDateTime creationDate) {
+    final var ttl = resolveBatchOperationTTL(batchOperationType);
+    final var now = clock.instant().atOffset(ZoneOffset.UTC);
+    return creationDate.plus(ttl).isAfter(now) ? null : now.plus(ttl);
+  }
+
+  /**
+   * Like {@link #scheduleBatchOperationForHistoryCleanup}, but keeps a date the batch operation
+   * already has. Partitions other than the lead use it for a cancel, because the lead does not wait
+   * for them: it may have deleted the batch operation before they received its creation.
+   */
+  public void scheduleBatchOperationForHistoryCleanupIfUnset(
+      final String batchOperationKey,
+      final BatchOperationType batchOperationType,
+      final OffsetDateTime endDate) {
+    batchOperationWriter.scheduleForHistoryCleanupIfUnset(
+        batchOperationKey, endDate.plus(resolveBatchOperationTTL(batchOperationType)));
+  }
+
+  private Duration maxBatchOperationHistoryTTL() {
+    return Stream.of(
+            defaultBatchOperationHistoryTTL,
+            batchOperationCancelProcessInstanceHistoryTTL,
+            batchOperationMigrateProcessInstanceHistoryTTL,
+            batchOperationModifyProcessInstanceHistoryTTL,
+            batchOperationResolveIncidentHistoryTTL)
+        .max(Duration::compareTo)
+        .orElseThrow();
   }
 
   @VisibleForTesting
@@ -218,6 +273,13 @@ public class HistoryCleanupService {
       // Keep existing logic for batch operations (no change needed)
       numDeletedRecords.put(
           "batchOperation", batchOperationWriter.cleanupHistory(cleanupDate, cleanupBatchSize));
+
+      // Batch operation audit logs have no cleanup date and go after their batch operation. The age
+      // limit keeps them for the retention even if this partition exports them late.
+      numDeletedRecords.put(
+          "batchOperationAuditLog",
+          deleteOrphanedBatchOperationAuditLogs(
+              partitionId, cleanupDate.minus(maxBatchOperationHistoryTTL()), cleanupBatchSize));
 
       // Clean up standalone decision instances (without process instance context)
       numDeletedRecords.put(
@@ -307,6 +369,33 @@ public class HistoryCleanupService {
       numDeleted = delete.getAsInt();
       totalDeleted += numDeleted;
     } while (numDeleted >= cleanupBatchSize);
+    return totalDeleted;
+  }
+
+  /**
+   * Deletes batch operation entries of this partition that are older than {@code createdBefore} and
+   * whose batch operation no longer exists. Exporters give these entries no cleanup date: every
+   * partition that exports a cancel would update the same entries, and flushes that do so in a
+   * different order deadlock (#72027).
+   *
+   * @return the number of deleted entries, at most {@code limit}
+   */
+  @VisibleForTesting
+  public int deleteOrphanedBatchOperationAuditLogs(
+      final int partitionId, final OffsetDateTime createdBefore, final int limit) {
+    int totalDeleted = 0;
+    while (totalDeleted < limit) {
+      final int chunkSize = Math.min(limit - totalDeleted, MAX_KEYS_PER_DELETE);
+      final var auditLogKeys =
+          auditLogReader.selectOrphanedBatchOperationAuditLogKeys(
+              partitionId, createdBefore, chunkSize);
+      if (!auditLogKeys.isEmpty()) {
+        totalDeleted += auditLogWriter.deleteByKeys(auditLogKeys);
+      }
+      if (auditLogKeys.size() < chunkSize) {
+        break;
+      }
+    }
     return totalDeleted;
   }
 

@@ -149,7 +149,10 @@ public class RdbmsExporterWrapper implements Exporter {
 
     final var historyCleanupService =
         new HistoryCleanupService(
-            rdbmsWriterConfig, rdbmsWriters, rdbmsService.getProcessInstanceReader());
+            rdbmsWriterConfig,
+            rdbmsWriters,
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getAuditLogReader());
     builder.historyCleanupService(historyCleanupService);
     final var historyDeletionService =
         new HistoryDeletionService(
@@ -395,7 +398,9 @@ public class RdbmsExporterWrapper implements Exporter {
     builder.withHandler(
         ValueType.BATCH_OPERATION_CREATION,
         new BatchOperationCreatedExportHandler(
-            rdbmsWriters.getBatchOperationWriter(), cacheRegistry.batchOperationCache()));
+            rdbmsWriters.getBatchOperationWriter(),
+            historyCleanupService,
+            cacheRegistry.batchOperationCache()));
     builder.withHandler(
         ValueType.BATCH_OPERATION_INITIALIZATION,
         new BatchOperationInitializedExportHandler(rdbmsWriters.getBatchOperationWriter()));

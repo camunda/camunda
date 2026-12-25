@@ -17,6 +17,7 @@ import io.camunda.exporter.rdbms.RdbmsExportHandler;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
@@ -63,11 +64,20 @@ public class BatchOperationLifecycleManagementExportHandler
     final var value = record.getValue();
     final var batchOperationKey = String.valueOf(value.getBatchOperationKey());
     final var endDate = DateUtil.toOffsetDateTime(record.getTimestamp());
+    final boolean leadPartition =
+        Protocol.decodePartitionId(value.getBatchOperationKey()) == record.getPartitionId();
     switch (record.getIntent()) {
       case CANCELED -> {
         final var cachedEntity = batchOperationCache.get(batchOperationKey);
         batchOperationWriter.cancel(batchOperationKey, endDate);
-        scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        if (leadPartition) {
+          scheduleBatchOperationForHistoryCleanup(cachedEntity, batchOperationKey, endDate);
+        } else {
+          cachedEntity.ifPresent(
+              entity ->
+                  historyCleanupService.scheduleBatchOperationForHistoryCleanupIfUnset(
+                      batchOperationKey, entity.type(), endDate));
+        }
       }
       case SUSPENDED -> batchOperationWriter.suspend(batchOperationKey);
       case RESUMED -> batchOperationWriter.resume(batchOperationKey);
@@ -106,6 +116,13 @@ public class BatchOperationLifecycleManagementExportHandler
    * and fail. Callers look it up before queueing any write: the exporter retries a failed record,
    * so writes queued before the failure would be queued twice, and batch operation errors have no
    * unique key that would reject the duplicates.
+   *
+   * <p>Only the batch operation is dated here, not its audit log entries, which several partitions
+   * would update in different orders and deadlock (#72027). The lead partition dates it: it keeps
+   * the batch operation's state until it ends, so it always exports the end. Another partition that
+   * is far behind can recreate a batch operation the lead already deleted. It dates it when it
+   * exports the creation, see {@link BatchOperationCreatedExportHandler}, or, if the creation
+   * reached it late and so looks recent, when it exports the cancel.
    */
   private void scheduleBatchOperationForHistoryCleanup(
       final Optional<CachedBatchOperationEntity> cachedEntity,

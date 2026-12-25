@@ -8,6 +8,7 @@
 package io.camunda.db.rdbms.sql;
 
 import io.camunda.db.rdbms.read.domain.AuditLogDbQuery;
+import io.camunda.db.rdbms.read.domain.DbQueryPage;
 import io.camunda.db.rdbms.write.domain.AuditLogDbModel;
 import io.camunda.db.rdbms.write.domain.Copyable;
 import io.camunda.db.rdbms.write.domain.HistoryDeletionDbModel.HistoryDeletionTypeDbModel;
@@ -33,11 +34,19 @@ public interface AuditLogMapper extends ProcessInstanceDependantMapper, HistoryC
 
   int updateAuditLogEntityHistoryCleanupDate(UpdateHistoryCleanupDateDto dto);
 
+  List<String> selectOrphanedBatchOperationAuditLogKeys(
+      SelectOrphanedBatchOperationAuditLogsDto dto);
+
+  int deleteByKeys(List<String> auditLogKeys);
+
   int updateUnsetAuditLogEntityHistoryCleanupDates(
       List<Long> keys,
       HistoryDeletionTypeDbModel historyDeletionType,
       OffsetDateTime historyCleanupDate,
       int limit);
+
+  record SelectOrphanedBatchOperationAuditLogsDto(
+      int partitionId, OffsetDateTime createdBefore, DbQueryPage page) {}
 
   record UpdateHistoryCleanupDateDto(
       List<String> entityKeys, String entityType, OffsetDateTime historyCleanupDate)

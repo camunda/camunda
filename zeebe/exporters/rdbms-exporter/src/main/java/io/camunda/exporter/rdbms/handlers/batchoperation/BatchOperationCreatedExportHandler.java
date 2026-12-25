@@ -9,6 +9,7 @@ package io.camunda.exporter.rdbms.handlers.batchoperation;
 
 import io.camunda.db.rdbms.write.domain.BatchOperationDbModel;
 import io.camunda.db.rdbms.write.service.BatchOperationWriter;
+import io.camunda.db.rdbms.write.service.HistoryCleanupService;
 import io.camunda.exporter.rdbms.RdbmsExportHandler;
 import io.camunda.search.entities.AuditLogEntity.AuditLogActorType;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
@@ -16,11 +17,14 @@ import io.camunda.search.entities.BatchOperationType;
 import io.camunda.zeebe.exporter.common.auditlog.AuditLogInfo.AuditLogActor;
 import io.camunda.zeebe.exporter.common.cache.ExporterEntityCache;
 import io.camunda.zeebe.exporter.common.cache.batchoperation.CachedBatchOperationEntity;
+import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
+import io.camunda.zeebe.util.DateUtil;
 import io.camunda.zeebe.util.SemanticVersion;
+import java.time.OffsetDateTime;
 
 /**
  * Exports a batch operation creation record to the database. Where the creation in the db just
@@ -30,13 +34,16 @@ public class BatchOperationCreatedExportHandler
     implements RdbmsExportHandler<BatchOperationCreationRecordValue> {
 
   private final BatchOperationWriter batchOperationWriter;
+  private final HistoryCleanupService historyCleanupService;
   private final ExporterEntityCache<String, CachedBatchOperationEntity> batchOperationCache;
   private final ActorInfoExtractor actorInfoExtractor = new ActorInfoExtractor();
 
   public BatchOperationCreatedExportHandler(
       final BatchOperationWriter batchOperationWriter,
+      final HistoryCleanupService historyCleanupService,
       final ExporterEntityCache<String, CachedBatchOperationEntity> batchOperationCache) {
     this.batchOperationWriter = batchOperationWriter;
+    this.historyCleanupService = historyCleanupService;
     this.batchOperationCache = batchOperationCache;
   }
 
@@ -66,13 +73,26 @@ public class BatchOperationCreatedExportHandler
     final var value = record.getValue();
     final var actorInfo = actorInfoExtractor.extract(record);
     final String batchOperationKey = String.valueOf(record.getKey());
+    final var operationType = BatchOperationType.valueOf(value.getBatchOperationType().name());
     return new BatchOperationDbModel.Builder()
         .batchOperationKey(batchOperationKey)
         .state(BatchOperationState.CREATED)
-        .operationType(BatchOperationType.valueOf(value.getBatchOperationType().name()))
+        .operationType(operationType)
         .actorType(actorInfo.type())
         .actorId(actorInfo.id())
+        .historyCleanupDate(cleanupDate(record, operationType))
         .build();
+  }
+
+  /** The lead partition exports the end of every batch operation and dates it then. */
+  private OffsetDateTime cleanupDate(
+      final Record<BatchOperationCreationRecordValue> record,
+      final BatchOperationType operationType) {
+    if (Protocol.decodePartitionId(record.getKey()) == record.getPartitionId()) {
+      return null;
+    }
+    return historyCleanupService.cleanupDateForLateBatchOperation(
+        operationType, DateUtil.toOffsetDateTime(record.getTimestamp()));
   }
 
   private record ActorInfo(AuditLogActorType type, String id) {

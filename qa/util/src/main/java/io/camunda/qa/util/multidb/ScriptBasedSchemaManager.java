@@ -13,6 +13,7 @@ import io.camunda.db.rdbms.LiquibaseScriptGenerator;
 import io.camunda.db.rdbms.LiquibaseScriptGenerator.DatabaseVersion;
 import io.camunda.db.rdbms.RdbmsSchemaManagerRegistry;
 import io.camunda.db.rdbms.config.VendorDatabaseProperties;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
@@ -34,7 +35,8 @@ import org.springframework.beans.factory.InitializingBean;
 public class ScriptBasedSchemaManager implements RdbmsSchemaManagerRegistry, InitializingBean {
   private static final Logger LOGGER = LoggerFactory.getLogger(ScriptBasedSchemaManager.class);
 
-  private static final ConcurrentHashMap<String, String> SCRIPT_CACHE = new ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<String, List<String>> STATEMENT_CACHE =
+      new ConcurrentHashMap<>();
 
   private static final String CHANGELOG = "db/changelog/rdbms-exporter/changelog-master.xml";
   private static final String PREFIX_PLACEHOLDER = "__PREFIX__";
@@ -67,14 +69,14 @@ public class ScriptBasedSchemaManager implements RdbmsSchemaManagerRegistry, Ini
         "Initializing schema for physical tenant '{}' with prefix '{}'", physicalTenantId, prefix);
 
     final String databaseId = vendorDatabaseProperties.databaseId();
-    final String template =
-        SCRIPT_CACHE.computeIfAbsent(
+    final List<String> templates =
+        STATEMENT_CACHE.computeIfAbsent(
             databaseId,
             id -> {
               final DatabaseVersion dbVersion =
                   LiquibaseScriptGenerator.getDatabaseVersion(databaseId);
               try {
-                return LiquibaseScriptGenerator.generateSqlScript(
+                return LiquibaseScriptGenerator.generateSqlStatements(
                     dbVersion,
                     CHANGELOG,
                     PREFIX_PLACEHOLDER,
@@ -83,25 +85,18 @@ public class ScriptBasedSchemaManager implements RdbmsSchemaManagerRegistry, Ini
                     vendorDatabaseProperties.treePathSize());
               } catch (final LiquibaseException e) {
                 throw new IllegalStateException(
-                    "Failed to generate SQL script for database '" + id + "'", e);
+                    "Failed to generate SQL statements for database '" + id + "'", e);
               }
             });
 
-    final String sql =
-        template
-            .replace(PREFIX_PLACEHOLDER, StringUtils.trimToEmpty(prefix))
-            .replaceAll("--[^\n]*(\n|$)", ""); // strip single-line comments before splitting
-
-    try (final var conn = dataSource.getConnection()) {
-      for (final String stmt : sql.split(";")) {
-        final String trimmed = stmt.strip();
-        if (!trimmed.isEmpty()) {
-          LOGGER.info(
-              "Executing DDL statement: {}...",
-              trimmed.substring(0, Math.min(trimmed.length(), 50)));
-          conn.createStatement().execute(trimmed);
-          conn.commit();
-        }
+    try (final var conn = dataSource.getConnection();
+        final var statement = conn.createStatement()) {
+      // PostgreSQL rejects concurrent index builds in a transaction
+      conn.setAutoCommit(true);
+      for (final String template : templates) {
+        final String sql = template.replace(PREFIX_PLACEHOLDER, StringUtils.trimToEmpty(prefix));
+        LOGGER.info("Executing DDL statement: {}...", StringUtils.left(sql, 50));
+        statement.execute(sql);
       }
     }
 

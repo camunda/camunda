@@ -10,10 +10,13 @@ package io.camunda.db.rdbms.write.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.db.rdbms.read.service.AuditLogDbReader;
 import io.camunda.db.rdbms.read.service.ProcessInstanceDbReader;
 import io.camunda.db.rdbms.write.RdbmsWriterConfig;
 import io.camunda.db.rdbms.write.RdbmsWriterMetrics;
@@ -21,10 +24,12 @@ import io.camunda.db.rdbms.write.RdbmsWriters;
 import io.camunda.search.entities.BatchOperationType;
 import java.lang.reflect.Method;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +48,7 @@ class HistoryCleanupServiceTest {
   private RdbmsWriterConfig config;
   private ProcessInstanceWriter processInstanceWriter;
   private ProcessInstanceDbReader processInstanceReader;
+  private AuditLogDbReader auditLogReader;
   private IncidentWriter incidentWriter;
   private FlowNodeInstanceWriter flowNodeInstanceWriter;
   private UserTaskWriter userTaskWriter;
@@ -70,6 +76,7 @@ class HistoryCleanupServiceTest {
     config = mock(RdbmsWriterConfig.class);
     processInstanceWriter = mock(ProcessInstanceWriter.class);
     processInstanceReader = mock(ProcessInstanceDbReader.class);
+    auditLogReader = mock(AuditLogDbReader.class);
     incidentWriter = mock(IncidentWriter.class);
     flowNodeInstanceWriter = mock(FlowNodeInstanceWriter.class);
     userTaskWriter = mock(UserTaskWriter.class);
@@ -116,6 +123,7 @@ class HistoryCleanupServiceTest {
 
     historyConfig = mock(RdbmsWriterConfig.HistoryConfig.class);
     when(config.history()).thenReturn(historyConfig);
+    when(config.clock()).thenReturn(InstantSource.fixed(CLEANUP_DATE.toInstant()));
     when(historyConfig.defaultHistoryTTL()).thenReturn(Duration.ofDays(90));
     when(historyConfig.defaultBatchOperationHistoryTTL()).thenReturn(Duration.ofDays(6));
     when(historyConfig.batchOperationCancelProcessInstanceHistoryTTL())
@@ -163,7 +171,8 @@ class HistoryCleanupServiceTest {
     when(variableHistoryWriter.deleteRootProcessInstanceRelatedData(any(), anyInt())).thenReturn(0);
     when(rdbmsWriters.getVariableHistoryWriter()).thenReturn(variableHistoryWriter);
 
-    historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
+    historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriters, processInstanceReader, auditLogReader);
   }
 
   @Test
@@ -224,6 +233,89 @@ class HistoryCleanupServiceTest {
   }
 
   @Test
+  void shouldNotDateAuditLogsWhenSchedulingBatchOperationForHistoryCleanup() {
+    // when
+    historyCleanupService.scheduleBatchOperationForHistoryCleanup(
+        "123", BatchOperationType.CANCEL_PROCESS_INSTANCE, CLEANUP_DATE);
+
+    // then
+    verify(batchOperationWriter).scheduleForHistoryCleanup("123", CLEANUP_DATE.plusDays(2));
+    Mockito.verifyNoInteractions(auditLogWriter);
+  }
+
+  @Test
+  void shouldDeleteOrphanedBatchOperationAuditLogsAfterBatchOperations() {
+    // given the longest batch operation retention is 6 days
+    final var keys = List.of("1-1", "1-2");
+    when(auditLogReader.selectOrphanedBatchOperationAuditLogKeys(
+            PARTITION_ID, CLEANUP_DATE.minusDays(6), CHILD_ENTITY_BATCH_SIZE))
+        .thenReturn(keys);
+    final var inOrder = Mockito.inOrder(auditLogWriter, batchOperationWriter);
+
+    // when
+    historyCleanupService.cleanupHistory(PARTITION_ID, CLEANUP_DATE);
+
+    // then
+    inOrder.verify(batchOperationWriter).cleanupHistory(CLEANUP_DATE, CHILD_ENTITY_BATCH_SIZE);
+    inOrder.verify(auditLogWriter).deleteByKeys(keys);
+  }
+
+  @Test
+  void shouldDeleteOrphanedBatchOperationAuditLogsInChunksUpToLimit() {
+    // given more entries than the limit
+    when(auditLogReader.selectOrphanedBatchOperationAuditLogKeys(anyInt(), any(), anyInt()))
+        .thenAnswer(invocation -> auditLogKeys(invocation.getArgument(2)));
+    when(auditLogWriter.deleteByKeys(any()))
+        .thenAnswer(invocation -> invocation.<List<String>>getArgument(0).size());
+
+    // when
+    final int deleted =
+        historyCleanupService.deleteOrphanedBatchOperationAuditLogs(
+            PARTITION_ID, CLEANUP_DATE, 2500);
+
+    // then no chunk exceeds the 1000 elements Oracle accepts in an IN clause
+    assertThat(deleted).isEqualTo(2500);
+    verify(auditLogWriter, times(2)).deleteByKeys(argThat(keys -> keys.size() == 1000));
+    verify(auditLogWriter).deleteByKeys(argThat(keys -> keys.size() == 500));
+    verify(auditLogWriter, times(3)).deleteByKeys(any());
+  }
+
+  @Test
+  void shouldStopDeletingOrphanedBatchOperationAuditLogsWhenNoneAreLeft() {
+    // given
+    when(auditLogReader.selectOrphanedBatchOperationAuditLogKeys(anyInt(), any(), anyInt()))
+        .thenReturn(auditLogKeys(1000))
+        .thenReturn(List.of());
+    when(auditLogWriter.deleteByKeys(any())).thenReturn(1000);
+
+    // when
+    final int deleted =
+        historyCleanupService.deleteOrphanedBatchOperationAuditLogs(
+            PARTITION_ID, CLEANUP_DATE, 10_000);
+
+    // then
+    assertThat(deleted).isEqualTo(1000);
+    verify(auditLogWriter).deleteByKeys(any());
+  }
+
+  @Test
+  void shouldDateLateBatchOperationOnlyOnceItsOwnRetentionHasPassed() {
+    // given a type with a retention of 2 days, shorter than the longest of 6 days
+    final var type = BatchOperationType.CANCEL_PROCESS_INSTANCE;
+
+    // when
+    final var recent =
+        historyCleanupService.cleanupDateForLateBatchOperation(
+            type, CLEANUP_DATE.minusDays(2).plusSeconds(1));
+    final var late =
+        historyCleanupService.cleanupDateForLateBatchOperation(type, CLEANUP_DATE.minusDays(2));
+
+    // then
+    assertThat(recent).isNull();
+    assertThat(late).isEqualTo(CLEANUP_DATE.plusDays(2));
+  }
+
+  @Test
   void shouldCleanUpEveryProcessInstanceDependantWriter() throws Exception {
     // given
     final var expiredProcessInstanceKeys = List.of(1L, 2L, 3L);
@@ -242,7 +334,8 @@ class HistoryCleanupServiceTest {
       }
     }
     assertThat(dependantWriters).isNotEmpty();
-    final var service = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
+    final var service =
+        new HistoryCleanupService(config, rdbmsWriters, processInstanceReader, auditLogReader);
 
     // when
     service.cleanupHistory(PARTITION_ID, CLEANUP_DATE);
@@ -534,7 +627,8 @@ class HistoryCleanupServiceTest {
 
     // when
     when(historyConfig.minHistoryCleanupInterval()).thenReturn(Duration.ofSeconds(1));
-    historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
+    historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriters, processInstanceReader, auditLogReader);
     final Duration nextDuration =
         historyCleanupService.calculateNewDuration(
             Duration.ofSeconds(40), numDeletedRecords, Duration.ofSeconds(12));
@@ -553,7 +647,8 @@ class HistoryCleanupServiceTest {
 
     // when
     when(historyConfig.minHistoryCleanupInterval()).thenReturn(Duration.ofSeconds(1));
-    historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
+    historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriters, processInstanceReader, auditLogReader);
     final Duration nextDuration =
         historyCleanupService.calculateNewDuration(
             Duration.ofSeconds(40), numDeletedRecords, Duration.ofSeconds(1));
@@ -573,7 +668,8 @@ class HistoryCleanupServiceTest {
     // when
     when(historyConfig.minHistoryCleanupInterval()).thenReturn(Duration.ofSeconds(1));
     when(historyConfig.maxHistoryCleanupUsage()).thenReturn(0.0001);
-    historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
+    historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriters, processInstanceReader, auditLogReader);
     final Duration nextDuration =
         historyCleanupService.calculateNewDuration(
             Duration.ofSeconds(40), numDeletedRecords, Duration.ofSeconds(12));
@@ -631,11 +727,16 @@ class HistoryCleanupServiceTest {
       final double maxHistoryCleanupUsage,
       final Duration expectedDuration) {
     when(historyConfig.maxHistoryCleanupUsage()).thenReturn(maxHistoryCleanupUsage);
-    historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
+    historyCleanupService =
+        new HistoryCleanupService(config, rdbmsWriters, processInstanceReader, auditLogReader);
 
     final Duration result =
         historyCleanupService.ensureWithinMaxHistoryCleanupUsage(proposedDuration, cleanupDuration);
 
     assertThat(result).isEqualTo(expectedDuration);
+  }
+
+  private static List<String> auditLogKeys(final int count) {
+    return IntStream.range(0, count).mapToObj(i -> "1-" + i).toList();
   }
 }

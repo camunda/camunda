@@ -695,5 +695,29 @@
     <include refid="io.camunda.db.rdbms.sql.Commons.historyCleanup"/>
   </delete>
 
-</mapper>
+  <!--
+    Selecting the keys and deleting by key are separate statements on purpose. As one DELETE with
+    the subquery, MySQL locks the BATCH_OPERATION rows it reads, and deadlocks with an exporter
+    flush that updates several batch operations.
+  -->
+  <select id="selectOrphanedBatchOperationAuditLogKeys" resultType="java.lang.String">
+    SELECT a.AUDIT_LOG_KEY
+    FROM ${prefix}AUDIT_LOG a
+    WHERE a.PARTITION_ID = #{partitionId}
+      AND a.ENTITY_TYPE = 'BATCH'
+      AND a.TIMESTAMP &lt; #{createdBefore, jdbcType=TIMESTAMP}
+      AND NOT EXISTS (SELECT 1 FROM ${prefix}BATCH_OPERATION bo
+                      WHERE bo.BATCH_OPERATION_KEY = a.ENTITY_KEY)
+    ORDER BY a.TIMESTAMP
+    ${keysetPaging.limit}
+  </select>
 
+  <delete id="deleteByKeys">
+    DELETE FROM ${prefix}AUDIT_LOG
+    WHERE AUDIT_LOG_KEY IN
+    <foreach collection="auditLogKeys" item="key" open="(" separator="," close=")">
+      #{key}
+    </foreach>
+  </delete>
+
+</mapper>

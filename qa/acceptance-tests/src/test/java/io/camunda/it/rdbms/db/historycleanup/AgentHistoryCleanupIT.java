@@ -39,7 +39,10 @@ public class AgentHistoryCleanupIT {
     final var writers = rdbmsService.createWriter(0);
     final var historyCleanupService =
         new HistoryCleanupService(
-            RdbmsWriterConfig.builder().build(), writers, rdbmsService.getProcessInstanceReader());
+            RdbmsWriterConfig.builder().build(),
+            writers,
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getAuditLogReader());
 
     final var expiredRoot =
         createAndSaveRandomRootProcessInstance(
