@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zeebe partition distribution (J2CL spike)</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --card: #ffffff; --ink: #1c2430; --muted: #5b6676; --line: #d9dee6;
+      --accent: #fc5d0d; --accent-ink: #ffffff; --follower: #eaf0f8; --follower-ink: #23406b;
+      --err-bg: #fdecea; --err-ink: #8a1c10; --ok: #1f7a3d;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12161c; --card: #1b212a; --ink: #e8ecf2; --muted: #9aa5b5; --line: #2f3845;
+        --accent: #ff7a3d; --accent-ink: #1b1209; --follower: #25324a; --follower-ink: #cfe0ff;
+        --err-bg: #3a1c19; --err-ink: #ffb4aa; --ok: #6fd08c;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    p.sub { margin: 0 0 20px; color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    form { display: grid; gap: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+    label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+    input[type=number], input[type=text] { font: inherit; color: var(--ink); background: var(--bg);
+      border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 110px; }
+    input[type=text] { width: 140px; }
+    label.check { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: 14px; }
+    button { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--card);
+      color: var(--ink); padding: 6px 12px; cursor: pointer; }
+    button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+    #zones-box { display: none; gap: 10px; border-top: 1px dashed var(--line); padding-top: 12px; }
+    #zones-box.on { display: grid; }
+    .zone { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .chip { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: center; min-width: 38px; font-size: 13px; }
+    th { background: var(--bg); font-weight: 600; color: var(--muted); }
+    th.broker { text-align: left; position: sticky; left: 0; color: var(--ink); }
+    td.leader { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+    td.follower { background: var(--follower); color: var(--follower-ink); }
+    td.none { color: var(--line); }
+    .legend { color: var(--muted); font-size: 13px; margin-top: 10px; }
+    .err { background: var(--err-bg); color: var(--err-ink); border-radius: 8px; padding: 10px 12px; font-family: ui-monospace, monospace; font-size: 13px; }
+    footer { color: var(--muted); font-size: 13px; }
+    code { font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Zeebe partition distribution</h1>
+  <p class="sub">Computed in your browser by the real <code>RoundRobinPartitionDistributor</code> /
+    <code>ZoneAwarePartitionDistributor</code> Java code, transpiled to JavaScript with J2CL.</p>
+
+  <section class="card">
+    <form id="form">
+      <div class="row">
+        <label>Partitions <input id="partitions" type="number" min="1" max="64" value="6"></label>
+        <label>Replication factor <input id="rf" type="number" min="1" max="9" value="3"></label>
+        <label>Brokers <input id="brokers" type="number" min="1" max="32" value="3"></label>
+        <button class="primary" type="submit">Compute</button>
+      </div>
+      <label class="check"><input id="zoneAware" type="checkbox"> Zone-aware distributor</label>
+      <div id="zones-box">
+        <div id="zones"></div>
+        <div class="row">
+          <button type="button" id="addZone">Add zone</button>
+          <label class="check"><input id="zoned" type="checkbox" checked> Brokers are zone-qualified (<code>zone_0</code>); unchecked = bare ids, the state before a zone migration finishes</label>
+        </div>
+        <div class="legend">Replication factor must equal the sum of replicas over all zones. Higher priority zones host the preferred leaders.</div>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" id="result" aria-live="polite"></section>
+
+  <footer>Spike: <code>spikes/j2cl-partition-distribution</code>. Script: <code id="size">…</code></footer>
+</main>
+
+<script src="partition-distribution.js"></script>
+<!-- TeaVM output only defines a global main() that installs the API; the J2CL output installs it itself -->
+<script>if (typeof main === 'function') main();</script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var zones = [{ name: 'eu', replicas: 2, priority: 2 }, { name: 'us', replicas: 1, priority: 1 }];
+
+  function renderZones() {
+    var box = $('zones');
+    box.innerHTML = '';
+    zones.forEach(function (z, i) {
+      var row = document.createElement('div');
+      row.className = 'zone';
+      row.innerHTML =
+        '<label>Zone name <input type="text" data-i="' + i + '" data-k="name" value="' + z.name + '"></label>' +
+        '<label>Replicas <input type="number" min="1" max="9" data-i="' + i + '" data-k="replicas" value="' + z.replicas + '"></label>' +
+        '<label>Priority <input type="number" min="1" max="9" data-i="' + i + '" data-k="priority" value="' + z.priority + '"></label>' +
+        '<button type="button" data-rm="' + i + '">Remove</button>';
+      box.appendChild(row);
+    });
+  }
+
+  function zoneSpec() {
+    return zones.map(function (z) { return z.name + ':' + z.replicas + ':' + z.priority; }).join(',');
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function compute() {
+    var api = window.zeebe && window.zeebe.PartitionDistribution;
+    var out = $('result');
+    if (!api) { out.innerHTML = '<div class="err">partition-distribution.js has not loaded</div>'; return; }
+    var n = +$('partitions').value, rf = +$('rf').value, size = +$('brokers').value;
+    var zoneAware = $('zoneAware').checked;
+    var spec = zoneAware ? zoneSpec() : '';
+    var zoned = $('zoned').checked;
+    var res, brokers;
+    try {
+      res = JSON.parse(api.distribute(n, rf, size, spec, zoned));
+      brokers = api.members(size, spec, zoned).split(',');
+    } catch (e) {
+      res = { error: String(e && e.message || e) };
+    }
+    if (res.error) { out.innerHTML = '<div class="err">' + esc(res.error) + '</div>'; return; }
+
+    var leaders = {}, replicas = {};
+    brokers.forEach(function (b) { leaders[b] = 0; replicas[b] = 0; });
+    res.partitions.forEach(function (p) {
+      leaders[p.primary]++;
+      p.members.forEach(function (m) { replicas[m]++; });
+    });
+
+    var html = '<div class="summary">' + brokers.map(function (b) {
+      return '<span class="chip">broker <b>' + esc(b) + '</b>: ' + replicas[b] + ' replicas, ' + leaders[b] + ' preferred leaders</span>';
+    }).join('') + '</div><div class="scroll"><table><thead><tr><th class="broker">Broker</th>' +
+      res.partitions.map(function (p) { return '<th>P' + p.id + '</th>'; }).join('') + '</tr></thead><tbody>';
+    brokers.forEach(function (b) {
+      html += '<tr data-broker="' + esc(b) + '"><th class="broker">' + esc(b) + '</th>';
+      res.partitions.forEach(function (p) {
+        var pri = p.priorities[b];
+        if (pri === undefined) html += '<td class="none">·</td>';
+        else html += '<td class="' + (p.primary === b ? 'leader' : 'follower') + '" title="partition ' + p.id + ', Raft priority ' + pri + '">' + pri + '</td>';
+      });
+      html += '</tr>';
+    });
+    html += '</tbody></table></div><div class="legend">Cells show the Raft election priority of the broker for that partition. Filled = preferred leader (priority = replication factor); blue = follower; · = no replica.</div>';
+    out.innerHTML = html;
+  }
+
+  $('form').addEventListener('submit', function (e) { e.preventDefault(); compute(); });
+  $('form').addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.dataset && t.dataset.k) {
+      var z = zones[+t.dataset.i];
+      z[t.dataset.k] = t.dataset.k === 'name' ? t.value.trim() : +t.value;
+    }
+    if (t.id === 'zoneAware') {
+      $('zones-box').className = t.checked ? 'on' : '';
+      if (t.checked) { $('rf').value = zones.reduce(function (s, z) { return s + z.replicas; }, 0); }
+    }
+    compute();
+  });
+  $('form').addEventListener('click', function (e) {
+    if (e.target.id === 'addZone') {
+      zones.push({ name: 'zone' + (zones.length + 1), replicas: 1, priority: 1 });
+      renderZones(); compute();
+    } else if (e.target.dataset && e.target.dataset.rm !== undefined) {
+      zones.splice(+e.target.dataset.rm, 1); renderZones(); compute();
+    }
+  });
+
+  renderZones();
+  // The module installs window.zeebe on a deferred tick, so wait for it.
+  (function wait(tries) {
+    if (window.zeebe && window.zeebe.PartitionDistribution) { compute(); return; }
+    if (tries > 100) { compute(); return; }
+    setTimeout(function () { wait(tries + 1); }, 20);
+  })(0);
+
+  try {
+    fetch('partition-distribution.js').then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+      $('size').textContent = 'partition-distribution.js, ' + (b.byteLength / 1024).toFixed(1) + ' KiB raw';
+    }).catch(function () { $('size').textContent = 'partition-distribution.js'; });
+  } catch (e) { $('size').textContent = 'partition-distribution.js'; }
+})();
+</script>
+</body>
+</html>

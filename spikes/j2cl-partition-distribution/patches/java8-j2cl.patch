@@ -1,0 +1,564 @@
+diff -ruN a/io/atomix/cluster/MemberId.java b/io/atomix/cluster/MemberId.java
+--- a/io/atomix/cluster/MemberId.java
++++ b/io/atomix/cluster/MemberId.java
+@@ -18,13 +18,9 @@
+ 
+ import java.util.Comparator;
+ import java.util.Objects;
+-import java.util.UUID;
+-import java.util.regex.Pattern;
+-import org.jspecify.annotations.NullMarked;
+ import org.jspecify.annotations.Nullable;
+ 
+ /** Controller cluster identity. */
+-@NullMarked
+ public class MemberId extends NodeId {
+ 
+   /**
+@@ -42,9 +38,6 @@
+           .thenComparing(m -> m.zone, Comparator.nullsFirst(Comparator.naturalOrder()))
+           .thenComparing(MemberId::id);
+ 
+-  private static final Pattern ZONE_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9-]*$");
+-  private static final Pattern MEMBER_ID_PATTERN =
+-      Pattern.compile("(?:[A-Za-z0-9][A-Za-z0-9-]*_)?\\d+");
+   private static final int MAX_ZONE_LENGTH = 63;
+ 
+   /**
+@@ -84,10 +77,6 @@
+    *
+    * @return node id
+    */
+-  public static MemberId anonymous() {
+-    return new MemberId(null, null, UUID.randomUUID().toString());
+-  }
+-
+   /**
+    * Creates a new cluster node identifier from the specified string.
+    *
+@@ -167,7 +156,7 @@
+               + " for zone: "
+               + zone);
+     }
+-    if (!ZONE_PATTERN.matcher(zone).matches()) {
++    if (!isValidZone(zone)) {
+       throw new IllegalArgumentException(
+           "Expected zone to start with an alphanumeric character and contain only alphanumeric characters and hyphens [A-Za-z0-9-], but got: "
+               + zone);
+@@ -190,12 +179,20 @@
+     return zone + "_" + nodeId;
+   }
+ 
+-  public static Pattern regex() {
+-    return MEMBER_ID_PATTERN;
+-  }
+-
+-  public static String regexPattern() {
+-    return regex().pattern();
++  // java.util.regex is not emulated by J2CL: hand-written equivalent of ^[A-Za-z0-9][A-Za-z0-9-]*$
++  private static boolean isValidZone(final String zone) {
++    if (zone.isEmpty()) {
++      return false;
++    }
++    for (int i = 0; i < zone.length(); i++) {
++      final char c = zone.charAt(i);
++      final boolean alnum =
++          (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
++      if (!alnum && (c != '-' || i == 0)) {
++        return false;
++      }
++    }
++    return true;
+   }
+ 
+   private static @Nullable Integer tryParseInt(final String s) {
+@@ -208,8 +205,8 @@
+ 
+   @Override
+   public int compareTo(final NodeId that) {
+-    if (that instanceof final MemberId memberId) {
+-      return ID_COMPARATOR.compare(this, memberId);
++    if (that instanceof MemberId) {
++      return ID_COMPARATOR.compare(this, (MemberId) that);
+     }
+     return super.compareTo(that);
+   }
+diff -ruN a/io/atomix/cluster/NodeId.java b/io/atomix/cluster/NodeId.java
+--- a/io/atomix/cluster/NodeId.java
++++ b/io/atomix/cluster/NodeId.java
+@@ -17,11 +17,8 @@
+ package io.atomix.cluster;
+ 
+ import io.atomix.utils.AbstractIdentifier;
+-import java.util.UUID;
+-import org.jspecify.annotations.NullMarked;
+ 
+ /** Node identifier. */
+-@NullMarked
+ public class NodeId extends AbstractIdentifier<String> implements Comparable<NodeId> {
+ 
+   /** Constructor for serialization. */
+@@ -43,10 +40,6 @@
+    *
+    * @return node id
+    */
+-  public static NodeId anonymous() {
+-    return new NodeId(UUID.randomUUID().toString());
+-  }
+-
+   /**
+    * Creates a new cluster node identifier from the specified string.
+    *
+diff -ruN a/io/camunda/cluster/PartitionId.java b/io/camunda/cluster/PartitionId.java
+--- a/io/camunda/cluster/PartitionId.java
++++ b/io/camunda/cluster/PartitionId.java
+@@ -10,7 +10,7 @@
+ import java.util.Comparator;
+ 
+ /** Identifies a partition within a partition group. */
+-public record PartitionId(String group, int number) implements Comparable<PartitionId> {
++public final class PartitionId implements Comparable<PartitionId> {
+ 
+   /**
+    * The group of the system partition, which belongs to no physical tenant. The groups of the data
+@@ -22,17 +22,48 @@
+   private static final Comparator<PartitionId> COMPARATOR =
+       Comparator.comparing(PartitionId::group).thenComparingInt(PartitionId::number);
+ 
+-  public PartitionId {
++  private final String group;
++  private final int number;
++
++  // J2CL spike: hand-expanded `record PartitionId(String group, int number)`
++  public PartitionId(final String group, final int number) {
+     if (group == null) {
+       throw new IllegalArgumentException("group cannot be null");
+     }
+     if (number < 0) {
+       throw new IllegalArgumentException("partition number must be non-negative");
+     }
++    this.group = group;
++    this.number = number;
++  }
++
++  public String group() {
++    return group;
++  }
++
++  public int number() {
++    return number;
+   }
+ 
+   @Override
+   public int compareTo(final PartitionId o) {
+     return COMPARATOR.compare(this, o);
+   }
++
++  @Override
++  public boolean equals(final Object o) {
++    return o instanceof PartitionId
++        && ((PartitionId) o).number == number
++        && ((PartitionId) o).group.equals(group);
++  }
++
++  @Override
++  public int hashCode() {
++    return 31 * group.hashCode() + number;
++  }
++
++  @Override
++  public String toString() {
++    return "PartitionId[group=" + group + ", number=" + number + "]";
++  }
+ }
+diff -ruN a/io/camunda/cluster/ZoneLayout.java b/io/camunda/cluster/ZoneLayout.java
+--- a/io/camunda/cluster/ZoneLayout.java
++++ b/io/camunda/cluster/ZoneLayout.java
+@@ -34,7 +34,7 @@
+     if (zone == null) {
+       return OptionalInt.of(nodeIdx);
+     }
+-    final var rank = zoneOrder.indexOf(zone);
++    final int rank = zoneOrder.indexOf(zone);
+     return rank < 0 ? OptionalInt.empty() : OptionalInt.of((nodeIdx * zoneOrder.size()) + rank);
+   }
+ 
+diff -ruN a/io/camunda/zeebe/dynamic/config/state/PartitionDistributorConfig.java b/io/camunda/zeebe/dynamic/config/state/PartitionDistributorConfig.java
+--- a/io/camunda/zeebe/dynamic/config/state/PartitionDistributorConfig.java
++++ b/io/camunda/zeebe/dynamic/config/state/PartitionDistributorConfig.java
+@@ -7,61 +7,12 @@
+  */
+ package io.camunda.zeebe.dynamic.config.state;
+ 
+-import io.camunda.zeebe.dynamic.config.PartitionDistributor;
+-import io.camunda.zeebe.dynamic.config.util.RoundRobinPartitionDistributor;
+-import io.camunda.zeebe.dynamic.config.util.ZoneAwarePartitionDistributor;
+-import java.util.List;
+-
+ /**
+- * The partition distributor configuration stored in the cluster's agreed state. Keeping this in the
+- * gossiped topology ensures that late-joining or recovering brokers use the same distributor as the
+- * rest of the cluster rather than falling back to static configuration.
++ * J2CL spike: reduced to the nested {@code ZoneSpec}, the only part the distributors use. The real
++ * file is a sealed interface whose {@code toDistributor()} uses pattern-matching switch and whose
++ * members are records, none of which the J2CL toolchain on Maven Central can compile.
+  */
+-public sealed interface PartitionDistributorConfig {
+-
+-  default PartitionDistributor toDistributor() {
+-    return switch (this) {
+-      case final RoundRobinConfig ignored -> new RoundRobinPartitionDistributor();
+-      case final ZoneAwareConfig zoneAware -> new ZoneAwarePartitionDistributor(zoneAware.zones());
+-      case final FixedConfig ignored ->
+-          throw new UnsupportedOperationException(
+-              "FixedConfig cannot be resolved from gossiped state; mapping is broker-local");
+-    };
+-  }
+-
+-  /**
+-   * Merges this config with another one gossiped at the same cluster configuration version. Updates
+-   * to the config always bump the cluster configuration version, so two configs at the same version
+-   * must be identical; a conflict indicates diverging static configurations.
+-   */
+-  default PartitionDistributorConfig merge(final PartitionDistributorConfig other) {
+-    if (equals(other)) {
+-      return this;
+-    }
+-    throw new IllegalStateException(
+-        "Cannot merge two different partition distributor configs with the same version: "
+-            + this
+-            + " and "
+-            + other);
+-  }
+-
+-  record RoundRobinConfig() implements PartitionDistributorConfig {}
+-
+-  record ZoneAwareConfig(List<ZoneSpec> zones) implements PartitionDistributorConfig {
+-    public ZoneAwareConfig {
+-      zones = List.copyOf(zones);
+-    }
+-
+-    public int replicationFactor() {
+-      return zones.stream().mapToInt(ZoneSpec::numberOfReplicas).sum();
+-    }
+-  }
+-
+-  /**
+-   * Marker for a fixed (statically-configured) distribution. The actual partition→member mapping is
+-   * not serialized; the broker resolves it from its local static configuration at runtime.
+-   */
+-  record FixedConfig() implements PartitionDistributorConfig {}
++public interface PartitionDistributorConfig {
+ 
+   /**
+    * State-layer representation of a zone's participation in the cluster.
+@@ -70,8 +21,12 @@
+    * @param numberOfReplicas how many replicas of each partition are placed in this zone
+    * @param priority the zone's preferred-leader ranking; higher values are preferred
+    */
+-  record ZoneSpec(String name, int numberOfReplicas, int priority) {
+-    public ZoneSpec {
++  final class ZoneSpec {
++    private final String name;
++    private final int numberOfReplicas;
++    private final int priority;
++
++    public ZoneSpec(final String name, final int numberOfReplicas, final int priority) {
+       if (name.isEmpty()) {
+         throw new IllegalArgumentException("ZoneSpec: name must not be empty");
+       }
+@@ -82,10 +37,49 @@
+       if (priority <= 0) {
+         throw new IllegalArgumentException("ZoneSpec: priority must be > 0, got " + priority);
+       }
++      this.name = name;
++      this.numberOfReplicas = numberOfReplicas;
++      this.priority = priority;
++    }
++
++    public String name() {
++      return name;
++    }
++
++    public int numberOfReplicas() {
++      return numberOfReplicas;
++    }
++
++    public int priority() {
++      return priority;
+     }
+ 
+     public ZoneSpec withPriority(final int priority) {
+       return new ZoneSpec(name, numberOfReplicas, priority);
+     }
++
++    @Override
++    public boolean equals(final Object o) {
++      return o instanceof ZoneSpec
++          && ((ZoneSpec) o).name.equals(name)
++          && ((ZoneSpec) o).numberOfReplicas == numberOfReplicas
++          && ((ZoneSpec) o).priority == priority;
++    }
++
++    @Override
++    public int hashCode() {
++      return 31 * (31 * name.hashCode() + numberOfReplicas) + priority;
++    }
++
++    @Override
++    public String toString() {
++      return "ZoneSpec[name="
++          + name
++          + ", numberOfReplicas="
++          + numberOfReplicas
++          + ", priority="
++          + priority
++          + "]";
++    }
+   }
+ }
+diff -ruN a/io/camunda/zeebe/dynamic/config/util/RoundRobinPartitionDistributor.java b/io/camunda/zeebe/dynamic/config/util/RoundRobinPartitionDistributor.java
+--- a/io/camunda/zeebe/dynamic/config/util/RoundRobinPartitionDistributor.java
++++ b/io/camunda/zeebe/dynamic/config/util/RoundRobinPartitionDistributor.java
+@@ -9,17 +9,19 @@
+ 
+ import static java.util.Objects.requireNonNull;
+ 
+-import com.google.common.collect.Sets;
+ import io.atomix.cluster.MemberId;
+ import io.atomix.primitive.partition.PartitionMetadata;
+ import io.camunda.cluster.PartitionId;
+ import io.camunda.cluster.ZoneLayout;
+ import io.camunda.zeebe.dynamic.config.PartitionDistributor;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.Comparator;
++import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.stream.Collectors;
+ 
+ /**
+  * This implementation of {@link PartitionDistributor} distributes the partitions in a round robin
+@@ -53,11 +55,11 @@
+   private final List<String> zoneOrder;
+ 
+   public RoundRobinPartitionDistributor() {
+-    this(List.of());
++    this(Collections.<String>emptyList());
+   }
+ 
+   public RoundRobinPartitionDistributor(final List<String> zoneOrder) {
+-    this.zoneOrder = List.copyOf(zoneOrder);
++    this.zoneOrder = Collections.unmodifiableList(new ArrayList<>(zoneOrder));
+   }
+ 
+   @Override
+@@ -65,26 +67,26 @@
+       final Set<MemberId> clusterMembers,
+       final List<PartitionId> sortedPartitionIds,
+       final int replicationFactor) {
+-    final List<MemberId> sorted = clusterMembers.stream().sorted(memberComparator()).toList();
++    final List<MemberId> sorted = clusterMembers.stream().sorted(memberComparator()).collect(Collectors.toList());
+ 
+     final int length = sorted.size();
+     final int count = Math.min(replicationFactor, length);
+ 
+-    final Set<PartitionMetadata> metadata = Sets.newHashSet();
++    final Set<PartitionMetadata> metadata = new HashSet<>();
+     for (int i = 0; i < sortedPartitionIds.size(); i++) {
+       final PartitionId partitionId = sortedPartitionIds.get(i);
+       final List<MemberId> membersForPartition = new ArrayList<>(count);
+       for (int j = 0; j < count; j++) {
+         membersForPartition.add(sorted.get((i + j) % length));
+       }
+-      final var primary = sorted.get(i % length);
+-      final var priorities =
++      final MemberId primary = sorted.get(i % length);
++      final Map<MemberId, Integer> priorities =
+           getPriorities(
+               partitionId, membersForPartition, primary, sorted.size(), replicationFactor);
+       metadata.add(
+           new PartitionMetadata(
+               partitionId,
+-              Set.copyOf(membersForPartition),
++              Collections.unmodifiableSet(new HashSet<>(membersForPartition)),
+               priorities,
+               requireNonNull(priorities.get(primary), "primary must have a priority"),
+               primary));
+diff -ruN a/io/camunda/zeebe/dynamic/config/util/ZoneAwarePartitionDistributor.java b/io/camunda/zeebe/dynamic/config/util/ZoneAwarePartitionDistributor.java
+--- a/io/camunda/zeebe/dynamic/config/util/ZoneAwarePartitionDistributor.java
++++ b/io/camunda/zeebe/dynamic/config/util/ZoneAwarePartitionDistributor.java
+@@ -13,12 +13,14 @@
+ import io.camunda.zeebe.dynamic.config.PartitionDistributor;
+ import io.camunda.zeebe.dynamic.config.state.PartitionDistributorConfig.ZoneSpec;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.Comparator;
+ import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.stream.Collectors;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+@@ -90,15 +92,17 @@
+    *     receive the highest Raft priorities.
+    */
+   public ZoneAwarePartitionDistributor(final List<ZoneSpec> zoneSpecs) {
+-    this.zoneSpecs = List.copyOf(zoneSpecs);
++    this.zoneSpecs = Collections.unmodifiableList(new ArrayList<>(zoneSpecs));
+     zoneSpecsByPriority =
+-        zoneSpecs.stream().sorted(Comparator.comparingInt(ZoneSpec::priority).reversed()).toList();
++        zoneSpecs.stream()
++            .sorted(Comparator.comparingInt(ZoneSpec::priority).reversed())
++            .collect(Collectors.toList());
+     if (this.zoneSpecs.size() == 1) {
+       LOG.warn(
+           "ZoneAwarePartitionDistributor is configured with only one zone ('{}'). "
+               + "Zone-aware distribution requires at least two zones to provide fault isolation "
+               + "across availability zones. This is likely a misconfiguration.",
+-          this.zoneSpecs.getFirst().name());
++          this.zoneSpecs.get(0).name());
+     }
+ 
+     ZoneSpecValidation.validateZoneSpecs(zoneSpecs);
+@@ -119,7 +123,7 @@
+     // round-robin, so recomputing the distribution before migration is a no-op.
+     if (hasBareMembers(clusterMembers)) {
+       ZoneSpecValidation.validateKnownZonedMembers(zoneSpecs, clusterMembers);
+-      return new RoundRobinPartitionDistributor(zoneSpecs.stream().map(ZoneSpec::name).toList())
++      return new RoundRobinPartitionDistributor(zoneSpecs.stream().map(ZoneSpec::name).collect(Collectors.toList()))
+           .distributePartitions(clusterMembers, sortedPartitionIds, replicationFactor);
+     }
+ 
+@@ -127,14 +131,14 @@
+ 
+     // all zones have the same priority
+     if (zoneSpecsByPriority.stream().map(ZoneSpec::priority).distinct().count() == 1) {
+-      return new RoundRobinPartitionDistributor(zoneSpecs.stream().map(ZoneSpec::name).toList())
++      return new RoundRobinPartitionDistributor(zoneSpecs.stream().map(ZoneSpec::name).collect(Collectors.toList()))
+           .distributePartitions(clusterMembers, sortedPartitionIds, replicationFactor);
+     }
+ 
+-    final var result = new HashSet<PartitionMetadata>();
++    final Set<PartitionMetadata> result = new HashSet<PartitionMetadata>();
+ 
+     for (int i = 0; i < sortedPartitionIds.size(); i++) {
+-      final var partitionId = sortedPartitionIds.get(i);
++      final PartitionId partitionId = sortedPartitionIds.get(i);
+ 
+       // priorityCounter starts at RF (highest Raft priority) and counts down to 1.
+       // The first replica assigned — always from the highest-priority zone — gets RF,
+@@ -143,16 +147,16 @@
+       final List<MemberId> orderedMembers = new ArrayList<>(replicationFactor);
+       final Map<MemberId, Integer> priorityMap = new HashMap<>(replicationFactor);
+ 
+-      for (final var spec : zoneSpecsByPriority) {
+-        final var zoneBrokers =
++      for (final ZoneSpec spec : zoneSpecsByPriority) {
++        final List<MemberId> zoneBrokers =
+             clusterMembers.stream()
+                 .filter(m -> m.isInZone(spec.name()))
+                 .sorted(Comparator.comparingInt(MemberId::nodeIdx))
+-                .toList();
++                .collect(Collectors.toList());
+         final int zoneBrokerCount = zoneBrokers.size();
+         for (int r = 0; r < spec.numberOfReplicas(); r++) {
+           final int brokerIndex = (i + r) % zoneBrokerCount;
+-          final var broker = zoneBrokers.get(brokerIndex);
++          final MemberId broker = zoneBrokers.get(brokerIndex);
+           orderedMembers.add(broker);
+           priorityMap.put(broker, priorityCounter--);
+         }
+@@ -160,13 +164,13 @@
+ 
+       // The first member always belongs to the highest-priority zone and holds Raft
+       // priority == replicationFactor, making it the preferred partition leader.
+-      final var primary = orderedMembers.getFirst();
++      final MemberId primary = orderedMembers.get(0);
+ 
+       result.add(
+           new PartitionMetadata(
+               partitionId,
+-              Set.copyOf(orderedMembers),
+-              Map.copyOf(priorityMap),
++              Collections.unmodifiableSet(new HashSet<>(orderedMembers)),
++              Collections.unmodifiableMap(new HashMap<>(priorityMap)),
+               replicationFactor,
+               primary));
+     }
+diff -ruN a/io/camunda/zeebe/dynamic/config/util/ZoneSpecValidation.java b/io/camunda/zeebe/dynamic/config/util/ZoneSpecValidation.java
+--- a/io/camunda/zeebe/dynamic/config/util/ZoneSpecValidation.java
++++ b/io/camunda/zeebe/dynamic/config/util/ZoneSpecValidation.java
+@@ -47,11 +47,14 @@
+    */
+   public static void validateReplicaSum(
+       final List<ZoneSpec> zoneSpecs, final int replicationFactor) {
+-    final var totalReplicas = zoneSpecs.stream().mapToInt(ZoneSpec::numberOfReplicas).sum();
++    final int totalReplicas = zoneSpecs.stream().mapToInt(ZoneSpec::numberOfReplicas).sum();
+     if (totalReplicas != replicationFactor) {
+       throw new IllegalStateException(
+-          "sum of numberOfReplicas across all zones (%d) does not match replicationFactor (%d)"
+-              .formatted(totalReplicas, replicationFactor));
++          "sum of numberOfReplicas across all zones ("
++              + totalReplicas
++              + ") does not match replicationFactor ("
++              + replicationFactor
++              + ")");
+     }
+   }
+ 
+@@ -61,12 +64,17 @@
+    */
+   public static void validateZoneHasSufficientBrokers(
+       final List<ZoneSpec> zoneSpecs, final Set<MemberId> clusterMembers) {
+-    for (final var spec : zoneSpecs) {
++    for (final ZoneSpec spec : zoneSpecs) {
+       final long zoneCount = clusterMembers.stream().filter(m -> m.isInZone(spec.name())).count();
+       if (zoneCount < spec.numberOfReplicas()) {
+         throw new IllegalStateException(
+-            "zone '%s' needs %d replicas but only has %d broker(s) in clusterMembers"
+-                .formatted(spec.name(), spec.numberOfReplicas(), zoneCount));
++            "zone '"
++                + spec.name()
++                + "' needs "
++                + spec.numberOfReplicas()
++                + " replicas but only has "
++                + zoneCount
++                + " broker(s) in clusterMembers");
+       }
+     }
+   }
+@@ -77,12 +85,15 @@
+    */
+   public static void validateKnownZonedMembers(
+       final List<ZoneSpec> zoneSpecs, final Set<MemberId> clusterMembers) {
+-    final var zoneNames = zoneSpecs.stream().map(ZoneSpec::name).collect(Collectors.toSet());
+-    for (final var member : clusterMembers) {
++    final Set<String> zoneNames = zoneSpecs.stream().map(ZoneSpec::name).collect(Collectors.toSet());
++    for (final MemberId member : clusterMembers) {
+       if (member.zone() != null && !zoneNames.contains(member.zone())) {
+         throw new IllegalStateException(
+-            "member '%s' has zone '%s' which is not part of the configured zones"
+-                .formatted(member, member.zone()));
++            "member '"
++                + member
++                + "' has zone '"
++                + member.zone()
++                + "' which is not part of the configured zones");
+       }
+     }
+   }
+@@ -92,7 +103,7 @@
+    *     e.g. because a zone migration has not completed yet on all brokers
+    */
+   public static void validateNoBareMembers(final Set<MemberId> clusterMembers) {
+-    final var bareMembers = clusterMembers.stream().filter(MemberId::isBare).toList();
++    final List<MemberId> bareMembers = clusterMembers.stream().filter(MemberId::isBare).collect(Collectors.toList());
+     if (!bareMembers.isEmpty()) {
+       throw new IllegalArgumentException(
+           "Expected every member to belong to a zone, but found bare member(s) (likely a zone "
