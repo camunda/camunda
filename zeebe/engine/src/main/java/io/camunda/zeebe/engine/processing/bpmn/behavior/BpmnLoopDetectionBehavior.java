@@ -105,25 +105,49 @@ public final class BpmnLoopDetectionBehavior {
 
   public boolean isSelectedActivityDueToBreach(
       final BpmnElementContext context, final ExecutableSequenceFlow flow) {
-    if (!(flow.getTarget() instanceof final ExecutableActivity activity)
-        || activity instanceof ExecutableMultiInstanceBody) {
+    if (!(flow.getTarget() instanceof final ExecutableActivity activity)) {
       return false;
     }
-    final var max = resolveMaxActivations(activity.getElementType());
+    final var processInstanceKey = context.getProcessInstanceKey();
+    final int max;
+    final long nextActivityCount;
+    final long lastBreach;
+    if (activity instanceof final ExecutableMultiInstanceBody body) {
+      // Only an empty body can breach on the body itself; it uses its own counter and marker.
+      max =
+          isMultiInstanceDetectionEnabled()
+              ? resolveMaxActivations(body.getInnerActivity().getElementType())
+              : 0;
+      nextActivityCount =
+          elementInstanceState.getMultiInstanceBodyActivationCounter(
+                  processInstanceKey, activity.getId())
+              + 1;
+      lastBreach =
+          elementInstanceState.getLastEmptyMultiInstanceBodyBreach(
+              processInstanceKey, activity.getId());
+    } else {
+      max = resolveMaxActivations(activity.getElementType());
+      nextActivityCount =
+          elementInstanceState.getElementActivationCounter(processInstanceKey, activity.getId())
+              + 1;
+      lastBreach =
+          elementInstanceState.getLastElementActivationBreach(processInstanceKey, activity.getId());
+    }
     if (max <= 0) {
       return false;
     }
 
-    final var processInstanceKey = context.getProcessInstanceKey();
-    final var nextActivityCount =
-        elementInstanceState.getElementActivationCounter(processInstanceKey, activity.getId()) + 1;
     // The routing gateway can be one activation ahead. Give the activity that activation only
     // when it is due to breach; if it is not reached, the gateway cannot defer again at this count.
     return nextActivityCount > max
         && nextActivityCount
             == elementInstanceState.getElementActivationCounter(
                 processInstanceKey, context.getElementId())
-        && shouldRaiseIncident(processInstanceKey, activity.getId(), nextActivityCount)
+        && isDue(
+            processInstanceKey,
+            BufferUtil.bufferAsString(activity.getId()),
+            nextActivityCount,
+            lastBreach)
         && !hasUnresolvedBreach(
             processInstanceKey, BufferUtil.bufferAsString(context.getElementId()));
   }
@@ -160,15 +184,11 @@ public final class BpmnLoopDetectionBehavior {
     }
     final var processInstanceKey = bodyContext.getProcessInstanceKey();
     final var elementId = BufferUtil.bufferAsString(bodyContext.getElementId());
-    if (retryCooldown > 1) {
-      final var lastBreach =
-          elementInstanceState.getLastEmptyMultiInstanceBodyBreach(
-              processInstanceKey, bodyContext.getElementId());
-      if (lastBreach > 0
-          && activationCount - lastBreach < retryCooldown
-          && !hasUnresolvedBreach(processInstanceKey, elementId)) {
-        return Either.right(null);
-      }
+    final var lastBreach =
+        elementInstanceState.getLastEmptyMultiInstanceBodyBreach(
+            processInstanceKey, bodyContext.getElementId());
+    if (!isDue(processInstanceKey, elementId, activationCount, lastBreach)) {
+      return Either.right(null);
     }
     return activationFailure(elementId, max, activationCount);
   }
@@ -257,14 +277,22 @@ public final class BpmnLoopDetectionBehavior {
 
   private boolean shouldRaiseIncident(
       final long processInstanceKey, final DirectBuffer elementId, final long activationCount) {
-    if (retryCooldown <= 1) {
-      return true;
-    }
-    final var lastBreach =
-        elementInstanceState.getLastElementActivationBreach(processInstanceKey, elementId);
-    return lastBreach == 0
+    return isDue(
+        processInstanceKey,
+        BufferUtil.bufferAsString(elementId),
+        activationCount,
+        elementInstanceState.getLastElementActivationBreach(processInstanceKey, elementId));
+  }
+
+  private boolean isDue(
+      final long processInstanceKey,
+      final String elementId,
+      final long activationCount,
+      final long lastBreach) {
+    return retryCooldown <= 1
+        || lastBreach <= 0
         || activationCount - lastBreach >= retryCooldown
-        || hasUnresolvedBreach(processInstanceKey, BufferUtil.bufferAsString(elementId));
+        || hasUnresolvedBreach(processInstanceKey, elementId);
   }
 
   private boolean isMultiInstanceDetectionEnabled() {

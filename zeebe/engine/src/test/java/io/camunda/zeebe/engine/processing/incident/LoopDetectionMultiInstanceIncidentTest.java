@@ -1237,6 +1237,46 @@ public final class LoopDetectionMultiInstanceIncidentTest {
     assertThat(countActivations(processInstanceKey, BpmnElementType.SERVICE_TASK)).isZero();
   }
 
+  @Test
+  public void shouldRaiseIncidentOnEmptyMultiInstanceBodyLoopingThroughExclusiveGateway() {
+    // given: the gateway is entered first, so it is always one activation ahead of the body
+    final String processId = "empty-mi-xor-loop";
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .exclusiveGateway(GATEWAY_ID)
+                .conditionExpression("=false")
+                .endEvent()
+                .moveToLastExclusiveGateway()
+                .defaultFlow()
+                .serviceTask(
+                    TASK_ID,
+                    t ->
+                        t.zeebeJobType(JOB_TYPE)
+                            .multiInstance(
+                                mi ->
+                                    mi.parallel()
+                                        .zeebeInputCollectionExpression("=[]")
+                                        .zeebeInputElement("item")))
+                .connectTo(GATEWAY_ID)
+                .done())
+        .deploy();
+
+    // when
+    final long processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+
+    // then: the gateway defers its breach so the incident names the looping body
+    final Record<IncidentRecordValue> incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(incident.getValue().getElementId()).isEqualTo(TASK_ID);
+    assertThat(countActivations(processInstanceKey, BpmnElementType.MULTI_INSTANCE_BODY))
+        .isEqualTo(MAX_ACTIVATIONS + 1);
+  }
+
   /**
    * Resolves loop-detection incidents one by one, in creation order, until the process instance
    * completes. Fails if the instance gets stuck, i.e. neither completes nor raises a new incident.
