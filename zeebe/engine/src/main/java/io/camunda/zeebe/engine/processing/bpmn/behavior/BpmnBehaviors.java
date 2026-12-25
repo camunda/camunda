@@ -74,4 +74,6 @@ public interface BpmnBehaviors {
   StorageOrdinalProvider storageOrdinalProvider();
 
   CaseBehavior caseBehavior();
+
+  BpmnLoopDetectionBehavior loopDetectionBehavior();
 }

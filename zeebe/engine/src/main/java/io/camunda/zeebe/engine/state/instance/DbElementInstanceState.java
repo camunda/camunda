@@ -37,12 +37,17 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.agrona.DirectBuffer;
+import org.agrona.ExpandableArrayBuffer;
 import org.agrona.collections.MutableInteger;
+import org.agrona.concurrent.UnsafeBuffer;
 
 public final class DbElementInstanceState implements MutableElementInstanceState {
 
   // active process instance counter
   private static final long ACTIVE_PROCESS_INSTANCE_COUNTER_KEY = 1L;
+  private static final String MULTI_INSTANCE_BODY_COUNTER_SUFFIX = "#multi-instance-body";
+  private static final String EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX = "#empty-mi-breach";
+  private static final String ELEMENT_ACTIVATION_BREACH_SUFFIX = "#activation-breach";
   private final ColumnFamily<DbCompositeKey<DbForeignKey<DbLong>, DbForeignKey<DbLong>>, DbNil>
       parentChildColumnFamily;
   private final DbCompositeKey<DbForeignKey<DbLong>, DbForeignKey<DbLong>> parentChildKey;
@@ -93,6 +98,18 @@ public final class DbElementInstanceState implements MutableElementInstanceState
   private final DbLong activeProcessInstanceCounterKey;
   private final DbLong activeProcessInstanceCounterValue;
   private final ColumnFamily<DbLong, DbLong> activeProcessInstanceCounterColumnFamily;
+
+  // element activation counters: [processInstanceKey | elementId] => count
+  private final DbLong activationCounterProcessInstanceKey = new DbLong();
+  private final DbString activationCounterElementId = new DbString();
+  private final DbCompositeKey<DbLong, DbString> elementActivationCounterKey;
+  private final DbLong elementActivationCount = new DbLong();
+  private final ColumnFamily<DbCompositeKey<DbLong, DbString>, DbLong>
+      elementActivationCountersColumnFamily;
+  // BPMN element ids are XML NCNames and can't contain '#', so the suffixed key can't collide.
+  private final ExpandableArrayBuffer multiInstanceBodyCounterElementId =
+      new ExpandableArrayBuffer();
+  private final UnsafeBuffer multiInstanceBodyCounterElementIdView = new UnsafeBuffer(0, 0);
 
   public DbElementInstanceState(
       final ZeebeDb<ZbColumnFamilies> zeebeDb,
@@ -191,7 +208,16 @@ public final class DbElementInstanceState implements MutableElementInstanceState
             transactionContext,
             activeProcessInstanceCounterKey,
             activeProcessInstanceCounterValue);
+
     initializeActiveProcessInstanceCounterIfNeeded();
+    elementActivationCounterKey =
+        new DbCompositeKey<>(activationCounterProcessInstanceKey, activationCounterElementId);
+    elementActivationCountersColumnFamily =
+        zeebeDb.createColumnFamily(
+            ZbColumnFamilies.ELEMENT_ACTIVATION_COUNTERS,
+            transactionContext,
+            elementActivationCounterKey,
+            elementActivationCount);
   }
 
   @Override
@@ -240,6 +266,7 @@ public final class DbElementInstanceState implements MutableElementInstanceState
       processInstanceKeyByProcessDefinitionKeyColumnFamily.deleteExisting(
           processInstanceKeyByProcessDefinitionKey);
       decrementActiveProcessInstanceCount();
+      deleteAllElementActivationCounters(key);
     }
 
     if (parent > 0) {
@@ -708,6 +735,101 @@ public final class DbElementInstanceState implements MutableElementInstanceState
     final var counter =
         activeProcessInstanceCounterColumnFamily.get(activeProcessInstanceCounterKey);
     return counter != null ? counter.getValue() : 0L;
+  }
+
+  @Override
+  public void incrementElementActivationCounter(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    activationCounterProcessInstanceKey.wrapLong(processInstanceKey);
+    activationCounterElementId.wrapBuffer(elementId);
+
+    final var existing = elementActivationCountersColumnFamily.get(elementActivationCounterKey);
+    final long newCount = (existing != null ? existing.getValue() : 0L) + 1L;
+    elementActivationCount.wrapLong(newCount);
+    elementActivationCountersColumnFamily.upsert(
+        elementActivationCounterKey, elementActivationCount);
+  }
+
+  @Override
+  public void incrementMultiInstanceBodyActivationCounter(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    incrementElementActivationCounter(processInstanceKey, multiInstanceBodyCounterKey(elementId));
+  }
+
+  @Override
+  public long getElementActivationCounter(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    activationCounterProcessInstanceKey.wrapLong(processInstanceKey);
+    activationCounterElementId.wrapBuffer(elementId);
+    final var existing = elementActivationCountersColumnFamily.get(elementActivationCounterKey);
+    return existing != null ? existing.getValue() : 0L;
+  }
+
+  @Override
+  public long getMultiInstanceBodyActivationCounter(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    return getElementActivationCounter(processInstanceKey, multiInstanceBodyCounterKey(elementId));
+  }
+
+  @Override
+  public long getLastEmptyMultiInstanceBodyBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    return getElementActivationCounter(
+        processInstanceKey, suffixedCounterKey(elementId, EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX));
+  }
+
+  @Override
+  public void recordEmptyMultiInstanceBodyBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    final var count = getMultiInstanceBodyActivationCounter(processInstanceKey, elementId);
+    recordBreach(processInstanceKey, elementId, EMPTY_MULTI_INSTANCE_BODY_BREACH_SUFFIX, count);
+  }
+
+  @Override
+  public long getLastElementActivationBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    return getElementActivationCounter(
+        processInstanceKey, suffixedCounterKey(elementId, ELEMENT_ACTIVATION_BREACH_SUFFIX));
+  }
+
+  @Override
+  public void recordElementActivationBreach(
+      final long processInstanceKey, final DirectBuffer elementId) {
+    final var count = getElementActivationCounter(processInstanceKey, elementId);
+    recordBreach(processInstanceKey, elementId, ELEMENT_ACTIVATION_BREACH_SUFFIX, count);
+  }
+
+  private void recordBreach(
+      final long processInstanceKey,
+      final DirectBuffer elementId,
+      final String suffix,
+      final long count) {
+    activationCounterProcessInstanceKey.wrapLong(processInstanceKey);
+    activationCounterElementId.wrapBuffer(suffixedCounterKey(elementId, suffix));
+    elementActivationCount.wrapLong(count);
+    elementActivationCountersColumnFamily.upsert(
+        elementActivationCounterKey, elementActivationCount);
+  }
+
+  private DirectBuffer multiInstanceBodyCounterKey(final DirectBuffer elementId) {
+    return suffixedCounterKey(elementId, MULTI_INSTANCE_BODY_COUNTER_SUFFIX);
+  }
+
+  private DirectBuffer suffixedCounterKey(final DirectBuffer elementId, final String suffix) {
+    final int length = elementId.capacity();
+    multiInstanceBodyCounterElementId.putBytes(0, elementId, 0, length);
+    final int suffixLength =
+        multiInstanceBodyCounterElementId.putStringWithoutLengthAscii(length, suffix);
+    multiInstanceBodyCounterElementIdView.wrap(
+        multiInstanceBodyCounterElementId, 0, length + suffixLength);
+    return multiInstanceBodyCounterElementIdView;
+  }
+
+  @Override
+  public void deleteAllElementActivationCounters(final long processInstanceKey) {
+    activationCounterProcessInstanceKey.wrapLong(processInstanceKey);
+    elementActivationCountersColumnFamily.whileEqualPrefix(
+        activationCounterProcessInstanceKey, elementActivationCountersColumnFamily::deleteExisting);
   }
 
   private void removeNumberOfTakenSequenceFlows(final long flowScopeKey) {

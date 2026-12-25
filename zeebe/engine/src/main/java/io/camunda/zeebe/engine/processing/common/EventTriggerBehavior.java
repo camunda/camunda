@@ -12,6 +12,8 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnLoopDetectionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBusinessRuleTask;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
@@ -52,6 +54,8 @@ public class EventTriggerBehavior {
   private final ElementInstanceState elementInstanceState;
   private final EventScopeInstanceState eventScopeInstanceState;
   private final BpmnStateBehavior stateBehavior;
+  private final BpmnLoopDetectionBehavior loopDetectionBehavior;
+  private final BpmnIncidentBehavior incidentBehavior;
 
   private final VariableBehavior variableBehavior;
 
@@ -61,7 +65,9 @@ public class EventTriggerBehavior {
       final Writers writers,
       final ProcessingState processingState,
       final BpmnStateBehavior stateBehavior,
-      final VariableBehavior variableBehavior) {
+      final VariableBehavior variableBehavior,
+      final BpmnLoopDetectionBehavior loopDetectionBehavior,
+      final BpmnIncidentBehavior incidentBehavior) {
     this.keyGenerator = keyGenerator;
     this.catchEventBehavior = catchEventBehavior;
     commandWriter = writers.command();
@@ -72,6 +78,8 @@ public class EventTriggerBehavior {
 
     this.variableBehavior = variableBehavior;
     this.stateBehavior = stateBehavior;
+    this.loopDetectionBehavior = loopDetectionBehavior;
+    this.incidentBehavior = incidentBehavior;
   }
 
   public void triggerEventSubProcess(
@@ -296,8 +304,18 @@ public class EventTriggerBehavior {
       }
     }
 
-    commandWriter.appendFollowUpCommand(
-        eventInstanceKey, ProcessInstanceIntent.COMPLETE_ELEMENT, eventRecord);
+    final var completingContext = new BpmnElementContextImpl();
+    completingContext.init(eventInstanceKey, eventRecord, ProcessInstanceIntent.ELEMENT_COMPLETING);
+    final var activationCheck = loopDetectionBehavior.checkActivationThreshold(completingContext);
+    if (activationCheck.isLeft()) {
+      // Completion retry preserves the consumed trigger and the event's local payload.
+      stateWriter.appendFollowUpEvent(
+          eventInstanceKey, ProcessInstanceIntent.ELEMENT_COMPLETING, eventRecord);
+      incidentBehavior.createIncident(activationCheck.getLeft(), completingContext);
+    } else {
+      commandWriter.appendFollowUpCommand(
+          eventInstanceKey, ProcessInstanceIntent.COMPLETE_ELEMENT, eventRecord);
+    }
   }
 
   /**

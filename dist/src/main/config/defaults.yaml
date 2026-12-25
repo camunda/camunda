@@ -1767,6 +1767,30 @@ camunda: # Type: io.camunda.configuration.Camunda
         # Configures the interval at which jobs are checked for timeouts.
         timeout-checker-polling-interval: null # Type: Duration, Env: CAMUNDA_PROCESSING_ENGINE_JOB_TIMEOUTCHECKERPOLLINGINTERVAL
       
+      loop-detection: # Type: io.camunda.configuration.processing.engine.EngineLoopDetection  
+        # Once the threshold is first exceeded, the loop-detection incident is re-raised every
+        # `elementActivationRetryCooldown` further activations. This gives operators a window to resolve the
+        # incident before a new one is raised. A value of `1` (or less) disables throttling, so the incident
+        # is re-raised on every activation beyond the threshold.
+        element-activation-retry-cooldown: 100 # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_LOOPDETECTION_ELEMENTACTIVATIONRETRYCOOLDOWN
+        # The maximum number of times a single BPMN element may be activated within one process instance
+        # before a loop-detection incident is raised. Used as the default for element types without a per-type
+        # override in {@link #maxElementActivationCountByType}.
+        max-element-activation-count: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_LOOPDETECTION_MAXELEMENTACTIVATIONCOUNT
+        # Per-{@link BpmnElementType} overrides for {@link #maxElementActivationCount}. An element type
+        # present in this map uses the mapped value instead of the global default; a value of `0` disables
+        # loop detection for that element type.
+        # Multi-instance note: for a multi-instance task the override is keyed by the inner element type (e.g.
+        # `SERVICE_TASK`) and applies to each child activation, including the parallel child-spawn batch
+        # bound; setting the inner type to `0` disables both for those children. `MULTI_INSTANCE_BODY` acts as
+        # an on/off gate — setting it to `0` disables detection for all multi-instance children regardless of
+        # their inner type.
+        # Nesting note: counters are keyed by process instance and element id, so elements nested inside an
+        # embedded subprocess used as a multi-instance inner activity accumulate on one shared counter across
+        # all of its children. Set per-type overrides for such nested elements above the largest expected
+        # collection to avoid raising incidents on legitimately large collections.
+        max-element-activation-count-by-type: null # Type: Map<io.camunda.zeebe.protocol.record.value.BpmnElementType,Integer>, Env: CAMUNDA_PROCESSING_ENGINE_LOOPDETECTION_MAXELEMENTACTIVATIONCOUNTBYTYPE
+      
       mappings: # Type: io.camunda.configuration.processing.engine.EngineMappings  
         input-comparison-mode: null # Type: io.camunda.configuration.processing.engine.EngineMappings$InputMode, Env: CAMUNDA_PROCESSING_ENGINE_MAPPINGS_INPUTCOMPARISONMODE
         input-mode: "combined" # Type: io.camunda.configuration.processing.engine.EngineMappings$InputMode, Env: CAMUNDA_PROCESSING_ENGINE_MAPPINGS_INPUTMODE

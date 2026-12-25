@@ -2324,7 +2324,8 @@
 						"FORM_NOT_FOUND": "Formular nicht gefunden.",
 						"RESOURCE_NOT_FOUND": "Ressource nicht gefunden.",
 						"AD_HOC_SUB_PROCESS_NO_RETRIES": "Fehler im Ad-hoc-Subprozess (keine Wiederholungen mehr).",
-						"SECRET_RESOLUTION_ERROR": "Fehler beim Auflösen des Secrets."
+						"SECRET_RESOLUTION_ERROR": "Fehler beim Auflösen des Secrets.",
+						"EXECUTION_LIMIT_EXCEEDED": "Ausführungslimit überschritten."
 					}
 				},
 				"variableHistory": {

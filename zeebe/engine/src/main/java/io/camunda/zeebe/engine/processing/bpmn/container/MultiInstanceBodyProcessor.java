@@ -160,7 +160,8 @@ public final class MultiInstanceBodyProcessor
   public Either<Failure, ?> onChildActivating(
       final ExecutableMultiInstanceBody multiInstanceBody,
       final BpmnElementContext flowScopeContext,
-      final BpmnElementContext childContext) {
+      final BpmnElementContext childContext,
+      final boolean isRetry) {
 
     // loop counter is already set on the inner instance on activating
     final int loopCounter =
@@ -172,10 +173,7 @@ public final class MultiInstanceBodyProcessor
             collection -> {
               // the loop counter starts at 1
               final var index = loopCounter - 1;
-              if (index < collection.size()) {
-                final var item = collection.get(index);
-                return Either.right(item);
-              } else {
+              if (index >= collection.size()) {
                 final var incidentMessage =
                     String.format(
                         "Expected to read item at index %d of the multiInstanceBody input collection but it contains only %d elements. The input collection might be modified while iterating over it.",
@@ -183,11 +181,23 @@ public final class MultiInstanceBodyProcessor
                 final var failure = new Failure(incidentMessage, ErrorType.EXTRACT_VALUE_ERROR);
                 return Either.left(failure);
               }
-            })
-        .flatMap(
-            inputElement -> {
+
               setLoopVariables(
-                  multiInstanceBody, flowScopeContext, childContext, loopCounter, inputElement);
+                  multiInstanceBody,
+                  flowScopeContext,
+                  childContext,
+                  loopCounter,
+                  collection.get(index));
+              if (isRetry
+                  && flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_ACTIVATED) {
+                final var body = stateBehavior.getElementInstance(flowScopeContext);
+                if (body.getSuspendedBatchLoopCounter() == loopCounter
+                    && !body.isCompletionConditionFulfilled()) {
+                  stateTransitionBehavior.resumeChildInstanceBatch(
+                      flowScopeContext,
+                      Math.max(0, collection.size() - body.getMultiInstanceLoopCounter()));
+                }
+              }
               return Either.rightVoid();
             });
   }
@@ -203,21 +213,15 @@ public final class MultiInstanceBodyProcessor
     if (updatedOrFailure.isLeft()) {
       return updatedOrFailure;
     }
-
-    // test that completion condition can be evaluated correctly
-    final Either<Failure, Boolean> satisfiesCompletionConditionOrFailure =
-        satisfiesCompletionCondition(element, childContext);
-    if (satisfiesCompletionConditionOrFailure.isLeft()) {
-      return satisfiesCompletionConditionOrFailure;
+    if (stateBehavior.getElementInstance(flowScopeContext).isCompletionConditionFulfilled()) {
+      return Either.right(false);
     }
 
-    // Test that input collection variable can be evaluated correctly.
-    // This should not be necessary now that we fetch the input collection from the state. However,
-    // to remain backwards compatible we need to keep this check, as there could be existing multi
-    // instance bodies that do not have an input collection stored in the state.
     return multiInstanceInputCollectionBehavior
         .getInputCollection(element, flowScopeContext)
-        .map(ok -> satisfiesCompletionConditionOrFailure.get());
+        .flatMap(
+            inputCollection ->
+                satisfiesCompletionCondition(element, childContext, inputCollection.size()));
   }
 
   @Override
@@ -227,11 +231,10 @@ public final class MultiInstanceBodyProcessor
       final BpmnElementContext childContext,
       final Boolean satisfiesCompletionCondition) {
 
-    boolean childInstanceCreated = false;
-
     final var loopCharacteristics = element.getLoopCharacteristics();
 
     if (satisfiesCompletionCondition) {
+      stateTransitionBehavior.fulfillMultiInstanceCompletionCondition(flowScopeContext);
       // terminate all remaining child instances because the completion condition evaluates to true.
       final boolean hasNoActiveChildren =
           stateTransitionBehavior.terminateChildInstances(flowScopeContext);
@@ -242,6 +245,28 @@ public final class MultiInstanceBodyProcessor
       }
       return;
     }
+
+    if (stateBehavior.canBeCompleted(childContext)) {
+      continueOrCompleteBody(element, flowScopeContext, childContext);
+    }
+  }
+
+  private void continueOrCompleteBody(
+      final ExecutableMultiInstanceBody element,
+      final BpmnElementContext flowScopeContext,
+      final BpmnElementContext childContext) {
+    final var body = stateBehavior.getElementInstance(flowScopeContext);
+    final int loopCounter = body.getMultiInstanceLoopCounter();
+    final boolean batchSuspended = loopCounter == body.getSuspendedBatchLoopCounter();
+    // Only a suspended activation batch can leave work to resume after a child termination.
+    // Keep the original termination behavior for bodies without a suspension (including old logs).
+    if (body.isCompletionConditionFulfilled()
+        || (childContext.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATED
+            && !batchSuspended)) {
+      stateTransitionBehavior.completeElement(flowScopeContext);
+      return;
+    }
+
     final var inputCollectionOrFailure =
         multiInstanceInputCollectionBehavior.getInputCollection(element, flowScopeContext);
     if (inputCollectionOrFailure.isLeft()) {
@@ -250,28 +275,18 @@ public final class MultiInstanceBodyProcessor
       return;
     }
 
-    final ElementInstance multiInstanceElementInstance =
-        stateBehavior.getElementInstance(flowScopeContext);
-
-    if (loopCharacteristics.isSequential()) {
-      final var inputCollection = inputCollectionOrFailure.get();
-      final var loopCounter = multiInstanceElementInstance.getMultiInstanceLoopCounter();
-
-      if (loopCounter < inputCollection.size()) {
+    final int inputCollectionSize = inputCollectionOrFailure.get().size();
+    if (loopCounter < inputCollectionSize) {
+      if (element.getLoopCharacteristics().isSequential()) {
         createInnerInstance(element, flowScopeContext);
-
-        // canBeCompleted() doesn't take the created child instance into account because
-        // it wrote just a ACTIVATE command that create no new instance immediately
-        childInstanceCreated = true;
+      } else if (batchSuspended) {
+        // Only resume a batch that stopped on an incident. A running batch can temporarily have
+        // no active children while its next activation is still queued.
+        stateTransitionBehavior.resumeChildInstanceBatch(
+            flowScopeContext, inputCollectionSize - loopCounter);
       }
-    }
-
-    if (!childInstanceCreated && stateBehavior.canBeCompleted(childContext)) {
-      final int inputCollectionSize = inputCollectionOrFailure.get().size();
-      if (isAllChildrenHasCompletedOrTerminated(
-          multiInstanceElementInstance, inputCollectionSize)) {
-        stateTransitionBehavior.completeElement(flowScopeContext);
-      }
+    } else if (isAllChildrenHasCompletedOrTerminated(body, inputCollectionSize)) {
+      stateTransitionBehavior.completeElement(flowScopeContext);
     }
   }
 
@@ -284,10 +299,9 @@ public final class MultiInstanceBodyProcessor
       if (stateBehavior.canBeTerminated(childContext)) {
         terminate(element, flowScopeContext);
       }
-    } else if (stateBehavior.canBeCompleted(childContext)) {
-      // complete the multi-instance body because it's completion condition was met previously and
-      // all remaining child instances were terminated.
-      stateTransitionBehavior.completeElement(flowScopeContext);
+    } else if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_ACTIVATED
+        && stateBehavior.canBeCompleted(childContext)) {
+      continueOrCompleteBody(element, flowScopeContext, childContext);
     }
   }
 
@@ -441,29 +455,43 @@ public final class MultiInstanceBodyProcessor
   }
 
   private Either<Failure, Boolean> satisfiesCompletionCondition(
-      final ExecutableMultiInstanceBody element, final BpmnElementContext context) {
+      final ExecutableMultiInstanceBody element,
+      final BpmnElementContext context,
+      final int inputCollectionSize) {
     final Optional<Expression> completionCondition =
         element.getLoopCharacteristics().getCompletionCondition();
-
+    if (completionCondition.isEmpty()) {
+      return Either.right(false);
+    }
+    final var bodyKey = context.getFlowScopeKey();
+    final var sequential = element.getLoopCharacteristics().isSequential();
+    final var numberOfInstances =
+        sequential
+            ? stateBehavior.getElementInstance(bodyKey).getNumberOfElementInstances()
+            : inputCollectionSize;
     final ExpressionProcessor primaryContextExpressionProcessor =
         expressionBehavior.prependContext(
-            (variableName -> Either.left(getVariable(context.getFlowScopeKey(), variableName))));
-    if (completionCondition.isPresent()) {
-      return primaryContextExpressionProcessor.evaluateBooleanExpression(
-          completionCondition.get(),
-          context.getElementInstanceKey(),
-          context.getTenantId(),
-          ExpressionLabel.multiInstanceCompletionConditionExpression(context.getElementId()));
-    }
-    return Either.right(false);
+            variableName ->
+                Either.left(getVariable(bodyKey, variableName, numberOfInstances, sequential)));
+    return primaryContextExpressionProcessor.evaluateBooleanExpression(
+        completionCondition.get(),
+        context.getElementInstanceKey(),
+        context.getTenantId(),
+        ExpressionLabel.multiInstanceCompletionConditionExpression(context.getElementId()));
   }
 
   private @Nullable DirectBuffer getVariable(
-      final long elementInstanceKey, final String variableName) {
+      final long elementInstanceKey,
+      final String variableName,
+      final int numberOfInstances,
+      final boolean sequential) {
     return switch (variableName) {
-      case "numberOfInstances" -> getNumberOfInstancesVariable(elementInstanceKey);
+      case "numberOfInstances" ->
+          wrapVariable(
+              numberOfInstancesVariableBuffer, numberOfInstancesVariableView, numberOfInstances);
 
-      case "numberOfActiveInstances" -> getNumberOfActiveInstancesVariable(elementInstanceKey);
+      case "numberOfActiveInstances" ->
+          getNumberOfActiveInstancesVariable(elementInstanceKey, numberOfInstances, sequential);
 
       case "numberOfCompletedInstances" ->
           getNumberOfCompletedInstancesVariable(elementInstanceKey);
@@ -475,24 +503,20 @@ public final class MultiInstanceBodyProcessor
     };
   }
 
-  private DirectBuffer getNumberOfInstancesVariable(final long elementInstanceKey) {
+  private DirectBuffer getNumberOfActiveInstancesVariable(
+      final long elementInstanceKey, final int numberOfInstances, final boolean sequential) {
+    final var body = stateBehavior.getElementInstance(elementInstanceKey);
+    // Parallel children that have not been queued still count as unfinished work.
+    final var active =
+        sequential
+            ? body.getNumberOfActiveElementInstances()
+            : Math.max(
+                body.getNumberOfActiveElementInstances(),
+                numberOfInstances
+                    - body.getNumberOfCompletedElementInstances()
+                    - body.getNumberOfTerminatedElementInstances());
     return wrapVariable(
-        numberOfInstancesVariableBuffer,
-        numberOfInstancesVariableView,
-        stateBehavior.getElementInstance(elementInstanceKey).getNumberOfElementInstances());
-  }
-
-  private DirectBuffer getNumberOfActiveInstancesVariable(final long elementInstanceKey) {
-    // The getNumberOfActiveInstancesVariable method is called while the child instance is
-    // completing, but the active element instances value has not yet been decremented,
-    // which is why this variable has to be lowered by 1
-    final int numberOfActiveInstances =
-        stateBehavior.getElementInstance(elementInstanceKey).getNumberOfActiveElementInstances()
-            - 1;
-    return wrapVariable(
-        numberOfActiveInstancesVariableBuffer,
-        numberOfActiveInstancesVariableView,
-        numberOfActiveInstances);
+        numberOfActiveInstancesVariableBuffer, numberOfActiveInstancesVariableView, active - 1);
   }
 
   private DirectBuffer getNumberOfCompletedInstancesVariable(final long elementInstanceKey) {

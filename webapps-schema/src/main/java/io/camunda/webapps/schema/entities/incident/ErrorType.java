@@ -28,7 +28,8 @@ public enum ErrorType {
 
   FORM_NOT_FOUND("Form not found"),
   RESOURCE_NOT_FOUND("Resource not found"),
-  SECRET_RESOLUTION_ERROR("Secret resolution error");
+  SECRET_RESOLUTION_ERROR("Secret resolution error"),
+  EXECUTION_LIMIT_EXCEEDED("Execution limit exceeded");
 
   private static final Logger LOGGER = LoggerFactory.getLogger(ErrorType.class);
 

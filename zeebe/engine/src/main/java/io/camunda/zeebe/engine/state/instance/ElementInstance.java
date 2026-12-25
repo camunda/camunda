@@ -54,8 +54,14 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
       new StringValue("completionConditionFulfilled");
   private static final StringValue PROCESS_DEPTH = new StringValue("processDepth");
   private static final StringValue AGENT_INSTANCE_KEY = new StringValue("agentInstanceKey");
+  private static final StringValue LAST_CHILD_ACTIVATION_COUNT =
+      new StringValue("lastChildActivationCount");
+  private static final StringValue SUSPENDED_BATCH_LOOP_COUNTER =
+      new StringValue("suspendedBatchLoopCounter");
   private final LongProperty parentKeyProp = new LongProperty(PARENT_KEY, -1L);
   private final IntegerProperty childCountProp = new IntegerProperty(CHILD_COUNT, 0);
+  private final LongProperty pendingChildActivationKeyProp =
+      new LongProperty("pendingChildActivationKey", -1L);
   private final IntegerProperty childActivatedCountProp =
       new IntegerProperty(CHILD_ACTIVATED_COUNT, 0);
   private final IntegerProperty childCompletedCountProp =
@@ -86,6 +92,10 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
   private final BooleanProperty completionConditionFulfilledProp =
       new BooleanProperty(COMPLETION_CONDITION_FULFILLED, false);
   private final LongProperty agentInstanceKeyProp = new LongProperty(AGENT_INSTANCE_KEY, -1L);
+  private final LongProperty lastChildActivationCountProp =
+      new LongProperty(LAST_CHILD_ACTIVATION_COUNT, 0L);
+  private final IntegerProperty suspendedBatchLoopCounterProp =
+      new IntegerProperty(SUSPENDED_BATCH_LOOP_COUNTER, -1);
 
   /**
    * Expresses the current depth of the process instance in the called process tree.
@@ -102,9 +112,10 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
    *     the property existed, will not have a correct depth.
    */
   public ElementInstance() {
-    super(19);
+    super(22);
     declareProperty(parentKeyProp)
         .declareProperty(childCountProp)
+        .declareProperty(pendingChildActivationKeyProp)
         .declareProperty(childActivatedCountProp)
         .declareProperty(childCompletedCountProp)
         .declareProperty(childTerminatedCountProp)
@@ -121,7 +132,9 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
         .declareProperty(processDepth)
         .declareProperty(interruptedByRuntimeInstructionProp)
         .declareProperty(completionConditionFulfilledProp)
-        .declareProperty(agentInstanceKeyProp);
+        .declareProperty(agentInstanceKeyProp)
+        .declareProperty(lastChildActivationCountProp)
+        .declareProperty(suspendedBatchLoopCounterProp);
   }
 
   public ElementInstance(
@@ -199,7 +212,21 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
   }
 
   public int getNumberOfActiveElementInstances() {
-    return childCountProp.getValue();
+    return childCountProp.getValue() + (getPendingChildActivationKey() >= 0 ? 1 : 0);
+  }
+
+  public void setPendingChildActivationKey(final long childKey) {
+    pendingChildActivationKeyProp.setValue(childKey);
+  }
+
+  public void clearPendingChildActivation(final long childKey) {
+    if (getPendingChildActivationKey() == childKey) {
+      pendingChildActivationKeyProp.setValue(-1L);
+    }
+  }
+
+  public long getPendingChildActivationKey() {
+    return pendingChildActivationKeyProp.getValue();
   }
 
   public int getNumberOfCompletedElementInstances() {
@@ -392,5 +419,38 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
 
   public void setAgentInstanceKey(final long agentInstanceKey) {
     agentInstanceKeyProp.setValue(agentInstanceKey);
+  }
+
+  /**
+   * Returns the loop-detection activation counter of the inner element as it was right after this
+   * multi-instance body's most recent child activation, or {@code 0} if no child was activated yet.
+   *
+   * <p>The activation counter is shared by every body instance of the same element, so it can't
+   * tell a body whether its own latest child crossed the threshold. This snapshot can, because it
+   * is recorded atomically with the child activation and only changes on this body's children.
+   */
+  public long getLastChildActivationCount() {
+    return lastChildActivationCountProp.getValue();
+  }
+
+  public void setLastChildActivationCount(final long activationCount) {
+    lastChildActivationCountProp.setValue(activationCount);
+  }
+
+  /**
+   * Returns the multi-instance loop counter at which this body's child-activation batch was ended
+   * early by loop detection, or {@code -1} if no batch was ended early.
+   *
+   * <p>The batch is still suspended while the loop counter equals this value: any later child
+   * activation increments the loop counter past it. Persisting the decision, rather than
+   * re-evaluating loop detection when the children finish, keeps the body from stalling if the
+   * loop-detection configuration changes in between.
+   */
+  public int getSuspendedBatchLoopCounter() {
+    return suspendedBatchLoopCounterProp.getValue();
+  }
+
+  public void setSuspendedBatchLoopCounter(final int loopCounter) {
+    suspendedBatchLoopCounterProp.setValue(loopCounter);
   }
 }

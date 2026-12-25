@@ -166,4 +166,34 @@ public interface MutableElementInstanceState extends ElementInstanceState {
    */
   void deleteProcessInstanceKeyMappingByBusinessId(
       String businessId, String processDefinitionId, String tenantId, long processInstanceKey);
+
+  /**
+   * Increments the loop-detection activation counter for the given element within the given process
+   * instance.
+   *
+   * @param processInstanceKey the key of the process instance
+   * @param elementId the BPMN element id of the element being activated
+   */
+  void incrementElementActivationCounter(long processInstanceKey, DirectBuffer elementId);
+
+  /**
+   * Increments the loop-detection activation counter of the multi-instance body of the given
+   * element within the given process instance.
+   *
+   * @param processInstanceKey the key of the process instance
+   * @param elementId the BPMN element id of the multi-instance activity
+   */
+  void incrementMultiInstanceBodyActivationCounter(long processInstanceKey, DirectBuffer elementId);
+
+  void recordEmptyMultiInstanceBodyBreach(long processInstanceKey, DirectBuffer elementId);
+
+  void recordElementActivationBreach(long processInstanceKey, DirectBuffer elementId);
+
+  /**
+   * Deletes all element activation counters that belong to the given process instance. Called when
+   * the process instance ends to avoid leaking state.
+   *
+   * @param processInstanceKey the key of the process instance whose counters should be removed
+   */
+  void deleteAllElementActivationCounters(long processInstanceKey);
 }

@@ -2324,7 +2324,8 @@
 						"FORM_NOT_FOUND": "Formulario no encontrado.",
 						"RESOURCE_NOT_FOUND": "Recurso no encontrado.",
 						"AD_HOC_SUB_PROCESS_NO_RETRIES": "Error del subproceso ad hoc (no quedan reintentos).",
-						"SECRET_RESOLUTION_ERROR": "Error al resolver el secreto."
+						"SECRET_RESOLUTION_ERROR": "Error al resolver el secreto.",
+						"EXECUTION_LIMIT_EXCEEDED": "Se superó el límite de ejecución."
 					}
 				},
 				"variableHistory": {

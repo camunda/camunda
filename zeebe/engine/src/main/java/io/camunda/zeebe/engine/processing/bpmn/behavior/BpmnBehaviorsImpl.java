@@ -83,6 +83,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   private final AgentDefinitionBehavior agentDefinitionBehavior;
   private final StorageOrdinalProvider storageOrdinalProvider;
   private final CaseBehavior caseBehavior;
+  private final BpmnLoopDetectionBehavior loopDetectionBehavior;
 
   public BpmnBehaviorsImpl(
       final MutableProcessingState processingState,
@@ -165,6 +166,18 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
 
     stateBehavior = new BpmnStateBehavior(processingState, variableBehavior);
 
+    incidentBehavior =
+        new BpmnIncidentBehavior(
+            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
+
+    loopDetectionBehavior =
+        new BpmnLoopDetectionBehavior(
+            processingState.getElementInstanceState(),
+            processingState.getIncidentState(),
+            config.getMaxElementActivationCount(),
+            config.getMaxElementActivationCountByType(),
+            config.getElementActivationRetryCooldown());
+
     eventTriggerBehavior =
         new EventTriggerBehavior(
             processingState.getKeyGenerator(),
@@ -172,7 +185,9 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             writers,
             processingState,
             stateBehavior,
-            variableBehavior);
+            variableBehavior,
+            loopDetectionBehavior,
+            incidentBehavior);
 
     bpmnDecisionBehavior =
         new BpmnDecisionBehavior(
@@ -200,10 +215,6 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     eventSubscriptionBehavior =
         new BpmnEventSubscriptionBehavior(
             catchEventBehavior, eventTriggerBehavior, processingState);
-
-    incidentBehavior =
-        new BpmnIncidentBehavior(
-            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
 
     caseBehavior =
         new CaseBehavior(
@@ -313,7 +324,12 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
 
     compensationSubscriptionBehaviour =
         new BpmnCompensationSubscriptionBehaviour(
-            processingState.getKeyGenerator(), processingState, writers, stateBehavior);
+            processingState.getKeyGenerator(),
+            processingState,
+            writers,
+            stateBehavior,
+            loopDetectionBehavior,
+            incidentBehavior);
 
     jobUpdateBehaviour =
         new JobUpdateBehaviour(processingState, clock, cslCheck, tenantCheck, writers);
@@ -519,6 +535,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   @Override
   public CaseBehavior caseBehavior() {
     return caseBehavior;
+  }
+
+  @Override
+  public BpmnLoopDetectionBehavior loopDetectionBehavior() {
+    return loopDetectionBehavior;
   }
 
   public ExpressionBehavior expressionBehavior() {
