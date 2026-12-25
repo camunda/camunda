@@ -52,6 +52,8 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
       new StringValue("taskListenerIndicesRecord");
   private static final StringValue COMPLETION_CONDITION_FULFILLED =
       new StringValue("completionConditionFulfilled");
+  private static final StringValue MULTI_INSTANCE_INPUT_SIZE =
+      new StringValue("multiInstanceInputSize");
   private static final StringValue PROCESS_DEPTH = new StringValue("processDepth");
   private static final StringValue AGENT_INSTANCE_KEY = new StringValue("agentInstanceKey");
   private final LongProperty parentKeyProp = new LongProperty(PARENT_KEY, -1L);
@@ -85,6 +87,8 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
   private final IntegerProperty processDepth = new IntegerProperty(PROCESS_DEPTH, 1);
   private final BooleanProperty completionConditionFulfilledProp =
       new BooleanProperty(COMPLETION_CONDITION_FULFILLED, false);
+  private final IntegerProperty multiInstanceInputSizeProp =
+      new IntegerProperty(MULTI_INSTANCE_INPUT_SIZE, -1);
   private final LongProperty agentInstanceKeyProp = new LongProperty(AGENT_INSTANCE_KEY, -1L);
 
   /**
@@ -102,7 +106,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
    *     the property existed, will not have a correct depth.
    */
   public ElementInstance() {
-    super(19);
+    super(20);
     declareProperty(parentKeyProp)
         .declareProperty(childCountProp)
         .declareProperty(childActivatedCountProp)
@@ -121,7 +125,8 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
         .declareProperty(processDepth)
         .declareProperty(interruptedByRuntimeInstructionProp)
         .declareProperty(completionConditionFulfilledProp)
-        .declareProperty(agentInstanceKeyProp);
+        .declareProperty(agentInstanceKeyProp)
+        .declareProperty(multiInstanceInputSizeProp);
   }
 
   public ElementInstance(
@@ -380,6 +385,14 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
 
   public boolean isCompletionConditionFulfilled() {
     return completionConditionFulfilledProp.getValue();
+  }
+
+  public int getMultiInstanceInputSize() {
+    return multiInstanceInputSizeProp.getValue();
+  }
+
+  public void setMultiInstanceInputSize(final int size) {
+    multiInstanceInputSizeProp.setValue(size);
   }
 
   public void setCompletionConditionFulfilled(final boolean fulfilled) {
