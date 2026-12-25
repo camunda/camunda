@@ -12,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.zeebe.test.util.logging.RecordingAppender;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
 import org.junit.jupiter.api.AfterEach;
@@ -64,8 +63,11 @@ final class GlobalControllerExceptionHandlerLoggingTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(recorder.getAppendedEvents())
         .singleElement()
-        .extracting(LogEvent::getThrown)
-        .isNull(); // verifies the exception is not logged
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+              assertThat(event.getThrown()).isNull();
+            });
   }
 
   @Test
@@ -82,8 +84,11 @@ final class GlobalControllerExceptionHandlerLoggingTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     assertThat(recorder.getAppendedEvents())
         .singleElement()
-        .extracting(LogEvent::getThrown)
-        .isNotNull(); // verifies the exception logged
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getThrown()).isNotNull();
+            });
   }
 
   private static MockHttpInputMessage emptyInputMessage() {

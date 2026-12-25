@@ -121,6 +121,9 @@ public class GlobalControllerExceptionHandler extends ResponseEntityExceptionHan
     if (statusCode.is4xxClientError()) {
       // Client errors already include details in the response, so log only the message.
       Loggers.REST_LOGGER.debug(ex.getMessage());
+    } else if (statusCode.is5xxServerError()) {
+      Loggers.REST_LOGGER.warn(
+          "Failed to handle REST request, responding with status {}", statusCode.value(), ex);
     } else {
       Loggers.REST_LOGGER.debug(ex.getMessage(), ex);
     }

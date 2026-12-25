@@ -137,6 +137,28 @@ final class StackdriverLayoutTest {
         "logging.googleapis.com/labels":{"baz":"qux","foo":"bar"}""");
   }
 
+  @SuppressWarnings("unused")
+  @Test
+  void shouldLogTraceFields() {
+    // given
+    final var traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+    final var spanId = "00f067aa0ba902b7";
+
+    // when
+    try (final var trace = MDC.putCloseable("traceId", traceId);
+        final var span = MDC.putCloseable("spanId", spanId)) {
+      logger.atDebug().withLocation(DUMMY_LOCATION).log(LOG_MESSAGE);
+    }
+
+    // then
+    assertMessageMatchesWithContext(
+        "DEBUG",
+        """
+        "logging.googleapis.com/labels":{"spanId":"%s","traceId":"%s"},\
+        "logging.googleapis.com/trace":"%s","logging.googleapis.com/spanId":"%s\""""
+            .formatted(spanId, traceId, traceId, spanId));
+  }
+
   @Test
   void shouldLog() {
     // given
