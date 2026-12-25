@@ -37,6 +37,7 @@ import io.camunda.zeebe.logstreams.util.ListLogStorage;
 import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.record.InternalOperationType;
+import io.camunda.zeebe.protocol.record.RecordMetadataEncoder;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -73,6 +74,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -691,6 +693,51 @@ public final class StreamProcessorTest {
   }
 
   @Test
+  public void shouldProcessIsolatedCommandInItsOwnBatchWithoutInheritedMetadata() {
+    // given - the initial command appends an isolated follow-up command
+    final var defaultRecordProcessor = streamPlatform.getDefaultMockedRecordProcessor();
+    final var resultBuilderCaptor = ArgumentCaptor.forClass(ProcessingResultBuilder.class);
+    final var processedBatchOperationReferences = new CopyOnWriteArrayList<Long>();
+    when(defaultRecordProcessor.process(any(), resultBuilderCaptor.capture()))
+        .thenAnswer(
+            invocation -> {
+              final var resultBuilder = resultBuilderCaptor.getValue();
+              resultBuilder.appendIsolatedCommand(
+                  2,
+                  Records.processInstance(1),
+                  new RecordMetadata()
+                      .recordType(RecordType.COMMAND)
+                      .intent(COMPLETE_ELEMENT)
+                      .rejectionType(RejectionType.NULL_VAL)
+                      .rejectionReason(""));
+              return resultBuilder.build();
+            })
+        .thenAnswer(
+            invocation -> {
+              final TypedRecord<?> command = invocation.getArgument(0);
+              processedBatchOperationReferences.add(command.getBatchOperationReference());
+              return resultBuilderCaptor.getValue().build();
+            });
+    streamPlatform.startStreamProcessor();
+
+    // when
+    streamPlatform.writeBatch(
+        RecordToWrite.command(1234L, 5678L)
+            .processInstance(ACTIVATE_ELEMENT, Records.processInstance(1)));
+
+    // then - processed from the log, so it is the last processed position, not the initial command
+    verify(defaultRecordProcessor, TIMEOUT.times(2)).process(any(), any());
+    await("isolated command should be processed in its own batch")
+        .untilAsserted(
+            () ->
+                assertThat(
+                        streamPlatform.getStreamProcessor().getLastProcessedPositionAsync().join())
+                    .isEqualTo(2));
+    Assertions.assertThat(processedBatchOperationReferences)
+        .containsExactly(RecordMetadataEncoder.batchOperationReferenceNullValue());
+  }
+
+  @Test
   public void shouldSetSourcePointerForFollowUpRecords() {
     // given
     final var defaultRecordProcessor = streamPlatform.getDefaultMockedRecordProcessor();
@@ -741,7 +788,7 @@ public final class StreamProcessorTest {
   public void shouldBeAbleToSchedulingTaskAsync() throws InterruptedException {
     // given
     final var mockProcessorLifecycleAware = streamPlatform.getMockProcessorLifecycleAware();
-    final CountDownLatch asyncServiceLatch = new CountDownLatch(1);
+    final var asyncServiceLatch = new CountDownLatch(1);
     doAnswer(
             (invocationOnMock) -> {
               final var context = (ReadonlyStreamProcessorContext) invocationOnMock.getArgument(0);
@@ -798,8 +845,8 @@ public final class StreamProcessorTest {
   public void shouldProcessEvenIfAsyncSchedulingBlocks() throws InterruptedException {
     // given
     final var mockProcessorLifecycleAware = streamPlatform.getMockProcessorLifecycleAware();
-    final CountDownLatch asyncServiceLatch = new CountDownLatch(1);
-    final CountDownLatch countDownLatch = new CountDownLatch(1);
+    final var asyncServiceLatch = new CountDownLatch(1);
+    final var countDownLatch = new CountDownLatch(1);
     doAnswer(
             (invocationOnMock) -> {
               final var context = (ReadonlyStreamProcessorContext) invocationOnMock.getArgument(0);
@@ -846,9 +893,9 @@ public final class StreamProcessorTest {
   public void shouldRunAsyncSchedulingEvenIfProcessingIsBlocked() throws InterruptedException {
     // given
     final var mockProcessorLifecycleAware = streamPlatform.getMockProcessorLifecycleAware();
-    final CountDownLatch asyncServiceLatch = new CountDownLatch(1);
-    final CountDownLatch processorLatch = new CountDownLatch(1);
-    final CountDownLatch waitLatch = new CountDownLatch(1);
+    final var asyncServiceLatch = new CountDownLatch(1);
+    final var processorLatch = new CountDownLatch(1);
+    final var waitLatch = new CountDownLatch(1);
     doAnswer(
             (invocationOnMock) -> {
               final var context = (ReadonlyStreamProcessorContext) invocationOnMock.getArgument(0);
@@ -1769,7 +1816,7 @@ public final class StreamProcessorTest {
     Assertions.assertThat(loggedEventArgumentCaptor.getAllValues())
         .extracting(
             loggedEvent -> {
-              final RecordMetadata recordMetadata = new RecordMetadata();
+              final var recordMetadata = new RecordMetadata();
               loggedEvent.readMetadata(recordMetadata);
               return recordMetadata.getRecordType();
             })

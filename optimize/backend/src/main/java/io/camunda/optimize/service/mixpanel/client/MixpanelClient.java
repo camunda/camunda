@@ -64,7 +64,7 @@ public class MixpanelClient {
 
   public void importEvent(final MixpanelEvent event) {
     // see https://developer.mixpanel.com/reference/import-events
-    final HttpPost importRequest =
+    final var importRequest =
         new HttpPost(
             // setting strict=1 to enable request validation by Mixpanel
             getMixpanelConfiguration().getImportUrl()

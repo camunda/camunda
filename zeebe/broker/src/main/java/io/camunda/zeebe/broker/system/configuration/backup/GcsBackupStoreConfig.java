@@ -121,7 +121,7 @@ public class GcsBackupStoreConfig implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GcsBackupStoreConfig that = (GcsBackupStoreConfig) o;
+    final var that = (GcsBackupStoreConfig) o;
     return Objects.equals(bucketName, that.bucketName)
         && Objects.equals(basePath, that.basePath)
         && Objects.equals(host, that.host)

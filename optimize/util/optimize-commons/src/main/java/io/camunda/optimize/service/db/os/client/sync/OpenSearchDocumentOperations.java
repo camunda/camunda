@@ -123,7 +123,7 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
     if (errorCause == null) {
       return "";
     }
-    final StringBuilder details = new StringBuilder();
+    final var details = new StringBuilder();
     details.append("type=").append(errorCause.type());
     if (errorCause.reason() != null) {
       details.append(", reason=").append(errorCause.reason());
@@ -358,8 +358,8 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
           && isAwsNotFoundException(osException)) {
         return Optional.empty();
       } else {
-        LOG.error(e.getMessage());
-        throw new OptimizeRuntimeException(e.getMessage());
+        LOG.error("Could not get document from OpenSearch", e);
+        throw new OptimizeRuntimeException("Could not get document from OpenSearch", e);
       }
     }
   }
@@ -374,17 +374,37 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
   }
 
   public long deleteByQuery(final Query query, final boolean refresh, final String... indexes) {
-    final List<String> listIndexes = List.of(indexes);
+    return deleteByQuery(query, refresh, false, indexes);
+  }
+
+  /**
+   * @param failOnVersionConflicts if {@code true}, the request aborts on the first version conflict
+   *     (a concurrent write on a matched document) and any reported failure throws an {@link
+   *     OptimizeByQueryFailureException}, so a partial delete is never reported as a success.
+   */
+  public long deleteByQuery(
+      final Query query,
+      final boolean refresh,
+      final boolean failOnVersionConflicts,
+      final String... indexes) {
+    final var listIndexes = List.of(indexes);
     final Refresh refreshPolicy = refresh ? Refresh.True : Refresh.False;
-    final DeleteByQueryRequest request =
+    final DeleteByQueryRequest.Builder requestBuilder =
         applyIndexPrefix(deleteByQueryRequestBuilder(listIndexes))
             .query(query)
-            .refresh(refreshPolicy)
-            .build();
+            .refresh(refreshPolicy);
+    if (failOnVersionConflicts) {
+      requestBuilder.conflicts(Conflicts.Abort);
+    }
+    final DeleteByQueryRequest request = requestBuilder.build();
     final DeleteByQueryResponse response;
     Long status;
     try {
       response = openSearchClient.deleteByQuery(request);
+      if (failOnVersionConflicts && !response.failures().isEmpty()) {
+        LOG.error("Delete by query contained failures: {}", response.failures());
+        throw new OptimizeByQueryFailureException("Delete by query contained failures");
+      }
       status = response.deleted();
     } catch (final IOException e) {
       status = null;
@@ -436,9 +456,8 @@ public class OpenSearchDocumentOperations extends OpenSearchRetryOperation {
     try {
       response = openSearchClient.updateByQuery(request);
       if (failOnVersionConflicts && response.failures() != null && !response.failures().isEmpty()) {
-        final String message = "update by query contained failures: " + response.failures();
-        LOG.error(message);
-        throw new OptimizeByQueryFailureException(message);
+        LOG.error("Update by query contained failures: {}", response.failures());
+        throw new OptimizeByQueryFailureException("Update by query contained failures");
       }
       status = response.updated();
     } catch (final IOException e) {

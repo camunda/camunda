@@ -34,7 +34,7 @@ public class FlowNodeNamesResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeNamesResponseDto that = (FlowNodeNamesResponseDto) o;
+    final var that = (FlowNodeNamesResponseDto) o;
     return Objects.equals(flowNodeNames, that.flowNodeNames);
   }
 

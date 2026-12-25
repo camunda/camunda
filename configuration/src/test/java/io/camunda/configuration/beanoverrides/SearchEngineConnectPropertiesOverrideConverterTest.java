@@ -43,7 +43,7 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldConvertElasticsearchConfig() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
 
@@ -88,7 +88,7 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldConvertOpensearchConfigIncludingAwsEnabled() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.opensearch);
 
@@ -114,7 +114,7 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldConvertRdbmsConfigWithoutTouchingDocumentBasedFields() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.rdbms);
 
@@ -123,7 +123,7 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
     rdbms.setUsername("rdbms-user");
     rdbms.setPassword("rdbms-pass");
 
-    final SearchEngineConnectProperties seed = new SearchEngineConnectProperties();
+    final var seed = new SearchEngineConnectProperties();
     seed.setClusterName("legacy-cluster");
     seed.setDateFormat("legacy-format");
     seed.setIndexPrefix("legacy-prefix");
@@ -146,13 +146,13 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldLeaveSeedFieldsUntouchedWhenConverterDoesNotMapThem() {
     // given an ES configuration that doesn't touch fieldDateFormat
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
     secondaryStorage.getElasticsearch().setUrl("http://es:9200");
 
     // and a seed pre-populated by the legacy properties
-    final SearchEngineConnectProperties seed = new SearchEngineConnectProperties();
+    final var seed = new SearchEngineConnectProperties();
     seed.setFieldDateFormat("legacy-field-date-format");
 
     // when
@@ -167,13 +167,13 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldNotSetSocketTimeoutWhenCamundaConfigHasNone() {
     // given a Camunda config with no socket/connection timeouts
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
     // no setSocketTimeout / setConnectionTimeout calls — both remain null
 
     // and a seed with timeouts pre-populated from legacy properties
-    final SearchEngineConnectProperties seed = new SearchEngineConnectProperties();
+    final var seed = new SearchEngineConnectProperties();
     seed.setSocketTimeout(123);
     seed.setConnectTimeout(456);
 
@@ -188,11 +188,11 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldMapInterceptorPluginsWhenConfigured() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
 
-    final InterceptorPlugin plugin = new InterceptorPlugin();
+    final var plugin = new InterceptorPlugin();
     plugin.setId("p1");
     plugin.setClassName("io.camunda.MyPlugin");
     plugin.setJarPath("/tmp/plugin.jar");
@@ -210,13 +210,13 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldPreserveSeedInterceptorPluginsWhenCamundaConfigHasNone() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
     // no interceptor plugins on camunda side
 
-    final SearchEngineConnectProperties seed = new SearchEngineConnectProperties();
-    final PluginConfiguration legacyPlugin =
+    final var seed = new SearchEngineConnectProperties();
+    final var legacyPlugin =
         new PluginConfiguration("legacy", "io.camunda.LegacyPlugin", Path.of("/legacy.jar"));
     seed.setInterceptorPlugins(List.of(legacyPlugin));
 
@@ -230,12 +230,12 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldNotPopulateSecurityForRdbms() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.rdbms);
 
     // and a seed with security pre-populated by the legacy properties
-    final SearchEngineConnectProperties seed = new SearchEngineConnectProperties();
+    final var seed = new SearchEngineConnectProperties();
     seed.getSecurity().setEnabled(true);
     seed.getSecurity().setCertificatePath("/legacy/cert.pem");
 
@@ -250,11 +250,11 @@ class SearchEngineConnectPropertiesOverrideConverterTest {
   @Test
   void shouldMapProxyConfigForElasticsearch() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final SecondaryStorage secondaryStorage = camunda.getData().getSecondaryStorage();
     secondaryStorage.setType(SecondaryStorageType.elasticsearch);
 
-    final ProxyConfiguration proxy = new ProxyConfiguration();
+    final var proxy = new ProxyConfiguration();
     proxy.setEnabled(true);
     proxy.setHost("proxy.example");
     proxy.setPort(8080);

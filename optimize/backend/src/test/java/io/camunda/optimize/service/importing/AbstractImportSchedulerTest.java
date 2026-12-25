@@ -46,10 +46,10 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldRunSlowMediatorWithoutBlockingFastMediator() throws Exception {
     // given
-    final CountDownLatch fastMediatorRan = new CountDownLatch(1);
-    final CountDownLatch releaseSlowMediator = new CountDownLatch(1);
-    final CountDownLatch slowMediatorStarted = new CountDownLatch(1);
-    final AtomicBoolean slowMediatorCompleted = new AtomicBoolean(false);
+    final var fastMediatorRan = new CountDownLatch(1);
+    final var releaseSlowMediator = new CountDownLatch(1);
+    final var slowMediatorStarted = new CountDownLatch(1);
+    final var slowMediatorCompleted = new AtomicBoolean(false);
 
     final ImportMediator slowMediator = readyMediator();
     final ImportMediator fastMediator = readyMediator();
@@ -99,7 +99,7 @@ class AbstractImportSchedulerTest {
   void shouldRescheduleMediatorAutomaticallyAfterCompletion() throws Exception {
     // given
     final int expectedRuns = 3;
-    final CountDownLatch runsCompleted = new CountDownLatch(expectedRuns);
+    final var runsCompleted = new CountDownLatch(expectedRuns);
 
     final ImportMediator mediator = readyMediator();
     when(mediator.getBackoffTimeInMs()).thenReturn(0L);
@@ -127,9 +127,9 @@ class AbstractImportSchedulerTest {
   void shouldApplyMediatorBackoffBeforeRescheduling() throws Exception {
     // given
     final long backoffMs = 200L;
-    final AtomicInteger runCount = new AtomicInteger(0);
-    final AtomicInteger backoffCallCount = new AtomicInteger(0);
-    final CountDownLatch firstRunComplete = new CountDownLatch(1);
+    final var runCount = new AtomicInteger(0);
+    final var backoffCallCount = new AtomicInteger(0);
+    final var firstRunComplete = new CountDownLatch(1);
 
     final ImportMediator mediator = readyMediator();
     // return backoff on the first reschedule decision, 0 on subsequent ones. Tracked via a
@@ -184,7 +184,7 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldWaitUntilMediatorCanImportBeforeRunning() throws Exception {
     // given
-    final CountDownLatch canImportChecked = new CountDownLatch(1);
+    final var canImportChecked = new CountDownLatch(1);
 
     final ImportMediator mediator = mock(ImportMediator.class);
     when(mediator.canImport())
@@ -215,8 +215,8 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldRunMediatorAfterCanImportBecomesTrue() throws Exception {
     // given
-    final CountDownLatch mediatorRan = new CountDownLatch(1);
-    final AtomicInteger canImportChecks = new AtomicInteger(0);
+    final var mediatorRan = new CountDownLatch(1);
+    final var canImportChecks = new AtomicInteger(0);
 
     final ImportMediator mediator = mock(ImportMediator.class);
     when(mediator.canImport()).thenAnswer(inv -> canImportChecks.getAndIncrement() == 1);
@@ -242,7 +242,7 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldRescheduleMediatorWhenRunImportReturnsNullFuture() {
     // given
-    final AtomicInteger runCount = new AtomicInteger(0);
+    final var runCount = new AtomicInteger(0);
 
     final ImportMediator mediator = mock(ImportMediator.class);
     when(mediator.canImport()).thenReturn(true);
@@ -270,7 +270,7 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldWaitForMediatorFutureCompletionBeforeRescheduling() {
     // given
-    final AtomicInteger runCount = new AtomicInteger(0);
+    final var runCount = new AtomicInteger(0);
     final AtomicReference<CompletableFuture<Void>> firstRunFuture = new AtomicReference<>();
 
     final ImportMediator mediator = readyMediator();
@@ -309,7 +309,7 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldRescheduleMediatorAfterFutureCompletesExceptionally() {
     // given
-    final AtomicInteger runCount = new AtomicInteger(0);
+    final var runCount = new AtomicInteger(0);
     final AtomicReference<CompletableFuture<Void>> firstRunFuture = new AtomicReference<>();
 
     final ImportMediator mediator = readyMediator();
@@ -341,7 +341,7 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldContinueRunningOtherMediatorsWhenOneFails() throws Exception {
     // given
-    final CountDownLatch successMediatorRan = new CountDownLatch(1);
+    final var successMediatorRan = new CountDownLatch(1);
 
     final ImportMediator failingMediator = readyMediator();
     final ImportMediator successMediator = readyMediator();
@@ -377,7 +377,7 @@ class AbstractImportSchedulerTest {
   @Test
   void shouldReportIsImportingWhileExecutorIsRunning() throws Exception {
     // given
-    final CountDownLatch mediatorRan = new CountDownLatch(1);
+    final var mediatorRan = new CountDownLatch(1);
     final ImportMediator mediator = readyMediator();
     lenient().when(mediator.getBackoffTimeInMs()).thenReturn(60_000L);
     when(mediator.runImport())

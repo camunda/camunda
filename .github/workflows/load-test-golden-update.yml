@@ -47,12 +47,12 @@ jobs:
     steps:
       - name: Generate a GitHub token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@405ecc95af077cd030bfe3249511e802fd9e4585 # generate-github-app-token-from-vault-secrets-1.3.1
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@00818ae9b5eac1a6937144ae568add6f59dd1c28 # generate-github-app-token-from-vault-secrets-2.0.1
         with:
           github-app-id-vault-key: MONOREPO_DEVOPS_AUTOMATION_APP_ID
-          github-app-id-vault-path: secret/data/products/camunda/ci/camunda
+          github-app-id-vault-path: secret/data/products/camunda/ci/monorepo-devops-automation
           github-app-private-key-vault-key: MONOREPO_DEVOPS_AUTOMATION_APP_PRIVATE_KEY
-          github-app-private-key-vault-path: secret/data/products/camunda/ci/camunda
+          github-app-private-key-vault-path: secret/data/products/camunda/ci/monorepo-devops-automation
           vault-auth-method: jwt
           vault-url: ${{ secrets.VAULT_ADDR }}
           vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
@@ -74,7 +74,7 @@ jobs:
           cache-dependency-path: load-tests/setup/test/go.sum
 
       - name: Set up Helm
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           minimum_release_age: 15d
           install_args: helm
@@ -99,5 +99,3 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}

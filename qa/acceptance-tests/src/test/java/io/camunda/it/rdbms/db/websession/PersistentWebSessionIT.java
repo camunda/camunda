@@ -40,7 +40,7 @@ public class PersistentWebSessionIT {
     attributes.put("username", "testuser".getBytes());
     attributes.put("role", "admin".getBytes());
 
-    final PersistentWebSessionEntity session =
+    final var session =
         new PersistentWebSessionEntity(
             sessionId, creationTime, lastAccessedTime, maxInactiveInterval, attributes);
 
@@ -79,7 +79,7 @@ public class PersistentWebSessionIT {
     final Map<String, byte[]> initialAttributes = new HashMap<>();
     initialAttributes.put("counter", "1".getBytes());
 
-    final PersistentWebSessionEntity initialSession =
+    final var initialSession =
         new PersistentWebSessionEntity(
             sessionId, creationTime, initialAccessTime, 1800L, initialAttributes);
 
@@ -91,7 +91,7 @@ public class PersistentWebSessionIT {
     updatedAttributes.put("counter", "5".getBytes());
     updatedAttributes.put("newAttribute", "value".getBytes());
 
-    final PersistentWebSessionEntity updatedSession =
+    final var updatedSession =
         new PersistentWebSessionEntity(
             sessionId, creationTime, updatedAccessTime, 1800L, updatedAttributes);
 
@@ -118,7 +118,7 @@ public class PersistentWebSessionIT {
     final Map<String, byte[]> attributes = new HashMap<>();
     attributes.put("data", "test".getBytes());
 
-    final PersistentWebSessionEntity session =
+    final var session =
         new PersistentWebSessionEntity(
             sessionId, System.currentTimeMillis(), System.currentTimeMillis(), 1800L, attributes);
 
@@ -172,7 +172,7 @@ public class PersistentWebSessionIT {
     final String sessionId = UUID.randomUUID().toString();
     final Map<String, byte[]> emptyAttributes = new HashMap<>();
 
-    final PersistentWebSessionEntity session =
+    final var session =
         new PersistentWebSessionEntity(
             sessionId,
             System.currentTimeMillis(),
@@ -207,7 +207,7 @@ public class PersistentWebSessionIT {
     attributes.put("largeAttribute", largeData);
     attributes.put("normalAttribute", "small".getBytes());
 
-    final PersistentWebSessionEntity session =
+    final var session =
         new PersistentWebSessionEntity(
             sessionId, System.currentTimeMillis(), System.currentTimeMillis(), 1800L, attributes);
 

@@ -30,6 +30,7 @@
 /.github/actions/release-notes/**                        @camunda/engineering-operations
 /.github/workflows/release-notes*                        @camunda/engineering-operations
 /.github/workflows/gradle-ci.yml                          @camunda/engineering-operations
+/.github/workflows/ci-cost-analysis.*                    @camunda/engineering-operations
 
 # Gradle build (parallel path to Maven)
 /build.gradle.kts                                        @camunda/orchestration-cluster
@@ -50,8 +51,6 @@
 ###################
 
 # CI Files
-/.github/workflows/operate-playwright.yml                 @camunda/core-features
-/.github/workflows/ci-operate.yml                         @camunda/core-features
 /.github/workflows/ci-optimize.yml                        @camunda/core-features
 /.github/workflows/optimize-check-c4.yml                  @camunda/core-features
 /.github/workflows/optimize-e2e-smoke.yml                 @camunda/bi-intelligence
@@ -70,10 +69,6 @@
 /.github/workflows/zeebe-version-compatibility.yml                            @camunda/core-features
 /.github/workflows/zeebe-weekly-e2e.yml                                       @camunda/core-features
 
-# Unit Test Suites
-/operate/common/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java    @camunda/core-features
-/operate/webapp/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java    @camunda/core-features
-
 # Workflows
 /.github/workflows/gh-inherit-core-fields.yml            @camunda/core-features
 
@@ -86,14 +81,7 @@
 /.github/workflows/check-saas-version.yml                         @camunda/data-layer
 /.github/workflows/zeebe-rdbms-integration-tests.yml              @camunda/data-layer
 /.github/workflows/zeebe-search-integration-tests.yml             @camunda/data-layer
-/.github/workflows/operate-test-backup-restore.yml                @camunda/data-layer
-/.github/workflows/operate-test-importer.yml                      @camunda/data-layer
 /.github/workflows/data-layer-nightly-tests.yml                   @camunda/data-layer
-/.github/workflows/ci-operate.yml                                 @camunda/core-features @camunda/data-layer
-
-# Unit Test Suites
-/operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java    @camunda/data-layer
-/operate/webapp/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java    @camunda/data-layer
 
 # Secondary storage schema
 /webapps-schema/src/main/resources/schema/                                                                          @camunda/data-layer
@@ -109,11 +97,14 @@
 /zeebe/backup @camunda/zeebe-distributed-platform
 /zeebe/backup-stores @camunda/zeebe-distributed-platform
 /zeebe/broker-client @camunda/zeebe-distributed-platform
+/zeebe/docs/broker-cpu-capacity.md @camunda/zeebe-distributed-platform
+/zeebe/cluster-behavior @camunda/zeebe-distributed-platform
 /zeebe/docker @camunda/zeebe-distributed-platform
 /zeebe/dynamic-config @camunda/zeebe-distributed-platform
 /zeebe/journal @camunda/zeebe-distributed-platform
 /zeebe/logstreams @camunda/zeebe-distributed-platform
 /zeebe/metadata-store @camunda/zeebe-distributed-platform
+/zeebe/msgpack-codegen @camunda/zeebe-distributed-platform
 /zeebe/restore @camunda/zeebe-distributed-platform
 /zeebe/restore-standalone @camunda/zeebe-distributed-platform
 /zeebe/scheduler @camunda/zeebe-distributed-platform
@@ -150,6 +141,7 @@
 
 # Default for the unified webapp frontend; pod areas below override it.
 /webapp/client/                                                       @camunda/orchestration-cluster-webapps
+/webapp/data-generator/                                               @camunda/orchestration-cluster-webapps
 /.github/workflows/ci-webapp-client.yml                               @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/routes/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/shared/          @camunda/orchestration-cluster-webapps
@@ -187,6 +179,10 @@
 /.tool-versions @camunda/reliability-testing
 /load-tests/ @camunda/reliability-testing
 
+# Physical tenants load testing skills, owned by Distributed Systems until the epic is done
+/load-tests/skills/physical-tenants-load-test/ @camunda/zeebe-distributed-platform
+/load-tests/skills/noisy-neighbour-report/ @camunda/zeebe-distributed-platform
+
 #################
 ## Agentic AI  ##
 #################
@@ -198,6 +194,10 @@
 /.agents/skills/create-issue/ @camunda/orchestration-cluster
 /.agents/skills/grill-me/    @camunda/orchestration-cluster
 /.agents/skills/load-test-ops/ @camunda/reliability-testing
+/.agents/skills/physical-tenants-load-test/ @camunda/reliability-testing
+/.agents/skills/rt-ext-contribution-review/ @camunda/reliability-testing
+/.agents/skills/reliability-review/ @camunda/reliability-testing
+/docs/reliability-review-guidelines.md @camunda/reliability-testing
 /.agents/skills/mutation-testing/ @camunda/zeebe-distributed-platform
 
 # CI skills
@@ -252,6 +252,11 @@
 /zeebe/gateway-protocol/src/main/proto/v2/ @camunda/c8-api-team
 /docs/rest-api-endpoint-guidelines.md @camunda/c8-api-team
 
+# OC API design review workflow
+/.github/workflows/oc-api-design-review.* @camunda/c8-api-team
+/.github/scripts/oc-api-design-review/ @camunda/c8-api-team
+/.agents/skills/oc-api-design-review/ @camunda/c8-api-team
+
 ############################
 ## Test Automation Team   ##
 ############################
@@ -272,6 +277,31 @@
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-es.yml               @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-rdbms.yml            @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-e2e.yml                  @camunda/test-automation-team
+# OC E2E suite AI agents: workflows, their scripts; prompts live in qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md
+/.github/workflows/c8-orchestration-cluster-e2e-nightly-fix.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-e2e-nightly-fix-agent.yml             @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-agent.yml                @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-cell.yml                @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-fix.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-agent.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-review-agent.yml                      @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-review-round.yml                      @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shards.yml                  @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shard.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shard-run.yml               @camunda/test-automation-team
+/.github/scripts/oc-flakiness/                                                    @camunda/test-automation-team
+/.github/scripts/nightly-fix-*                                                    @camunda/test-automation-team
+/.github/scripts/unskip-*                                                         @camunda/test-automation-team
+/.github/scripts/test_unskip_*                                                    @camunda/test-automation-team
+/.github/scripts/agent-output-secret-scan.sh                                      @camunda/test-automation-team
+/.github/scripts/agent-text-defang.*                                              @camunda/test-automation-team
+/.github/scripts/test_agent_text_defang.py                                        @camunda/test-automation-team
+/.github/scripts/oc-agent-*                                                       @camunda/test-automation-team
+/.github/scripts/test_oc_agent_*                                                  @camunda/test-automation-team
+/.github/scripts/test_nightly_fix_*                                               @camunda/test-automation-team
+/.github/scripts/test_agent_output_*                                              @camunda/test-automation-team
+/qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md                            @camunda/test-automation-team
 /.github/workflows/trigger-coverage-gate.yml                                      @camunda/test-automation-team
 
 # AI PR review trial (camunda/pr-review-agent): each pod owns its caller and config

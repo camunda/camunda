@@ -164,7 +164,7 @@ public class ObjectMapperFactoryTest {
     final String dateString = "2017-12-11T17:28:38.222+0100";
 
     // when
-    final DateHolder instance = new DateHolder();
+    final var instance = new DateHolder();
     instance.setDate(OffsetDateTime.parse(dateString, createOptimizeDateFormatter()));
     final String parsedString = createOptimizeMapper().writeValueAsString(instance);
 

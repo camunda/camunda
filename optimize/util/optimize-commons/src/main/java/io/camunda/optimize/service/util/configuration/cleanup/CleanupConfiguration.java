@@ -135,7 +135,7 @@ public class CleanupConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CleanupConfiguration that = (CleanupConfiguration) o;
+    final var that = (CleanupConfiguration) o;
     return Objects.equals(cronTrigger, that.cronTrigger)
         && Objects.equals(ttl, that.ttl)
         && Objects.equals(processDataCleanupConfiguration, that.processDataCleanupConfiguration)

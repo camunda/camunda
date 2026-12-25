@@ -206,7 +206,7 @@ public class ListViewProcessInstanceBusinessIdFromProcessInstanceBusinessIdHandl
                             .build()));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(record, entity);
 
     // then
@@ -229,7 +229,7 @@ public class ListViewProcessInstanceBusinessIdFromProcessInstanceBusinessIdHandl
                             .build()));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(record, entity);
 
     // then

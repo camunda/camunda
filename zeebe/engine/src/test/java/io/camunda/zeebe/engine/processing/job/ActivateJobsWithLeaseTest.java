@@ -144,7 +144,7 @@ public final class ActivateJobsWithLeaseTest {
   public void shouldRetainJobLeaseTokenAfterTimeout() {
     // given a leased job
     final long jobKey = ENGINE.createJob(jobType, PROCESS_ID).getKey();
-    final Duration timeout = Duration.ofSeconds(10);
+    final var timeout = Duration.ofSeconds(10);
     final String jobLeaseToken =
         ENGINE
             .jobs()
@@ -173,7 +173,7 @@ public final class ActivateJobsWithLeaseTest {
   public void shouldRetainJobLeaseTokenAfterReplay() {
     // given a leased job with a timeout
     final long jobKey = ENGINE.createJob(jobType, PROCESS_ID).getKey();
-    final Duration timeout = Duration.ofSeconds(10);
+    final var timeout = Duration.ofSeconds(10);
     final String jobLeaseToken =
         ENGINE
             .jobs()

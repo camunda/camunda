@@ -159,6 +159,8 @@ final class EngineCfgTest {
     assertThat(configuration.isCandidateGroupNameResolution()).isFalse();
     assertThat(configuration.isArchiverlessEnabled()).isTrue();
     assertThat(configuration.getFixedStorageOrdinals()).containsExactly(1001, 1002);
+    assertThat(configuration.isHubManaged()).isTrue();
+    assertThat(configuration.getHubTarget()).isEqualTo("hub-target-a");
   }
 
   void assertListenerCfg(

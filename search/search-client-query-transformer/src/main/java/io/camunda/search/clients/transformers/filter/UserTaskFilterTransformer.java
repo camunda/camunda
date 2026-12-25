@@ -10,6 +10,7 @@ package io.camunda.search.clients.transformers.filter;
 import static io.camunda.search.clients.query.SearchQueryBuilders.and;
 import static io.camunda.search.clients.query.SearchQueryBuilders.dateTimeOperations;
 import static io.camunda.search.clients.query.SearchQueryBuilders.exists;
+import static io.camunda.search.clients.query.SearchQueryBuilders.existsIfNegated;
 import static io.camunda.search.clients.query.SearchQueryBuilders.hasChildQuery;
 import static io.camunda.search.clients.query.SearchQueryBuilders.hasParentQuery;
 import static io.camunda.search.clients.query.SearchQueryBuilders.intOperations;
@@ -97,10 +98,12 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
     final var queries = new ArrayList<SearchQuery>();
     ofNullable(getUserTaskKeysQuery(filter.userTaskKeys())).ifPresent(queries::add);
     queries.addAll(getProcessInstanceKeyQuery(filter.processInstanceKeyOperations()));
+    queries.addAll(getRootProcessInstanceKeyQuery(filter.rootProcessInstanceKeyOperations()));
     queries.addAll(getProcessDefinitionKeyQuery(filter.processDefinitionKeyOperations()));
     queries.addAll(getProcessDefinitionIdsQuery(filter.processDefinitionIdOperations()));
     ofNullable(getElementIdQuery(filter.elementIds())).ifPresent(queries::add);
     queries.addAll(getNameQuery(filter.nameOperations()));
+    queries.addAll(getDisplayNameQuery(filter.displayNameOperations()));
     queries.addAll(getCandidateUsersQuery(filter.candidateUserOperations()));
     queries.addAll(getCandidateGroupsQuery(filter.candidateGroupOperations()));
     queries.addAll(getAssigneesQuery(filter.assigneeOperations()));
@@ -210,6 +213,15 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
     return longOperations(PROCESS_INSTANCE_ID, processInstanceKeys);
   }
 
+  private List<SearchQuery> getRootProcessInstanceKeyQuery(
+      final List<Operation<Long>> rootProcessInstanceKeys) {
+    // Tasks exported before 8.9 have no root key and must not match negative operators.
+    final var queries =
+        new ArrayList<>(longOperations(ROOT_PROCESS_INSTANCE_KEY, rootProcessInstanceKeys));
+    queries.addAll(existsIfNegated(ROOT_PROCESS_INSTANCE_KEY, rootProcessInstanceKeys));
+    return queries;
+  }
+
   private List<SearchQuery> getProcessDefinitionKeyQuery(
       final List<Operation<Long>> processDefinitionKeys) {
     // In ElasticSearch, "processDefinitionKey" is stored in field "processDefinitionId"
@@ -290,6 +302,14 @@ public class UserTaskFilterTransformer extends IndexFilterTransformer<UserTaskFi
 
   private List<SearchQuery> getNameQuery(final List<Operation<String>> nameOperations) {
     return stringOperations(NAME, nameOperations);
+  }
+
+  private List<SearchQuery> getDisplayNameQuery(
+      final List<Operation<String>> displayNameOperations) {
+    // Tasks without a display name are documented as not found, so negative operators skip them.
+    final var queries = new ArrayList<>(stringOperations(DISPLAY_NAME, displayNameOperations));
+    queries.addAll(existsIfNegated(DISPLAY_NAME, displayNameOperations));
+    return queries;
   }
 
   private SearchQuery getProcessInstanceVariablesQuery(

@@ -45,7 +45,7 @@ class IncidentProcessInstanceStatisticsByDefinitionDocumentReaderTest {
     final var rawItem =
         new IncidentProcessInstanceStatisticsByDefinitionEntity(null, 1L, null, null, null, 3L);
 
-    final ProcessCacheResult processCacheResult =
+    final var processCacheResult =
         new ProcessCacheResult(
             Map.of(1L, new ProcessCacheItem("order-process-id", "Order Process", 1, "tenant1")));
 

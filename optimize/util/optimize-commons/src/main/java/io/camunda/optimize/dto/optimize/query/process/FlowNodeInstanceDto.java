@@ -421,7 +421,7 @@ public class FlowNodeInstanceDto implements Serializable, OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeInstanceDto that = (FlowNodeInstanceDto) o;
+    final var that = (FlowNodeInstanceDto) o;
     return Objects.equals(flowNodeInstanceId, that.flowNodeInstanceId)
         && Objects.equals(flowNodeId, that.flowNodeId)
         && Objects.equals(flowNodeType, that.flowNodeType)

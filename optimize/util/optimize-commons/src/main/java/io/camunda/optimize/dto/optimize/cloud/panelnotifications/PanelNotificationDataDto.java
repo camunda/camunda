@@ -81,7 +81,7 @@ public final class PanelNotificationDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PanelNotificationDataDto that = (PanelNotificationDataDto) o;
+    final var that = (PanelNotificationDataDto) o;
     return Objects.equals(uniqueId, that.uniqueId)
         && Objects.equals(source, that.source)
         && Objects.equals(type, that.type)

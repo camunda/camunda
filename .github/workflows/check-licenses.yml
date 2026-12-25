@@ -87,7 +87,7 @@ jobs:
             -Dquickly=true
             -DskipQaBuild=true
     steps:
-    - uses: camunda/infra-global-github-actions/start-build-monitor@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+    - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
@@ -127,11 +127,11 @@ jobs:
         echo "${MAVEN_CONFIG}" | tee ./.mvn/maven.config
 
     - name: Setup fossa-cli
-      uses: camunda/infra-global-github-actions/fossa/setup@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/setup@00818ae9b5eac1a6937144ae568add6f59dd1c28 # fossa-1.1.6
 
     - name: Get context info
       id: info
-      uses: camunda/infra-global-github-actions/fossa/info@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/info@00818ae9b5eac1a6937144ae568add6f59dd1c28 # fossa-1.1.6
 
     - name: Adjust pom.xml files for FOSSA
       if: contains(fromJson('["optimize", "single-app"]'), matrix.project.name)
@@ -144,7 +144,7 @@ jobs:
       id: analyze1
       continue-on-error: true
       timeout-minutes: 30
-      uses: camunda/infra-global-github-actions/fossa/analyze@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/analyze@00818ae9b5eac1a6937144ae568add6f59dd1c28 # fossa-1.1.6
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         branch: ${{  steps.info.outputs.head-ref }}
@@ -161,7 +161,7 @@ jobs:
     - name: Analyze project (attempt 2)
       if: steps.analyze1.outcome != 'success'
       timeout-minutes: 30
-      uses: camunda/infra-global-github-actions/fossa/analyze@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/analyze@00818ae9b5eac1a6937144ae568add6f59dd1c28 # fossa-1.1.6
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         branch: ${{  steps.info.outputs.head-ref }}
@@ -173,7 +173,7 @@ jobs:
     # It does not fail for pre-existing issues already present in the base branch.
     - name: Check Pull Request for new License Issues
       if: steps.info.outputs.is-pull-request == 'true'
-      uses: camunda/infra-global-github-actions/fossa/pr-check@405ecc95af077cd030bfe3249511e802fd9e4585 # fossa-1.1.2
+      uses: camunda/infra-global-github-actions/fossa/pr-check@00818ae9b5eac1a6937144ae568add6f59dd1c28 # fossa-1.1.6
       with:
         api-key: ${{ steps.secrets.outputs.FOSSA_API_KEY }}
         base-ref: ${{ steps.info.outputs.base-ref }}

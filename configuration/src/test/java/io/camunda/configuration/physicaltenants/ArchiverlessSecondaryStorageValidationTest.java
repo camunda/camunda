@@ -54,7 +54,7 @@ class ArchiverlessSecondaryStorageValidationTest {
 
   private static Camunda camunda(
       final boolean archiverless, final SecondaryStorageType secondaryStorageType) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getProcessing().getEngine().getStorageOrdinals().setEnableArchiverless(archiverless);
     camunda.getData().getSecondaryStorage().setType(secondaryStorageType);
     return camunda;

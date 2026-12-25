@@ -57,7 +57,7 @@ public class FlowNodeDataDto implements Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeDataDto that = (FlowNodeDataDto) o;
+    final var that = (FlowNodeDataDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(type, that.type);

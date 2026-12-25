@@ -280,7 +280,7 @@ class ZeebeAgentInstanceImportIT extends AbstractBrokerlessZeebeCCSMIT {
   void shouldPopulateFlowNodeInstanceIdsFromElementInstanceKeys() {
     // given: Agent with elementInstanceKeys representing migration across flow nodes
     final long agentKey = keyCounter.getAndIncrement();
-    final List<Long> migrationHistory = List.of(1001L, 1002L, 1003L);
+    final var migrationHistory = List.of(1001L, 1002L, 1003L);
 
     seedRecord(
         agentKey,
@@ -467,7 +467,7 @@ class ZeebeAgentInstanceImportIT extends AbstractBrokerlessZeebeCCSMIT {
     // Verifies that tools seeded in the Zeebe record are correctly mapped by the import service
     // (mapTools) and persisted in the resulting AgentInstanceDto.
     final long agentKey = keyCounter.getAndIncrement();
-    final List<AgentToolValueDto> tools = List.of(tool("search_web"), tool("code_executor"));
+    final var tools = List.of(tool("search_web"), tool("code_executor"));
     seedRecord(
         PROCESS_INSTANCE_KEY,
         agentKey,
@@ -719,7 +719,7 @@ class ZeebeAgentInstanceImportIT extends AbstractBrokerlessZeebeCCSMIT {
             : elementInstanceKeys;
     final long currentElementInstanceKey = resolvedKeys.get(resolvedKeys.size() - 1);
 
-    final ZeebeAgentInstanceDataDto value = new ZeebeAgentInstanceDataDto();
+    final var value = new ZeebeAgentInstanceDataDto();
     value.setAgentInstanceKey(agentKey);
     value.setElementInstanceKey(currentElementInstanceKey);
     value.setElementInstanceKeys(resolvedKeys);
@@ -738,7 +738,7 @@ class ZeebeAgentInstanceImportIT extends AbstractBrokerlessZeebeCCSMIT {
     }
 
     final long position = positionCounter.getAndIncrement();
-    final ZeebeAgentInstanceRecordDto record = new ZeebeAgentInstanceRecordDto();
+    final var record = new ZeebeAgentInstanceRecordDto();
     record.setPosition(position);
     record.setKey(agentKey);
     record.setPartitionId(1);
@@ -753,13 +753,13 @@ class ZeebeAgentInstanceImportIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private AgentToolValueDto tool(final String name) {
-    final AgentToolValueDto t = new AgentToolValueDto();
+    final var t = new AgentToolValueDto();
     t.setName(name);
     return t;
   }
 
   private AgentDefinitionValueDto defaultDefinition() {
-    final AgentDefinitionValueDto def = new AgentDefinitionValueDto();
+    final var def = new AgentDefinitionValueDto();
     def.setModel(MODEL);
     def.setProvider(PROVIDER);
     return def;
@@ -767,7 +767,7 @@ class ZeebeAgentInstanceImportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private AgentMetricsValueDto metrics(
       final long inputTokens, final long outputTokens, final int modelCalls, final int toolCalls) {
-    final AgentMetricsValueDto m = new AgentMetricsValueDto();
+    final var m = new AgentMetricsValueDto();
     m.setInputTokens(inputTokens);
     m.setOutputTokens(outputTokens);
     m.setModelCalls(modelCalls);

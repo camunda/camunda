@@ -66,7 +66,7 @@ public final class MsgPackConverterTest {
     final InputStream jsonStream = MsgPackConverter.convertToJsonInputStream(MSG_PACK);
 
     // then
-    final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+    final var outputStream = new ByteArrayOutputStream();
 
     jsonStream.transferTo(outputStream);
     final byte[] jsonBytes = outputStream.toByteArray();

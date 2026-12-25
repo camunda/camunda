@@ -16,7 +16,7 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.ExpandableDirectByteBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 public final class BufferUtilTest {
   protected static final byte[] BYTES1 = getBytes("foo");
@@ -109,6 +109,79 @@ public final class BufferUtilTest {
     // then
     assertThat(buffer.byteArray()).isEqualTo(BYTES1);
     assertThat(bytes).isNotSameAs(BYTES1);
+  }
+
+  @Test
+  void shouldKeepEmptyStringBuffersIndependentWhenRewrapped() {
+    // given
+    final var first = BufferUtil.wrapString("");
+    final var second = BufferUtil.wrapString("");
+
+    // when
+    first.wrap(BYTES1);
+
+    // then
+    assertThat(second.capacity()).isZero();
+    assertThat(BufferUtil.bufferAsString(second)).isSameAs("");
+  }
+
+  @Test
+  public void shouldTreatTwoNullsAsEqualAndNullAsUnequalToABuffer() {
+    // then two nulls are the same absent value
+    assertThat(BufferUtil.contentsEqual(null, null)).isTrue();
+
+    // and a null is unequal to any buffer, also to an empty one
+    assertThat(BufferUtil.contentsEqual(null, asBuffer(BYTES1))).isFalse();
+    assertThat(BufferUtil.contentsEqual(asBuffer(BYTES1), null)).isFalse();
+    assertThat(BufferUtil.contentsEqual(null, asBuffer(new byte[0]))).isFalse();
+  }
+
+  @Test
+  public void shouldCompareARangeOfABufferWithTheContentsOfAnother() {
+    // given a buffer that holds BYTES3, which starts with BYTES1
+    final DirectBuffer buffer = asBuffer(BYTES3);
+
+    // then the range is compared, not the whole buffer
+    assertThat(BufferUtil.contentsEqual(asBuffer(BYTES1), buffer, 0, BYTES1.length)).isTrue();
+    assertThat(BufferUtil.contentsEqual(asBuffer(BYTES2), buffer, BYTES1.length, BYTES2.length))
+        .isTrue();
+
+    // and the expected buffer must have exactly the given length
+    assertThat(BufferUtil.contentsEqual(asBuffer(BYTES3), buffer, 0, BYTES1.length)).isFalse();
+    assertThat(BufferUtil.contentsEqual(asBuffer(BYTES1), buffer, 1, BYTES1.length)).isFalse();
+  }
+
+  @Test
+  public void shouldHashNullAsZeroAndAnEmptyBufferAsOne() {
+    // then
+    assertThat(BufferUtil.contentsHash(null)).isZero();
+    assertThat(BufferUtil.contentsHash(asBuffer(new byte[0]))).isEqualTo(1);
+  }
+
+  @Test
+  public void shouldHashTheBytesOfABufferLikeArraysHashCode() {
+    // given
+    final byte[] bytes = {1, -2, 3, 127, -128};
+
+    // when
+    final int hash = BufferUtil.contentsHash(asBuffer(bytes));
+
+    // then the sign of a byte counts and so does its position
+    assertThat(hash).isEqualTo(java.util.Arrays.hashCode(bytes));
+    assertThat(hash)
+        .isNotEqualTo(BufferUtil.contentsHash(asBuffer(new byte[] {-2, 1, 3, 127, -128})));
+  }
+
+  @Test
+  public void shouldHashEqualContentsAlike() {
+    // given two buffers with the same bytes but different classes
+    final byte[] bytes = getBytes("foo");
+    final MutableDirectBuffer expandable = new ExpandableArrayBuffer(bytes.length);
+    expandable.putBytes(0, bytes);
+
+    // then
+    assertThat(BufferUtil.contentsHash(asBuffer(bytes)))
+        .isEqualTo(BufferUtil.contentsHash(expandable));
   }
 
   public DirectBuffer asBuffer(final byte[] bytes) {

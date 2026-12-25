@@ -20,7 +20,7 @@ public final class ExpectedValidationResult {
   private ValidationResultType expectedType;
 
   public static ExpectedValidationResult expect(final String elementId, final String message) {
-    final ExpectedValidationResult result = new ExpectedValidationResult();
+    final var result = new ExpectedValidationResult();
     result.expectedElementId = elementId;
     result.expectedMessage = message;
     result.expectedType = ValidationResultType.ERROR;
@@ -30,7 +30,7 @@ public final class ExpectedValidationResult {
 
   public static ExpectedValidationResult expect(
       final Class<? extends BpmnModelElementInstance> elementType, final String message) {
-    final ExpectedValidationResult result = new ExpectedValidationResult();
+    final var result = new ExpectedValidationResult();
     result.expectedElementType = elementType;
     result.expectedMessage = message;
     result.expectedType = ValidationResultType.ERROR;
@@ -69,7 +69,7 @@ public final class ExpectedValidationResult {
 
   @Override
   public String toString() {
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     sb.append(expectedType);
     sb.append(": {");
     if (expectedElementId != null) {
@@ -92,7 +92,7 @@ public final class ExpectedValidationResult {
   public static String toString(final ValidationResult result) {
     final ModelElementInstance element = result.getElement();
 
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     sb.append(result.getType());
     sb.append(": {");
     if (element instanceof BaseElement) {

@@ -39,7 +39,8 @@ final class SegmentLoaderTest {
     final var segmentLoader =
         new SegmentLoader(
             segmentSize * 2,
-            new JournalMetrics(meterRegistry),
+            new JournalMetrics(
+                meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal"),
             SegmentAllocator.defaultAllocator());
     final var segmentFile = tmpDir.resolve("segment.log");
 
@@ -60,7 +61,8 @@ final class SegmentLoaderTest {
     final var segmentLoader =
         new SegmentLoader(
             segmentSize * 2,
-            new JournalMetrics(meterRegistry),
+            new JournalMetrics(
+                meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal"),
             SegmentAllocator.defaultAllocator());
     final var segmentFile = tmpDir.resolve("segment.log");
     final var segment =
@@ -81,14 +83,18 @@ final class SegmentLoaderTest {
         SegmentDescriptor.builder().withId(1).withIndex(1).withMaxSegmentSize(segmentSize).build();
     final var segmentFile = tmpDir.resolve("segment.log");
     new SegmentLoader(
-            segmentSize * 2, new JournalMetrics(meterRegistry), SegmentAllocator.defaultAllocator())
+            segmentSize * 2,
+            new JournalMetrics(
+                meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal"),
+            SegmentAllocator.defaultAllocator())
         .createSegment(segmentFile, descriptor, 0, new SparseJournalIndex(1))
         .close();
     final var posixFs = mock(PosixFs.class);
     final var segmentLoader =
         new SegmentLoader(
             segmentSize * 2,
-            new JournalMetrics(meterRegistry),
+            new JournalMetrics(
+                meterRegistry, SegmentedJournalBuilder.DEFAULT_SLOW_FLUSH_THRESHOLD, "journal"),
             SegmentAllocator.defaultAllocator(),
             posixFs);
 

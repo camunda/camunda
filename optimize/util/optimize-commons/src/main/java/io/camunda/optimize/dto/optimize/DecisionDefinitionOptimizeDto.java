@@ -103,7 +103,7 @@ public class DecisionDefinitionOptimizeDto extends DefinitionOptimizeResponseDto
     if (!super.equals(o)) {
       return false;
     }
-    final DecisionDefinitionOptimizeDto that = (DecisionDefinitionOptimizeDto) o;
+    final var that = (DecisionDefinitionOptimizeDto) o;
     return Objects.equals(dmn10Xml, that.dmn10Xml)
         && Objects.equals(inputVariableNames, that.inputVariableNames)
         && Objects.equals(outputVariableNames, that.outputVariableNames);

@@ -14,14 +14,17 @@ import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory;
+import io.camunda.zeebe.broker.partitioning.startup.RaftPartitionFactory.PartitionSettings;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.unit.DataSize;
@@ -32,7 +35,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetElectionTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(15);
+    final var expected = Duration.ofSeconds(15);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getCluster().setElectionTimeout(expected);
 
@@ -46,7 +49,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetHeartbeatInterval() {
     // given
-    final Duration expected = Duration.ofSeconds(10);
+    final var expected = Duration.ofSeconds(10);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getCluster().setHeartbeatInterval(expected);
 
@@ -60,7 +63,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftRequestTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(17);
+    final var expected = Duration.ofSeconds(17);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setRequestTimeout(expected);
 
@@ -102,8 +105,8 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldUseConfiguredRequestTimeoutOverElectionTimeout() {
     // given
-    final Duration electionTimeout = Duration.ofMillis(500);
-    final Duration requestTimeout = Duration.ofSeconds(3);
+    final var electionTimeout = Duration.ofMillis(500);
+    final var requestTimeout = Duration.ofSeconds(3);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getCluster().setElectionTimeout(electionTimeout);
     brokerCfg.getExperimental().getRaft().setRequestTimeout(requestTimeout);
@@ -118,7 +121,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftSnapshotRequestTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(15);
+    final var expected = Duration.ofSeconds(15);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setSnapshotRequestTimeout(expected);
 
@@ -147,7 +150,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftConfigurationChangeTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(15);
+    final var expected = Duration.ofSeconds(15);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setConfigurationChangeTimeout(expected);
 
@@ -161,7 +164,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetRaftMaxQuorumResponseTimeout() {
     // given
-    final Duration expected = Duration.ofSeconds(13);
+    final var expected = Duration.ofSeconds(13);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getRaft().setMaxQuorumResponseTimeout(expected);
 
@@ -189,7 +192,7 @@ public final class RaftPartitionFactoryTest {
   @Test
   void shouldSetMaxAppendBatchSize() {
     // given
-    final DataSize expected = DataSize.ofMegabytes(123);
+    final var expected = DataSize.ofMegabytes(123);
     final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().setMaxAppendBatchSize(expected);
 
@@ -270,6 +273,74 @@ public final class RaftPartitionFactoryTest {
         brokerCfg.getExperimental().getRaft().getSegmentPreallocationStrategy().segmentAllocator();
     assertThat(partition.getPartitionConfig().getStorageConfig().getSegmentAllocator())
         .isEqualTo(expected);
+  }
+
+  @Test
+  void shouldUsePartitionSettingsInsteadOfTheOnesOfTheDataPartitions(
+      @TempDir final Path directory) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.getCluster().getRaft().setEnablePriorityElection(false);
+    brokerCfg.getExperimental().init(brokerCfg, "");
+    final var settings =
+        new PartitionSettings(
+            DataSize.ofMegabytes(32).toBytes(), Duration.ofSeconds(7), Duration.ofSeconds(3), true);
+
+    // when
+    final var partition =
+        new RaftPartitionFactory(brokerCfg)
+            .createRaftPartition(
+                new PartitionMetadata(
+                    new PartitionId("test", 1),
+                    Set.of(MemberId.from("1")),
+                    Map.of(),
+                    1,
+                    MemberId.from("1")),
+                directory,
+                meterRegistry,
+                settings);
+
+    // then
+    final var config = partition.getPartitionConfig();
+    assertThat(config.getStorageConfig().getSegmentSize()).isEqualTo(settings.logSegmentSize());
+    assertThat(config.getElectionTimeout()).isEqualTo(settings.electionTimeout());
+    assertThat(config.getHeartbeatInterval()).isEqualTo(settings.heartbeatInterval());
+    assertThat(config.isPriorityElectionEnabled()).isTrue();
+    assertThat(config.isSystemPartition()).isFalse();
+  }
+
+  @Test
+  void shouldMarkThePartitionAsTheSystemPartitionOnlyWhenTheSettingsSayIt(
+      @TempDir final Path directory) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.getExperimental().init(brokerCfg, "");
+    final var metadata =
+        new PartitionMetadata(
+            new PartitionId("test", 1),
+            Set.of(MemberId.from("1")),
+            Map.of(),
+            1,
+            MemberId.from("1"));
+    final var factory = new RaftPartitionFactory(brokerCfg);
+
+    // when
+    final var system =
+        factory.createRaftPartition(
+            metadata,
+            directory.resolve("system"),
+            meterRegistry,
+            new PartitionSettings(
+                DataSize.ofMegabytes(32).toBytes(),
+                Duration.ofSeconds(7),
+                Duration.ofSeconds(3),
+                false,
+                true));
+    final var data = buildRaftPartition(brokerCfg);
+
+    // then
+    assertThat(system.getPartitionConfig().isSystemPartition()).isTrue();
+    assertThat(data.getPartitionConfig().isSystemPartition()).isFalse();
   }
 
   private RaftPartition buildRaftPartition(final BrokerCfg brokerCfg) {

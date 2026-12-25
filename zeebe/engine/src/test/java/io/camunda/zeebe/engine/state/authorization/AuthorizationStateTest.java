@@ -62,7 +62,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -104,7 +104,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -176,7 +176,7 @@ public class AuthorizationStateTest {
     final AuthorizationResourceMatcher resourceMatcher = AuthorizationResourceMatcher.ID;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -246,7 +246,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -318,7 +318,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -393,7 +393,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -473,7 +473,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -514,7 +514,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey)
@@ -537,7 +537,7 @@ public class AuthorizationStateTest {
 
     // given
     final var authorizationKey2 = 2L;
-    final Set<PermissionType> permissions2 = Set.of(PermissionType.CREATE, PermissionType.UPDATE);
+    final var permissions2 = Set.of(PermissionType.CREATE, PermissionType.UPDATE);
     final var authorizationRecord2 =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey2)
@@ -582,7 +582,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType = AuthorizationOwnerType.USER;
     final String resourceId = "resourceId";
     final AuthorizationResourceType resourceType = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions = Set.of(PermissionType.UPDATE, PermissionType.DELETE);
+    final var permissions = Set.of(PermissionType.UPDATE, PermissionType.DELETE);
     final var authorizationRecord =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey1)
@@ -608,7 +608,7 @@ public class AuthorizationStateTest {
 
     // Create another authorization with CREATE and DELETE permissions for resourceId
     final var authorizationKey2 = 2L;
-    final Set<PermissionType> permissions2 = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions2 = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord2 =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey2)
@@ -629,7 +629,7 @@ public class AuthorizationStateTest {
 
     // Create a third authorization with DELETE permission for any resource
     final var authorizationKey3 = 3L;
-    final Set<PermissionType> permissions3 = Set.of(PermissionType.DELETE);
+    final var permissions3 = Set.of(PermissionType.DELETE);
     final var authorizationRecord3 =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey3)
@@ -680,7 +680,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType1 = AuthorizationOwnerType.USER;
     final String resourceId1 = "resourceId1";
     final AuthorizationResourceType resourceType1 = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions1 = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions1 = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord1 =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey1)
@@ -696,7 +696,7 @@ public class AuthorizationStateTest {
     final AuthorizationOwnerType ownerType2 = AuthorizationOwnerType.USER;
     final String resourceId2 = "resourceId2";
     final AuthorizationResourceType resourceType2 = AuthorizationResourceType.RESOURCE;
-    final Set<PermissionType> permissions2 = Set.of(PermissionType.CREATE, PermissionType.DELETE);
+    final var permissions2 = Set.of(PermissionType.CREATE, PermissionType.DELETE);
     final var authorizationRecord2 =
         new AuthorizationRecord()
             .setAuthorizationKey(authorizationKey2)

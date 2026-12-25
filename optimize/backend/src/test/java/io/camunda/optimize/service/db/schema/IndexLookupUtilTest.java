@@ -49,7 +49,7 @@ public class IndexLookupUtilTest {
   public void allDynamicIndicesHaveMappingsFromElasticSearchToOpenSearch() {
     // given
     final String defKey = "key";
-    final List<IndexMappingCreator> dynamicESIndices =
+    final var dynamicESIndices =
         List.of(new DecisionInstanceIndexES(defKey), new ProcessInstanceIndexES(defKey));
 
     // when
@@ -97,7 +97,7 @@ public class IndexLookupUtilTest {
   public void allDynamicIndicesHaveMappingsFromOpenSearchToElasticSearch() {
     // given
     final String defKey = "key";
-    final List<IndexMappingCreator> dynamicOSIndices =
+    final var dynamicOSIndices =
         List.of(new DecisionInstanceIndexOS(defKey), new ProcessInstanceIndexOS(defKey));
 
     // when

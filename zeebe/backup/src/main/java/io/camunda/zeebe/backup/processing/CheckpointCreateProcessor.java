@@ -11,12 +11,14 @@ import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.metrics.CheckpointMetrics;
 import io.camunda.zeebe.backup.processing.state.CheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.stream.api.ProcessingResult;
 import io.camunda.zeebe.stream.api.ProcessingResultBuilder;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
@@ -28,20 +30,38 @@ public final class CheckpointCreateProcessor {
   private final ScalingStatusSupplier scalingStatusSupplier;
   private final CheckpointCreatedEventApplier checkpointCreatedApplier;
   private final PartitionCountSupplier partitionCountSupplier;
+  private final BackupMetadataMirror metadataMirror;
+  private final boolean trackBackupMetadata;
+  private final boolean syncMetadataOnMarker;
+  private final BackupFormatGate formatGate;
 
-  public CheckpointCreateProcessor(
+  /**
+   * @param trackBackupMetadata whether a created {@link CheckpointType#MARKER} is recorded in the
+   *     backup metadata
+   * @param syncMetadataOnMarker whether creating a {@link CheckpointType#MARKER} writes the backup
+   *     metadata, so the marker can be restored to before the next backup
+   */
+  CheckpointCreateProcessor(
       final CheckpointState checkpointState,
+      final BackupMetadataMirror metadataMirror,
       final BackupManager backupManager,
       final ScalingStatusSupplier scalingStatusSupplier,
       final PartitionCountSupplier partitionCountSupplier,
       final CheckpointMetrics metrics,
-      final CheckpointCreatedEventApplier checkpointCreatedApplier) {
+      final CheckpointCreatedEventApplier checkpointCreatedApplier,
+      final boolean trackBackupMetadata,
+      final boolean syncMetadataOnMarker,
+      final BackupFormatGate formatGate) {
+    this.formatGate = formatGate;
     this.checkpointState = checkpointState;
+    this.metadataMirror = metadataMirror;
+    this.trackBackupMetadata = trackBackupMetadata;
     this.backupManager = backupManager;
     this.scalingStatusSupplier = scalingStatusSupplier;
     this.metrics = metrics;
     this.partitionCountSupplier = partitionCountSupplier;
     this.checkpointCreatedApplier = checkpointCreatedApplier;
+    this.syncMetadataOnMarker = syncMetadataOnMarker;
   }
 
   public ProcessingResult process(
@@ -91,12 +111,34 @@ public final class CheckpointCreateProcessor {
             .setCheckpointPosition(checkpointPosition)
             .setCheckpointType(checkpointType)
             .setSnapshotId(checkpointRecord.getSnapshotId());
+    // CREATED can be appended after the next checkpoint's CREATE command.
+    if (formatGate.allReplicasSupport811Records()) {
+      followupRecord.setCheckpointTimestamp(checkpointTimestamp);
+    }
+    // A restore only trusts a marker taken with the partitions it restores; while scaling, the
+    // partitions a marker is taken on are not settled yet
+    if (!scalingInProgress && currentPartitionCount > 0) {
+      followupRecord.setNumberOfPartitions(currentPartitionCount);
+    }
 
     // Checkpoint should be created even if we don't take a backup for checkpoint-consistency
     metrics.created(checkpointId, checkpointPosition);
     appendCheckpointCreatedEvent(record, resultBuilder, followupRecord);
 
-    checkpointCreatedApplier.apply(followupRecord, checkpointTimestamp);
+    final boolean earlierMarkersChanged =
+        checkpointCreatedApplier.apply(followupRecord, checkpointTimestamp);
+    if (earlierMarkersChanged) {
+      metadataMirror.invalidate();
+    }
+
+    if (trackBackupMetadata && checkpointType == CheckpointType.MARKER) {
+      final var metadata = metadataMirror.addCheckpoint(checkpointId);
+      if (syncMetadataOnMarker) {
+        resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(metadata));
+      } else {
+        resultBuilder.appendPostCommitTask(() -> backupManager.recordMetadata(metadata));
+      }
+    }
 
     // Handle client response based on scaling state
     if (scalingInProgress) {

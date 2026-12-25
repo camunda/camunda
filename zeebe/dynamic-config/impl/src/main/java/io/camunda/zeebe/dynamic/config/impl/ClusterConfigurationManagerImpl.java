@@ -95,7 +95,8 @@ import org.slf4j.LoggerFactory;
 public final class ClusterConfigurationManagerImpl implements ClusterConfigurationManager {
 
   private static final Logger LOG = LoggerFactory.getLogger(ClusterConfigurationManagerImpl.class);
-  private static final Duration MIN_RETRY_DELAY = Duration.ofSeconds(10);
+  // Retry soon because readiness checks often race asynchronous partition startup.
+  private static final Duration MIN_RETRY_DELAY = Duration.ofMillis(500);
   private static final Duration MAX_RETRY_DELAY = Duration.ofMinutes(1);
   private final ConcurrencyControl executor;
   private final ActorFuture<Void> startFuture;

@@ -20,6 +20,7 @@ import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableJobWorkerElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
@@ -250,7 +251,7 @@ public final class BpmnJobBehavior {
     }
     final List<LinkedResourceProps> linkedResourceProps = new ArrayList<>();
     for (final LinkedResource linkedResource : linkedResources) {
-      final LinkedResourceProps resourceProps = new LinkedResourceProps();
+      final var resourceProps = new LinkedResourceProps();
       final Either<Failure, String> keyEitherFailure =
           resolveLinkedResourceKey(linkedResource, context, scopeKey);
       if (keyEitherFailure.isRight()) {
@@ -426,6 +427,37 @@ public final class BpmnJobBehavior {
         JobListenerEventType.UNSPECIFIED,
         element.getJobWorkerProperties().getTaskHeaders(),
         mergedSecretReferences(context, element),
+        element);
+  }
+
+  public Either<Failure, Void> validateCallActivityStubJobType(final String calledBpmnProcessId) {
+    final var type = Protocol.callActivityStubJobType(calledBpmnProcessId);
+    if (type.length() > maxJobTypeLength) {
+      return Either.left(
+          new Failure(
+              String.format(
+                  "Expected the job type of the stub for the called BPMN process id '%s' to have a maximum length of %d, but it has a length of %d.",
+                  calledBpmnProcessId, maxJobTypeLength, type.length()),
+              ErrorType.EXTRACT_VALUE_ERROR));
+    }
+    return Either.right(null);
+  }
+
+  public void createNewCallActivityStubJob(
+      final BpmnElementContext context,
+      final ExecutableCallActivity element,
+      final String calledBpmnProcessId) {
+
+    writeJobCreatedEvent(
+        context,
+        new JobProperties()
+            .type(Protocol.callActivityStubJobType(calledBpmnProcessId))
+            .retries(1L)
+            .priority(0),
+        JobKind.CALL_ACTIVITY_STUB,
+        JobListenerEventType.UNSPECIFIED,
+        Map.of(),
+        Map.of(),
         element);
   }
 
@@ -660,6 +692,8 @@ public final class BpmnJobBehavior {
       final ExecutableFlowElement element) {
 
     final var encodedHeaders = encodeHeaders(context, taskHeaders, props, element);
+    final var processInstanceRecord =
+        stateBehavior.getElementInstance(context.getProcessInstanceKey()).getValue();
 
     jobRecord
         .setType(props.getType())
@@ -675,11 +709,11 @@ public final class BpmnJobBehavior {
         .setElementType(getBpmnElementTypeForLogging(jobKind, context))
         .setElementInstanceKey(context.getElementInstanceKey())
         .setTenantId(context.getTenantId())
-        .setTags(getTagsFromProcessInstance(context))
+        .setTags(processInstanceRecord.getTags())
         .setPriority(props.getPriority())
         .setRootProcessInstanceKey(context.getRootProcessInstanceKey())
         .setStorageOrdinal(context.getStorageOrdinal())
-        .setBusinessId(getBusinessIdFromProcessInstance(context));
+        .setBusinessId(processInstanceRecord.getBusinessId());
     setJobSecretReferences(secretReferences);
 
     final var jobKey = keyGenerator.nextKey();
@@ -700,25 +734,10 @@ public final class BpmnJobBehavior {
   private BpmnElementType getBpmnElementTypeForLogging(
       final JobKind jobKind, final BpmnElementContext context) {
     return switch (jobKind) {
-      case BPMN_ELEMENT, EXECUTION_LISTENER -> context.getBpmnElementType();
+      case BPMN_ELEMENT, EXECUTION_LISTENER, CALL_ACTIVITY_STUB -> context.getBpmnElementType();
       case TASK_LISTENER -> BpmnElementType.USER_TASK;
       case AD_HOC_SUB_PROCESS -> BpmnElementType.SUB_PROCESS;
     };
-  }
-
-  private Set<String> getTagsFromProcessInstance(final BpmnElementContext context) {
-    final var processInstance =
-        stateBehavior.getElementInstance(context.getProcessInstanceKey()).getValue();
-
-    return processInstance != null ? processInstance.getTags() : Collections.emptySet();
-  }
-
-  private String getBusinessIdFromProcessInstance(final BpmnElementContext context) {
-    final var elementInstance = stateBehavior.getElementInstance(context.getProcessInstanceKey());
-    if (elementInstance == null) {
-      return "";
-    }
-    return elementInstance.getValue().getBusinessId();
   }
 
   private DirectBuffer encodeHeaders(
@@ -753,6 +772,9 @@ public final class BpmnJobBehavior {
     if (formKey != null && !formKey.isEmpty()) {
       headers.put(Protocol.USER_TASK_FORM_KEY_HEADER_NAME, formKey);
     }
+    // Only the engine sets this header, from the element's linked resources: job workers trust it
+    // to name resources the process may use, so a task header of that name must not reach the job.
+    headers.remove(Protocol.LINKED_RESOURCES_HEADER_NAME);
     if (linkedResources != null && !linkedResources.isEmpty()) {
       try {
         final String linkedResourcesJson = OBJECT_MAPPER.writeValueAsString(linkedResources);

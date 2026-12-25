@@ -23,6 +23,10 @@ import {
 
 export const CLUSTER_VARIABLES_ENDPOINT = "/cluster-variables";
 
+export type ClusterVariableWithMetadata = ClusterVariable & {
+  metadata?: Record<string, unknown>;
+};
+
 function buildEndpoint(
   scopeType: ClusterVariableScope,
   tenantId?: string | null,
@@ -59,7 +63,7 @@ export const searchClusterVariables: ApiDefinition<
 };
 
 export const getClusterVariableDetails: ApiDefinition<
-  QueryClusterVariablesResponseBody,
+  ClusterVariableWithMetadata,
   Pick<ClusterVariable, "scope" | "tenantId" | "name">
 > = ({ scope, tenantId, name }) =>
   apiGet(`${buildEndpoint(scope, tenantId)}/${name}`);
@@ -78,6 +82,6 @@ export const deleteClusterVariable: ApiDefinition<
 
 export const updateClusterVariable: ApiDefinition<
   ClusterVariable,
-  ClusterVariable
-> = ({ scope, tenantId, name, value }) =>
-  apiPut(`${buildEndpoint(scope, tenantId)}/${name}`, { value });
+  ClusterVariableWithMetadata
+> = ({ scope, tenantId, name, value, metadata }) =>
+  apiPut(`${buildEndpoint(scope, tenantId)}/${name}`, { value, metadata });

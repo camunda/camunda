@@ -324,7 +324,7 @@ public class ClusterEndpoint {
       return withValidMembers(
           toBrokerIdStrings(ids),
           members -> {
-            final BrokerScaleRequest scaleRequest =
+            final var scaleRequest =
                 new BrokerScaleRequest(new HashSet<>(members), replicationFactor, dryRun);
             final var response =
                 force

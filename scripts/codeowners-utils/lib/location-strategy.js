@@ -29,11 +29,6 @@ export const LOCATION_CLASSIFICATION_RULES = [
     type: 'integration',
     pattern: /^zeebe\/qa\//,
     description: 'Integration tests under zeebe/qa/'
-  },
-  {
-    type: 'integration',
-    pattern: /^operate\/qa\//,
-    description: 'Integration tests under operate/qa/'
   }
 ];
 

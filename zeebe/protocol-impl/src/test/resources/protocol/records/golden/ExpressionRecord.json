@@ -1,0 +1,34 @@
+{
+  "expression" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "referencedSecrets" : {
+    "type" : "list<object<ExpressionSecretReference>>",
+    "hasDefault" : true
+  },
+  "resultValue" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "scopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  },
+  "warnings" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  }
+}

@@ -30,7 +30,7 @@ public final class NonCanceledInstancesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final NonCanceledInstancesOnlyFilterDto filter = new NonCanceledInstancesOnlyFilterDto();
+    final var filter = new NonCanceledInstancesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

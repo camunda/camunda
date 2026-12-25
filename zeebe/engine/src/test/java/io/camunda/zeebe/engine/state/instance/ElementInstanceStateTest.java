@@ -711,7 +711,7 @@ public final class ElementInstanceStateTest {
   }
 
   private ProcessInstanceRecord createProcessInstanceRecord() {
-    final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+    final var processInstanceRecord = new ProcessInstanceRecord();
     processInstanceRecord.setElementId("startEvent");
     processInstanceRecord.setBpmnProcessId(wrapString("process1"));
     processInstanceRecord.setProcessInstanceKey(1000L);
@@ -767,5 +767,86 @@ public final class ElementInstanceStateTest {
 
     // when/then - should not throw
     elementInstanceState.removeRuntimeInstructions(processInstanceKey);
+  }
+
+  @Test
+  public void shouldReturnStubbedCallActivityProcessIds() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructionsWithProcessIds(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                .setBpmnProcessIds(List.of("child-a", "child-b"))));
+
+    // when
+    final var processIds =
+        elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey);
+
+    // then
+    assertThat(processIds).containsExactly("child-a", "child-b");
+  }
+
+  @Test
+  public void shouldReturnNoStubbedCallActivityProcessIdsForOtherInstructionsOrNoEntry() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructions(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                .setAfterElementId("taskA")));
+
+    // when/then
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(999L)).isEmpty();
+  }
+
+  @Test
+  public void shouldRemoveStubbedCallActivityProcessIdsWithRuntimeInstructions() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructionsWithProcessIds(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                .setBpmnProcessIds(List.of("child-a"))));
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .containsExactly("child-a");
+
+    // when
+    elementInstanceState.removeRuntimeInstructions(processInstanceKey);
+
+    // then
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .isEmpty();
+  }
+
+  @Test
+  public void shouldNotReturnStubInstructionForElementLookup() {
+    // given
+    final long processInstanceKey = 100L;
+    elementInstanceState.addRuntimeInstructionsWithProcessIds(
+        processInstanceKey,
+        List.of(
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+                .setAfterElementId("taskA"),
+            new ProcessInstanceCreationRuntimeInstruction()
+                .setType(RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+                .setBpmnProcessIds(List.of("child-a"))));
+
+    // when/then
+    assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, "taskA"))
+        .extracting(RuntimeInstructionValue::getType)
+        .containsExactly(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+    assertThat(elementInstanceState.getRuntimeInstructionsForElementId(processInstanceKey, ""))
+        .isEmpty();
+    assertThat(elementInstanceState.getStubbedCallActivityBpmnProcessIds(processInstanceKey))
+        .containsExactly("child-a");
   }
 }

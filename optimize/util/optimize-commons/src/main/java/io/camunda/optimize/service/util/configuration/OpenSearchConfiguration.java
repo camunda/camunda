@@ -237,7 +237,7 @@ public class OpenSearchConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OpenSearchConfiguration that = (OpenSearchConfiguration) o;
+    final var that = (OpenSearchConfiguration) o;
     return scrollTimeoutInSeconds == that.scrollTimeoutInSeconds
         && Objects.equals(connection, that.connection)
         && Objects.equals(backup, that.backup)

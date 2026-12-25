@@ -50,6 +50,7 @@ import org.agrona.MutableDirectBuffer;
 import org.agrona.collections.MutableBoolean;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.io.DirectBufferInputStream;
+import org.jspecify.annotations.Nullable;
 
 public final class DbProcessState implements MutableProcessState {
 
@@ -592,7 +593,7 @@ public final class DbProcessState implements MutableProcessState {
                                 + " but after transformation no such executable process could be found.",
                             persistedProcess.getKey())));
 
-    final DeployedProcess deployedProcess = new DeployedProcess(executableProcess, copiedProcess);
+    final var deployedProcess = new DeployedProcess(executableProcess, copiedProcess);
 
     addProcessToInMemoryState(deployedProcess);
 
@@ -605,7 +606,7 @@ public final class DbProcessState implements MutableProcessState {
     final MutableDirectBuffer buffer = new UnsafeBuffer(bytes);
     persistedProcess.write(buffer, 0);
 
-    final PersistedProcess copiedProcess = new PersistedProcess();
+    final var copiedProcess = new PersistedProcess();
     copiedProcess.wrap(buffer, 0, persistedProcess.getLength());
     return copiedProcess;
   }
@@ -659,7 +660,7 @@ public final class DbProcessState implements MutableProcessState {
   @Override
   public DeployedProcess getLatestActiveProcessVersionByProcessId(
       final DirectBuffer processIdBuffer, final String tenantId) {
-    DeployedProcess process = getLatestProcessVersionByProcessId(processIdBuffer, tenantId);
+    final DeployedProcess process = getLatestProcessVersionByProcessId(processIdBuffer, tenantId);
     if (process == null) {
       return null;
     }
@@ -667,19 +668,64 @@ public final class DbProcessState implements MutableProcessState {
       return process;
     }
 
-    final int latestVersion = process.getVersion();
+    return findLatestActiveProcessVersionBefore(processIdBuffer, process.getVersion(), tenantId)
+        .orElse(null);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Loads known versions once and scans newest-first. Each version is checked by its metadata
+   * (see {@link #getProcessMetadataByProcessIdAndVersion}), so only the model of the version
+   * returned is parsed, not the models of the many suspended or draining versions skipped on the
+   * way.
+   */
+  @Override
+  public Optional<DeployedProcess> findLatestActiveProcessVersionBefore(
+      final DirectBuffer processIdBuffer, final int version, final String tenantId) {
     final var knownVersions = getKnownProcessVersions(bufferAsString(processIdBuffer), tenantId);
     for (int i = knownVersions.size() - 1; i >= 0; i--) {
-      final int version = knownVersions.get(i).intValue();
-      if (version >= latestVersion) {
+      final int candidateVersion = knownVersions.get(i).intValue();
+      if (candidateVersion >= version) {
         continue;
       }
-      process = getProcessByProcessIdAndVersion(processIdBuffer, version, tenantId);
-      if (process != null && canStartInstances(process)) {
-        return process;
+      final var metadata =
+          getProcessMetadataByProcessIdAndVersion(processIdBuffer, candidateVersion, tenantId);
+      if (metadata != null && canStartInstances(metadata)) {
+        final var process = getProcessByKeyAndTenant(metadata.getKey(), tenantId);
+        if (process != null) {
+          return Optional.of(process);
+        }
       }
     }
-    return null;
+    return Optional.empty();
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A version missing from the cache is read from state without being added to it, so the walk
+   * over many versions does not evict the processes that are in use.
+   */
+  @Override
+  public @Nullable DeployedProcess getProcessMetadataByProcessIdAndVersion(
+      final DirectBuffer processIdBuffer, final int version, final String tenantId) {
+    final var cachedProcess =
+        processesByTenantAndProcessIdAndVersionCache.getIfPresent(
+            new TenantIdAndProcessIdAndVersion(tenantId, processIdBuffer, version));
+    if (cachedProcess != null) {
+      return cachedProcess;
+    }
+    tenantIdKey.wrapString(tenantId);
+    processId.wrapBuffer(processIdBuffer);
+    processVersion.wrapLong(version);
+    final PersistedProcess processWithVersionAndId =
+        processByIdAndVersionColumnFamily.get(tenantAwareProcessIdAndVersionKey);
+    if (processWithVersionAndId == null) {
+      return null;
+    }
+    // the by-version copy is written once at deployment and goes stale when the state changes
+    return getProcessMetadataByKeyAndTenant(processWithVersionAndId.getKey(), tenantId);
   }
 
   @Override
@@ -735,6 +781,30 @@ public final class DbProcessState implements MutableProcessState {
     return (cachedProcessDefinitionKey != null)
         ? getProcessByKeyAndTenant(cachedProcessDefinitionKey, tenantId)
         : null;
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A process missing from the cache is read from state without being added to it, like {@link
+   * #getProcessMetadataByProcessIdAndVersion}.
+   */
+  @Override
+  public @Nullable DeployedProcess getProcessMetadataByKeyAndTenant(
+      final long key, final String tenantId) {
+    final DeployedProcess cachedProcess =
+        processByTenantAndKeyCache.getIfPresent(new TenantIdAndProcessDefinitionKey(tenantId, key));
+    if (cachedProcess != null) {
+      return cachedProcess;
+    }
+    tenantIdKey.wrapString(tenantId);
+    processDefinitionKey.wrapLong(key);
+    final PersistedProcess processWithKey =
+        processColumnFamily.get(tenantAwareProcessDefinitionKey);
+    // copied, because the column family reuses the value instance on the next read
+    return processWithKey == null
+        ? null
+        : new DeployedProcess(null, processWithKey.copyWithoutResource());
   }
 
   @Override

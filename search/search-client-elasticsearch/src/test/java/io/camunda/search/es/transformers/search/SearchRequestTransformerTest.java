@@ -202,8 +202,7 @@ public class SearchRequestTransformerTest {
   @Test
   public void shouldTransformSearchRequestWithIndex() {
     // given
-    final SearchQueryRequest request =
-        SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_"));
+    final var request = SearchQueryRequest.of(b -> b.index("operate-list-view-8.3.0_"));
 
     // when
     final SearchRequest actual = transformer.apply(request);
@@ -216,7 +215,7 @@ public class SearchRequestTransformerTest {
   public void shouldTransformSearchAfterWithNullSortValue() {
     // given a searchAfter cursor whose first element is null (e.g. a null businessId at the
     // boundary between rows without and with a businessId)
-    final SearchQueryRequest request =
+    final var request =
         SearchQueryRequest.of(
             b ->
                 b.index("operate-list-view-8.3.0_")
@@ -237,7 +236,7 @@ public class SearchRequestTransformerTest {
   @Test
   public void shouldTransformSort() {
     // given
-    final SearchQueryRequest request =
+    final var request =
         SearchQueryRequest.of(
             b ->
                 b.index("operate-list-view-8.3.0_")

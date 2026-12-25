@@ -118,7 +118,7 @@ public final class VariableDocumentRecord extends UnifiedRecordValue
       return false;
     }
 
-    final VariableDocumentRecord that = (VariableDocumentRecord) o;
+    final var that = (VariableDocumentRecord) o;
     return Objects.equals(scopeKeyProperty, that.scopeKeyProperty)
         && Objects.equals(updateSemanticsProperty, that.updateSemanticsProperty)
         && Objects.equals(variablesProperty, that.variablesProperty)

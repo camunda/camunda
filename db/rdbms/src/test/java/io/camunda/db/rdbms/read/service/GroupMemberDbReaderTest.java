@@ -31,8 +31,8 @@ class GroupMemberDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(groupMapper.countMembers(any())).thenReturn(21L);
 
-    final GroupMemberQuery query = GroupMemberQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = GroupMemberQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = groupMemberDbReader.search(query, resourceAccessChecks);

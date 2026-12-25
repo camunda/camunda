@@ -76,7 +76,7 @@ public class SnapshotInfoDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SnapshotInfoDto that = (SnapshotInfoDto) o;
+    final var that = (SnapshotInfoDto) o;
     return Objects.equals(snapshotName, that.snapshotName)
         && Objects.equals(state, that.state)
         && Objects.equals(failures, that.failures);

@@ -130,6 +130,22 @@ public class UserTaskSortIT {
         Comparator.comparing(UserTaskEntity::businessId).reversed());
   }
 
+  @TestTemplate
+  public void shouldSortByDisplayNameAsc(final CamundaRdbmsTestApplication testApplication) {
+    testSorting(
+        testApplication.getRdbmsService(),
+        b -> b.displayName().asc(),
+        Comparator.comparing(UserTaskEntity::displayName));
+  }
+
+  @TestTemplate
+  public void shouldSortByDisplayNameDesc(final CamundaRdbmsTestApplication testApplication) {
+    testSorting(
+        testApplication.getRdbmsService(),
+        b -> b.displayName().desc(),
+        Comparator.comparing(UserTaskEntity::displayName).reversed());
+  }
+
   private void testSorting(
       final RdbmsService rdbmsService,
       final Function<Builder, ObjectBuilder<UserTaskSort>> sortBuilder,

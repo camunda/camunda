@@ -27,4 +27,13 @@ public interface TestCaseRunner {
    * @throws AssertionError if an assertion instruction fails
    */
   void run(TestCase testCase);
+
+  /**
+   * Runs the given {@link TestCase} like {@link #run(TestCase)}, but returns the result instead of
+   * throwing if an instruction fails.
+   *
+   * @param testCase the test case to run
+   * @return the result of the test run
+   */
+  TestCaseRunResult execute(TestCase testCase);
 }

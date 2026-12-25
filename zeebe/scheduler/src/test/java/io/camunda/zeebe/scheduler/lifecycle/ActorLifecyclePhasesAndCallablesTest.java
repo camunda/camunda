@@ -25,7 +25,7 @@ public final class ActorLifecyclePhasesAndCallablesTest {
   @Test
   public void shouldNotExecuteCallablesInStartingPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -48,7 +48,7 @@ public final class ActorLifecyclePhasesAndCallablesTest {
   public void shouldExecuteCallablesSubmittedInStartingPhaseWhenInStartedPhase() throws Exception {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -73,7 +73,7 @@ public final class ActorLifecyclePhasesAndCallablesTest {
   @Test
   public void shouldExecuteCallablesInStartedPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     schedulerRule.workUntilDone();
 
@@ -89,7 +89,7 @@ public final class ActorLifecyclePhasesAndCallablesTest {
   @Test
   public void shouldNotExecuteCallablesInCloseRequestedPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -112,7 +112,7 @@ public final class ActorLifecyclePhasesAndCallablesTest {
   @Test
   public void shouldNotExecuteCallablesInClosingPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -136,7 +136,7 @@ public final class ActorLifecyclePhasesAndCallablesTest {
   @Test
   public void shouldNotExecuteCallablesInClosedPhase() throws Exception {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {

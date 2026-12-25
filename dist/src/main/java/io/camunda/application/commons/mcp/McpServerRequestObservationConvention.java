@@ -60,7 +60,7 @@ public class McpServerRequestObservationConvention
     }
 
     final String servletPath = carrier.getServletPath();
-    final KeyValues baseMcpUriValue = KeyValues.of(KeyValue.of(KEY_URI, servletPath));
+    final var baseMcpUriValue = KeyValues.of(KeyValue.of(KEY_URI, servletPath));
 
     try {
       final String requestBody = getRequestBody(carrier);

@@ -26,11 +26,13 @@ import io.atomix.cluster.messaging.ManagedMessagingService;
 import io.atomix.cluster.messaging.MessagingConfig;
 import io.atomix.cluster.messaging.MessagingException;
 import io.atomix.cluster.messaging.MessagingService;
+import io.atomix.utils.concurrent.AtomixThread;
 import io.atomix.utils.concurrent.OrderedFuture;
 import io.atomix.utils.net.Address;
 import io.camunda.zeebe.util.StringUtil;
 import io.camunda.zeebe.util.TlsConfigUtil;
 import io.camunda.zeebe.util.VisibleForTesting;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.netty.bootstrap.Bootstrap;
@@ -100,6 +102,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -147,9 +150,9 @@ public final class NettyMessagingService implements ManagedMessagingService {
   private final String actorSchedulerName;
 
   // flag for passing heartbeats down the pipeline
-  private boolean forwardHeartbeats = false;
-  private boolean sendHeartbeatPayload = true;
-  private boolean heartbeatsEnabled = true;
+  private volatile boolean forwardHeartbeats = false;
+  private volatile boolean sendHeartbeatPayload = true;
+  private volatile boolean heartbeatsEnabled = true;
 
   public NettyMessagingService(
       final String cluster,
@@ -240,8 +243,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
   public CompletableFuture<Void> sendAsync(
       final Address address, final String type, final byte[] payload, final boolean keepAlive) {
     final long messageId = messageIdGenerator.incrementAndGet();
-    final ProtocolRequest message =
-        new ProtocolRequest(messageId, advertisedAddress, type, payload);
+    final var message = new ProtocolRequest(messageId, advertisedAddress, type, payload);
     return executeOnPooledConnection(
         address, type, c -> c.sendAsync(message), MoreExecutors.directExecutor());
   }
@@ -288,8 +290,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
     }
 
     final long messageId = messageIdGenerator.incrementAndGet();
-    final ProtocolRequest message =
-        new ProtocolRequest(messageId, advertisedAddress, type, payload);
+    final var message = new ProtocolRequest(messageId, advertisedAddress, type, payload);
     final CompletableFuture<byte[]> responseFuture;
     if (keepAlive) {
       responseFuture =
@@ -614,13 +615,19 @@ public final class NettyMessagingService implements ManagedMessagingService {
     return keyStore;
   }
 
+  private ThreadFactory eventLoopThreadFactory(final String pattern) {
+    // Netty starts shared workers lazily, potentially from a tenant's Raft thread.
+    return ThreadGroups.inGroup(
+        ThreadGroups.rootGroup(),
+        namedThreads(pattern, log, actorSchedulerName),
+        AtomixThread::new);
+  }
+
   private void initEpollTransport() {
     clientGroup =
-        new EpollEventLoopGroup(
-            0, namedThreads("netty-messaging-event-epoll-client-%d", log, actorSchedulerName));
+        new EpollEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-epoll-client-%d"));
     serverGroup =
-        new EpollEventLoopGroup(
-            0, namedThreads("netty-messaging-event-epoll-server-%d", log, actorSchedulerName));
+        new EpollEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-epoll-server-%d"));
     serverChannelClass = EpollServerSocketChannel.class;
     clientChannelClass = EpollSocketChannel.class;
     clientDataGramChannelClass = EpollDatagramChannel.class;
@@ -628,11 +635,9 @@ public final class NettyMessagingService implements ManagedMessagingService {
 
   private void initNioTransport() {
     clientGroup =
-        new NioEventLoopGroup(
-            0, namedThreads("netty-messaging-event-nio-client-%d", log, actorSchedulerName));
+        new NioEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-nio-client-%d"));
     serverGroup =
-        new NioEventLoopGroup(
-            0, namedThreads("netty-messaging-event-nio-server-%d", log, actorSchedulerName));
+        new NioEventLoopGroup(0, eventLoopThreadFactory("netty-messaging-event-nio-server-%d"));
     serverChannelClass = NioServerSocketChannel.class;
     clientChannelClass = NioSocketChannel.class;
     clientDataGramChannelClass = NioDatagramChannel.class;
@@ -694,6 +699,10 @@ public final class NettyMessagingService implements ManagedMessagingService {
         .whenComplete(
             (channel, channelError) -> {
               if (channelError == null) {
+                if (responseFuture.isDone()) {
+                  openFutures.remove(responseFuture);
+                  return;
+                }
                 final ClientConnection connection = getOrCreateClientConnection(channel);
                 callback
                     .apply(connection)
@@ -767,6 +776,10 @@ public final class NettyMessagingService implements ManagedMessagingService {
         .whenComplete(
             (channel, channelError) -> {
               if (channelError == null) {
+                if (future.isDone()) {
+                  channel.close();
+                  return;
+                }
                 callback
                     .apply(getOrCreateClientConnection(channel))
                     .whenComplete(
@@ -824,7 +837,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
     final CompletableFuture<Channel> future = new OrderedFuture<>();
     final InetSocketAddress socketAddress = address.socketAddress();
 
-    final Bootstrap bootstrap = new Bootstrap();
+    final var bootstrap = new Bootstrap();
     bootstrap.option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT);
     bootstrap.option(
         ChannelOption.WRITE_BUFFER_WATER_MARK,
@@ -887,7 +900,7 @@ public final class NettyMessagingService implements ManagedMessagingService {
    * @return a future to be completed once the server has been bound to all interfaces
    */
   private CompletableFuture<Void> bootstrapServer() {
-    final ServerBootstrap b = new ServerBootstrap();
+    final var b = new ServerBootstrap();
     b.option(ChannelOption.SO_REUSEADDR, true);
     b.option(ChannelOption.SO_BACKLOG, 128);
     b.childOption(

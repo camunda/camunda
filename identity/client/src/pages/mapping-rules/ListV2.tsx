@@ -9,7 +9,7 @@
 import { FC } from "react";
 import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { useQuery } from "@tanstack/react-query";
 import { mappingRuleQueries } from "src/utility/api/mapping-rules/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
@@ -20,6 +20,7 @@ import AddModal from "src/pages/mapping-rules/modalsV2/AddModal";
 import DeleteModal from "src/pages/mapping-rules/modalsV2/DeleteModal";
 import EditModal from "src/pages/mapping-rules/modalsV2/EditModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 
 const List: FC = () => {
   const { t } = useTranslate("mappingRules");
@@ -31,6 +32,7 @@ const List: FC = () => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...mappingRuleQueries.search(pageParams),
     select: (data) => ({
@@ -39,18 +41,34 @@ const List: FC = () => {
     }),
   });
 
-  const [addMappingRule, addMappingRuleModal] = useModal(AddModal, noop);
+  const { startPolling } = useListPollingReload(
+    reload,
+    mappingRuleSearchResults?.items ?? [],
+    "mappingRuleId",
+    mappingRuleSearchResults?.page?.totalItems,
+  );
+
+  const [addMappingRule, addMappingRuleModal] = useModal(AddModal, () =>
+    startPolling(1),
+  );
   const [editMappingRule, editMappingRuleModal] = useEntityModal(
     EditModal,
     noop,
   );
   const [deleteMappingRule, deleteMappingRuleModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
+  );
+
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    mappingRuleSearchResults?.page?.totalItems,
+    isFetching,
   );
 
   const shouldShowEmptyState =
-    success && !search && mappingRuleSearchResults.items.length === 0;
+    success && !search && !mappingRuleSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

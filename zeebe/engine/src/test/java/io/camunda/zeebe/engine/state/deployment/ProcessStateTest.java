@@ -45,6 +45,7 @@ import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.time.InstantSource;
+import java.util.List;
 import java.util.function.LongConsumer;
 import org.agrona.io.DirectBufferInputStream;
 import org.assertj.core.api.Assertions;
@@ -1352,6 +1353,49 @@ public final class ProcessStateTest {
   }
 
   @Test
+  public void shouldSkipSuspendedAndDrainingVersionsWhenFindingLatestActiveProcessBefore() {
+    // given - v3 is draining, v2 is suspended, v1 is active
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    final var v2 = creatingProcessRecord(processingState, "processId", 2);
+    final var v3 = creatingProcessRecord(processingState, "processId", 3);
+    final var v4 = creatingProcessRecord(processingState, "processId", 4);
+    processState.putProcess(v1.getKey(), v1);
+    processState.putProcess(v2.getKey(), v2);
+    processState.putProcess(v3.getKey(), v3);
+    processState.putProcess(v4.getKey(), v4);
+    processState.markSuspended(v2);
+    processState.markDraining(v3);
+
+    // when
+    final var before =
+        processState.findLatestActiveProcessVersionBefore(wrapString("processId"), 4, TENANT_ID);
+
+    // then
+    assertThat(before).isPresent();
+    assertThat(before.get().getKey()).isEqualTo(v1.getKey());
+  }
+
+  @Test
+  public void shouldReturnEmptyWhenEveryVersionBeforeIsSuspended() {
+    // given
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    final var v2 = creatingProcessRecord(processingState, "processId", 2);
+    final var v3 = creatingProcessRecord(processingState, "processId", 3);
+    processState.putProcess(v1.getKey(), v1);
+    processState.putProcess(v2.getKey(), v2);
+    processState.putProcess(v3.getKey(), v3);
+    processState.markSuspended(v1);
+    processState.markSuspended(v2);
+
+    // when
+    final var before =
+        processState.findLatestActiveProcessVersionBefore(wrapString("processId"), 3, TENANT_ID);
+
+    // then
+    assertThat(before).isEmpty();
+  }
+
+  @Test
   public void shouldResolveResumedVersionAsLatestActiveProcessAgain() {
     // given
     final var v1 = creatingProcessRecord(processingState, "processId", 1);
@@ -1408,6 +1452,150 @@ public final class ProcessStateTest {
 
     // then
     assertThat(latestActive.getKey()).isEqualTo(v1.getKey());
+  }
+
+  @Test
+  public void shouldFindLatestActiveVersionPastManySuspendedNewerVersions() {
+    // given - v1 is active, every newer version is suspended
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    processState.putProcess(v1.getKey(), v1);
+    for (int version = 2; version <= 50; version++) {
+      final var suspended = creatingProcessRecord(processingState, "processId", version);
+      processState.putProcess(suspended.getKey(), suspended);
+      processState.markSuspended(suspended);
+    }
+    processState.clearCache();
+
+    // when
+    final var latestActive =
+        processState.getLatestActiveProcessVersionByProcessId(wrapString("processId"), TENANT_ID);
+    final var before =
+        processState.findLatestActiveProcessVersionBefore(wrapString("processId"), 50, TENANT_ID);
+
+    // then
+    assertThat(latestActive.getKey()).isEqualTo(v1.getKey());
+    assertThat(before).hasValueSatisfying(p -> assertThat(p.getKey()).isEqualTo(v1.getKey()));
+    assertThat(
+            processState
+                .getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 25, TENANT_ID)
+                .getProcess())
+        .isNull();
+  }
+
+  @Test
+  public void shouldReturnExecutableProcessWhenWalkingPastSuspendedVersions() {
+    // given - versions not in the cache are only checked by their metadata on the way
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    final var v2 = creatingProcessRecord(processingState, "processId", 2);
+    processState.putProcess(v1.getKey(), v1);
+    processState.putProcess(v2.getKey(), v2);
+    processState.markSuspended(v2);
+    processState.clearCache();
+
+    // when
+    final var latestActive =
+        processState.getLatestActiveProcessVersionByProcessId(wrapString("processId"), TENANT_ID);
+    final var before =
+        processState.findLatestActiveProcessVersionBefore(wrapString("processId"), 2, TENANT_ID);
+
+    // then - the version found can start instances, so it comes with its model
+    assertThat(latestActive.getProcess()).isNotNull();
+    assertThat(latestActive.getProcess().getElementById(wrapString("test"))).isNotNull();
+    assertThat(before).hasValueSatisfying(p -> assertThat(p.getProcess()).isNotNull());
+  }
+
+  @Test
+  public void shouldReadProcessMetadataWithoutModelAfterCacheMiss() {
+    // given
+    final var processRecord = creatingProcessRecord(processingState, "processId", 1, "v1.0");
+    processState.putProcess(processRecord.getKey(), processRecord);
+    processState.clearCache();
+
+    // when
+    final var byVersion =
+        processState.getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 1, TENANT_ID);
+    final var byKey =
+        processState.getProcessMetadataByKeyAndTenant(processRecord.getKey(), TENANT_ID);
+
+    // then
+    for (final var metadata : List.of(byVersion, byKey)) {
+      assertThat(metadata.getKey()).isEqualTo(processRecord.getKey());
+      assertThat(metadata.getVersion()).isEqualTo(1);
+      assertThat(metadata.getVersionTag()).isEqualTo("v1.0");
+      assertThat(BufferUtil.bufferAsString(metadata.getBpmnProcessId())).isEqualTo("processId");
+      assertThat(BufferUtil.bufferAsString(metadata.getResourceName())).isEqualTo("process.bpmn");
+      assertThat(metadata.getTenantId()).isEqualTo(TENANT_ID);
+      assertThat(metadata.getDeploymentKey()).isEqualTo(processRecord.getDeploymentKey());
+      assertThat(metadata.getState()).isEqualTo(PersistedProcessState.ACTIVE);
+      assertThat(metadata.getProcess()).isNull();
+      assertThat(metadata.getResource().capacity()).isZero();
+    }
+  }
+
+  @Test
+  public void shouldReadCurrentStateAsProcessMetadataByVersion() {
+    // given - the by-version copy still holds the state at deployment
+    final var processRecord = creatingProcessRecord(processingState, "processId", 1);
+    processState.putProcess(processRecord.getKey(), processRecord);
+    processState.markDraining(processRecord);
+    processState.clearCache();
+
+    // when
+    final var metadata =
+        processState.getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 1, TENANT_ID);
+
+    // then
+    assertThat(metadata.getState()).isEqualTo(PersistedProcessState.DRAINING);
+  }
+
+  @Test
+  public void shouldKeepProcessMetadataWhenReadingAnotherVersion() {
+    // given
+    final var v1 = creatingProcessRecord(processingState, "processId", 1);
+    final var v2 = creatingProcessRecord(processingState, "processId", 2);
+    processState.putProcess(v1.getKey(), v1);
+    processState.putProcess(v2.getKey(), v2);
+    processState.clearCache();
+
+    // when
+    final var metadataV1 =
+        processState.getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 1, TENANT_ID);
+    processState.getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 2, TENANT_ID);
+
+    // then
+    assertThat(metadataV1.getKey()).isEqualTo(v1.getKey());
+    assertThat(metadataV1.getVersion()).isEqualTo(1);
+  }
+
+  @Test
+  public void shouldReturnExecutableProcessAfterReadingItsMetadata() {
+    // given
+    final var processRecord = creatingProcessRecord(processingState, "processId", 1);
+    processState.putProcess(processRecord.getKey(), processRecord);
+    processState.clearCache();
+    processState.getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 1, TENANT_ID);
+    processState.getProcessMetadataByKeyAndTenant(processRecord.getKey(), TENANT_ID);
+
+    // when
+    final var byVersion =
+        processState.getProcessByProcessIdAndVersion(wrapString("processId"), 1, TENANT_ID);
+    final var byKey = processState.getProcessByKeyAndTenant(processRecord.getKey(), TENANT_ID);
+
+    // then - reading the metadata left nothing without a model in the cache
+    assertThat(byVersion.getProcess()).isNotNull();
+    assertThat(byKey.getProcess()).isNotNull();
+  }
+
+  @Test
+  public void shouldReturnNullProcessMetadataForUnknownProcess() {
+    // when
+    final var byVersion =
+        processState.getProcessMetadataByProcessIdAndVersion(wrapString("processId"), 1, TENANT_ID);
+    final var byKey = processState.getProcessMetadataByKeyAndTenant(123L, TENANT_ID);
+
+    // then
+    assertThat(byVersion).isNull();
+    assertThat(byKey).isNull();
   }
 
   @Test
@@ -1975,7 +2163,7 @@ public final class ProcessStateTest {
             .endEvent()
             .done();
 
-    final DeploymentRecord deploymentRecord = new DeploymentRecord();
+    final var deploymentRecord = new DeploymentRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum");
@@ -2041,7 +2229,7 @@ public final class ProcessStateTest {
             .serviceTask("test", task -> task.zeebeJobType("type"))
             .endEvent("endEvent")
             .done();
-    final ProcessRecord processRecord = new ProcessRecord();
+    final var processRecord = new ProcessRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum");

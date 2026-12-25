@@ -41,7 +41,7 @@ class SecondaryStorageIsolationValidation implements CrossTenantValidation {
     final Map<StorageIdentity, List<String>> tenantsByIdentity = new LinkedHashMap<>();
     resolvedByTenant.forEach(
         (tenantId, camunda) -> {
-          final StorageIdentity identity = StorageIdentity.of(camunda);
+          final var identity = StorageIdentity.of(camunda);
           if (identity != null) {
             tenantsByIdentity.computeIfAbsent(identity, k -> new ArrayList<>()).add(tenantId);
           }

@@ -89,7 +89,7 @@ public class SecurityHeadersOidcIT extends SecurityHeadersBaseIT {
   @Container
   private static final KeycloakContainer KEYCLOAK = DefaultTestContainers.createDefaultKeycloak();
 
-  @AutoClose private static CamundaClient camundaClient;
+  @AutoClose private CamundaClient camundaClient;
 
   @TestZeebe(awaitCompleteTopology = false)
   private final TestStandaloneBroker broker =
@@ -200,7 +200,7 @@ public class SecurityHeadersOidcIT extends SecurityHeadersBaseIT {
     final var response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
     if (response.statusCode() == OK.value()) {
-      final ObjectMapper mapper = new ObjectMapper();
+      final var mapper = new ObjectMapper();
       final JsonNode jsonNode = mapper.readTree(response.body());
       return jsonNode.get(ACCESS_TOKEN_FIELD).asText();
     } else {

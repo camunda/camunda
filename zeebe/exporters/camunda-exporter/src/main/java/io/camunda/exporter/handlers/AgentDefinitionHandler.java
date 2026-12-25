@@ -44,7 +44,7 @@ public class AgentDefinitionHandler
 
   @Override
   public boolean handlesRecord(final Record<AgentDefinitionRecordValue> record) {
-    final AgentDefinitionIntent intent = (AgentDefinitionIntent) record.getIntent();
+    final var intent = (AgentDefinitionIntent) record.getIntent();
     return HANDLED_INTENTS.contains(intent);
   }
 

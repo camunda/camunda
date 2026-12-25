@@ -122,7 +122,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterESTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any())).thenReturn(List.of());
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -139,7 +139,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterESTest {
         .thenReturn(Map.of(PROCESS_DEFINITION_VERSION_AGGREGATION, stringTermsAggregate()));
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -155,7 +155,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterESTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any())).thenReturn(List.of());
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -171,7 +171,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterESTest {
         .thenReturn(Map.of(PROCESS_DEFINITION_VERSION_AGGREGATION, stringTermsAggregate()));
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -189,7 +189,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterESTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any()))
         .thenThrow(new RuntimeException("boom"));
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
 
     assertThatThrownBy(() -> underTest.addQueryResult(result, response, context))

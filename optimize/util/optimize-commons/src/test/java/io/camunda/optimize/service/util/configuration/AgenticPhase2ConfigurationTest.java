@@ -31,7 +31,7 @@ class AgenticPhase2ConfigurationTest {
   @Test
   void shouldTreatAbsentConfigurationAsDisabled() {
     // given the flag was never set
-    final AgenticPhase2Configuration phase2 = new AgenticPhase2Configuration();
+    final var phase2 = new AgenticPhase2Configuration();
 
     // when / then an unreleased feature stays off
     assertThat(phase2.isEnabled()).isFalse();
@@ -40,7 +40,7 @@ class AgenticPhase2ConfigurationTest {
   @Test
   void shouldHonourAnExplicitTrue() {
     // given
-    final AgenticPhase2Configuration phase2 = new AgenticPhase2Configuration();
+    final var phase2 = new AgenticPhase2Configuration();
     phase2.setEnabled(true);
 
     // when / then

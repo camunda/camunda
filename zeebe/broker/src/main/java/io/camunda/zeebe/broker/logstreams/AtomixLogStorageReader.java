@@ -99,8 +99,7 @@ public final class AtomixLogStorageReader implements LogStorageReader {
       }
       if (entry.isApplicationEntry()) {
         // application entries read from the log should always be `SerializedApplicationEntry`
-        final SerializedApplicationEntry nextEntry =
-            (SerializedApplicationEntry) entry.getApplicationEntry();
+        final var nextEntry = (SerializedApplicationEntry) entry.getApplicationEntry();
 
         nextBlockBuffer.wrap(nextEntry.data());
         return true;

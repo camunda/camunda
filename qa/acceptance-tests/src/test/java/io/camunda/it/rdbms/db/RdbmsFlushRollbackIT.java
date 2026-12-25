@@ -101,7 +101,7 @@ public class RdbmsFlushRollbackIT {
             PARTITION_ID_PRE_FLUSH, "test-exporter", 0L, LocalDateTime.now(), LocalDateTime.now()));
 
     // Simulate lastPosition advancing as records are processed, just as the exporter does
-    final AtomicLong simulatedLastPosition = new AtomicLong(0L);
+    final var simulatedLastPosition = new AtomicLong(0L);
 
     // Register a pre-flush listener that queues an exporter position UPDATE before every flush
     rdbmsWriters
@@ -158,7 +158,7 @@ public class RdbmsFlushRollbackIT {
     final RdbmsService rdbmsService = testApplication.getRdbmsService();
     final RdbmsWriters rdbmsWriters = rdbmsService.createWriter(PARTITION_ID_POST_FLUSH);
 
-    final AtomicInteger postFlushCallCount = new AtomicInteger(0);
+    final var postFlushCallCount = new AtomicInteger(0);
     rdbmsWriters.getExecutionQueue().registerPostFlushListener(postFlushCallCount::incrementAndGet);
 
     final var duplicateAuditLogKey = "post-flush-listener-key";
@@ -200,7 +200,7 @@ public class RdbmsFlushRollbackIT {
     final FlowNodeInstanceDbReader flowNodeInstanceReader =
         rdbmsService.getFlowNodeInstanceReader();
 
-    final AtomicInteger hookCallCount = new AtomicInteger(0);
+    final var hookCallCount = new AtomicInteger(0);
     rdbmsWriters
         .getExecutionQueue()
         .registerInTransactionHook(
@@ -268,9 +268,9 @@ public class RdbmsFlushRollbackIT {
             LocalDateTime.now()));
 
     // Simulate lastFlushedPosition and lastPosition as the exporter would maintain them
-    final AtomicLong lastFlushedPosition = new AtomicLong(0L);
-    final AtomicLong lastPosition = new AtomicLong(0L);
-    final AtomicInteger postFlushCallCount = new AtomicInteger(0);
+    final var lastFlushedPosition = new AtomicLong(0L);
+    final var lastPosition = new AtomicLong(0L);
+    final var postFlushCallCount = new AtomicInteger(0);
 
     // Pre-flush listener: queue an exporter position UPDATE (mirrors updatePositionInRdbms)
     rdbmsWriters
@@ -291,7 +291,7 @@ public class RdbmsFlushRollbackIT {
     // In-transaction hook: throws on the second flush to simulate a transient failure.
     // Using a hook failure (rather than a PK violation) keeps the queue items valid so the
     // retry flush can succeed — which lets us verify the full recovery path end-to-end.
-    final AtomicInteger hookCallCount = new AtomicInteger(0);
+    final var hookCallCount = new AtomicInteger(0);
     rdbmsWriters
         .getExecutionQueue()
         .registerInTransactionHook(

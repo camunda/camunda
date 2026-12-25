@@ -40,7 +40,7 @@ public class CCSaaSUserClient extends AbstractCCSaaSClient {
   public Optional<CloudUserDto> getCloudUserById(final String userId, final String accessToken) {
     try {
       LOG.info("Fetching Cloud user by id.");
-      final HttpGet request =
+      final var request =
           new HttpGet(
               String.format(
                   GET_USER_BY_ID_TEMPLATE,
@@ -67,7 +67,7 @@ public class CCSaaSUserClient extends AbstractCCSaaSClient {
   public List<CloudUserDto> fetchAllCloudUsers(final String accessToken) {
     try {
       LOG.info("Fetching Cloud users.");
-      final HttpGet request =
+      final var request =
           new HttpGet(
               String.format(
                   GET_USERS_TEMPLATE,

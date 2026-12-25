@@ -20,6 +20,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.camunda.zeebe.clusterbehavior.encoding.ClusterBehaviorValue;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.stream.impl.ClusterContextImpl;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
@@ -45,6 +46,8 @@ public class DbMigratorImplTest {
   public void setup() {
     mockProcessingState = mock(MutableProcessingState.class, Answers.RETURNS_DEEP_STUBS);
     when(mockProcessingState.getMigrationState().getMigratedByVersion()).thenReturn("8.7.0");
+    when(mockProcessingState.getClusterBehaviorState().getCurrentClusterBehavior())
+        .thenReturn(new ClusterBehaviorValue());
     context = new MigrationTaskContextImpl(new ClusterContextImpl(1), mockProcessingState);
     migrations.clear();
     sut = new DbMigratorImpl(true, context, migrations, CURRENT_VERSION);

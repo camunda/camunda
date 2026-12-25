@@ -97,7 +97,7 @@ public final class BusinessValueInstanceFixtures {
 
   private static FlowNodeInstanceDto flowNode(
       final ProcessInstanceDto parent, final String flowNodeType) {
-    final FlowNodeInstanceDto node = new FlowNodeInstanceDto();
+    final var node = new FlowNodeInstanceDto();
     node.setFlowNodeInstanceId(UUID.randomUUID().toString());
     node.setFlowNodeId(flowNodeType + "-" + UUID.randomUUID());
     node.setFlowNodeType(flowNodeType);

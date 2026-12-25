@@ -19,6 +19,7 @@ import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
+import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
@@ -346,6 +347,18 @@ final class InProgressBackupImpl implements InProgressBackup {
         backupDescriptor,
         requireNonNull(snapshotFileSet, "snapshotFileSet must be set by findSnapshotFiles"),
         requireNonNull(segmentsFileSet, "segmentsFileSet must be set by findSegmentFiles"));
+  }
+
+  @Override
+  public ActorFuture<Optional<SnapshotReservation>> reserveSnapshotFiles() {
+    if (!hasSnapshot) {
+      return CompletableActorFuture.completed(Optional.empty());
+    }
+    final var snapshot =
+        requireNonNull(reservedSnapshot, "reservedSnapshot must be set by reserveSnapshot");
+    // not the actor: if it closes while reserve() is pending, the reservation must still be mapped
+    // and handed to the caller, which releases it
+    return snapshot.reserve().thenApply(Optional::of, Runnable::run);
   }
 
   @Override

@@ -228,7 +228,8 @@ public final class ProbeCreateProcessor implements TypedRecordProcessor<ProbeRec
    * Finds the secrets the input references, as input mappings do in two steps: directly as {@code
    * camunda.secrets.<name>} (found at deploy for jobs), or through a {@code SECRET_REFERENCE}
    * cluster variable (found at job creation). Adds them to the probe with the JSON pointer of their
-   * leaf, relative to the input context, and returns their names.
+   * leaf, relative to the input context, and returns their references ({@code
+   * camunda.secrets.<name>}).
    */
   private Set<String> detectSecrets(final Expression input, final ProbeRecord probe) {
     final var secretsByPointer =
@@ -239,23 +240,27 @@ public final class ProbeCreateProcessor implements TypedRecordProcessor<ProbeRec
     clusterVariableSecretResolver.resolveInto(
         clusterVariablesByPointer, probe.getTenantId(), secretsByPointer);
 
-    final var names = new LinkedHashSet<String>();
+    final var references = new LinkedHashSet<String>();
     secretsByPointer.forEach(
         (pointer, secrets) ->
             secrets.forEach(
                 secret -> {
                   probe.addSecretReference(secret.storeId(), secret.name(), pointer);
-                  names.add(secret.name());
+                  references.add(secret.reference());
                 }));
-    return names;
+    return references;
   }
 
-  /** The worker receives the secret values without any permission, so the client needs them. */
+  /**
+   * The worker receives the secret values without any permission, so the client needs them. A
+   * secret's resource ID is its full reference, the only form besides {@code *} that the
+   * Authorization API accepts for {@code SECRET}.
+   */
   private Either<Rejection, Expression> authorizeSecrets(
       final TypedRecord<ProbeRecord> command,
-      final Set<String> secretNames,
+      final Set<String> secretReferences,
       final Expression input) {
-    for (final var name : secretNames) {
+    for (final var reference : secretReferences) {
       final var result =
           cslCheck.check(
               command,
@@ -264,7 +269,7 @@ public final class ProbeCreateProcessor implements TypedRecordProcessor<ProbeRec
                       b.resourceType(
                               AuthzModelMapper.fromProtocol(AuthorizationResourceType.SECRET))
                           .permissionType(AuthzModelMapper.fromProtocol(PermissionType.READ))
-                          .resourceId(name)),
+                          .resourceId(reference)),
               input,
               AuthorizationRejectionMapper.noPrincipal());
       if (result.isLeft()) {

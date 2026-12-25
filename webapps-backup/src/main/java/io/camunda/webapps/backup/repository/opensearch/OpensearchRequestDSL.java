@@ -50,7 +50,7 @@ public interface OpensearchRequestDSL {
 
   static SearchRequest.Builder searchRequestBuilder(
       final IndexTemplateDescriptor template, final QueryType queryType) {
-    final SearchRequest.Builder builder = new SearchRequest.Builder();
+    final var builder = new SearchRequest.Builder();
     builder.index(whereToSearch(template, queryType));
     return builder;
   }

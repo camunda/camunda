@@ -18,7 +18,9 @@ import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransforme
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordValue;
 import io.camunda.zeebe.util.VisibleForTesting;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public class AuditLogCleanupHandler<R extends RecordValue>
     extends AbstractAuditLogHandler<AuditLogCleanupEntity, R> {
 
@@ -51,12 +53,10 @@ public class AuditLogCleanupHandler<R extends RecordValue>
 
   @Override
   public boolean handlesRecord(final Record<R> record) {
-    if (super.handlesRecord(record) && transformer.triggersCleanUp(record)) {
-      // archiving of decision instances is done by the StandaloneDecisionArchiverJob
-      final AuditLogEntityType auditLogEntityType = AuditLogEntry.getEntityType(record);
-      return auditLogEntityType != AuditLogEntityType.DECISION;
-    }
-    return false;
+    return transformer.triggersCleanUp(record)
+        // archiving of decision instances is done by the StandaloneDecisionArchiverJob
+        && AuditLogEntry.getEntityType(record) != AuditLogEntityType.DECISION
+        && super.handlesRecord(record);
   }
 
   @Override

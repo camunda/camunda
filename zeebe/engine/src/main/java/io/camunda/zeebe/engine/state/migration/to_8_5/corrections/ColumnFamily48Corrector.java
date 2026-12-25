@@ -101,7 +101,7 @@ public final class ColumnFamily48Corrector {
           // let's see if the data makes any sense.
 
           // we can verify the value, which must be a decision key
-          final DbLong decisionKey = new DbLong();
+          final var decisionKey = new DbLong();
           try {
             decisionKey.wrap(value.getDirectBuffer(), 0, value.getLength());
           } catch (final Exception e) {

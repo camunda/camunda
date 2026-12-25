@@ -18,7 +18,18 @@ package io.camunda.zeebe.model.bpmn.instance.zeebe;
 import io.camunda.zeebe.model.bpmn.instance.BpmnModelElementInstance;
 
 /**
- * Marks a top-level sub-process of a case process as a stage of the case. The marker has no
- * attributes.
+ * Marks a top-level sub-process of a case process as a stage of the case. The optional {@code
+ * alternative} attribute marks a stage that is off the main path; it defaults to {@code false}.
  */
-public interface ZeebeStage extends BpmnModelElementInstance {}
+public interface ZeebeStage extends BpmnModelElementInstance {
+
+  /**
+   * @return whether the stage is off the main path of the case
+   */
+  boolean isAlternative();
+
+  /**
+   * @param alternative whether the stage is off the main path of the case
+   */
+  void setAlternative(boolean alternative);
+}

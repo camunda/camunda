@@ -48,6 +48,7 @@ async function renderHarness(props: Partial<HarnessProps> = {}) {
 			<>
 				<Harness
 					selectedCount={2}
+					isCountTruncated={false}
 					includedIds={['1', '2']}
 					excludedIds={[]}
 					filter={FILTER}

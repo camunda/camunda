@@ -13,6 +13,7 @@ import static io.camunda.it.util.TestHelper.waitForProcessesToBeDeployed;
 import static io.camunda.it.util.TestHelper.waitForStartFormsBeingExported;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
@@ -68,7 +69,7 @@ public class ProcessDefinitionSearchIT {
 
   @BeforeAll
   public static void beforeAll() throws InterruptedException {
-    final List<String> forms = List.of("form.form", "form_v2.form");
+    final var forms = List.of("form.form", "form_v2.form");
     forms.forEach(form -> deployResource(camundaClient, "form/" + form));
 
     PROCESSES_IN_DEFAULT_TENANT.forEach(
@@ -525,6 +526,93 @@ public class ProcessDefinitionSearchIT {
     // then
     assertThat(result.items().size()).isEqualTo(6);
     assertThat(result.items().getFirst().getName()).isEqualTo(name);
+  }
+
+  @Test
+  void shouldRetrieveProcessDefinitionsMatchingAnyOrGroup() {
+    // when
+    final var result =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(
+                f ->
+                    f.orFilters(
+                        List.of(
+                            or -> or.processDefinitionId("service_tasks_v1"),
+                            or -> or.processDefinitionId("processStartForm"))))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(ProcessDefinition::getProcessDefinitionId)
+        .containsExactlyInAnyOrder("service_tasks_v1", "processStartForm");
+  }
+
+  @Test
+  void shouldCombineTopLevelFilterWithOrGroupsUsingAnd() {
+    // when
+    final var result =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(
+                f ->
+                    f.version(2)
+                        .orFilters(
+                            List.of(
+                                or -> or.processDefinitionId("processA_ID"),
+                                or -> or.processDefinitionId("processB_ID"),
+                                or -> or.processDefinitionId("service_tasks_v1"))))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(ProcessDefinition::getProcessDefinitionId, ProcessDefinition::getVersion)
+        .containsExactlyInAnyOrder(tuple("processA_ID", 2), tuple("processB_ID", 2));
+  }
+
+  @Test
+  void shouldMatchOrGroupOnFieldsOtherThanIdAndName() {
+    // when
+    final var result =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(
+                f ->
+                    f.orFilters(
+                        List.of(
+                            or -> or.resourceName("process/processB-v1.bpmn"),
+                            or -> or.processDefinitionId("processStartForm").version(1))))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(ProcessDefinition::getProcessDefinitionId)
+        .containsExactlyInAnyOrder("processB_ID", "processStartForm");
+  }
+
+  @Test
+  void shouldPickLatestVersionAmongDefinitionsMatchingOrGroups() {
+    // when
+    final var result =
+        camundaClient
+            .newProcessDefinitionSearchRequest()
+            .filter(
+                f ->
+                    f.isLatestVersion(true)
+                        .orFilters(
+                            List.of(
+                                or -> or.processDefinitionId("processA_ID"),
+                                or -> or.processDefinitionId("processB_ID"))))
+            .send()
+            .join();
+
+    // then
+    assertThat(result.items())
+        .extracting(ProcessDefinition::getProcessDefinitionId, ProcessDefinition::getVersion)
+        .containsExactlyInAnyOrder(tuple("processA_ID", 3), tuple("processB_ID", 2));
   }
 
   @Test

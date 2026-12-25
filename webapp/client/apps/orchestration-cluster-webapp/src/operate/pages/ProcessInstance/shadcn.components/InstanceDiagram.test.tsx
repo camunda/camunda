@@ -193,7 +193,7 @@ describe('<InstanceDiagram /> (DS)', () => {
 		await expect.element(screen.getByRole('img', {name: 'Review, Active: 2'})).toHaveTextContent('2');
 		await expect.element(screen.getByRole('img', {name: 'Review, Incidents: 1'})).toBeVisible();
 		await expect.element(screen.getByRole('img', {name: 'Completed: 1', exact: true})).toBeVisible();
-		await expect.element(screen.getByText('2 waiting')).toBeVisible();
+		await expect.element(screen.getByRole('img', {name: 'Review, 2 waiting', exact: true})).toBeVisible();
 		await expect.element(screen.getByText('Thinking... + 1 more active agent')).toBeVisible();
 		await expect.element(screen.getByText('Waiting', {exact: true})).not.toBeInTheDocument();
 		await expect.element(screen.getByRole('img', {name: 'Review, Completed: 3'})).not.toBeInTheDocument();
@@ -246,7 +246,7 @@ describe('<InstanceDiagram /> (DS)', () => {
 
 		await userEvent.dblClick(screen.getByRole('button', {name: 'call activity'}));
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/processes/child-1');
 		expect(screen.router.state.location.search).toEqual({});
 	});
 

@@ -566,10 +566,11 @@ public class MultiTenancyMigrationTest {
 
       // then
       final AtomicReference<StoredMessage> message = new AtomicReference<>();
-      messageState.visitMessages(
+      messageState.visitUncorrelatedMessages(
           TenantOwned.DEFAULT_TENANT_IDENTIFIER,
           messageRecord.getNameBuffer(),
           messageRecord.getCorrelationKeyBuffer(),
+          wrapString("process"),
           storedMessage -> {
             message.set(storedMessage);
             return false;

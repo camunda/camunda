@@ -30,8 +30,8 @@ class AuthorizationDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedResourceIdsIsNull() {
-    final AuthorizationQuery query = AuthorizationQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = AuthorizationQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.authorization().read())),
             TenantCheck.disabled());
@@ -42,8 +42,8 @@ class AuthorizationDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedTenantIdsIsNull() {
-    final AuthorizationQuery query = AuthorizationQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = AuthorizationQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = authorizationDbReader.search(query, resourceAccessChecks).items();
@@ -54,8 +54,8 @@ class AuthorizationDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(authorizationMapper.count(any())).thenReturn(21L);
 
-    final AuthorizationQuery query = AuthorizationQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = AuthorizationQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = authorizationDbReader.search(query, resourceAccessChecks);

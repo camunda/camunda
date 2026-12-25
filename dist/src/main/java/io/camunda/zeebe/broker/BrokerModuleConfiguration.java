@@ -10,34 +10,46 @@ package io.camunda.zeebe.broker;
 import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.configuration.BrokerBasedConfiguration;
 import io.camunda.application.commons.configuration.WorkingDirectoryConfiguration.WorkingDirectory;
+import io.camunda.application.commons.exporter.DeclaredCredentialArguments;
+import io.camunda.application.commons.exporter.RefreshableExporters;
 import io.camunda.application.commons.pt.SchemaInitializer;
+import io.camunda.application.commons.search.SearchExporterChecks;
+import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.configuration.UnifiedConfiguration;
+import io.camunda.configuration.data.Exporter;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
-import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.oidc.ScopedJwtDecoderFactory;
 import io.camunda.security.spring.oidc.ScopedOidcClaimsProviderFactory;
 import io.camunda.service.UserServices;
 import io.camunda.service.registry.ServiceRegistry;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
+import io.camunda.zeebe.broker.hub.HubFanoutConfiguration;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.SystemContext;
+import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.gateway.GatewayFactory;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.CloseableSilently;
 import io.camunda.zeebe.util.FileUtil;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import org.jspecify.annotations.NonNull;
@@ -45,10 +57,14 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
@@ -74,12 +90,12 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final BrokerClient brokerClient;
   private final BrokerShutdownHelper shutdownHelper;
   private final MeterRegistry meterRegistry;
+  private final OpenTelemetry openTelemetry;
   private final UnifiedConfiguration unifiedConfiguration;
   private final PhysicalTenantResolver physicalTenantResolver;
   private final ServiceRegistry serviceRegistry;
   private final PasswordEncoder passwordEncoder;
   private final ScopedJwtDecoderFactory scopedJwtDecoderFactory;
-  private final CamundaSecurityLibraryProperties securityProperties;
   private final ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory;
   private final SearchClientsProxy searchClientsProxy;
   private final Map<String, IntFunction<Long>> rdbmsExportedPositionSuppliers;
@@ -88,8 +104,12 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final SecretStoreRegistries secretStoreRegistries;
   private final ResolvedDataDirectory resolvedDataDirectory;
   private final ObjectProvider<SchemaInitializer> schemaInitializer;
+  private final FanoutFactory hubFanoutFactory;
+  private final ObjectProvider<RefreshableClients> refreshableClients;
+  private final Environment environment;
 
   private Broker broker;
+  private @Nullable RefreshableExporters refreshableExporters;
 
   @Autowired
   public BrokerModuleConfiguration(
@@ -107,7 +127,6 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       @Autowired(required = false) final ServiceRegistry serviceRegistry,
       final PasswordEncoder passwordEncoder,
       @Autowired(required = false) final ScopedJwtDecoderFactory scopedJwtDecoderFactory,
-      @Autowired(required = false) final CamundaSecurityLibraryProperties securityProperties,
       @Autowired(required = false)
           final ScopedOidcClaimsProviderFactory scopedOidcClaimsProviderFactory,
       @Autowired(required = false) final SearchClientsProxy searchClientsProxy,
@@ -116,7 +135,14 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       final WorkingDirectory workingDirectory,
       final SecretStoreRegistries secretStoreRegistries,
       final ResolvedDataDirectory resolvedDataDirectory,
-      final ObjectProvider<SchemaInitializer> schemaInitializer) {
+      final ObjectProvider<SchemaInitializer> schemaInitializer,
+      // none without camunda.hub.base-url: the cluster is not connected to Hub
+      final ObjectProvider<FanoutFactory> hubFanoutFactory,
+      final ObjectProvider<RefreshableClients> refreshableClients,
+      final Environment environment,
+      // Spring Boot provides a bean also when the SDK is disabled; none exists only without its
+      // autoconfiguration
+      final ObjectProvider<OpenTelemetry> openTelemetry) {
     this.configuration = configuration;
     this.springBrokerBridge = springBrokerBridge;
     this.actorScheduler = actorScheduler;
@@ -125,12 +151,12 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.brokerClient = brokerClient;
     this.shutdownHelper = shutdownHelper;
     this.meterRegistry = meterRegistry;
+    this.openTelemetry = openTelemetry.getIfAvailable(OpenTelemetry::noop);
     this.unifiedConfiguration = unifiedConfiguration;
     this.physicalTenantResolver = physicalTenantResolver;
     this.serviceRegistry = serviceRegistry;
     this.passwordEncoder = passwordEncoder;
     this.scopedJwtDecoderFactory = scopedJwtDecoderFactory;
-    this.securityProperties = securityProperties;
     this.scopedOidcClaimsProviderFactory = scopedOidcClaimsProviderFactory;
     this.searchClientsProxy = searchClientsProxy;
     rdbmsExportedPositionSuppliers = exportedPositionSuppliers(rdbmsMapperBundles);
@@ -139,15 +165,19 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.secretStoreRegistries = secretStoreRegistries;
     this.resolvedDataDirectory = resolvedDataDirectory;
     this.schemaInitializer = schemaInitializer;
+    this.hubFanoutFactory = HubFanoutConfiguration.fanoutFactory(hubFanoutFactory);
+    this.refreshableClients = refreshableClients;
+    this.environment = environment;
   }
 
   @Bean(destroyMethod = "close")
+  @DependsOn("bpmnParserPropertiesOverride")
   public Broker broker(
       @Autowired(required = false) final List<ExporterDescriptor> exporterDescriptors) {
     final Function<String, UserServices> userServicesForTenant =
         physicalTenantId -> serviceRegistry.userServices(physicalTenantId);
     final Function<AuthenticationConfiguration, JwtDecoder> jwtDecoderFactory =
-        GatewayFactory.jwtDecoderFactory(scopedJwtDecoderFactory, securityProperties);
+        GatewayFactory.jwtDecoderFactory(scopedJwtDecoderFactory);
     final Function<AuthenticationConfiguration, OidcClaimsProvider> oidcClaimsProviderFactory =
         authentication -> scopedOidcClaimsProviderFactory.buildClaimsProvider(authentication);
 
@@ -161,6 +191,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .withCluster(cluster)
             .withBrokerClient(brokerClient)
             .withMeterRegistry(meterRegistry)
+            .withOpenTelemetry(openTelemetry)
             .withPhysicalTenantResolver(physicalTenantResolver)
             .withUserServicesForTenant(userServicesForTenant)
             .withPasswordEncoder(passwordEncoder)
@@ -173,10 +204,21 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .withExportedPositionSupplier(rdbmsExportedPositionSuppliers)
             .withSecretStoreRegistries(secretStoreRegistries)
             .withResolvedDataDirectory(resolvedDataDirectory)
+            .withHubFanoutFactory(hubFanoutFactory)
             .createSystemContext();
     springBrokerBridge.registerShutdownHelper(shutdownHelper::initiateShutdown);
     springBrokerBridge.registerSchemaInitializerLookup(schemaInitializerLookupSupplier());
+    validateDeclaredCredentialArguments(systemContext);
     broker = new Broker(systemContext, springBrokerBridge, Collections.emptyList());
+    refreshableClients.ifAvailable(
+        clients ->
+            refreshableExporters =
+                RefreshableExporters.register(
+                    physicalTenantResolver.getAll(),
+                    exporters(systemContext),
+                    clients,
+                    SearchExporterChecks::of,
+                    this::restartExporter));
 
     // already initiate starting the broker
     // to ensure that the necessary ports
@@ -193,12 +235,71 @@ public class BrokerModuleConfiguration implements CloseableSilently {
 
   protected void stopBroker() {
     try {
+      if (refreshableExporters != null) {
+        refreshableExporters.close();
+      }
       if (broker != null) {
         broker.close();
       }
     } finally {
       cleanupWorkingDirectory();
     }
+  }
+
+  private void validateDeclaredCredentialArguments(final SystemContext systemContext) {
+    final Map<String, Map<String, Optional<Set<String>>>> declared = new LinkedHashMap<>();
+    systemContext
+        .getPhysicalTenantContexts()
+        .forEach(
+            (tenantId, tenant) -> {
+              final Map<String, Optional<Set<String>>> exporters = new LinkedHashMap<>();
+              tenant
+                  .exporterRepository()
+                  .getExporters()
+                  .forEach((id, exporter) -> exporters.put(id, exporter.credentialArguments()));
+              declared.put(tenantId, exporters);
+            });
+    final Map<String, Map<String, Exporter>> ownExporters = new LinkedHashMap<>();
+    declared
+        .keySet()
+        .forEach(
+            tenantId ->
+                ownExporters.put(tenantId, boundExporters("camunda.physical-tenants." + tenantId)));
+    DeclaredCredentialArguments.validate(
+        boundExporters("camunda"),
+        ownExporters,
+        physicalTenantResolver.getAll(),
+        declared,
+        unifiedConfiguration.getCamunda().getSecrets().isRejectLiteralCredentials());
+  }
+
+  // as configured, with secret references unresolved
+  private Map<String, Exporter> boundExporters(final String prefix) {
+    return Binder.get(environment)
+        .bind(prefix + ".data.exporters", Bindable.mapOf(String.class, Exporter.class))
+        .orElseGet(Map::of);
+  }
+
+  private static Map<String, Map<String, ExporterCfg>> exporters(
+      final SystemContext systemContext) {
+    final Map<String, Map<String, ExporterCfg>> exporters = new LinkedHashMap<>();
+    systemContext
+        .getPhysicalTenantContexts()
+        .forEach((tenantId, tenant) -> exporters.put(tenantId, tenant.config().getExporters()));
+    return exporters;
+  }
+
+  private CompletableFuture<Void> restartExporter(
+      final String physicalTenantId,
+      final String exporterId,
+      final Map<String, @Nullable Object> args) {
+    return springBrokerBridge
+        .getAdminService(physicalTenantId)
+        .map(adminService -> adminService.restartExporter(exporterId, args))
+        .orElseGet(
+            () ->
+                CompletableFuture.failedFuture(
+                    new IllegalStateException("The broker hasn't started yet")));
   }
 
   private static Map<String, IntFunction<Long>> exportedPositionSuppliers(

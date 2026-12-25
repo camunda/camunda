@@ -95,6 +95,43 @@ public class VariableIT {
   }
 
   @TestTemplate
+  public void shouldSearchBigVariableWithoutFullValueWhenOnlyThePreviewIsRequested(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given a value above the preview threshold, stored with its full value
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final String bigValue = generateRandomString(9000);
+    final VariableDbModel randomizedVariable =
+        VariableFixtures.createRandomized(b -> b.value(bigValue));
+    createAndSaveVariable(rdbmsService, randomizedVariable);
+    final var filter =
+        new VariableFilter.Builder().variableKeys(randomizedVariable.variableKey()).build();
+
+    // when
+    final var previewOnly =
+        rdbmsService
+            .getVariableReader()
+            .search(
+                VariableQuery.of(
+                    b -> b.filter(filter).resultConfig(r -> r.includeFullValue(false))))
+            .items()
+            .getFirst();
+    final var withFullValue =
+        rdbmsService
+            .getVariableReader()
+            .search(VariableQuery.of(b -> b.filter(filter)))
+            .items()
+            .getFirst();
+
+    // then only the preview is read, and it is still flagged as truncated
+    assertThat(previewOnly.fullValue()).isNull();
+    assertThat(previewOnly.isPreview()).isTrue();
+    assertThat(previewOnly.value()).isEqualTo(withFullValue.value());
+    assertThat(previewOnly.value()).hasSizeLessThan(bigValue.length());
+    // and the default search keeps returning the full value
+    assertThat(withFullValue.fullValue()).isEqualTo(bigValue);
+  }
+
+  @TestTemplate
   public void shouldSaveAndFindLargeByteVariableByKey(
       final CamundaRdbmsTestApplication testApplication) {
     final RdbmsService rdbmsService = testApplication.getRdbmsService();

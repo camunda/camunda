@@ -70,20 +70,19 @@ public abstract class AbstractProcessVariableQueryFilterOS extends AbstractVaria
 
     switch (dto.getType()) {
       case STRING -> {
-        final StringVariableFilterDataDto stringVarDto = (StringVariableFilterDataDto) dto;
+        final var stringVarDto = (StringVariableFilterDataDto) dto;
         query = createStringQuery(stringVarDto);
       }
       case INTEGER, DOUBLE, SHORT, LONG -> {
-        final OperatorMultipleValuesVariableFilterDataDto numericVarDto =
-            (OperatorMultipleValuesVariableFilterDataDto) dto;
+        final var numericVarDto = (OperatorMultipleValuesVariableFilterDataDto) dto;
         query = createNumericQuery(numericVarDto);
       }
       case DATE -> {
-        final DateVariableFilterDataDto dateVarDto = (DateVariableFilterDataDto) dto;
+        final var dateVarDto = (DateVariableFilterDataDto) dto;
         query = createDateQuery(dateVarDto, timezone);
       }
       case BOOLEAN -> {
-        final BooleanVariableFilterDataDto booleanVarDto = (BooleanVariableFilterDataDto) dto;
+        final var booleanVarDto = (BooleanVariableFilterDataDto) dto;
         query = createBooleanQuery(booleanVarDto);
       }
       default ->

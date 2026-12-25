@@ -18,6 +18,7 @@ const WORKBENCH_COLORS = {
 	'editorGutter.background': '--input-background',
 	'editor.foreground': '--foreground',
 	'editorCursor.foreground': '--foreground',
+	'editor.placeholder.foreground': '--neutral-foreground-subtle',
 	'editor.lineHighlightBackground': '--neutral-background-medium',
 	'editor.selectionBackground': '--accent-background-strong',
 	'editor.inactiveSelectionBackground': '--accent-background-subtle',
@@ -54,6 +55,8 @@ const WORKBENCH_COLORS = {
 	'scrollbarSlider.hoverBackground': '--neutral-border-strong',
 	'scrollbarSlider.activeBackground': '--neutral-foreground-subtle',
 	'diffEditor.border': '--neutral-border-subtle',
+	'diffEditorOverview.insertedForeground': '--success-foreground-strong',
+	'diffEditorOverview.removedForeground': '--danger-foreground-strong',
 } as const;
 
 const DIFF_FILLS = {

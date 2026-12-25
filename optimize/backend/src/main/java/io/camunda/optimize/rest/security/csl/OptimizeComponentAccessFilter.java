@@ -39,10 +39,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * assets are served from paths where no check runs, and a denial is answered in place instead of
  * being redirected to a page.
  *
- * <p>The check is not gated on {@code camunda.security.authorizations.enabled}. Access to Optimize
- * is not a resource authorization the operator can switch off, it is the permission the
- * installation's Identity grants, and it was enforced regardless of that flag before Optimize moved
- * to CSL.
+ * <p>With Management Identity and in SaaS, the check is not gated on {@code
+ * camunda.security.authorizations.enabled}: access is the permission the installation's Identity
+ * grants, as before Optimize moved to CSL. With Optimize's own access store, CSL's {@code
+ * AuthorizationService} decides, and with the flag off it allows every check, as in the
+ * Orchestration Cluster.
  */
 public final class OptimizeComponentAccessFilter extends OncePerRequestFilter {
 
@@ -78,8 +79,12 @@ public final class OptimizeComponentAccessFilter extends OncePerRequestFilter {
       final FilterChain filterChain)
       throws ServletException, IOException {
 
+    if (!authenticationProvider.hasAuthentication()) {
+      filterChain.doFilter(request, response);
+      return;
+    }
     final CamundaAuthentication authentication = authenticationProvider.getCamundaAuthentication();
-    if (authentication == null || authentication.isAnonymous()) {
+    if (authentication.isAnonymous()) {
       filterChain.doFilter(request, response);
       return;
     }

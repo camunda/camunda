@@ -7,7 +7,11 @@
  */
 
 import {APIRequestContext, expect} from '@playwright/test';
-import {createSingleInstance, deploy} from '../zeebeClient';
+import {
+  createSingleInstance,
+  deploy,
+  deployWithSubstitutions,
+} from '../zeebeClient';
 import {validateResponse} from '../../json-body-assertions';
 import {
   assertStatusCode,
@@ -109,4 +113,114 @@ export async function createMammalProcessInstanceAndDeployMammalDecision(
     decisions,
     instance,
   };
+}
+
+const SIMPLE_DECISION_EVALUATION_VARIABLES = {
+  userStatus: 'Regular',
+  CalculateEngagementScore: 40,
+};
+
+/**
+ * Deploys simpleDecisionTable1.dmn under a unique decision id, evaluates it once
+ * and returns the key of the resulting decision instance.
+ */
+export async function deployAndEvaluateUniqueDecision(
+  request: APIRequestContext,
+  decisionId: string,
+): Promise<string> {
+  const deployment = await deployWithSubstitutions(
+    './resources/simpleDecisionTable1.dmn',
+    {
+      Definitions_1lja2g1: `drd-${decisionId}`,
+      Decision_f6ej9i5: decisionId,
+      SingleTableDecision: decisionId,
+    },
+  );
+  expect(deployment.decisions).toHaveLength(1);
+
+  const res = await request.post(buildUrl('/decision-definitions/evaluation'), {
+    headers: jsonHeaders(),
+    data: {
+      decisionDefinitionId: decisionId,
+      variables: SIMPLE_DECISION_EVALUATION_VARIABLES,
+    },
+  });
+  await assertStatusCode(res, 200);
+  await validateResponse(
+    {path: '/decision-definitions/evaluation', method: 'POST', status: '200'},
+    res,
+  );
+  const body = await res.json();
+  expect(body.evaluatedDecisions).toHaveLength(1);
+  return body.evaluatedDecisions[0].decisionEvaluationInstanceKey;
+}
+
+export async function searchDecisionInstancesByDecisionDefinitionId(
+  request: APIRequestContext,
+  decisionDefinitionId: string,
+  token?: string,
+) {
+  const res = await request.post(buildUrl('/decision-instances/search'), {
+    headers: jsonHeaders(token),
+    data: {filter: {decisionDefinitionId}},
+  });
+  await assertStatusCode(res, 200);
+  await validateResponse(
+    {path: '/decision-instances/search', method: 'POST', status: '200'},
+    res,
+  );
+  return res.json();
+}
+
+export async function getDecisionInstance(
+  request: APIRequestContext,
+  decisionEvaluationInstanceKey: string,
+  token?: string,
+) {
+  return request.get(
+    buildUrl('/decision-instances/{decisionEvaluationInstanceKey}', {
+      decisionEvaluationInstanceKey,
+    }),
+    {headers: jsonHeaders(token)},
+  );
+}
+
+export async function deleteDecisionInstance(
+  request: APIRequestContext,
+  decisionEvaluationKey: string,
+  token?: string,
+) {
+  return request.post(
+    buildUrl('/decision-instances/{decisionEvaluationKey}/deletion', {
+      decisionEvaluationKey,
+    }),
+    {headers: jsonHeaders(token)},
+  );
+}
+
+export async function deleteDecisionInstancesBatch(
+  request: APIRequestContext,
+  filter: Record<string, unknown>,
+  token?: string,
+) {
+  return request.post(buildUrl('/decision-instances/deletion'), {
+    headers: jsonHeaders(token),
+    data: {filter},
+  });
+}
+
+/**
+ * Returns the decision evaluation key of the only instance of the given
+ * decision, as the single-delete endpoint expects it.
+ */
+export async function getDecisionEvaluationKey(
+  request: APIRequestContext,
+  decisionDefinitionId: string,
+): Promise<string> {
+  const body = await searchDecisionInstancesByDecisionDefinitionId(
+    request,
+    decisionDefinitionId,
+  );
+  expect(body.page.totalItems).toBe(1);
+  return body.items[0].decisionEvaluationKey;
 }

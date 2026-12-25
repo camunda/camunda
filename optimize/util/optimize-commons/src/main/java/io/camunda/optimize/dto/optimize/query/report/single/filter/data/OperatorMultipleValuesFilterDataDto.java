@@ -50,7 +50,7 @@ public class OperatorMultipleValuesFilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OperatorMultipleValuesFilterDataDto that = (OperatorMultipleValuesFilterDataDto) o;
+    final var that = (OperatorMultipleValuesFilterDataDto) o;
     return operator == that.operator && Objects.equals(values, that.values);
   }
 

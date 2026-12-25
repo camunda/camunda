@@ -60,7 +60,7 @@ public class FlowNodeOutlierParametersDto extends ProcessDefinitionParametersDto
     if (!super.equals(o)) {
       return false;
     }
-    final FlowNodeOutlierParametersDto that = (FlowNodeOutlierParametersDto) o;
+    final var that = (FlowNodeOutlierParametersDto) o;
     return Objects.equals(flowNodeId, that.flowNodeId)
         && Objects.equals(lowerOutlierBound, that.lowerOutlierBound)
         && Objects.equals(higherOutlierBound, that.higherOutlierBound);

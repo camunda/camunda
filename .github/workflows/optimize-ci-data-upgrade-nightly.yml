@@ -71,11 +71,9 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
       - name: Read Java/version info
         id: "pom-info"
-        uses: YunaBraska/java-info-action@7a178ff2b0222107efbaab0c457c2ff09a84a801 # 3.0.14
+        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # 3.0.15
       - name: Read DB versions
         id: db-versions
         uses: ./.github/actions/read-db-versions
@@ -140,8 +138,6 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
 
   # Rerun failed jobs running on self-hosted runners in case of network issues or node preemption
@@ -158,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Retrigger job
-        uses: camunda/infra-global-github-actions/rerun-failed-run@405ecc95af077cd030bfe3249511e802fd9e4585 # rerun-failed-run-1.2.2
+        uses: camunda/infra-global-github-actions/rerun-failed-run@00818ae9b5eac1a6937144ae568add6f59dd1c28 # rerun-failed-run-2.0.1
         with:
           error-messages: |
             lost communication with the server

@@ -46,7 +46,7 @@ public class MemoryHealthIndicatorTest {
   @Test
   public void shouldUseThresholdPassedInThroughConstructor() {
     // when
-    final MemoryHealthIndicator sutHealthIndicaor = new MemoryHealthIndicator(0.5);
+    final var sutHealthIndicaor = new MemoryHealthIndicator(0.5);
 
     final double actual = sutHealthIndicaor.getThreshold();
 
@@ -59,8 +59,7 @@ public class MemoryHealthIndicatorTest {
     // given
     final double availablePercentageCurrently = getAvailablePercentageCurrently();
     final double thresholdBelowCurrentLevel = availablePercentageCurrently * 0.9;
-    final MemoryHealthIndicator sutHealthIndicator =
-        new MemoryHealthIndicator(thresholdBelowCurrentLevel);
+    final var sutHealthIndicator = new MemoryHealthIndicator(thresholdBelowCurrentLevel);
 
     // when
     final Health actual = sutHealthIndicator.health();
@@ -76,8 +75,7 @@ public class MemoryHealthIndicatorTest {
     final double thresholdAboveCurrentLevel =
         ((1 - availablePercentageCurrently) * 0.1) + availablePercentageCurrently;
 
-    final MemoryHealthIndicator sutHealthIndicator =
-        new MemoryHealthIndicator(thresholdAboveCurrentLevel);
+    final var sutHealthIndicator = new MemoryHealthIndicator(thresholdAboveCurrentLevel);
 
     // when
     final Health actual = sutHealthIndicator.health();

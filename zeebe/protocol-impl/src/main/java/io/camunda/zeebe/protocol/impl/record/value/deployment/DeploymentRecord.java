@@ -64,8 +64,6 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
 
   private final LongProperty deploymentKeyProp = new LongProperty("deploymentKey", -1);
 
-  private final LongProperty reconstructionKeyProp = new LongProperty("reconstructionKey", -1);
-
   public DeploymentRecord() {
     super(9);
     declareProperty(resourcesProp)
@@ -127,7 +125,7 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
         new ArrayList<>();
 
     for (final DeploymentResource resource : resourcesProp) {
-      final DeploymentResource copiedResource = new DeploymentResource();
+      final var copiedResource = new DeploymentResource();
       final var copyBuffer = BufferUtil.createCopy(resource);
       copiedResource.wrap(copyBuffer);
       resources.add(copiedResource);
@@ -141,7 +139,7 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
     final List<ProcessMetadataValue> processesMeta = new ArrayList<>();
 
     for (final ProcessMetadata processRecord : processesMetadataProp) {
-      final ProcessMetadata copiedProcessRecord = new ProcessMetadata();
+      final var copiedProcessRecord = new ProcessMetadata();
       final var copyBuffer = BufferUtil.createCopy(processRecord);
       copiedProcessRecord.wrap(copyBuffer);
       processesMeta.add(copiedProcessRecord);
@@ -212,19 +210,6 @@ public final class DeploymentRecord extends UnifiedRecordValue implements Deploy
 
   public DeploymentRecord setDeploymentKey(final long deploymentKey) {
     deploymentKeyProp.setValue(deploymentKey);
-    return this;
-  }
-
-  /**
-   * @return the last key whose Deployment was reconstructed
-   */
-  @JsonIgnore
-  public long getReconstructionKey() {
-    return reconstructionKeyProp.getValue();
-  }
-
-  public DeploymentRecord setReconstructionKey(final long deploymentKey) {
-    reconstructionKeyProp.setValue(deploymentKey);
     return this;
   }
 

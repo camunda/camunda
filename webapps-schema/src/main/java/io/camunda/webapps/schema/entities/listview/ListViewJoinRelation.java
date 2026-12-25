@@ -55,7 +55,7 @@ public class ListViewJoinRelation {
       return false;
     }
 
-    final ListViewJoinRelation that = (ListViewJoinRelation) o;
+    final var that = (ListViewJoinRelation) o;
 
     if (name != null ? !name.equals(that.name) : that.name != null) {
       return false;

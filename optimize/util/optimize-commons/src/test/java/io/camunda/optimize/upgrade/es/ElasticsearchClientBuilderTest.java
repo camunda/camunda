@@ -51,10 +51,10 @@ class ElasticsearchClientBuilderTest {
     final ConfigurationService config = Mockito.mock(ConfigurationService.class);
     final ElasticSearchConfiguration esConfig = Mockito.mock(ElasticSearchConfiguration.class);
     final DatabaseConnection connection = Mockito.mock(DatabaseConnection.class);
-    final DatabaseConnectionNodeConfiguration host = new DatabaseConnectionNodeConfiguration();
+    final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final ProxyConfiguration proxyConfig = new ProxyConfiguration();
+    final var proxyConfig = new ProxyConfiguration();
     proxyConfig.setEnabled(false);
 
     Mockito.when(config.getElasticSearchConfiguration()).thenReturn(esConfig);
@@ -79,15 +79,15 @@ class ElasticsearchClientBuilderTest {
     // given
     final ConfigurationService config = Mockito.mock(ConfigurationService.class);
     final ElasticSearchConfiguration esConfig = Mockito.mock(ElasticSearchConfiguration.class);
-    final ProxyConfiguration proxyConfig = new ProxyConfiguration();
+    final var proxyConfig = new ProxyConfiguration();
     proxyConfig.setEnabled(false);
     Mockito.when(config.getElasticSearchConfiguration()).thenReturn(esConfig);
     Mockito.when(esConfig.getProxyConfig()).thenReturn(proxyConfig);
 
-    final Map<String, PluginConfiguration> pluginConfigurations =
+    final var pluginConfigurations =
         Map.of("0", new PluginConfiguration("plg1", TestPlugin.class.getName(), null));
     Mockito.when(esConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
-    final PluginRepository pluginRepository = new PluginRepository();
+    final var pluginRepository = new PluginRepository();
     pluginRepository.load(List.copyOf(pluginConfigurations.values()));
 
     final var builder = Mockito.mock(HttpAsyncClientBuilder.class);
@@ -116,7 +116,7 @@ class ElasticsearchClientBuilderTest {
     // given
     final ConfigurationService config = Mockito.mock(ConfigurationService.class);
     final ElasticSearchConfiguration esConfig = Mockito.mock(ElasticSearchConfiguration.class);
-    final ProxyConfiguration proxyConfig =
+    final var proxyConfig =
         new ProxyConfiguration(true, "proxy.example.com", 8080, false, null, null);
     Mockito.when(config.getElasticSearchConfiguration()).thenReturn(esConfig);
     Mockito.when(esConfig.getProxyConfig()).thenReturn(proxyConfig);
@@ -138,7 +138,7 @@ class ElasticsearchClientBuilderTest {
     // given
     final ConfigurationService config = Mockito.mock(ConfigurationService.class);
     final ElasticSearchConfiguration esConfig = Mockito.mock(ElasticSearchConfiguration.class);
-    final ProxyConfiguration proxyConfig =
+    final var proxyConfig =
         new ProxyConfiguration(true, "proxy.example.com", 8080, false, "proxyUser", "proxyPass");
     Mockito.when(config.getElasticSearchConfiguration()).thenReturn(esConfig);
     Mockito.when(esConfig.getProxyConfig()).thenReturn(proxyConfig);
@@ -169,7 +169,7 @@ class ElasticsearchClientBuilderTest {
     final ConfigurationService config = Mockito.mock(ConfigurationService.class);
     final ElasticSearchConfiguration esConfig = Mockito.mock(ElasticSearchConfiguration.class);
     // Proxy disabled, even though credentials are set - should not add header
-    final ProxyConfiguration proxyConfig =
+    final var proxyConfig =
         new ProxyConfiguration(false, "proxy.example.com", 8080, false, "proxyUser", "proxyPass");
     Mockito.when(config.getElasticSearchConfiguration()).thenReturn(esConfig);
     Mockito.when(esConfig.getProxyConfig()).thenReturn(proxyConfig);
@@ -285,10 +285,10 @@ class ElasticsearchClientBuilderTest {
       final HttpServer server, final String username, final String password) {
     final ConfigurationService config = Mockito.mock(ConfigurationService.class);
     final ElasticSearchConfiguration esConfig = Mockito.mock(ElasticSearchConfiguration.class);
-    final DatabaseConnectionNodeConfiguration host = new DatabaseConnectionNodeConfiguration();
+    final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost(server.getAddress().getHostString());
     host.setHttpPort(server.getAddress().getPort());
-    final ProxyConfiguration proxyConfig = new ProxyConfiguration();
+    final var proxyConfig = new ProxyConfiguration();
     proxyConfig.setEnabled(false);
     Mockito.when(config.getElasticSearchConfiguration()).thenReturn(esConfig);
     Mockito.when(esConfig.getProxyConfig()).thenReturn(proxyConfig);

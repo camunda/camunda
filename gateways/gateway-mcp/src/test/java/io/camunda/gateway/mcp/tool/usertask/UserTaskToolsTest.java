@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.camunda.gateway.mcp.OperationalToolsTest;
@@ -100,7 +101,9 @@ class UserTaskToolsTest extends OperationalToolsTest {
           Map.of("header1", "value1"),
           50,
           Set.of("tag1", "tag2"),
-          false);
+          false,
+          "Review invoice 42",
+          List.of());
 
   static final SearchQueryResult<UserTaskEntity> USER_TASK_SEARCH_QUERY_RESULT =
       new Builder<UserTaskEntity>()
@@ -166,6 +169,7 @@ class UserTaskToolsTest extends OperationalToolsTest {
     assertThat(userTask.getFormKey()).isEqualTo("101");
     assertThat(userTask.getTags()).containsExactlyInAnyOrder("tag1", "tag2");
     assertThat(userTask.getProcessName()).isEqualTo("Process Name");
+    assertThat(userTask.getDisplayName()).isEqualTo("Review invoice 42");
   }
 
   private void assertExampleVariable(final VariableResultBase variable) {
@@ -178,6 +182,23 @@ class UserTaskToolsTest extends OperationalToolsTest {
 
   @Nested
   class GetUserTask {
+
+    @Test
+    void shouldReturnEmptyVariablesInUserTask() {
+      // given
+      when(userTaskServices.getByKey(anyLong(), any())).thenReturn(USER_TASK_ENTITY);
+
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("getUserTask").arguments(Map.of("userTaskKey", 5L)).build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      final var userTask =
+          objectMapper.convertValue(result.structuredContent(), UserTaskResult.class);
+      assertThat(userTask.getVariables()).isEmpty();
+    }
 
     @Test
     void shouldGetUserTaskByKey() {
@@ -310,12 +331,16 @@ class UserTaskToolsTest extends OperationalToolsTest {
                               "john.doe",
                               "businessId",
                               "order-42",
+                              "displayName",
+                              "Review invoice 42",
                               "priority",
                               50,
                               "isSuspended",
                               true),
                           "sort",
-                          List.of(Map.of("field", "creationDate", "order", "DESC")),
+                          List.of(
+                              Map.of("field", "creationDate", "order", "DESC"),
+                              Map.of("field", "displayName", "order", "ASC")),
                           "page",
                           Map.of("limit", 25, "after", "WzEwMjRd")))
                   .build());
@@ -351,6 +376,10 @@ class UserTaskToolsTest extends OperationalToolsTest {
           .extracting(Operation::operator, Operation::value)
           .containsExactly(tuple(Operator.EQUALS, "order-42"));
 
+      assertThat(filter.displayNameOperations())
+          .extracting(Operation::operator, Operation::value)
+          .containsExactly(tuple(Operator.EQUALS, "Review invoice 42"));
+
       assertThat(filter.priorityOperations())
           .extracting(Operation::operator, Operation::value)
           .containsExactly(tuple(Operator.EQUALS, 50));
@@ -359,12 +388,110 @@ class UserTaskToolsTest extends OperationalToolsTest {
 
       assertThat(capturedQuery.sort().orderings())
           .extracting(FieldSorting::field, FieldSorting::order)
-          .containsExactly(tuple("creationDate", SortOrder.DESC));
+          .containsExactly(
+              tuple("creationDate", SortOrder.DESC), tuple("displayName", SortOrder.ASC));
 
       assertThat(capturedQuery.page().size()).isEqualTo(25);
       assertThat(capturedQuery.page().after()).isEqualTo("WzEwMjRd");
 
       assertTextContentFallback(result);
+    }
+
+    @Test
+    void shouldSearchUserTasksWithIncludeVariables() {
+      // given
+      final var fullVariable =
+          new VariableEntity(
+              11L,
+              "status",
+              "\"open\"",
+              null,
+              false,
+              101L,
+              42L,
+              null,
+              "complexProcess",
+              "tenantId");
+      when(userTaskServices.search(any(UserTaskQuery.class), any()))
+          .thenReturn(
+              new Builder<UserTaskEntity>()
+                  .total(1L)
+                  .items(
+                      List.of(
+                          USER_TASK_ENTITY.withVariables(List.of(VARIABLE_ENTITY, fullVariable))))
+                  .build());
+
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchUserTasks")
+                  .arguments(Map.of("includeVariables", List.of("varName", "status")))
+                  .build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      final var searchResult =
+          objectMapper.convertValue(result.structuredContent(), UserTaskSearchQueryResult.class);
+      assertThat(searchResult.getItems())
+          .singleElement()
+          .satisfies(
+              userTask ->
+                  assertThat(userTask.getVariables())
+                      .extracting("variableKey", "name", "value", "isTruncated")
+                      .containsExactly(
+                          tuple("10", "varName", TRUNCATED_VALUE, true),
+                          tuple("11", "status", "\"open\"", false)));
+
+      verify(userTaskServices).search(userTaskQueryCaptor.capture(), any());
+      assertThat(userTaskQueryCaptor.getValue().includeVariables())
+          .containsExactly("varName", "status");
+    }
+
+    @Test
+    void shouldRejectTooManyIncludeVariables() {
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchUserTasks")
+                  .arguments(
+                      Map.of(
+                          "includeVariables",
+                          List.of(
+                              "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11")))
+                  .build());
+
+      // then
+      assertThat(result.isError()).isTrue();
+      assertThat(result.content())
+          .singleElement()
+          .isInstanceOfSatisfying(
+              TextContent.class,
+              textContent ->
+                  assertThat(textContent.text())
+                      .isEqualTo("includeVariables: size must be between 0 and 10"));
+      verifyNoInteractions(userTaskServices);
+    }
+
+    @Test
+    void shouldRejectPageLimitAboveMaxWithIncludeVariables() {
+      // when
+      final CallToolResult result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchUserTasks")
+                  .arguments(
+                      Map.of("includeVariables", List.of("varName"), "page", Map.of("limit", 101)))
+                  .build());
+
+      // then
+      assertThat(result.isError()).isTrue();
+      final var problemDetail =
+          objectMapper.convertValue(result.structuredContent(), ProblemDetail.class);
+      assertThat(problemDetail.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+      assertThat(problemDetail.getTitle()).isEqualTo("INVALID_ARGUMENT");
+      assertThat(problemDetail.getDetail())
+          .isEqualTo(
+              "page.limit is 101, but at most 100 are allowed when includeVariables is set.");
+      verifyNoInteractions(userTaskServices);
     }
 
     @Test

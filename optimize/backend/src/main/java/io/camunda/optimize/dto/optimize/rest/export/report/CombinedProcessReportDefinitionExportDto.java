@@ -69,8 +69,7 @@ public class CombinedProcessReportDefinitionExportDto extends ReportDefinitionEx
     if (!super.equals(o)) {
       return false;
     }
-    final CombinedProcessReportDefinitionExportDto that =
-        (CombinedProcessReportDefinitionExportDto) o;
+    final var that = (CombinedProcessReportDefinitionExportDto) o;
     return Objects.equals(data, that.data);
   }
 

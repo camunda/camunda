@@ -151,7 +151,7 @@ public class CombinedProcessReportResultTest {
     final ProcessReportDataDto processReportDataDto =
         createProcessReportDataForType(ProcessReportDataType.PROC_INST_DUR_GROUP_BY_NONE);
     processReportDataDto.getConfiguration().setAggregationTypes(aggregationType);
-    final List<NumberCommandResult> numberResults =
+    final var numberResults =
         List.of(
             new NumberCommandResult(
                 Collections.singletonList(
@@ -294,7 +294,7 @@ public class CombinedProcessReportResultTest {
   @Test
   public void testGetResultAsCsvForEmptyReport() {
     // given
-    final CombinedReportEvaluationResult underTest =
+    final var underTest =
         new CombinedReportEvaluationResult(
             Collections.emptyList(), 0L, new CombinedReportDefinitionRequestDto());
 

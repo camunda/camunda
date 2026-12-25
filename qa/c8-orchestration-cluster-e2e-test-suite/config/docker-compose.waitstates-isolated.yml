@@ -15,7 +15,7 @@
 services:
   elasticsearch-waitstates-isolated:
     container_name: elasticsearch-waitstates-isolated
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-9.5.6}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-9.6.0}
     environment:
       - discovery.type=single-node
       - cluster.name=elasticsearch-waitstates-isolated
@@ -62,8 +62,7 @@ services:
       - CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES_0=ADMIN
       - CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES_1=DEPLOYED_RESOURCES
       - CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES_2=USER_TASKS
-      - CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_0=VARIABLE
-      - CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_1=BATCH
+      - CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_0=BATCH
       - CAMUNDA_DATA_AUDITLOG_CLIENT_CATEGORIES_0=ADMIN
       - CAMUNDA_DATA_AUDITLOG_CLIENT_EXCLUDES_0=PROCESS_INSTANCE
       - CAMUNDA_PROCESSINSTANCECREATION_BUSINESSIDUNIQUENESSENABLED=true

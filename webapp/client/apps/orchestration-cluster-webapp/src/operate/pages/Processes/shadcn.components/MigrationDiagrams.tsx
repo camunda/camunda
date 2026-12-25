@@ -145,7 +145,7 @@ const MigrationDiagrams: React.FC<Props> = ({
 	const anchoredTargetOverlays = useMemo(() => anchorStateOverlaysToCorners(targetOverlays), [targetOverlays]);
 
 	return (
-		<div ref={containerRef} className="h-full">
+		<div ref={containerRef} className="op-migration-diagrams h-full">
 			<ResizablePanel
 				panelId="process-migration-diagrams-horizontal-panel"
 				direction={SplitDirection.Horizontal}
@@ -246,7 +246,6 @@ const MigrationDiagrams: React.FC<Props> = ({
 								heading: t('operate.processes.migration.selectTarget'),
 								description: t('operate.processes.ds.migration.selectTargetDescription'),
 							}}
-							messagePosition="center"
 						>
 							{targetXml.data?.xml && targetElements !== undefined && (
 								<Diagram

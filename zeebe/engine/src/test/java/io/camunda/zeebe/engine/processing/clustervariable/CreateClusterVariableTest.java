@@ -198,7 +198,7 @@ public final class CreateClusterVariableTest {
         new ClusterVariableRecord().setName(clusterVariableName);
     final ClusterVariableState clusterVariableState = mock(ClusterVariableState.class);
     final TenantState tenantState = mock(TenantState.class);
-    final ClusterVariableRecordValidator clusterVariableRecordValidator =
+    final var clusterVariableRecordValidator =
         new ClusterVariableRecordValidator(
             clusterVariableState, tenantState, new ClusterVariableValidationConfiguration(10));
     // when

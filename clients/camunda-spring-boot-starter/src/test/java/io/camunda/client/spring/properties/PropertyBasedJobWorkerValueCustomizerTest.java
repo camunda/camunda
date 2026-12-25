@@ -47,9 +47,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   void shouldApplyDefaults() {
     // given
     final CamundaClientProperties properties = properties();
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     customizer.customize(jobWorkerValue);
     assertThat(jobWorkerValue.getEnabled()).isEqualTo(new FromDefaultProperty<>(true));
     assertThat(jobWorkerValue.getAutoComplete()).isEqualTo(new FromDefaultProperty<>(true));
@@ -60,10 +59,9 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   void shouldApplyAnnotationValueOverDefaultProperty() {
     // given
     final CamundaClientProperties properties = properties();
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setMaxJobsActive(new FromAnnotation<>(1));
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -75,9 +73,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     // given
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setFetchVariables(List.of("a", "b", "c", "a", "b", "c"));
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -115,9 +112,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldNotAdjustVariableFilterVariablesAsActivatedJobIsInjected() {
     // given
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties());
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties());
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setFetchVariables(
         List.of(
             new FromDefaultProperty<>("a"),
@@ -138,9 +134,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     // given
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setName("defaultName");
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -150,9 +145,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldSetGeneratedName() {
     // given
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties());
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties());
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setName(new GeneratedFromMethodInfo<>("testBean#sampleWorker"));
     // when
     customizer.customize(jobWorkerValue);
@@ -166,9 +160,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     // given
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setType("defaultType");
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -178,9 +171,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldSetGeneratedType() {
     // given
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties());
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties());
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new GeneratedFromMethodInfo<>("sampleWorker"));
     // when
     customizer.customize(jobWorkerValue);
@@ -191,9 +183,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldNotSetNameOfVariablesAsTypeAnnotatedField() {
     // given
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties());
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties());
+    final var jobWorkerValue = new JobWorkerValue();
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -205,12 +196,11 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   void shouldApplyOverrides() {
     // given
     final CamundaClientProperties properties = properties();
-    final CamundaClientJobWorkerProperties override = new CamundaClientJobWorkerProperties();
+    final var override = new CamundaClientJobWorkerProperties();
     override.setEnabled(false);
     properties.getWorker().getOverride().put("sampleWorker", override);
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new GeneratedFromMethodInfo<>("sampleWorker"));
     assertThat(jobWorkerValue.getEnabled()).isEqualTo(new Empty<>());
     // when
@@ -225,9 +215,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     final CamundaClientProperties properties = properties();
     final CamundaClientJobWorkerProperties override = properties.getWorker().getDefaults();
     override.setEnabled(false);
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     assertThat(jobWorkerValue.getEnabled()).isEqualTo(new Empty<>());
     // when
     customizer.customize(jobWorkerValue);
@@ -240,12 +229,11 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     // given
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setEnabled(true);
-    final CamundaClientJobWorkerProperties override = new CamundaClientJobWorkerProperties();
+    final var override = new CamundaClientJobWorkerProperties();
     override.setEnabled(false);
     properties.getWorker().getOverride().put("sampleWorker", override);
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new GeneratedFromMethodInfo<>("sampleWorker"));
     assertThat(jobWorkerValue.getEnabled()).isEqualTo(new Empty<>());
     // when
@@ -259,12 +247,11 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     // given
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setWithLease(false);
-    final CamundaClientJobWorkerProperties override = new CamundaClientJobWorkerProperties();
+    final var override = new CamundaClientJobWorkerProperties();
     override.setWithLease(true);
     properties.getWorker().getOverride().put("sampleWorker", override);
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new GeneratedFromMethodInfo<>("sampleWorker"));
     assertThat(jobWorkerValue.getWithLease()).isEqualTo(new Empty<>());
     // when
@@ -279,9 +266,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     properties.getWorker().getDefaults().setType("globalOverride");
     properties.getWorker().getDefaults().setName("globalName");
     properties.getWorker().getDefaults().setFetchVariables(List.of("overrideVariable"));
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new FromAnnotation<>("initialValue"));
     jobWorkerValue.setName(new FromAnnotation<>("someName"));
     jobWorkerValue.setFetchVariables(List.of(new FromAnnotation<>("initialVariable")));
@@ -297,9 +283,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setType("globalOverride");
     properties.getWorker().getDefaults().setName("globalName");
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     customizer.customize(jobWorkerValue);
     assertThat(jobWorkerValue.getType().value()).isEqualTo("globalOverride");
     assertThat(jobWorkerValue.getName().value()).isEqualTo("globalName");
@@ -308,14 +293,13 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldOverrideTypeAndNameAndFetchVariablesFromLocalsIfSet() {
     final CamundaClientProperties properties = properties();
-    final CamundaClientJobWorkerProperties override = new CamundaClientJobWorkerProperties();
+    final var override = new CamundaClientJobWorkerProperties();
     override.setType("localOverride");
     override.setName("localName");
     override.setFetchVariables(List.of("overrideVariable"));
     properties.getWorker().getOverride().put("initialValue", override);
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new FromAnnotation<>("initialValue"));
     jobWorkerValue.setName(new FromAnnotation<>("someName"));
     jobWorkerValue.setFetchVariables(List.of(new FromAnnotation<>("initialVariable")));
@@ -446,9 +430,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
       final Object expected) {
     final CamundaClientProperties properties = properties();
     setter.accept(properties.getWorker().getDefaults(), expected);
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     customizer.customize(jobWorkerValue);
     final Object result = getter.apply(jobWorkerValue);
     if (result instanceof Collection<?>) {
@@ -464,10 +447,9 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setTenantIds(List.of("customTenantId"));
 
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
 
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -480,10 +462,9 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setTenantIds(List.of("customTenantId"));
 
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
 
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("annotationTenantId")));
     // when
     customizer.customize(jobWorkerValue);
@@ -499,9 +480,8 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     // given
     final CamundaClientProperties properties = properties();
     properties.setTenantId("testTenantId");
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var jobWorkerValue = new JobWorkerValue();
     customizer.customize(jobWorkerValue);
     assertThat(jobWorkerValue.getTenantIds())
         .containsOnly(new FromDefaultProperty<>("testTenantId"));
@@ -514,10 +494,9 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     properties.setTenantId("customTenantId");
     properties.getWorker().getDefaults().setTenantIds(List.of("testTenantId1", "testTenantId2"));
 
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
 
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     // when
     customizer.customize(jobWorkerValue);
     // then
@@ -532,10 +511,9 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     final CamundaClientProperties properties = properties();
     properties.setTenantId("customTenantId");
 
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
 
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("annotationTenantId")));
     // when
     customizer.customize(jobWorkerValue);
@@ -552,15 +530,13 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
     final CamundaClientProperties properties = properties();
     properties.getWorker().getDefaults().setTenantIds(List.of("workerDefaultsId"));
     properties.setTenantId("clientDefaultId");
-    final CamundaClientJobWorkerProperties overrideJobWorkerValue =
-        new CamundaClientJobWorkerProperties();
+    final var overrideJobWorkerValue = new CamundaClientJobWorkerProperties();
     overrideJobWorkerValue.setTenantIds(List.of("overriddenTenantId"));
     properties.getWorker().getOverride().put("sampleWorker", overrideJobWorkerValue);
 
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
 
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setTenantIds(List.of(new FromAnnotation<>("annotationWorkerDefaultsId")));
     jobWorkerValue.setType(new GeneratedFromMethodInfo<>("sampleWorker"));
     // when
@@ -573,7 +549,7 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldSetTenantFilterOnProperties() {
     // given
-    final CamundaClientJobWorkerProperties properties = new CamundaClientJobWorkerProperties();
+    final var properties = new CamundaClientJobWorkerProperties();
 
     // when
     properties.setTenantFilter(TenantFilter.ASSIGNED);
@@ -585,7 +561,7 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldSetTenantFilterToProvided() {
     // given
-    final CamundaClientJobWorkerProperties properties = new CamundaClientJobWorkerProperties();
+    final var properties = new CamundaClientJobWorkerProperties();
 
     // when
     properties.setTenantFilter(TenantFilter.PROVIDED);
@@ -597,7 +573,7 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldInitializeWithDefaultTenantFilter() {
     // given/when
-    final CamundaClientJobWorkerProperties properties = new CamundaClientJobWorkerProperties(true);
+    final var properties = new CamundaClientJobWorkerProperties(true);
 
     // then
     assertThat(properties.getTenantFilter()).isEqualTo(TenantFilter.PROVIDED);
@@ -606,14 +582,13 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   @Test
   void shouldFindJobWorkerByName() {
     final CamundaClientProperties properties = properties();
-    final CamundaClientJobWorkerProperties overrides = new CamundaClientJobWorkerProperties();
+    final var overrides = new CamundaClientJobWorkerProperties();
     overrides.setStreamEnabled(true);
     properties.getWorker().getOverride().put("NAME", overrides);
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setName(new FromAnnotation<>("NAME"));
     assertThat(jobWorkerValue.getStreamEnabled().value()).isNull();
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
     customizer.customize(jobWorkerValue);
     assertThat(jobWorkerValue.getStreamEnabled().value()).isTrue();
   }
@@ -622,23 +597,22 @@ public class PropertyBasedJobWorkerValueCustomizerTest {
   void shouldPreferTypeOverrideOverNameOverride() {
     final CamundaClientProperties properties = properties();
 
-    final CamundaClientJobWorkerProperties typeOverride = new CamundaClientJobWorkerProperties();
+    final var typeOverride = new CamundaClientJobWorkerProperties();
     typeOverride.setStreamEnabled(true);
 
-    final CamundaClientJobWorkerProperties nameOverride = new CamundaClientJobWorkerProperties();
+    final var nameOverride = new CamundaClientJobWorkerProperties();
     nameOverride.setStreamEnabled(false);
 
     properties.getWorker().getOverride().put("MY_TYPE", typeOverride);
     properties.getWorker().getOverride().put("MY_NAME", nameOverride);
 
-    final JobWorkerValue jobWorkerValue = new JobWorkerValue();
+    final var jobWorkerValue = new JobWorkerValue();
     jobWorkerValue.setType(new FromAnnotation<>("MY_TYPE"));
     jobWorkerValue.setName(new FromAnnotation<>("MY_NAME"));
 
     assertThat(jobWorkerValue.getStreamEnabled().value()).isNull();
 
-    final PropertyBasedJobWorkerValueCustomizer customizer =
-        new PropertyBasedJobWorkerValueCustomizer(properties);
+    final var customizer = new PropertyBasedJobWorkerValueCustomizer(properties);
     customizer.customize(jobWorkerValue);
 
     // job type override should take precedence over name override

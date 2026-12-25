@@ -51,8 +51,7 @@ class BedrockChatModelBuilderTest {
   @Test
   void shouldBuildChatModel() {
     // given
-    final AmazonBedrockConfig config =
-        new AmazonBedrockConfig(MODEL, REGION, null, ACCESS_KEY, SECRET_KEY);
+    final var config = new AmazonBedrockConfig(MODEL, REGION, null, ACCESS_KEY, SECRET_KEY);
 
     // when
     final ChatModel chatModel = BedrockChatModelBuilder.build(config);
@@ -64,7 +63,7 @@ class BedrockChatModelBuilderTest {
   @Test
   void shouldSetRequiredFieldsOnBuilder() {
     // given
-    final AmazonBedrockConfig config = new AmazonBedrockConfig(MODEL, REGION, null, null, null);
+    final var config = new AmazonBedrockConfig(MODEL, REGION, null, null, null);
     final BedrockChatModel.Builder mockBuilder = mock(BedrockChatModel.Builder.class);
 
     // when
@@ -78,8 +77,7 @@ class BedrockChatModelBuilderTest {
   @Test
   void shouldApplyTemperatureToBuilder() {
     // given
-    final AmazonBedrockConfig config =
-        new AmazonBedrockConfig(MODEL, REGION, null, ACCESS_KEY, SECRET_KEY);
+    final var config = new AmazonBedrockConfig(MODEL, REGION, null, ACCESS_KEY, SECRET_KEY);
     config.setTemperature(0.7);
     final BedrockChatModel.Builder mockBuilder = mock(BedrockChatModel.Builder.class);
     final ArgumentCaptor<BedrockChatRequestParameters> captor =
@@ -97,8 +95,7 @@ class BedrockChatModelBuilderTest {
   @Test
   void shouldForwardConfigToClientFactory() {
     // given
-    final AmazonBedrockConfig config =
-        new AmazonBedrockConfig(MODEL, REGION, API_KEY, ACCESS_KEY, SECRET_KEY);
+    final var config = new AmazonBedrockConfig(MODEL, REGION, API_KEY, ACCESS_KEY, SECRET_KEY);
     config.setTimeout(Duration.ofSeconds(60));
     final BedrockChatModel.Builder mockBuilder = mock(BedrockChatModel.Builder.class);
 
@@ -130,8 +127,7 @@ class BedrockChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenModelMissingOrBlank(final String model) {
     // given
-    final AmazonBedrockConfig config =
-        new AmazonBedrockConfig(model, REGION, null, ACCESS_KEY, SECRET_KEY);
+    final var config = new AmazonBedrockConfig(model, REGION, null, ACCESS_KEY, SECRET_KEY);
 
     // when / then
     assertThatThrownBy(() -> BedrockChatModelBuilder.build(config))

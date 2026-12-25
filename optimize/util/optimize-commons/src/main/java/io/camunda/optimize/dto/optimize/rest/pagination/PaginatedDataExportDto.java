@@ -102,7 +102,7 @@ public class PaginatedDataExportDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PaginatedDataExportDto that = (PaginatedDataExportDto) o;
+    final var that = (PaginatedDataExportDto) o;
     return totalNumberOfRecords == that.totalNumberOfRecords
         && Objects.equals(searchRequestId, that.searchRequestId)
         && Objects.equals(message, that.message)

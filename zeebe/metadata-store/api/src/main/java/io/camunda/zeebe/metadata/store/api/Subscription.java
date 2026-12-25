@@ -21,7 +21,10 @@ public interface Subscription extends AutoCloseable {
    * may be added; a consumer that switches over them keeps a default branch.
    */
   enum CloseReason {
-    /** The namespace of the watched key was deleted. */
+    /**
+     * The namespace of the watched key was deleted, or it did not exist when a watch that the store
+     * could not check at once was registered.
+     */
     NAMESPACE_DELETED,
     /** This broker's view can no longer follow the store; no further events will come. */
     VIEW_STALLED,

@@ -165,14 +165,14 @@ public abstract class BaseProperty<T extends BaseValue> implements Recyclable {
       return false;
     }
 
-    final BaseProperty<?> that = (BaseProperty<?>) o;
+    final var that = (BaseProperty<?>) o;
     return Objects.equals(getKey(), that.getKey())
         && Objects.equals(resolveValue(), that.resolveValue());
   }
 
   @Override
   public String toString() {
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
     builder.append(key.toString());
     builder.append(" => ");
     builder.append(isSanitized ? "***" : value.toString());

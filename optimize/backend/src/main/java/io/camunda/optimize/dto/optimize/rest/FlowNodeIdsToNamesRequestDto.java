@@ -60,7 +60,7 @@ public class FlowNodeIdsToNamesRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FlowNodeIdsToNamesRequestDto that = (FlowNodeIdsToNamesRequestDto) o;
+    final var that = (FlowNodeIdsToNamesRequestDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersion, that.processDefinitionVersion)
         && Objects.equals(tenantId, that.tenantId)

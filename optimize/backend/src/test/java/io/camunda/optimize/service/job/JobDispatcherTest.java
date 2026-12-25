@@ -298,14 +298,14 @@ public class JobDispatcherTest {
   }
 
   private JobRegistryEntryDto jobEntry(final String id, final String entityId) {
-    final JobRegistryEntryDto job =
+    final var job =
         new JobRegistryEntryDto(JobType.DELETE, EntityType.PROCESS_DEFINITION, entityId);
     job.setId(id);
     return job;
   }
 
   private JobDispatcher createDispatcherToTest(final JobHandler... jobHandlers) {
-    final JobDispatcher dispatcher =
+    final var dispatcher =
         new JobDispatcher(
             configurationService, jobRegistryReader, jobRegistryWriter, List.of(jobHandlers));
     createdDispatchers.add(dispatcher);

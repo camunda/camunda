@@ -35,6 +35,8 @@ import io.camunda.client.protocol.rest.AuthorizationResult;
 import io.camunda.client.protocol.rest.BatchOperationCreatedResult;
 import io.camunda.client.protocol.rest.BatchOperationResponse;
 import io.camunda.client.protocol.rest.BatchOperationSearchQueryResult;
+import io.camunda.client.protocol.rest.CaseResult;
+import io.camunda.client.protocol.rest.CaseSearchQueryResult;
 import io.camunda.client.protocol.rest.ClockResult;
 import io.camunda.client.protocol.rest.ClusterStatusResponse;
 import io.camunda.client.protocol.rest.ClusterVariableResult;
@@ -91,6 +93,7 @@ import io.camunda.client.protocol.rest.UserCreateResult;
 import io.camunda.client.protocol.rest.UserResult;
 import io.camunda.client.protocol.rest.UserTaskLookupResult;
 import io.camunda.client.protocol.rest.UserTaskResult;
+import io.camunda.client.protocol.rest.UserTaskSearchQueryResult;
 import io.camunda.client.protocol.rest.UserUpdateResult;
 import io.camunda.client.protocol.rest.VariableResult;
 import java.util.Collections;
@@ -477,6 +480,14 @@ public class RestGatewayService {
     registerPost(RestGatewayPaths.getAgentInstancesSearchUrl(), response);
   }
 
+  public void onCaseGetRequest(final long caseKey, final CaseResult response) {
+    registerGet(RestGatewayPaths.getCaseUrl(caseKey), response);
+  }
+
+  public void onCaseSearchRequest(final CaseSearchQueryResult response) {
+    registerPost(RestGatewayPaths.getCasesSearchUrl(), response);
+  }
+
   public void onSearchBatchOperationsRequest(final BatchOperationSearchQueryResult response) {
     registerPost(RestGatewayPaths.getBatchOperationsSearchUrl(), response);
   }
@@ -496,6 +507,10 @@ public class RestGatewayService {
 
   public void onUserTaskRequest(final long userTaskKey, final UserTaskResult response) {
     registerGet(RestGatewayPaths.getUserTaskUrl(userTaskKey), response);
+  }
+
+  public void onUserTaskSearchRequest(final UserTaskSearchQueryResult response) {
+    registerPost(RestGatewayPaths.getUserTaskSearchUrl(), response);
   }
 
   public void onLookupUserTaskRequest(final long userTaskKey, final UserTaskLookupResult response) {

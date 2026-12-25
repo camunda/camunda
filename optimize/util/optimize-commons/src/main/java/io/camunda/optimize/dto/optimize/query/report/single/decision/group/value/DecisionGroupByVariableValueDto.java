@@ -33,7 +33,7 @@ public class DecisionGroupByVariableValueDto implements DecisionGroupByValueDto 
     if (!(o instanceof DecisionGroupByVariableValueDto)) {
       return false;
     }
-    final DecisionGroupByVariableValueDto that = (DecisionGroupByVariableValueDto) o;
+    final var that = (DecisionGroupByVariableValueDto) o;
     return Objects.equals(id, that.id);
   }
 

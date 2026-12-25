@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import io.camunda.exporter.cache.ExporterEntityCacheProvider;
 import io.camunda.exporter.config.ExporterConfiguration;
@@ -22,6 +23,8 @@ import io.camunda.exporter.handlers.ExportHandler;
 import io.camunda.exporter.handlers.ProcessCreatedHandler;
 import io.camunda.exporter.handlers.ProcessFullyDeletedHandler;
 import io.camunda.exporter.handlers.ProcessStateHandler;
+import io.camunda.exporter.handlers.VariableHandler;
+import io.camunda.exporter.handlers.VariableHistoryHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogCleanupHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogHandler;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedItemHandler;
@@ -36,6 +39,7 @@ import io.camunda.webapps.schema.descriptors.index.ProcessIndex;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransformerRegistry;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.WaitStateTransformerRegistry;
@@ -50,6 +54,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -297,6 +302,73 @@ public class DefaultExporterResourceProviderTest {
         .hasSize(expectedTransformers.size());
   }
 
+  @Test
+  void shouldNotRegisterTheVariableHistoryHandlerWhenItsSwitchIsOff() {
+    // given the audit log is on, and the history switch is off
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(false);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(PROCESS_DEFINITION_PARTITION),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then the audit log keeps its handlers, and the history has none
+    final var handlers = provider.getExportHandlers();
+    assertThat(handlers).noneMatch(VariableHistoryHandler.class::isInstance);
+    assertThat(handlers).anyMatch(AuditLogHandler.class::isInstance);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {PROCESS_DEFINITION_PARTITION, 2})
+  void shouldRegisterTheVariableHistoryHandlerWhenItsSwitchIsOn(final int partitionId) {
+    // given
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(true);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(partitionId),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then the variable handler stays, and the history handler writes to its own index
+    final var handlers = provider.getExportHandlers();
+    assertThat(handlers).filteredOn(VariableHistoryHandler.class::isInstance).hasSize(1);
+    assertThat(handlers).anyMatch(VariableHandler.class::isInstance);
+    assertThat(handlers)
+        .filteredOn(VariableHistoryHandler.class::isInstance)
+        .extracting(ExportHandler::getIndexName)
+        .containsExactly(new VariableHistoryTemplate("", true).getFullQualifiedName());
+  }
+
+  @Test
+  void shouldNotRegisterTheVariableHistoryHandlerWhenTheAuditLogIsDisabled() {
+    // given the history switch is on, but the audit log is off
+    final var config = new ExporterConfiguration();
+    config.getAuditLog().setVariableHistoryEnabled(true);
+    config.getAuditLog().setEnabled(false);
+
+    // when
+    final var provider = new DefaultExporterResourceProvider();
+    provider.init(
+        config,
+        mock(ExporterEntityCacheProvider.class),
+        new ExporterTestContext().setPartitionId(PROCESS_DEFINITION_PARTITION),
+        new ExporterMetadata(TestObjectMapper.objectMapper()),
+        TestObjectMapper.objectMapper());
+
+    // then
+    assertThat(provider.getExportHandlers()).noneMatch(VariableHistoryHandler.class::isInstance);
+  }
+
   /**
    * Verifies that all `ExportHandlers` declare a `ValueType` in `getHandledValueType()` that
    * matches their `RecordValue` type parameter according to `ValueTypeMapping`.
@@ -307,8 +379,9 @@ public class DefaultExporterResourceProviderTest {
   void shouldHaveAllHandlersWithCorrectValueTypeMatchingRecordValueTypeParameter() {
     // given
     final var config = new ExporterConfiguration();
-    // enable audit log and batch operation export to include their handlers
+    // enable audit log, variable history and batch operation export to include their handlers
     config.getAuditLog().setEnabled(true);
+    config.getAuditLog().setVariableHistoryEnabled(true);
     config.getBatchOperation().setExportItemsOnCreation(true);
 
     final var provider = new DefaultExporterResourceProvider();
@@ -518,6 +591,20 @@ public class DefaultExporterResourceProviderTest {
   }
 
   @Test
+  void shouldLoadBatchOperationsIntoCacheFromActiveIndices() {
+    // given
+    final var cacheProvider = mock(ExporterEntityCacheProvider.class);
+
+    // when
+    final var resourceProvider = initializedProvider(cacheProvider);
+
+    // then - batch operations can live in ordinal indices as well as the main index
+    final var batchOperationTemplate =
+        resourceProvider.getIndexTemplateDescriptor(BatchOperationTemplate.class);
+    verify(cacheProvider).getBatchOperationCacheLoader(batchOperationTemplate.getActiveNames());
+  }
+
+  @Test
   void shouldIgnoreMissingDocumentErrorsOnlyForConfiguredIndices() {
     // given
     final var resourceProvider = initializedProvider(mock(ExporterEntityCacheProvider.class));
@@ -641,8 +728,8 @@ public class DefaultExporterResourceProviderTest {
    *       JobRecordValue>} -> returns {@code JobRecordValue.class}
    *   <li><b>Abstract class extension:</b> {@code class Handler extends
    *       AbstractHandler<IncidentRecordValue>} -> returns {@code IncidentRecordValue.class}
-   *   <li><b>Deep hierarchy:</b> Recursively searches parent classes when the type argument is not
-   *       directly visible
+   *   <li><b>Deep hierarchy:</b> Recursively searches parent classes, then implemented interfaces,
+   *       when the type argument is not directly visible
    * </ul>
    *
    * @param clazz the class to inspect for {@link RecordValue} type parameters
@@ -680,8 +767,15 @@ public class DefaultExporterResourceProviderTest {
       return (Class<? extends RecordValue>) result;
     }
 
-    // Recurse into superclass
-    return findRecordValueTypeParameterFromClass(clazz.getSuperclass());
+    // Recurse into the superclass first, then into the interfaces, as an interface can bind the
+    // type argument itself, e.g. BatchOperationChunkItemsExportHandler<T> extends
+    // ExportHandler<T, BatchOperationChunkRecordValue>
+    return Stream.concat(
+            Stream.ofNullable(clazz.getSuperclass()), Arrays.stream(clazz.getInterfaces()))
+        .map(DefaultExporterResourceProviderTest::findRecordValueTypeParameterFromClass)
+        .filter(Objects::nonNull)
+        .findFirst()
+        .orElse(null);
   }
 
   private static ValueType getExpectedValueType(

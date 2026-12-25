@@ -39,8 +39,8 @@ public record IndexMapping(
       final var nestedType = new TypeReference<Map<String, Map<String, Object>>>() {};
       final Map<String, Object> mappings =
           mapper.readValue(mappingsStream, nestedType).get("mappings");
-      final Map<String, Object> properties = (Map<String, Object>) mappings.get("properties");
-      final Map<String, Object> metaProperties = (Map<String, Object>) mappings.get("_meta");
+      final var properties = (Map<String, Object>) mappings.get("properties");
+      final var metaProperties = (Map<String, Object>) mappings.get("_meta");
       final var dynamic = mappings.get("dynamic");
 
       return new IndexMapping.Builder()

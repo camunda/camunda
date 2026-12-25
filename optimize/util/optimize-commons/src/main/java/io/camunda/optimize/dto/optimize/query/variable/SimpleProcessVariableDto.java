@@ -90,7 +90,7 @@ public class SimpleProcessVariableDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SimpleProcessVariableDto that = (SimpleProcessVariableDto) o;
+    final var that = (SimpleProcessVariableDto) o;
     return version == that.version
         && Objects.equals(id, that.id)
         && Objects.equals(name, that.name)

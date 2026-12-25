@@ -181,9 +181,9 @@ public class OpenSearchClientBuilder {
   }
 
   private static JavaTimeModule buildJavaTimeModule() {
-    final DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(OPTIMIZE_DATE_FORMAT);
+    final var dateTimeFormatter = DateTimeFormatter.ofPattern(OPTIMIZE_DATE_FORMAT);
 
-    final JavaTimeModule javaTimeModule = new JavaTimeModule();
+    final var javaTimeModule = new JavaTimeModule();
     javaTimeModule.addSerializer(
         OffsetDateTime.class, new CustomOffsetDateTimeSerializer(dateTimeFormatter));
 
@@ -212,7 +212,7 @@ public class OpenSearchClientBuilder {
                 JsonParser.Feature.ALLOW_COMMENTS, MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
             .build();
 
-    final SimpleModule module = new SimpleModule();
+    final var module = new SimpleModule();
     module.addDeserializer(
         DefinitionOptimizeResponseDto.class, new CustomDefinitionDeserializer(mapper));
     module.addDeserializer(
@@ -237,7 +237,7 @@ public class OpenSearchClientBuilder {
     final String uriConfig =
         String.format("%s%s:%d", protocol, configuration.getHost(), configuration.getHttpPort());
     try {
-      final URI uri = new URI(uriConfig);
+      final var uri = new URI(uriConfig);
       return new org.apache.hc.core5.http.HttpHost(uri.getScheme(), uri.getHost(), uri.getPort());
     } catch (final URISyntaxException e) {
       throw new OptimizeRuntimeException("Error in url: " + uriConfig, e);
@@ -250,7 +250,7 @@ public class OpenSearchClientBuilder {
     final String uriConfig =
         String.format("%s%s:%d", protocol, configuration.getHost(), configuration.getHttpPort());
     try {
-      final URI uri = new URI(uriConfig);
+      final var uri = new URI(uriConfig);
       return new org.apache.http.HttpHost(uri.getHost(), uri.getPort(), uri.getScheme());
     } catch (final URISyntaxException e) {
       throw new OptimizeRuntimeException("Error in url: " + uriConfig, e);
@@ -267,7 +267,7 @@ public class OpenSearchClientBuilder {
       return builder;
     }
 
-    final BasicCredentialsProvider credentialsProvider = new BasicCredentialsProvider();
+    final var credentialsProvider = new BasicCredentialsProvider();
     credentialsProvider.setCredentials(
         new AuthScope(
             getHttpHost(
@@ -283,7 +283,7 @@ public class OpenSearchClientBuilder {
       final HttpAsyncClientBuilder httpAsyncClientBuilder,
       final ConfigurationService configurationService) {
     try {
-      final ClientTlsStrategyBuilder tlsStrategyBuilder = ClientTlsStrategyBuilder.create();
+      final var tlsStrategyBuilder = ClientTlsStrategyBuilder.create();
       tlsStrategyBuilder.setSslContext(getSSLContext(configurationService));
       if (Boolean.TRUE.equals(
           configurationService.getOpenSearchConfiguration().getSkipHostnameVerification())) {

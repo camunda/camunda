@@ -188,7 +188,7 @@ public final class ActivatableJobsNotificationTests {
   }
 
   private Record<JobBatchRecordValue> activateJobs(final int amount) {
-    final Duration timeout = Duration.ofMinutes(12);
+    final var timeout = Duration.ofMinutes(12);
     return activateJobs(amount, timeout);
   }
 

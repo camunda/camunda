@@ -20,7 +20,7 @@ public record VariableValue(String name, String value) {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableValue that = (VariableValue) o;
+    final var that = (VariableValue) o;
     return Objects.equals(name, that.name) && JsonUtil.isEqual(value, that.value);
   }
 

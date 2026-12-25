@@ -13,6 +13,7 @@ import static io.camunda.it.rdbms.exporter.RecordFixtures.NO_PARENT_EXISTS_KEY;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
@@ -39,6 +40,7 @@ import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemEntity;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationItemState;
 import io.camunda.search.entities.BatchOperationEntity.BatchOperationState;
 import io.camunda.search.entities.BatchOperationType;
+import io.camunda.search.entities.CaseEntity;
 import io.camunda.search.entities.DecisionInstanceEntity.DecisionDefinitionType;
 import io.camunda.search.entities.FlowNodeInstanceEntity;
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeState;
@@ -76,6 +78,8 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationChunkIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClusterVariableIntent;
 import io.camunda.zeebe.protocol.record.intent.GroupIntent;
 import io.camunda.zeebe.protocol.record.intent.HistoryDeletionIntent;
@@ -98,6 +102,8 @@ import io.camunda.zeebe.protocol.record.value.AuthorizationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationChunkRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.CaseLifecycleState;
+import io.camunda.zeebe.protocol.record.value.CaseStageState;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.DecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.GroupRecordValue;
@@ -111,6 +117,8 @@ import io.camunda.zeebe.protocol.record.value.ImmutableJobMetricsValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableStatusMetricsValue;
 import io.camunda.zeebe.protocol.record.value.ImmutableUserTaskRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableVariableRecordValue;
+import io.camunda.zeebe.protocol.record.value.ImmutableVariableSourceValue;
 import io.camunda.zeebe.protocol.record.value.JobMetricsBatchRecordValue.StatusMetricsValue;
 import io.camunda.zeebe.protocol.record.value.JobMetricsExportState;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
@@ -120,10 +128,13 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessMessageSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.RoleRecordValue;
+import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.TenantRecordValue;
 import io.camunda.zeebe.protocol.record.value.UserRecordValue;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
+import io.camunda.zeebe.protocol.record.value.VariableSourceValue;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.DecisionRequirementsRecordValue;
 import io.camunda.zeebe.protocol.record.value.deployment.Form;
@@ -133,15 +144,18 @@ import io.camunda.zeebe.test.util.Strings;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -164,8 +178,10 @@ import org.springframework.test.context.TestPropertySource;
 class RdbmsExporterIT {
 
   private static final RecordFixtures FIXTURES = new RecordFixtures();
+  private static final Map<String, Object> USER = Map.of(Authorization.AUTHORIZED_USERNAME, "demo");
   private final ExporterTestController controller = new ExporterTestController();
   @Autowired private RdbmsSchemaManagerRegistry rdbmsSchemaManagerRegistry;
+  @Autowired private DataSource dataSource;
   @Autowired private RdbmsServiceFactory rdbmsServiceFactory;
   @Autowired private Map<String, RdbmsMapperBundle> rdbmsMapperBundles;
   private RdbmsService rdbmsService;
@@ -330,14 +346,106 @@ class RdbmsExporterIT {
 
     // then
     final var variable = rdbmsService.getVariableReader().findOne(variableCreatedRecord.getKey());
-    final VariableRecordValue variableRecordValue =
-        (VariableRecordValue) variableCreatedRecord.getValue();
+    final var variableRecordValue = (VariableRecordValue) variableCreatedRecord.getValue();
     assertThat(variable).isNotNull();
     assertThat(variable.value()).isEqualTo(variableRecordValue.getValue());
     assertThat(variable.processInstanceKey())
         .isEqualTo(variableRecordValue.getProcessInstanceKey());
     assertThat(variable.rootProcessInstanceKey())
         .isEqualTo(variableRecordValue.getRootProcessInstanceKey());
+  }
+
+  @Test
+  public void shouldExportEveryChangeOfAVariableToTheHistory() throws SQLException {
+    // given two changes of one variable by a user
+    final var variableKey = System.nanoTime();
+    final var source =
+        ImmutableVariableSourceValue.builder()
+            .withType(VariableOperationType.API)
+            .withElementInstanceKey(77L)
+            .withElementId("task-1")
+            .build();
+    final var created =
+        variableRecord(VariableIntent.CREATED, variableKey, "\"first\"", source, USER);
+    final var updated =
+        variableRecord(VariableIntent.UPDATED, variableKey, "\"second\"", source, USER);
+
+    // when
+    exporter.export(created);
+    exporter.export(updated);
+
+    // then both changes are separate rows, ordered by their key
+    final var rows = historyRowsOf(variableKey);
+    assertThat(rows).hasSize(2);
+    assertThat(rows.get(0).itemKey()).isLessThan(rows.get(1).itemKey());
+    assertThat(rows).extracting(HistoryRow::operationType).containsExactly("CREATE", "UPDATE");
+    assertThat(rows).extracting(HistoryRow::value).containsExactly("\"first\"", "\"second\"");
+    assertThat(rows).extracting(HistoryRow::variableOperationType).containsOnly("API");
+    assertThat(rows).extracting(HistoryRow::actorType).containsOnly("USER");
+    assertThat(rows).extracting(HistoryRow::actorId).containsOnly("demo");
+    assertThat(rows).extracting(HistoryRow::elementInstanceKey).containsOnly(77L);
+    assertThat(rows).extracting(HistoryRow::elementId).containsOnly("task-1");
+  }
+
+  @Test
+  public void shouldExportAnEventFromBeforeTheUpgradeToTheHistoryWithoutCausingElement()
+      throws SQLException {
+    // given the protocol reports a missing causing element as -1 and an empty string
+    final var variableKey = System.nanoTime();
+    final var source =
+        ImmutableVariableSourceValue.builder()
+            .withType(VariableOperationType.API)
+            .withElementInstanceKey(-1L)
+            .withElementId("")
+            .build();
+
+    // when
+    exporter.export(variableRecord(VariableIntent.CREATED, variableKey, "\"value\"", source, USER));
+
+    // then
+    final var rows = historyRowsOf(variableKey);
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).elementInstanceKey()).isNull();
+    assertThat(rows.get(0).elementId()).isNull();
+  }
+
+  @Test
+  public void shouldExportTheLocalValuesOfAUserTaskCompletionUnderTheMappedName()
+      throws SQLException {
+    // given
+    final var variableKey = System.nanoTime();
+    final var source =
+        ImmutableVariableSourceValue.builder()
+            .withType(VariableOperationType.USER_TASK_COMPLETION_LOCAL)
+            .build();
+
+    // when
+    exporter.export(variableRecord(VariableIntent.CREATED, variableKey, "\"value\"", source, USER));
+
+    // then the history has no type for the local values, so it stores the regular type
+    final var rows = historyRowsOf(variableKey);
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).variableOperationType()).isEqualTo("USER_TASK_COMPLETION");
+    assertThat(rows.get(0).actorType()).isEqualTo("USER");
+    assertThat(rows.get(0).actorId()).isEqualTo("demo");
+  }
+
+  @Test
+  public void shouldNotExportAChangeOfTheEngineToTheHistoryWithTheDefaultConfiguration()
+      throws SQLException {
+    // given
+    final var variableKey = System.nanoTime();
+    final var source =
+        ImmutableVariableSourceValue.builder()
+            .withType(VariableOperationType.INPUT_MAPPING)
+            .build();
+
+    // when
+    exporter.export(variableRecord(VariableIntent.CREATED, variableKey, "\"value\"", source, USER));
+
+    // then the current value is still exported
+    assertThat(historyRowsOf(variableKey)).isEmpty();
+    assertThat(rdbmsService.getVariableReader().findOne(variableKey)).isNotNull();
   }
 
   @Test
@@ -349,7 +457,7 @@ class RdbmsExporterIT {
     // when
     exporter.export(clusterVariableCreatedRecord);
 
-    final ClusterVariableRecordValue clusterVariableRecordValue =
+    final var clusterVariableRecordValue =
         (ClusterVariableRecordValue) clusterVariableCreatedRecord.getValue();
 
     // then
@@ -376,7 +484,7 @@ class RdbmsExporterIT {
     // when
     exporter.export(clusterVariableCreatedRecord);
 
-    final ClusterVariableRecordValue clusterVariableRecordValue =
+    final var clusterVariableRecordValue =
         (ClusterVariableRecordValue) clusterVariableCreatedRecord.getValue();
 
     // then
@@ -401,7 +509,7 @@ class RdbmsExporterIT {
     // given
     final var processInstanceRecord = FIXTURES.getProcessInstanceStartedRecord();
     final var variableCreated = FIXTURES.getVariableCreatedRecord();
-    final List<Record<RecordValue>> recordList = List.of(processInstanceRecord, variableCreated);
+    final var recordList = List.of(processInstanceRecord, variableCreated);
 
     // when
     recordList.forEach(record -> exporter.export(record));
@@ -414,8 +522,7 @@ class RdbmsExporterIT {
     verifyRootProcessInstanceKey(processInstance.get(), processInstanceRecord);
 
     final var variable = rdbmsService.getVariableReader().findOne(variableCreated.getKey());
-    final VariableRecordValue variableRecordValue =
-        (VariableRecordValue) variableCreated.getValue();
+    final var variableRecordValue = (VariableRecordValue) variableCreated.getValue();
     assertThat(variable).isNotNull();
     assertThat(variable.value()).isEqualTo(variableRecordValue.getValue());
   }
@@ -488,13 +595,80 @@ class RdbmsExporterIT {
     exporter.export(userTaskRecord);
 
     // then
-    final UserTaskRecordValue recordValue = (UserTaskRecordValue) userTaskRecord.getValue();
+    final var recordValue = (UserTaskRecordValue) userTaskRecord.getValue();
     final var key = recordValue.getUserTaskKey();
     final var userTask = rdbmsService.getUserTaskReader().findOne(key);
     assertThat(userTask).isNotEmpty();
     assertThat(userTask.get().processInstanceKey()).isEqualTo(recordValue.getProcessInstanceKey());
     assertThat(userTask.get().rootProcessInstanceKey())
         .isEqualTo(recordValue.getRootProcessInstanceKey());
+  }
+
+  @Test
+  public void shouldExportCaseWithStages() {
+    // given - a case with two stages, A leads to B, and the case gets its business id late
+    final long caseKey = nextKey();
+    final long processInstanceKey = nextKey();
+    final var records =
+        List.of(
+            FIXTURES.getCaseRecord(
+                CaseIntent.CREATED, caseKey, processInstanceKey, "", CaseLifecycleState.ACTIVE),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.CREATED,
+                caseKey,
+                processInstanceKey,
+                "A",
+                CaseStageState.NOT_STARTED,
+                List.of("B")),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.CREATED,
+                caseKey,
+                processInstanceKey,
+                "B",
+                CaseStageState.NOT_STARTED,
+                List.of()),
+            FIXTURES.getCaseStageRecord(
+                CaseStageIntent.ACTIVATED,
+                caseKey,
+                processInstanceKey,
+                "A",
+                CaseStageState.ACTIVE,
+                List.of("B")),
+            FIXTURES.getCaseRecord(
+                CaseIntent.BUSINESS_ID_ASSIGNED,
+                caseKey,
+                processInstanceKey,
+                "case-business-id",
+                CaseLifecycleState.ACTIVE));
+
+    // when
+    records.forEach(exporter::export);
+
+    // then
+    final var caseReader = rdbmsService.getCaseReader();
+    final var entity = caseReader.getByKey(caseKey, ResourceAccessChecks.disabled());
+    assertThat(entity).isNotNull();
+    assertThat(entity.businessId()).isEqualTo("case-business-id");
+    assertThat(entity.state()).isEqualTo(CaseEntity.CaseState.ACTIVE);
+    assertThat(entity.stages())
+        .extracting(CaseEntity.CaseStageEntity::elementId, CaseEntity.CaseStageEntity::state)
+        .containsExactly(
+            tuple("A", CaseEntity.CaseStageState.ACTIVE),
+            tuple("B", CaseEntity.CaseStageState.NOT_STARTED));
+    assertThat(entity.stages().getFirst().nextStageIds()).containsExactly("B");
+    assertThat(entity.stages().getLast().nextStageIds()).isEmpty();
+
+    // when - the root process instance is deleted
+    final var writers = rdbmsService.createWriter(1L);
+    final var deleted =
+        writers
+            .getCaseWriter()
+            .deleteRootProcessInstanceRelatedData(List.of(processInstanceKey), 100);
+    writers.flush();
+
+    // then - the case was stored with the process instance key as root key
+    assertThat(deleted).isEqualTo(1);
+    assertThat(caseReader.getByKey(caseKey, ResourceAccessChecks.disabled())).isNull();
   }
 
   @Test
@@ -529,7 +703,7 @@ class RdbmsExporterIT {
   @Test
   public void shouldExportDecisionEvaluation() {
     // given
-    final ImmutableEvaluatedDecisionValue evaluatedDecisionValue =
+    final var evaluatedDecisionValue =
         ImmutableEvaluatedDecisionValue.builder()
             .withDecisionEvaluationInstanceKey("1234")
             .withDecisionId("decision-id")
@@ -2076,4 +2250,80 @@ class RdbmsExporterIT {
                 .build())
         .build();
   }
+
+  private Record<RecordValue> variableRecord(
+      final VariableIntent intent,
+      final long variableKey,
+      final String value,
+      final VariableSourceValue source,
+      final Map<String, Object> authorizations) {
+    final var processInstanceKey = variableKey + 1;
+    final var recordValue =
+        ImmutableVariableRecordValue.builder()
+            .from(RecordFixtures.FACTORY.generateObject(VariableRecordValue.class))
+            .withName("history-" + variableKey)
+            .withValue(value)
+            .withScopeKey(processInstanceKey)
+            .withProcessInstanceKey(processInstanceKey)
+            .withRootProcessInstanceKey(processInstanceKey)
+            .withProcessDefinitionKey(variableKey + 2)
+            .withBpmnProcessId("history-process")
+            .withTenantId("<default>")
+            .withStorageOrdinal(StorageOrdinalRelated.NOT_ORDINAL_CONTROLLED)
+            .withSource(source)
+            .build();
+    // the factory seeds a random agent and identity, so the record is built here without them
+    return ImmutableRecord.<RecordValue>builder()
+        .withRecordType(RecordType.EVENT)
+        .withValueType(ValueType.VARIABLE)
+        .withIntent(intent)
+        .withPartitionId(1)
+        .withPosition(FIXTURES.nextPosition())
+        .withKey(variableKey)
+        .withTimestamp(System.currentTimeMillis())
+        .withAuthorizations(authorizations)
+        .withValue(recordValue)
+        .build();
+  }
+
+  // TODO camunda/pdp-3517-variable-trace#158: read the rows with VariableHistoryDbReader once it
+  // can search. It applies the table prefix, while this query assumes none, as this IT sets none.
+  private List<HistoryRow> historyRowsOf(final long variableKey) throws SQLException {
+    try (final var connection = dataSource.getConnection();
+        final var statement =
+            connection.prepareStatement(
+                "SELECT VARIABLE_HISTORY_ITEM_KEY, VAR_VALUE, OPERATION_TYPE,"
+                    + " VARIABLE_OPERATION_TYPE, ELEMENT_INSTANCE_KEY, ELEMENT_ID, ACTOR_TYPE,"
+                    + " ACTOR_ID FROM VARIABLE_HISTORY WHERE VAR_KEY = ?"
+                    + " ORDER BY VARIABLE_HISTORY_ITEM_KEY")) {
+      statement.setLong(1, variableKey);
+      try (final var resultSet = statement.executeQuery()) {
+        final var rows = new ArrayList<HistoryRow>();
+        while (resultSet.next()) {
+          rows.add(
+              new HistoryRow(
+                  resultSet.getLong("VARIABLE_HISTORY_ITEM_KEY"),
+                  resultSet.getString("VAR_VALUE"),
+                  resultSet.getString("OPERATION_TYPE"),
+                  resultSet.getString("VARIABLE_OPERATION_TYPE"),
+                  resultSet.getObject("ELEMENT_INSTANCE_KEY", Long.class),
+                  resultSet.getString("ELEMENT_ID"),
+                  resultSet.getString("ACTOR_TYPE"),
+                  resultSet.getString("ACTOR_ID")));
+        }
+        return rows;
+      }
+    }
+  }
+
+  /** The columns of one variable history row, as stored. */
+  private record HistoryRow(
+      long itemKey,
+      String value,
+      String operationType,
+      String variableOperationType,
+      Long elementInstanceKey,
+      String elementId,
+      String actorType,
+      String actorId) {}
 }

@@ -25,6 +25,7 @@ import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
 import io.camunda.zeebe.db.impl.rocksdb.metrics.RocksDBMetricExporter;
 import io.camunda.zeebe.protocol.EnumValue;
 import io.camunda.zeebe.protocol.ScopedColumnFamily;
+import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
@@ -39,6 +40,7 @@ import org.rocksdb.Checkpoint;
 import org.rocksdb.ColumnFamilyDescriptor;
 import org.rocksdb.ColumnFamilyHandle;
 import org.rocksdb.CompactRangeOptions;
+import org.rocksdb.FlushOptions;
 import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
@@ -204,6 +206,19 @@ public class ZeebeTransactionDb<
       rocksDB.compactRange(defaultHandle, null, null, options);
     } catch (final RocksDBException e) {
       throw new ZeebeDbException("Failed to compact the database.", e);
+    }
+  }
+
+  /**
+   * Writes the memtable to an SST file and waits until it is done, instead of leaving the moment to
+   * RocksDB.
+   */
+  @VisibleForTesting
+  public void flush() {
+    try (final var options = new FlushOptions().setWaitForFlush(true)) {
+      rocksDB.flush(options, defaultHandle);
+    } catch (final RocksDBException e) {
+      throw new ZeebeDbException("Failed to flush the database.", e);
     }
   }
 

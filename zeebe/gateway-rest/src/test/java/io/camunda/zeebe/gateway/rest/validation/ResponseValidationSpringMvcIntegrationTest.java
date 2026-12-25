@@ -113,7 +113,7 @@ class ResponseValidationSpringMvcIntegrationTest {
           .jsonPath("$.detail")
           .value(
               detail -> {
-                final String detailStr = (String) detail;
+                final var detailStr = (String) detail;
                 org.assertj.core.api.Assertions.assertThat(detailStr)
                     .contains("licenseType")
                     .contains("must not be null")
@@ -136,7 +136,7 @@ class ResponseValidationSpringMvcIntegrationTest {
           .jsonPath("$.detail")
           .value(
               detail -> {
-                final String detailStr = (String) detail;
+                final var detailStr = (String) detail;
                 org.assertj.core.api.Assertions.assertThat(detailStr)
                     .contains("validLicense")
                     .contains("licenseType")

@@ -17,7 +17,6 @@ import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Collection;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.agrona.DirectBuffer;
 
 public class JobVariablesCollector {
@@ -47,7 +46,8 @@ public class JobVariablesCollector {
 
     final DirectBuffer jobVariables =
         switch (jobRecord.getJobKind()) {
-          case BPMN_ELEMENT, EXECUTION_LISTENER, AD_HOC_SUB_PROCESS -> processVariables;
+          case BPMN_ELEMENT, EXECUTION_LISTENER, AD_HOC_SUB_PROCESS, CALL_ACTIVITY_STUB ->
+              processVariables;
           case TASK_LISTENER -> {
             final var taskVariablesMap = getTaskVariables(requestedVariables, elementInstanceKey);
 
@@ -81,8 +81,10 @@ public class JobVariablesCollector {
     if (requestedVariables.isEmpty()) {
       return taskVariablesMap;
     }
-    return taskVariablesMap.entrySet().stream()
-        .filter(e -> requestedVariables.contains(BufferUtil.wrapString(e.getKey())))
-        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    // filter in place: a variable set to null is a null value here, which Collectors.toMap rejects
+    taskVariablesMap
+        .keySet()
+        .removeIf(name -> !requestedVariables.contains(BufferUtil.wrapString(name)));
+    return taskVariablesMap;
   }
 }

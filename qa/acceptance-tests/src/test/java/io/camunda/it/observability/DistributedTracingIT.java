@@ -7,10 +7,13 @@
  */
 package io.camunda.it.observability;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.assertThat;
+import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.equalTo;
+import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.satisfies;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
@@ -51,7 +54,7 @@ import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 
 /**
  * Verifies that a request traced by a client produces one connected trace through the gateway (gRPC
- * and REST) and broker client.
+ * and REST), broker client, command API, and stream processor until the response is sent.
  */
 @ZeebeIntegration
 final class DistributedTracingIT {
@@ -60,7 +63,9 @@ final class DistributedTracingIT {
   private static final String CLIENT_SPAN_ID = "b7ad6b7169203331";
   private static final String TRACEPARENT = "00-" + TRACE_ID + "-" + CLIENT_SPAN_ID + "-01";
   private static final String BROKER_CLIENT_SPAN_NAME =
-      "zeebe.broker_client PROCESS_INSTANCE_CREATION CREATE";
+      "camunda.broker_client PROCESS_INSTANCE_CREATION CREATE";
+  private static final String STREAM_PROCESSOR_SPAN_NAME =
+      "camunda.stream_processor PROCESS_INSTANCE_CREATION CREATE";
 
   private static final InMemorySpanExporter SPANS = InMemorySpanExporter.create();
 
@@ -69,6 +74,8 @@ final class DistributedTracingIT {
   @TestZeebe(purgeAfterEach = false)
   private static final TestStandaloneBroker BROKER =
       new TestStandaloneBroker()
+          // continuing callers' traces is opt-in; the default samples nothing
+          .withProperty("management.opentelemetry.tracing.sampler", "parent_based_trace_id_ratio")
           .withBean(
               "testSpanProcessor",
               (SimpleSpanProcessor) SimpleSpanProcessor.create(SPANS),
@@ -100,35 +107,73 @@ final class DistributedTracingIT {
   }
 
   @Test
-  void shouldTraceGrpcRequestThroughGatewayAndBrokerClient() {
+  void shouldTraceGrpcRequestThroughGatewayBrokerClientAndStreamProcessor() {
     // when
     try (final var client =
         BROKER.newClientBuilder().withInterceptors(new TraceparentClientInterceptor()).build()) {
       client.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
     }
 
-    // then - connected chain from broker client -> gRPC gateway -> caller
-    final var chain = awaitChainFromBrokerClientSpan();
+    // then - connected chain from broker -> broker client -> gRPC gateway -> caller
+    final var chain = awaitChainFromBrokerSpan();
     assertThat(chain)
         .extracting(SpanData::getName, SpanData::getKind)
         .containsExactly(
+            tuple(STREAM_PROCESSOR_SPAN_NAME, SpanKind.SERVER),
             tuple(BROKER_CLIENT_SPAN_NAME, SpanKind.CLIENT),
             tuple("gateway_protocol.Gateway/CreateProcessInstance", SpanKind.SERVER));
     assertChainIsConnected(chain);
 
-    final var brokerClient = chain.getFirst();
-    assertThat(brokerClient.getAttributes().get(AttributeKey.longKey("zeebe.partition.id")))
-        .isEqualTo(1L);
-    assertThat(brokerClient.getAttributes().get(AttributeKey.stringKey("zeebe.broker.id")))
-        .isNotBlank();
-    assertThat(brokerClient.getAttributes().get(AttributeKey.stringKey("zeebe.value_type")))
-        .isEqualTo("PROCESS_INSTANCE_CREATION");
-    assertThat(brokerClient.getAttributes().get(AttributeKey.stringKey("zeebe.intent")))
-        .isEqualTo("CREATE");
+    assertThat(chain.get(1))
+        .hasAttributesSatisfying(
+            equalTo(
+                AttributeKey.stringKey("camunda.physical_tenant.id"),
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID),
+            equalTo(AttributeKey.longKey("camunda.partition.id"), 1L),
+            satisfies(AttributeKey.stringKey("camunda.broker.id"), id -> id.isNotBlank()));
+
+    final var brokerRequest = chain.getFirst();
+    assertThat(brokerRequest)
+        .hasAttributesSatisfying(
+            equalTo(
+                AttributeKey.stringKey("camunda.physical_tenant.id"),
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID),
+            equalTo(AttributeKey.longKey("camunda.partition.id"), 1L),
+            satisfies(
+                AttributeKey.longKey("camunda.log.position"), position -> position.isPositive()),
+            equalTo(AttributeKey.stringKey("camunda.value_type"), "PROCESS_INSTANCE_CREATION"),
+            equalTo(AttributeKey.stringKey("camunda.intent"), "CREATE"),
+            satisfies(
+                AttributeKey.longKey("camunda.queue.wait_ms"), waitMs -> waitMs.isNotNegative()));
+
+    Awaitility.await("all broker stage spans are exported")
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () ->
+                assertThat(childrenOf(brokerRequest))
+                    .extracting(SpanData::getName)
+                    .containsExactlyInAnyOrder(
+                        "camunda.stream_processor.process",
+                        "camunda.stream_processor.write",
+                        "camunda.stream_processor.update_state",
+                        "camunda.stream_processor.await_commit"));
+    final var children = childrenOf(brokerRequest);
+    assertThat(byName(children, "camunda.stream_processor.process"))
+        .hasKind(SpanKind.INTERNAL)
+        .hasAttributesSatisfying(
+            satisfies(
+                AttributeKey.longKey("camunda.batch.commands"), count -> count.isGreaterThan(1L)));
+    assertThat(byName(children, "camunda.stream_processor.write"))
+        .hasKind(SpanKind.INTERNAL)
+        .hasAttributesSatisfying(
+            satisfies(AttributeKey.longKey("camunda.write.records"), count -> count.isPositive()));
+    assertThat(brokerRequest.getEndEpochNanos())
+        .isGreaterThanOrEqualTo(
+            byName(children, "camunda.stream_processor.await_commit").getEndEpochNanos());
   }
 
   @Test
-  void shouldConnectRestRequestToBrokerClientSpan() {
+  void shouldConnectRestRequestToBrokerSpan() {
     // when
     try (final var client =
         BROKER
@@ -140,9 +185,9 @@ final class DistributedTracingIT {
     }
 
     // then
-    final var chain = awaitChainFromBrokerClientSpan();
-    assertThat(chain.getFirst().getName()).isEqualTo(BROKER_CLIENT_SPAN_NAME);
-    assertThat(chain.getFirst().getKind()).isEqualTo(SpanKind.CLIENT);
+    final var chain = awaitChainFromBrokerSpan();
+    assertThat(chain.getFirst().getName()).isEqualTo(STREAM_PROCESSOR_SPAN_NAME);
+    assertThat(chain.get(1).getName()).isEqualTo(BROKER_CLIENT_SPAN_NAME);
     assertThat(chain.getLast().getKind()).isEqualTo(SpanKind.SERVER);
     assertThat(chain.getLast().getName()).startsWith("http post");
     assertChainIsConnected(chain);
@@ -158,7 +203,7 @@ final class DistributedTracingIT {
         BROKER.newClientBuilder().withInterceptors(new TraceparentClientInterceptor()).build()) {
       client.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
     }
-    awaitChainFromBrokerClientSpan();
+    awaitChainFromBrokerSpan();
 
     // then
     final var grpcMeterNames =
@@ -202,7 +247,7 @@ final class DistributedTracingIT {
             .build()) {
       client.newCreateInstanceCommand().bpmnProcessId(processId).latestVersion().send().join();
     }
-    awaitChainFromBrokerClientSpan();
+    awaitChainFromBrokerSpan();
 
     // then - non-lazy OTel SpanContext replaced Spring Boot's lazy bean and OpenMetrics scrape
     // includes a trace exemplar linking back to the sampled trace
@@ -220,15 +265,28 @@ final class DistributedTracingIT {
     assertThat(response.body()).contains("trace_id=\"" + TRACE_ID + "\"");
   }
 
-  private static boolean isBrokerClientSpan(final SpanData span) {
-    return BROKER_CLIENT_SPAN_NAME.equals(span.getName()) && span.getKind() == SpanKind.CLIENT;
+  private static List<SpanData> childrenOf(final SpanData parent) {
+    return SPANS.getFinishedSpanItems().stream()
+        .filter(span -> span.getParentSpanId().equals(parent.getSpanId()))
+        .toList();
+  }
+
+  private static boolean isBrokerSpan(final SpanData span) {
+    return STREAM_PROCESSOR_SPAN_NAME.equals(span.getName()) && span.getKind() == SpanKind.SERVER;
+  }
+
+  private static SpanData byName(final List<SpanData> spans, final String name) {
+    return spans.stream()
+        .filter(span -> span.getName().equals(name))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("no span " + name + " in " + spans));
   }
 
   /**
-   * Returns the spans from the broker client span up to the gateway server span whose parent is the
-   * client's span: broker client first, gateway last.
+   * Returns the spans from the broker span up to the gateway server span whose parent is the
+   * client's span: broker first, gateway last.
    */
-  private static List<SpanData> awaitChainFromBrokerClientSpan() {
+  private static List<SpanData> awaitChainFromBrokerSpan() {
     final List<SpanData> chain = new ArrayList<>();
     Awaitility.await("the trace chain is exported")
         .atMost(Duration.ofSeconds(30))
@@ -238,10 +296,9 @@ final class DistributedTracingIT {
               final var finished = SPANS.getFinishedSpanItems();
               var current =
                   finished.stream()
-                      .filter(DistributedTracingIT::isBrokerClientSpan)
+                      .filter(DistributedTracingIT::isBrokerSpan)
                       .findFirst()
-                      .orElseThrow(
-                          () -> new AssertionError("no broker client span in " + finished));
+                      .orElseThrow(() -> new AssertionError("no broker span in " + finished));
               chain.add(current);
               while (!CLIENT_SPAN_ID.equals(current.getParentSpanId())) {
                 final var parentId = current.getParentSpanId();

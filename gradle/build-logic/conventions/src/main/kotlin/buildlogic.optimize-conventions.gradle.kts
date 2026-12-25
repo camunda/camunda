@@ -4,6 +4,7 @@ import io.camunda.gradle.pom.resolvePomProperty
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
+import org.gradle.testretry.TestRetryTaskExtension
 
 // Scoped version overrides for Optimize modules — mirrors Maven parent POM dependency management
 // scoped to optimize/* only, preventing leakage into non-optimize modules.
@@ -34,6 +35,7 @@ configurations.configureEach {
     "io.github.netmikey.logunit:logunit-core:${optVersion("logunit.version")}",
     "org.apache.lucene:lucene-core:${optVersion("version.lucene")}",
     "org.eclipse.angus:jakarta.mail:${optVersion("version.jakarta-mail-angus")}",
+    "org.codehaus.janino:janino:${optVersion("version.janino")}",
     "org.elasticsearch:elasticsearch:${optVersion("version.elasticsearch")}",
     "co.elastic.clients:elasticsearch-rest5-client:$optimizeElasticsearchRestClientVersion",
     "org.glassfish.jersey.core:jersey-client:${optVersion("version.jersey")}",
@@ -79,18 +81,34 @@ tasks.withType<Test>().configureEach {
 // a suite simply never runs the corresponding task.
 plugins.withId("java") {
   val testSourceSet = extensions.getByType<SourceSetContainer>().named("test")
+
+  // Only suite tasks need the engine. On the regular test classpath it discovers tests a
+  // second time and can leave passing suites empty when the retry filter selects failures.
+  val suiteEngine = configurations.dependencyScope("suiteEngine")
+  val suiteEngineClasspath =
+    configurations.resolvable("suiteEngineClasspath") { extendsFrom(suiteEngine.get()) }
+  dependencies {
+    add("suiteEngine", platform(versionCatalog.findLibrary("org-junit-junit-bom").get()))
+    add("suiteEngine", versionCatalog.findLibrary("org-junit-platform-junit-platform-suite-engine").get())
+  }
+
+  fun Test.selectSuite(pattern: String) {
+    testClassesDirs = testSourceSet.get().output.classesDirs
+    classpath = testSourceSet.get().runtimeClasspath + suiteEngineClasspath.get()
+    include(pattern)
+    extensions.configure<TestRetryTaskExtension> {
+      classRetry { includeAnnotationClasses.add("org.junit.platform.suite.api.Suite") }
+    }
+  }
+
   tasks.register<Test>("testCoreFeatures") {
     group = "verification"
     description = "Runs the Optimize Core Features unit-test suite only."
-    testClassesDirs = testSourceSet.get().output.classesDirs
-    classpath = testSourceSet.get().runtimeClasspath
-    include("**/OptimizeCoreFeaturesTestSuite.class")
+    selectSuite("**/OptimizeCoreFeaturesTestSuite.class")
   }
   tasks.register<Test>("testDataLayer") {
     group = "verification"
     description = "Runs the Optimize Data Layer unit-test suite only."
-    testClassesDirs = testSourceSet.get().output.classesDirs
-    classpath = testSourceSet.get().runtimeClasspath
-    include("**/OptimizeDataLayerTestSuite.class")
+    selectSuite("**/OptimizeDataLayerTestSuite.class")
   }
 }

@@ -113,7 +113,7 @@ final class UnifiedRecordValueTest {
    * @return the converted string in CamelCase format
    */
   private static String snakeCaseToCamelCase(final String snakeCase) {
-    final StringBuilder result = new StringBuilder();
+    final var result = new StringBuilder();
     boolean capitalizeNext = true;
     for (final char c : snakeCase.toLowerCase().toCharArray()) {
       if (c == '_') {

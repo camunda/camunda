@@ -38,6 +38,10 @@ public class AtomixThread extends Thread {
     super(target);
   }
 
+  public AtomixThread(final ThreadGroup group, final Runnable target) {
+    super(group, target);
+  }
+
   /**
    * Returns the thread context.
    *

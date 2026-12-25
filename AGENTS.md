@@ -120,6 +120,8 @@ Load extra context on demand — only when relevant, only if the files exist.
 - CI/release MCP configuration (`.vscode/mcp.json`) →
   `.github/instructions/ci-mcp-tooling.instructions.md`
 - Frontend code (`client/` directories) → `.github/instructions/frontend.instructions.md`
+- GitHub Actions workflows and composite actions (`.github/workflows/`, `.github/actions/`) →
+  `.github/instructions/github-actions.instructions.md`
 - MCP gateway (`gateways/gateway-mcp/`) → `gateways/gateway-mcp/AGENTS.md`
 - Load tests (`load-tests/`, load test workflows) →
   `.github/instructions/load-tests.instructions.md`
@@ -141,6 +143,15 @@ Load extra context on demand — only when relevant, only if the files exist.
 - Enforced by the Maven Spotless plugin (Google Java Format).
 - Follow conventions in the
   [Code Style wiki](https://github.com/camunda/camunda/wiki/Code-Style).
+- Use `var` for local variable declarations where the inferred type is identical; do not leave
+  explicit local types that Varifier would rewrite. With Gradle, run
+  `./gradlew :<project>:compileJava -Perrorprone.patchChecks=Varifier` (or `compileTestJava` for the
+  one-off refactor covering test sources, including integration tests in the test source set) after
+  writing Java code to convert eligible declarations, then review the diff and add explicit type
+  witnesses such as `List.<T>of(...)` or `Map.<K, V>of(...)` where inference loses target typing.
+  Normal builds keep Error Prone off for test sources. Scope patch mode to the module you changed:
+  it rewrites every eligible local on each run, including files intentionally left with explicit
+  types. See `gradle/README.md` for details; there is no Maven equivalent yet.
 - Repository is currently being migrated to use jspecify nullness annotations.
   Please add `@Nullable` and `@NullMarked` annotations in classes where they are missing in order to increase coverage.
   You should do that in a separate `refactor: ` commit.

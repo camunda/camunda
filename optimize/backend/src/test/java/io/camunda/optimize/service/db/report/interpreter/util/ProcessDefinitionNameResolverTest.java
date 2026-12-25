@@ -141,7 +141,7 @@ class ProcessDefinitionNameResolverTest {
   }
 
   private static CompositeCommandResult resultWithGroups(final String... processDefinitionKeys) {
-    final CompositeCommandResult result = new CompositeCommandResult(null, null);
+    final var result = new CompositeCommandResult(null, null);
     result.setGroups(
         List.of(processDefinitionKeys).stream()
             .map(key -> GroupByResult.createGroupByResult(key, Collections.emptyList()))
@@ -151,7 +151,7 @@ class ProcessDefinitionNameResolverTest {
 
   private static ReportDataDefinitionDto definition(
       final String key, final String name, final String displayName) {
-    final ReportDataDefinitionDto definition = new ReportDataDefinitionDto(key);
+    final var definition = new ReportDataDefinitionDto(key);
     definition.setName(name);
     definition.setDisplayName(displayName);
     return definition;

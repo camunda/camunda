@@ -43,7 +43,7 @@ public class SnapshotRepositoryES implements SnapshotRepository {
 
   @Override
   public void deleteOptimizeSnapshots(final Long backupId) {
-    final DeleteSnapshotRequest deleteSnapshotRequest =
+    final var deleteSnapshotRequest =
         DeleteSnapshotRequest.of(
             b ->
                 b.repository(
@@ -58,7 +58,7 @@ public class SnapshotRepositoryES implements SnapshotRepository {
   public CompletableFuture<Void> triggerSnapshot(
       final String snapshotName, final String[] indexNames) {
     LOG.info("Triggering async snapshot {}.", snapshotName);
-    final CreateSnapshotRequest createSnapshotRequest =
+    final var createSnapshotRequest =
         CreateSnapshotRequest.of(
             b ->
                 b.repository(

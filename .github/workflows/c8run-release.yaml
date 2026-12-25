@@ -102,7 +102,7 @@ jobs:
       C8RUN_NAME_ARTIFACT_WITH_PATCH_VERSION: >-
         camunda8-run-${{ inputs.camundaAppsRelease }}${{ inputs.artifactVersionSuffix }}-${{ matrix.os.artifactFileSuffix }}
     steps:
-      - uses: camunda/infra-global-github-actions/start-build-monitor@ead99f6c9c536f5c47e443929d47e8fcfdb05a81 # start-build-monitor-1.0.1
+      - uses: camunda/infra-global-github-actions/start-build-monitor@9547751e1748d096c559639f012fd6c20315e8ab # start-build-monitor-1.0.2
         if: runner.os == 'Linux'
         continue-on-error: true
 
@@ -113,6 +113,12 @@ jobs:
           echo "Action Inputs:"
           echo "${WORKFLOW_INPUTS}"
 
+      - name: Enable long paths for git
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        # Same as c8run-build.yaml: webapp snapshot paths exceed Windows MAX_PATH.
+        run: git config --system core.longpaths true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch }}
@@ -123,22 +129,33 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
+          role: smx-gha-c8run
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          secrets: |
+            secret/data/products/smx/ci/nexus-c8run USER | NEXUS_USERNAME;
+            secret/data/products/smx/ci/nexus-c8run PASSWORD | NEXUS_PASSWORD;
+            secret/data/products/smx/release/apple-signing APPLE_CERTIFICATE;
+            secret/data/products/smx/release/apple-signing APPLE_CERTIFICATE_PASSWORD;
+            secret/data/products/smx/release/apple-signing APPLE_DEVELOPER_ID;
+            secret/data/products/smx/release/apple-signing APPLE_DEVELOPER_PASSWORD;
+            secret/data/products/smx/release/apple-signing APPLE_TEAM_ID;
+            secret/data/products/smx/release/apple-signing APPLE_COMMON_NAME;
+
+      - name: Import Download Center Secrets
+        id: download-center-secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: ${{ secrets.VAULT_ADDR }}
+          method: jwt
           role: ${{ secrets.VAULT_JWT_ROLE }}
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci/nexus USER | NEXUS_USERNAME;
-            secret/data/products/distribution/ci/nexus PASSWORD | NEXUS_PASSWORD;
-            secret/data/products/distribution/ci APPLE_CERTIFICATE;
-            secret/data/products/distribution/ci APPLE_CERTIFICATE_PASSWORD;
-            secret/data/products/distribution/ci APPLE_DEVELOPER_ID;
-            secret/data/products/distribution/ci APPLE_DEVELOPER_PASSWORD;
-            secret/data/products/distribution/ci APPLE_TEAM_ID;
-            secret/data/products/distribution/ci APPLE_COMMON_NAME;
             secret/data/common/jenkins/downloads-camunda-cloud_google_sa_key DOWNLOAD_CENTER_GCLOUD_KEY_BYTES | GCP_CREDENTIALS_NAME;
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false # disabling since not working anyways without a cache-dependency-path specified
 
       - name: Setup Java 21
@@ -239,18 +256,18 @@ jobs:
 
       - name: Camunda Download Center - Upload artifact in own release
         if: inputs.publishToCamundaDownloadCenter
-        uses: camunda/infra-global-github-actions/download-center-upload@7fe5cca167f7826bedbc078ae36ff2e974cc8cb5 # download-center-upload-1.0.2
+        uses: camunda/infra-global-github-actions/download-center-upload@00818ae9b5eac1a6937144ae568add6f59dd1c28 # download-center-upload-1.0.4
         with:
-          gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
+          gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaVersion }}
           artifact_file: ./c8run/${{ env.C8RUN_NAME_ARTIFACT_WITH_MINOR_VERSION }}
           artifact_subpath: c8run
 
       - name: Camunda Download Center - Upload artifact in Camunda apps version
         if: inputs.publishToCamundaDownloadCenter
-        uses: camunda/infra-global-github-actions/download-center-upload@7fe5cca167f7826bedbc078ae36ff2e974cc8cb5 # download-center-upload-1.0.2
+        uses: camunda/infra-global-github-actions/download-center-upload@00818ae9b5eac1a6937144ae568add6f59dd1c28 # download-center-upload-1.0.4
         with:
-          gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
+          gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaAppsRelease }}
           artifact_file: ./c8run/${{ env.C8RUN_NAME_ARTIFACT_WITH_PATCH_VERSION }}
           artifact_subpath: c8run
@@ -266,8 +283,6 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}
 
   post:
     needs: release

@@ -165,6 +165,7 @@ describe('InstanceHistory search and filters', () => {
 	});
 	afterEach(async () => {
 		await cleanup();
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
 
@@ -176,7 +177,7 @@ describe('InstanceHistory search and filters', () => {
 		const screen = await render('elementSearch=a*b&elementStatus=active');
 
 		// then
-		await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).toBeVisible();
+		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toBeVisible();
 		expect(searches[0]).toMatchObject({
 			filter: {
 				processInstanceKey: instance.processInstanceKey,
@@ -307,7 +308,7 @@ describe('InstanceHistory search and filters', () => {
 		// given
 		mockHistory(worker);
 		const screen = await render(`elementSearch=ship&elementInstanceKey=${task.elementInstanceKey}`);
-		await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).toHaveAttribute('aria-selected', 'true');
+		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toHaveAttribute('aria-selected', 'true');
 
 		// when
 		await userEvent.click(screen.getByRole('button', {name: /clear search/i}));
@@ -317,7 +318,7 @@ describe('InstanceHistory search and filters', () => {
 		await expect
 			.poll(urlSearch(screen))
 			.toMatchObject({elementInstanceKey: Number(task.elementInstanceKey), elementStatus: 'incidents'});
-		await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).toHaveAttribute('aria-selected', 'true');
+		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toHaveAttribute('aria-selected', 'true');
 	});
 
 	it('should select a result through the URL', async ({worker}) => {
@@ -326,7 +327,7 @@ describe('InstanceHistory search and filters', () => {
 		const screen = await render('elementSearch=ship');
 
 		// when
-		await userEvent.click(screen.getByRole('treeitem', {name: 'Ship order'}));
+		await userEvent.click(screen.getByRole('treeitem', {name: /^Ship order/}));
 
 		// then
 		await expect.poll(urlSearch(screen)).toMatchObject({elementInstanceKey: task.elementInstanceKey});
@@ -398,14 +399,16 @@ describe('InstanceHistory search and filters', () => {
 			}
 
 			// when
+			vi.useFakeTimers();
 			await userEvent.click(screen.getByRole('button', {name: 'All'}));
 			await expect.element(screen.getByRole('tree', {name: 'Search results'})).not.toBeInTheDocument();
 			shrunk = true;
 			await userEvent.click(screen.getByRole('button', {name: 'Active'}));
 			await expect.poll(() => offsets.at(-1), {timeout: 15000}).toBe(0);
+			await vi.advanceTimersByTimeAsync(5000);
 
 			// then
-			await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).toBeVisible();
+			await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toBeVisible();
 		},
 	);
 
@@ -585,6 +588,7 @@ describe('InstanceHistory search and filters', () => {
 
 	it('should stay at the top and show rows a poll inserts above the first result', async ({worker}) => {
 		// given
+		vi.useFakeTimers();
 		let items = Array.from({length: 30}, (_, index) => row(index + 1));
 		mockSearch(worker, () => HttpResponse.json(createQueryElementInstancesResponse(items)));
 		const screen = await render('elementSearch=row');
@@ -593,6 +597,7 @@ describe('InstanceHistory search and filters', () => {
 
 		// when
 		items = [row(0), ...items];
+		await vi.advanceTimersByTimeAsync(5000);
 		await expect.element(screen.getByRole('treeitem', {name: 'Row 0', exact: true}), {timeout: 15000}).toBeVisible();
 
 		// then
@@ -652,8 +657,8 @@ describe('InstanceHistory search and filters', () => {
 		// given
 		mockHistory(worker);
 		const screen = await render('elementSearch=ship');
-		const timestamp = () => screen.getByRole('treeitem', {name: 'Ship order'}).element().textContent;
-		await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).toBeVisible();
+		const timestamp = () => screen.getByRole('treeitem', {name: /^Ship order/}).element().textContent;
+		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toBeVisible();
 		expect(timestamp()).toMatch(/2026/);
 
 		// when
@@ -689,6 +694,7 @@ describe('InstanceHistory search and filters', () => {
 
 	it('should replace the results with the error message when a poll fails', async ({worker}) => {
 		// given
+		vi.useFakeTimers();
 		let calls = 0;
 		mockSearch(worker, () =>
 			++calls === 1
@@ -696,14 +702,15 @@ describe('InstanceHistory search and filters', () => {
 				: new HttpResponse(null, {status: 500}),
 		);
 		const screen = await render('elementSearch=ship');
-		await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).toBeVisible();
+		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).toBeVisible();
 
 		// when
+		await vi.advanceTimersByTimeAsync(5000);
 		await expect.element(screen.getByText('Search results could not be fetched'), {timeout: 15000}).toBeVisible();
 
 		// then
 		await expect.element(screen.getByText('Refresh the page to try again')).toBeVisible();
-		await expect.element(screen.getByRole('treeitem', {name: 'Ship order'})).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('treeitem', {name: /^Ship order/})).not.toBeInTheDocument();
 	});
 
 	it('should anchor an ad-hoc inner instance result using the configured sort order', async ({worker}) => {

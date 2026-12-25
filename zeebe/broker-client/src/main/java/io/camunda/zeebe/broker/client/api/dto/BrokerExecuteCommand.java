@@ -21,6 +21,7 @@ import io.camunda.zeebe.transport.RequestType;
 import java.util.Map;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 public abstract class BrokerExecuteCommand<T> extends BrokerRequest<T> {
 
@@ -72,6 +73,11 @@ public abstract class BrokerExecuteCommand<T> extends BrokerRequest<T> {
   }
 
   @Override
+  public void setTraceContext(final @Nullable String traceparent) {
+    request.setTraceContext(traceparent);
+  }
+
+  @Override
   public boolean addressesSpecificPartition() {
     return getPartitionId() != ExecuteCommandRequestEncoder.partitionIdNullValue();
   }
@@ -94,7 +100,7 @@ public abstract class BrokerExecuteCommand<T> extends BrokerRequest<T> {
   @Override
   protected BrokerResponse<T> readResponse() {
     if (isRejection()) {
-      final BrokerRejection brokerRejection =
+      final var brokerRejection =
           new BrokerRejection(
               request.getIntent(),
               request.getKey(),

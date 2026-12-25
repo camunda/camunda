@@ -102,7 +102,7 @@ public final class DbGlobalListenersState implements MutableGlobalListenersState
         listener -> {
           // Note: the copy is necessary because the same instance is reused by the column family
           // iterator
-          final GlobalListenerRecord record = new GlobalListenerRecord();
+          final var record = new GlobalListenerRecord();
           record.copyFrom(listener.getGlobalListener());
           currentListeners.add(record);
         });

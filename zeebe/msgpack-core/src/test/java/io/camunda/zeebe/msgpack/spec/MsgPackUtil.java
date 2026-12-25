@@ -28,19 +28,19 @@ public final class MsgPackUtil {
   }
 
   public static byte[] toByte(final long value) {
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[8]);
+    final var buf = new UnsafeBuffer(new byte[8]);
     buf.putLong(0, value, ByteOrder.BIG_ENDIAN);
     return buf.byteArray();
   }
 
   public static byte[] toByte(final float value) {
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[4]);
+    final var buf = new UnsafeBuffer(new byte[4]);
     buf.putFloat(0, value, ByteOrder.BIG_ENDIAN);
     return buf.byteArray();
   }
 
   public static byte[] toByte(final double value) {
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[8]);
+    final var buf = new UnsafeBuffer(new byte[8]);
     buf.putDouble(0, value, ByteOrder.BIG_ENDIAN);
     return buf.byteArray();
   }

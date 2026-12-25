@@ -11,15 +11,18 @@ import static io.camunda.zeebe.scheduler.ActorMetricsDoc.*;
 
 import io.camunda.zeebe.util.CloseableSilently;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
 
 final class ActorMetricsImpl implements ActorMetrics {
   private final Map<SubscriptionType, Timer> schedulingLatency =
@@ -44,28 +47,25 @@ final class ActorMetricsImpl implements ActorMetrics {
         .register(registry);
   }
 
-  private Timer createExecutionTimer(final String actorName) {
+  private Timer createExecutionTimer(final Tags tags) {
     return Timer.builder(EXECUTION_LATENCY.getName())
         .description(EXECUTION_LATENCY.getDescription())
-        .tag(ActorMetricsKeyName.SCHEDULER_NAME.asString(), schedulerName)
-        .tag(ActorMetricsKeyName.ACTOR_NAME.asString(), actorName)
+        .tags(tags)
         .serviceLevelObjectives(EXECUTION_LATENCY.getTimerSLOs())
         .register(registry);
   }
 
-  private Counter createExecutionCount(final String actorName) {
+  private Counter createExecutionCount(final Tags tags) {
     return Counter.builder(EXECUTION_COUNT.getName())
         .description(EXECUTION_COUNT.getDescription())
-        .tag(ActorMetricsKeyName.SCHEDULER_NAME.asString(), schedulerName)
-        .tag(ActorMetricsKeyName.ACTOR_NAME.asString(), actorName)
+        .tags(tags)
         .register(registry);
   }
 
-  private Gauge createJobQueueLength(final String actorName, final AtomicLong value) {
+  private Gauge createJobQueueLength(final Tags tags, final AtomicLong value) {
     return Gauge.builder(JOB_QUEUE_LENGTH.getName(), value::get)
         .description(JOB_QUEUE_LENGTH.getDescription())
-        .tag(ActorMetricsKeyName.SCHEDULER_NAME.asString(), schedulerName)
-        .tag(ActorMetricsKeyName.ACTOR_NAME.asString(), actorName)
+        .tags(tags)
         .register(registry);
   }
 
@@ -75,14 +75,21 @@ final class ActorMetricsImpl implements ActorMetrics {
   }
 
   @Override
-  public ActorMetricsScoped scoped(final String actorName) {
+  public ActorMetricsScoped scoped(final String actorName, @Nullable final String physicalTenant) {
+    // Prometheus requires a consistent set of tag keys, even for actors without a partition.
+    final var tags =
+        Tags.of(
+            ActorMetricsKeyName.SCHEDULER_NAME.asString(), schedulerName,
+            ActorMetricsKeyName.ACTOR_NAME.asString(), actorName,
+            PartitionKeyNames.PHYSICAL_TENANT.asString(),
+                Objects.requireNonNullElse(physicalTenant, ""));
     final var jobQueueLength = new AtomicLong(0L);
     return new ActorMetricsScopedEnabled(
         registry,
-        createExecutionTimer(actorName),
-        createJobQueueLength(actorName, jobQueueLength),
+        createExecutionTimer(tags),
+        createJobQueueLength(tags, jobQueueLength),
         jobQueueLength,
-        createExecutionCount(actorName));
+        createExecutionCount(tags));
   }
 
   @Override

@@ -14,6 +14,7 @@ import io.camunda.optimize.dto.optimize.query.report.Combinable;
 import io.camunda.optimize.dto.optimize.query.report.single.ReportDataDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.single.SingleReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.ViewProperty;
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.DistributedByType;
 import io.camunda.optimize.dto.optimize.query.report.single.configuration.SingleReportConfigurationDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.ProcessReportDistributedByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
@@ -52,6 +53,7 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
   protected boolean instantPreviewReport = false;
   protected boolean agenticControlReport = false;
   protected boolean businessValueReport = false;
+  protected boolean agentInsightsReport = false;
 
   public ProcessReportDataDto(
       @Valid final List<ProcessFilterDto<?>> filter,
@@ -106,6 +108,11 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
       businessValueReport = b.businessValueReportValue;
     } else {
       businessValueReport = defaultBusinessValueReport();
+    }
+    if (b.agentInsightsReportSet) {
+      agentInsightsReport = b.agentInsightsReportValue;
+    } else {
+      agentInsightsReport = defaultAgentInsightsReport();
     }
   }
 
@@ -189,7 +196,8 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
   }
 
   public String createDistributedByCommandKey() {
-    if (distributedBy != null && (isModelElementCommand() || isInstanceCommand())) {
+    if (distributedBy != null
+        && (isModelElementCommand() || isInstanceCommand() || isAgentRunCommand())) {
       return distributedBy.createCommandKey();
     }
     return null;
@@ -203,7 +211,7 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     if (!(o instanceof ProcessReportDataDto)) {
       return false;
     }
-    final ProcessReportDataDto that = (ProcessReportDataDto) o;
+    final var that = (ProcessReportDataDto) o;
     return Combinable.isCombinable(getView(), that.getView())
         && isGroupByCombinable(that)
         && Combinable.isCombinable(getDistributedBy(), that.getDistributedBy())
@@ -306,6 +314,12 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
         && ProcessViewEntity.PROCESS_INSTANCE.equals(view.getEntity());
   }
 
+  private boolean isAgentRunCommand() {
+    return nonNull(view)
+        && nonNull(view.getEntity())
+        && ProcessViewEntity.AGENT_RUN.equals(view.getEntity());
+  }
+
   public @Valid List<ProcessFilterDto<?>> getFilter() {
     return filter;
   }
@@ -378,9 +392,41 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     this.businessValueReport = businessValueReport;
   }
 
+  public boolean isAgentInsightsReport() {
+    return agentInsightsReport;
+  }
+
+  public void setAgentInsightsReport(final boolean agentInsightsReport) {
+    this.agentInsightsReport = agentInsightsReport;
+  }
+
+  /**
+   * The report parts that only the seeded agent insights reports may use: the {@code agentRun}
+   * view, the {@code agentModel} group-by and the {@code agentModel} split. Empty when the report
+   * uses none of them. Report saving, entity import and report evaluation all check this list.
+   */
+  @JsonIgnore
+  public List<String> getAgentRunOnlyParts() {
+    final List<String> parts = new ArrayList<>();
+    if (view != null && view.getEntity() == ProcessViewEntity.AGENT_RUN) {
+      parts.add("the agentRun view");
+    }
+    if (groupBy != null && groupBy.getType() == ProcessGroupByType.AGENT_MODEL) {
+      parts.add("the agentModel group-by");
+    }
+    if (distributedBy != null && distributedBy.getType() == DistributedByType.AGENT_MODEL) {
+      parts.add("the agentModel split");
+    }
+    return parts;
+  }
+
   @JsonIgnore
   public boolean isSystemGeneratedReport() {
-    return managementReport || instantPreviewReport || agenticControlReport || businessValueReport;
+    return managementReport
+        || instantPreviewReport
+        || agenticControlReport
+        || businessValueReport
+        || agentInsightsReport;
   }
 
   protected boolean canEqual(final Object other) {
@@ -392,11 +438,12 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessReportDataDto that = (ProcessReportDataDto) o;
+    final var that = (ProcessReportDataDto) o;
     return managementReport == that.managementReport
         && instantPreviewReport == that.instantPreviewReport
         && agenticControlReport == that.agenticControlReport
         && businessValueReport == that.businessValueReport
+        && agentInsightsReport == that.agentInsightsReport
         && Objects.equals(filter, that.filter)
         && Objects.equals(view, that.view)
         && Objects.equals(groupBy, that.groupBy)
@@ -415,7 +462,8 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
         managementReport,
         instantPreviewReport,
         agenticControlReport,
-        businessValueReport);
+        businessValueReport,
+        agentInsightsReport);
   }
 
   @Override
@@ -438,6 +486,8 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
         + isAgenticControlReport()
         + ", businessValueReport="
         + isBusinessValueReport()
+        + ", agentInsightsReport="
+        + isAgentInsightsReport()
         + ")";
   }
 
@@ -466,6 +516,10 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     return false;
   }
 
+  private static boolean defaultAgentInsightsReport() {
+    return false;
+  }
+
   public static ProcessReportDataDtoBuilder<?, ?> builder() {
     return new ProcessReportDataDtoBuilderImpl();
   }
@@ -482,6 +536,7 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     public static final String instantPreviewReport = "instantPreviewReport";
     public static final String agenticControlReport = "agenticControlReport";
     public static final String businessValueReport = "businessValueReport";
+    public static final String agentInsightsReport = "agentInsightsReport";
   }
 
   public abstract static class ProcessReportDataDtoBuilder<
@@ -503,6 +558,8 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
     private boolean agenticControlReportSet;
     private boolean businessValueReportValue;
     private boolean businessValueReportSet;
+    private boolean agentInsightsReportValue;
+    private boolean agentInsightsReportSet;
 
     public B filter(@Valid final List<ProcessFilterDto<?>> filter) {
       filterValue = filter;
@@ -555,6 +612,12 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
       return self();
     }
 
+    public B agentInsightsReport(final boolean agentInsightsReport) {
+      agentInsightsReportValue = agentInsightsReport;
+      agentInsightsReportSet = true;
+      return self();
+    }
+
     @Override
     protected abstract B self();
 
@@ -583,6 +646,8 @@ public class ProcessReportDataDto extends SingleReportDataDto implements Combina
           + agenticControlReportValue
           + ", businessValueReportValue="
           + businessValueReportValue
+          + ", agentInsightsReportValue="
+          + agentInsightsReportValue
           + ")";
     }
   }

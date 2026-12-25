@@ -226,6 +226,35 @@ describe('<Diagram />', () => {
 		await expect.element(document.querySelector<HTMLElement>('[aria-label="Show minimap"]')).toBeVisible();
 	});
 
+	it('should keep the minimap open when history preview rerenders without an XML change', async () => {
+		const screen = await render(
+			<div style={{height: '400px', width: '800px'}}>
+				<Diagram
+					xml={BPMN_XML}
+					selectableElements={['startEvent_1', 'endEvent_1']}
+					selectedElementIds={['startEvent_1']}
+					historyPreviewElementId={null}
+				/>
+			</div>,
+		);
+
+		await userEvent.click(document.querySelector<HTMLElement>('[aria-label="Show minimap"]')!);
+		await expect.element(document.querySelector<HTMLElement>('[aria-label="Hide minimap"]')).toBeVisible();
+
+		await screen.rerender(
+			<div style={{height: '400px', width: '800px'}}>
+				<Diagram
+					xml={BPMN_XML}
+					selectableElements={['startEvent_1', 'endEvent_1']}
+					selectedElementIds={['startEvent_1']}
+					historyPreviewElementId="endEvent_1"
+				/>
+			</div>,
+		);
+
+		await expect.element(document.querySelector<HTMLElement>('[aria-label="Hide minimap"]')).toBeVisible();
+	});
+
 	it('should call onElementDoubleClick for elements with custom classes', async () => {
 		const onElementDoubleClick = vi.fn();
 		const screen = await render(
@@ -250,7 +279,7 @@ describe('<Diagram />', () => {
 		const highlight = 'rgb(255, 0, 0)';
 		const renderDiagram = (highlightedSequenceFlows: string[]) => (
 			<div style={{'--cds-background-brand': highlight} as React.CSSProperties}>
-				<Diagram xml={FLOW_XML} highlightedSequenceFlows={highlightedSequenceFlows} />
+				<Diagram xml={FLOW_XML} selectedElementIds={['flow_1']} highlightedSequenceFlows={highlightedSequenceFlows} />
 			</div>
 		);
 		const screen = await render(renderDiagram(['flow_1']));

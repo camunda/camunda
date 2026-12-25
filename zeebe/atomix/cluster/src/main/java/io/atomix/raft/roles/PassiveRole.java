@@ -342,8 +342,11 @@ public class PassiveRole extends InactiveRole {
                   request.timestamp(),
                   request.newMembers(),
                   List.of(), // Skip joint consensus
-                  true));
-    } else if (!currentConfiguration.allMembers().equals(request.newMembers())) {
+                  true,
+                  request.fenced(),
+                  request.membershipVersion()));
+    } else if (!currentConfiguration.hasMembership(
+        request.newMembers(), request.fenced(), request.membershipVersion())) {
       // This is not expected. When force configuration is retried, we expect that they are retried
       // with the same state. If this is not the case, it is likely that there are two force
       // configuration requested at the same time.
@@ -358,8 +361,13 @@ public class PassiveRole extends InactiveRole {
                   .withError(
                       Type.CONFIGURATION_ERROR,
                       String.format(
-                          "Expected to force configure with members '%s', but the member is already in force configuration with a different set of members '%s'",
-                          request.newMembers(), currentConfiguration.allMembers()))
+                          "Expected to force configure with members '%s', fenced members '%s' and membership version %d, but the member is already in force configuration with members '%s', fenced members '%s' and membership version %d",
+                          request.newMembers(),
+                          request.fenced(),
+                          request.membershipVersion(),
+                          currentConfiguration.allMembers(),
+                          currentConfiguration.fenced(),
+                          currentConfiguration.membershipVersion()))
                   .build()));
     }
 
@@ -551,7 +559,7 @@ public class PassiveRole extends InactiveRole {
     // be granted based on log up-to-dateness alone (Raft dissertation, section 4.1).
     else if (raft.getLastVotedFor() == null) {
       if (isLogUpToDate(request.lastLogIndex(), request.lastLogTerm(), request)) {
-        raft.setLastVotedFor(request.candidate());
+        raft.setLastVotedFor(request.candidate(), request.incarnation());
         return VoteResponse.builder()
             .withStatus(RaftResponse.Status.OK)
             .withTerm(raft.getTerm())
@@ -565,8 +573,9 @@ public class PassiveRole extends InactiveRole {
             .build();
       }
     }
-    // If we already voted for the requesting server, respond successfully.
-    else if (raft.getLastVotedFor().equals(request.candidate())) {
+    // If we already voted for the requesting server, respond successfully. Another incarnation of
+    // the same member is another server: with the vote of this term, both could be elected.
+    else if (raft.hasVotedFor(request.candidate(), request.incarnation())) {
       log.debug("Accepted {}: already voted for {}", request, raft.getLastVotedFor());
       return VoteResponse.builder()
           .withStatus(RaftResponse.Status.OK)
@@ -1236,7 +1245,19 @@ public class PassiveRole extends InactiveRole {
    * came from one of them is dropped too.
    */
   private void resetLog(final long firstIndex) {
-    raft.getLog().reset(firstIndex);
+    try {
+      raft.getLog().reset(firstIndex);
+    } catch (final RuntimeException e) {
+      final var log = raft.getLog();
+      if (log.isEmpty() && log.getFirstIndex() == firstIndex) {
+        // only finishing the reset failed: no old entry is left, as after a successful reset
+        raft.getCluster().reloadStoredConfiguration();
+      } else {
+        // a failed reset can leave a prefix of the log, so a configuration may have lost its entry
+        raft.getCluster().dropConfigurationsWithoutLogEntry(log.getLastIndex());
+      }
+      throw e;
+    }
     raft.getCluster().reloadStoredConfiguration();
   }
 }

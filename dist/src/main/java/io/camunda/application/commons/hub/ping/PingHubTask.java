@@ -60,7 +60,7 @@ public class PingHubTask implements Runnable {
   public void run() {
     try {
       final String token = tokenProvider.getToken();
-      final HttpRequest request =
+      final var request =
           HttpRequest.newBuilder()
               .uri(pingConfiguration.endpoint())
               .header("Accept", "application/json")

@@ -37,11 +37,17 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -59,33 +65,30 @@ public final class ManifestManager {
           .setSerializationInclusion(Include.NON_ABSENT);
 
   private final Path manifestsPath;
+  private final Map<Integer, ReentrantLock> partitionLocks = new ConcurrentHashMap<>();
 
   ManifestManager(final Path manifestsPath) {
     this.manifestsPath = manifestsPath;
   }
 
   InProgressManifest createInitialManifest(final Backup backup) {
-
     final var manifest = Manifest.createInProgress(backup);
-    writeNewManifest(manifest);
+    withPartitionLock(manifest.id(), () -> writeNewManifest(manifest));
     return manifest;
   }
 
+  /** Must hold the partition lock: writes {@code manifest} only if no manifest exists yet. */
   private void writeNewManifest(final Manifest manifest) {
-    final byte[] serializedManifest;
     final var path = manifestPath(manifest);
-
+    final Path directory = requireNonNull(path.getParent());
     try {
-      FileUtil.ensureDirectoryExists(requireNonNull(path.getParent()));
-    } catch (final IOException e) {
-      throw new UncheckedIOException(
-          "Unable to create directories for manifest: " + path.getParent(), e);
-    }
-
-    try {
-      serializedManifest = MAPPER.writeValueAsBytes(manifest);
-      Files.write(path, serializedManifest, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
-      FileUtil.flushDirectory(path.getParent());
+      FileUtil.ensureDirectoryExists(directory);
+      Files.write(
+          path,
+          MAPPER.writeValueAsBytes(manifest),
+          StandardOpenOption.CREATE_NEW,
+          StandardOpenOption.SYNC);
+      FileUtil.flushDirectory(directory);
     } catch (final FileAlreadyExistsException e) {
       throw new UnexpectedManifestState("Manifest already exists.");
     } catch (final IOException e) {
@@ -94,80 +97,173 @@ public final class ManifestManager {
   }
 
   void completeManifest(final InProgressManifest inProgressManifest) {
-    final byte[] serializedManifest;
-    final var completed = inProgressManifest.complete();
-    try {
-      serializedManifest = MAPPER.writeValueAsBytes(completed);
+    completeIfInProgress(inProgressManifest.id(), InProgressManifest::complete);
+  }
 
-      final Manifest existingManifest = getManifest(inProgressManifest.id());
-      if (existingManifest == null) {
-        throw new UnexpectedManifestState("Manifest does not exist.");
-      } else if (existingManifest.statusCode() != StatusCode.IN_PROGRESS) {
-        throw new UnexpectedManifestState(
-            "Expected manifest to be in progress but was in %s"
-                .formatted(existingManifest.statusCode().name()));
-      }
-      final var path = manifestPath(inProgressManifest);
-      Files.write(path, serializedManifest, StandardOpenOption.CREATE, StandardOpenOption.SYNC);
-    } catch (final IOException e) {
-      throw new UncheckedIOException("Unable to write updated manifest", e);
-    }
+  void completeInProgressManifest(final Backup backup) {
+    completeIfInProgress(backup.id(), inProgress -> inProgress.complete(backup));
+  }
+
+  /**
+   * Replaces the manifest with its completed form only if it is still {@code IN_PROGRESS}. The
+   * check and the write happen under the partition lock shared with failing and deleting, so a
+   * stale completion can neither overwrite a {@code FAILED} manifest nor recreate a deleted one.
+   */
+  private void completeIfInProgress(
+      final BackupIdentifier id, final Function<InProgressManifest, Manifest> completion) {
+    withPartitionLock(
+        id,
+        () -> {
+          final Manifest existingManifest = getManifest(id);
+          if (existingManifest == null) {
+            throw new UnexpectedManifestState("Manifest does not exist.");
+          } else if (existingManifest.statusCode() != StatusCode.IN_PROGRESS) {
+            throw new UnexpectedManifestState(
+                "Expected manifest to be in progress but was in %s"
+                    .formatted(existingManifest.statusCode().name()));
+          }
+          publish(
+              manifestPath(existingManifest), completion.apply(existingManifest.asInProgress()));
+        });
   }
 
   void markAsFailed(final BackupIdentifier manifestId, final String failureReason) {
-    final Manifest manifest = getManifest(manifestId);
-    if (manifest == null) {
-      writeNewManifest(Manifest.createFailed(manifestId, failureReason));
-      return;
-    }
+    withPartitionLock(
+        manifestId,
+        () -> {
+          final Manifest manifest = getManifest(manifestId);
+          if (manifest == null) {
+            writeNewManifest(Manifest.createFailed(manifestId, failureReason));
+            return;
+          }
 
-    final var updatedManifest =
-        switch (manifest.statusCode()) {
-          case FAILED -> manifest.asFailed();
-          case COMPLETED -> manifest.asCompleted().fail(failureReason);
-          case IN_PROGRESS -> manifest.asInProgress().fail(failureReason);
-          case DELETED ->
-              throw new UnexpectedManifestState("Cannot fail a deleted manifest" + manifestId);
-        };
+          final var updatedManifest =
+              switch (manifest.statusCode()) {
+                case FAILED -> manifest.asFailed();
+                case COMPLETED -> manifest.asCompleted().fail(failureReason);
+                case IN_PROGRESS -> manifest.asInProgress().fail(failureReason);
+                case DELETED ->
+                    throw new UnexpectedManifestState(
+                        "Cannot fail a deleted manifest" + manifestId);
+              };
 
-    updateManifestFile(manifest, updatedManifest);
+          updateManifestFile(manifest, updatedManifest);
+        });
+  }
+
+  /**
+   * Marks the backup as failed only if its manifest is still {@code IN_PROGRESS}. The check and the
+   * write happen under the partition lock shared with completing and deleting, so a manifest
+   * completed, failed, or deleted in the meantime is left as it is.
+   */
+  void markAsFailedIfInProgress(final BackupIdentifier id, final String failureReason) {
+    withPartitionLock(
+        id,
+        () -> {
+          final Manifest manifest = getManifest(id);
+          if (manifest != null && manifest.statusCode() == StatusCode.IN_PROGRESS) {
+            publish(manifestPath(manifest), manifest.asInProgress().fail(failureReason));
+          }
+        });
   }
 
   void markAsDeleted(final Manifest manifest) {
-    final var deletedManifest =
-        switch (manifest.statusCode()) {
-          case DELETED -> manifest;
-          case COMPLETED -> manifest.asCompleted().delete();
-          case IN_PROGRESS -> manifest.asInProgress().delete();
-          case FAILED -> manifest.asFailed().delete();
-        };
+    withPartitionLock(
+        manifest.id(),
+        () -> {
+          final Manifest current = getManifest(manifest.id());
+          if (current == null) {
+            return;
+          }
+          final var deletedManifest =
+              switch (current.statusCode()) {
+                case DELETED -> current;
+                case COMPLETED -> current.asCompleted().delete();
+                case IN_PROGRESS -> current.asInProgress().delete();
+                case FAILED -> current.asFailed().delete();
+              };
 
-    updateManifestFile(manifest, deletedManifest);
+          updateManifestFile(current, deletedManifest);
+        });
   }
 
   private void updateManifestFile(final Manifest originManifest, final Manifest updatedManifest) {
     if (originManifest != updatedManifest) {
-      try {
-        final var serializedManifest = MAPPER.writeValueAsBytes(updatedManifest);
-        final var path = manifestPath(originManifest);
-        Files.write(path, serializedManifest, StandardOpenOption.SYNC);
-      } catch (final IOException e) {
-        throw new UncheckedIOException("Unable to write updated manifest", e);
-      }
+      publish(manifestPath(originManifest), updatedManifest);
     }
   }
 
   void deleteManifest(final Manifest manifest) {
+    withPartitionLock(
+        manifest.id(),
+        () -> {
+          try {
+            final var path = manifestPath(manifest);
+            Files.delete(path);
+            final var dirLimit = partitionDirectory(manifest.id());
+            FilesystemBackupStore.backtrackDeleteEmptyParents(
+                requireNonNull(path.getParent()), dirLimit);
+          } catch (final NoSuchFileException e) {
+            LOGGER.warn("Try to remove unknown manifest with id {}", manifest.id());
+          }
+        });
+  }
+
+  /**
+   * Atomically replaces {@code path} with {@code manifest}: readers observe either the previous or
+   * the new manifest, never a partially written one.
+   */
+  private void publish(final Path path, final Manifest manifest) {
+    final Path directory = requireNonNull(path.getParent());
+    final Path temporary = temporaryManifestPath(directory);
     try {
-      final var path = manifestPath(manifest);
-      Files.delete(path);
-      final var dirLimit = manifestsPath.resolve(String.valueOf(manifest.id().partitionId()));
-      FilesystemBackupStore.backtrackDeleteEmptyParents(requireNonNull(path.getParent()), dirLimit);
-    } catch (final NoSuchFileException e) {
-      LOGGER.warn("Try to remove unknown manifest with id {}", manifest.id());
+      FileUtil.ensureDirectoryExists(directory);
+      Files.write(
+          temporary,
+          MAPPER.writeValueAsBytes(manifest),
+          StandardOpenOption.CREATE_NEW,
+          StandardOpenOption.SYNC);
+      Files.move(
+          temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+      FileUtil.flushDirectory(directory);
     } catch (final IOException e) {
-      throw new UncheckedIOException("Unable to delete manifest", e);
+      throw new UncheckedIOException("Unable to write manifest to " + path, e);
+    } finally {
+      deleteTemporaryManifest(temporary);
     }
+  }
+
+  private static Path temporaryManifestPath(final Path directory) {
+    return directory.resolve(MANIFEST_OBJECT_NAME + ".tmp-" + UUID.randomUUID());
+  }
+
+  private static void deleteTemporaryManifest(final Path temporary) {
+    try {
+      Files.deleteIfExists(temporary);
+    } catch (final IOException e) {
+      LOGGER.warn("Failed to remove temporary manifest {}", temporary, e);
+    }
+  }
+
+  /**
+   * Serializes manifest updates of a partition across threads of this store. Avoids file locks and
+   * lock files, which network and FUSE file systems may not support.
+   */
+  private void withPartitionLock(final BackupIdentifier id, final ManifestUpdate update) {
+    final var lock =
+        partitionLocks.computeIfAbsent(id.partitionId(), ignored -> new ReentrantLock());
+    lock.lock();
+    try {
+      update.apply();
+    } catch (final IOException e) {
+      throw new UncheckedIOException("Unable to update manifest of backup " + id, e);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private Path partitionDirectory(final BackupIdentifier id) {
+    return manifestsPath.resolve(String.valueOf(id.partitionId()));
   }
 
   @Nullable Manifest getManifest(final BackupIdentifier id) {
@@ -214,6 +310,11 @@ public final class ManifestManager {
         .resolve(String.valueOf(id.checkpointId()))
         .resolve(id.brokerId().id())
         .resolve(MANIFEST_OBJECT_NAME);
+  }
+
+  @FunctionalInterface
+  private interface ManifestUpdate {
+    void apply() throws IOException;
   }
 
   /** A manifest file and the identifier encoded in its path, collected without reading the file. */

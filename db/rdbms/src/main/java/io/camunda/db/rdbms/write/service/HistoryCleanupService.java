@@ -100,6 +100,7 @@ public class HistoryCleanupService {
             Map.entry("incident", rdbmsWriters.getIncidentWriter()),
             Map.entry("userTask", rdbmsWriters.getUserTaskWriter()),
             Map.entry("variable", rdbmsWriters.getVariableWriter()),
+            Map.entry("variableHistory", rdbmsWriters.getVariableHistoryWriter()),
             Map.entry("decisionInstance", rdbmsWriters.getDecisionInstanceWriter()),
             Map.entry("job", rdbmsWriters.getJobWriter()),
             Map.entry("sequenceFlow", rdbmsWriters.getSequenceFlowWriter()),
@@ -110,7 +111,8 @@ public class HistoryCleanupService {
             Map.entry("auditLog", rdbmsWriters.getAuditLogWriter()),
             Map.entry("waitState", rdbmsWriters.getWaitStateWriter()),
             Map.entry("agentInstance", rdbmsWriters.getAgentInstanceWriter()),
-            Map.entry("agentHistory", rdbmsWriters.getAgentHistoryWriter()));
+            Map.entry("agentHistory", rdbmsWriters.getAgentHistoryWriter()),
+            Map.entry("case", rdbmsWriters.getCaseWriter()));
   }
 
   public void scheduleProcessForHistoryCleanup(
@@ -425,11 +427,11 @@ public class HistoryCleanupService {
       return proposedDuration;
     }
 
-    final long usageLimitedMs =
+    final var usageLimitedMs =
         (long)
             (lastCleanupDuration.toMillis() * (1.0 / maxHistoryCleanupUsage)
                 - lastCleanupDuration.toMillis());
-    final Duration usageLimitedInterval = Duration.ofMillis(usageLimitedMs);
+    final var usageLimitedInterval = Duration.ofMillis(usageLimitedMs);
 
     if (usageLimitedInterval.compareTo(proposedDuration) > 0) {
       LOG.debug(

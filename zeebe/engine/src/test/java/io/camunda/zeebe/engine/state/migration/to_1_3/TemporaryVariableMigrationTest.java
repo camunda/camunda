@@ -156,7 +156,7 @@ public class TemporaryVariableMigrationTest {
     public void eventSubProcessGetsMigratedCorrectly() {
       // given
       final long flowScopeKey = 200L;
-      final ProcessInstanceRecord processInstanceRecord = new ProcessInstanceRecord();
+      final var processInstanceRecord = new ProcessInstanceRecord();
       processInstanceRecord.setBpmnElementType(BpmnElementType.EVENT_SUB_PROCESS);
       processInstanceRecord.setFlowScopeKey(flowScopeKey);
       elementInstanceState.newInstance(

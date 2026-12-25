@@ -81,7 +81,7 @@ public class ProcessVariableSourceDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableSourceDto that = (ProcessVariableSourceDto) o;
+    final var that = (ProcessVariableSourceDto) o;
     return Objects.equals(processInstanceId, that.processInstanceId)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionVersions, that.processDefinitionVersions)

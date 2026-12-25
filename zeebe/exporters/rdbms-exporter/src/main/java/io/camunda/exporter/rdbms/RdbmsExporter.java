@@ -23,7 +23,9 @@ import io.camunda.exporter.rdbms.replication.ReplicationController;
 import io.camunda.exporter.rdbms.replication.ReplicationControllerFactory;
 import io.camunda.exporter.rdbms.tasks.RdbmsBackgroundTaskManager;
 import io.camunda.zeebe.exporter.api.ExporterException;
+import io.camunda.zeebe.exporter.api.context.Context;
 import io.camunda.zeebe.exporter.api.context.Controller;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.exporter.api.context.ScheduledTask;
 import io.camunda.zeebe.exporter.common.utils.RecordSizes;
 import io.camunda.zeebe.protocol.Protocol;
@@ -71,6 +73,7 @@ public final class RdbmsExporter {
   private long lastFlushedPosition = -1;
   private ScheduledTask currentFlushTask = null;
   private RdbmsBackgroundTaskManager backgroundTaskManager = null;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
 
   // Track the oldest record timestamp in the current batch for exporting latency calculation
   private long oldestRecordTimestampInBatch = -1;
@@ -92,7 +95,9 @@ public final class RdbmsExporter {
       final HistoryCleanupService historyCleanupService,
       final HistoryDeletionService historyDeletionService,
       final ReplicationControllerFactory replicationControllerFactory,
-      final LongSupplier nanoClock) {
+      final LongSupplier nanoClock,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
     this.historyCleanupService = historyCleanupService;
     this.nanoClock = nanoClock;
     this.rdbmsWriters = rdbmsWriters;
@@ -114,9 +119,12 @@ public final class RdbmsExporter {
   }
 
   public void open(final Controller controller) {
+    final long receivedPosition = lastPosition;
     try {
       doOpen(controller);
     } catch (final RuntimeException e) {
+      // keep the received records for the next attempt, which must still replay them
+      lastPosition = Math.max(lastPosition, receivedPosition);
       // open() may fail after allocating resources (replication controller, scheduled flush task,
       // background task manager). Release them via close() before propagating so a retried open
       // starts from a clean state instead of leaking the partial allocation.
@@ -141,6 +149,9 @@ public final class RdbmsExporter {
     }
 
     initializeRdbmsPosition();
+    // On an in-process reopen, the records up to here were already handed to this instance; any
+    // that were not flushed are dropped with the queue, so they must be replayed.
+    final long receivedPosition = lastPosition;
     // Use whichever of the broker-acked position and this instance's own last-flushed position
     // (preserved across a close+reopen on the same instance) is more advanced. On a cold start
     // lastFlushedPosition is still -1, so this is exactly the broker position, matching what a
@@ -167,11 +178,13 @@ public final class RdbmsExporter {
         // broker according to its replication policy (immediately for NONE, once confirmed for
         // LSN).
         replicationController.onFlush(lastPosition);
-      } else if (lastPosition > exporterRdbmsPosition.lastExportedPosition()) {
+      }
+      final long expectedPosition = Math.max(lastPosition, receivedPosition);
+      if (expectedPosition > exporterRdbmsPosition.lastExportedPosition()) {
         log(
             INFO,
             "Broker position {} is more advanced than rdbms position {}. Requesting replay from {}",
-            lastPosition,
+            expectedPosition,
             exporterRdbmsPosition.lastExportedPosition(),
             exporterRdbmsPosition.lastExportedPosition());
         lastPosition = exporterRdbmsPosition.lastExportedPosition();
@@ -210,7 +223,11 @@ public final class RdbmsExporter {
     // decoupled from the main export thread
     backgroundTaskManager =
         new RdbmsBackgroundTaskManager(
-            partitionId, historyCleanupService, historyDeletionService, LOG);
+            partitionId,
+            historyCleanupService,
+            historyDeletionService,
+            LOG,
+            scheduledExecutorFactory);
     backgroundTaskManager.start();
 
     log(INFO, "Exporter opened with last exported position {}", lastPosition);
@@ -328,16 +345,7 @@ public final class RdbmsExporter {
           resetIntervalFlush(exportStartNanos);
         }
       } catch (final ExporterPositionMismatchException e) {
-        log(
-            WARN,
-            "Exporter position conflict detected during flush — requesting reopen to re-sync from DB position.");
-        throw new ExporterException(
-            String.format(
-                "[RDBMS Exporter P%d T-%s] Flush failed due to exporter position conflict;"
-                    + " exporter will reopen to re-sync.",
-                partitionId, physicalTenantId),
-            e,
-            ExporterException.Compensation.REOPEN);
+        throw reopenOnPositionMismatch(e);
       } catch (final Exception e) {
         log(
             WARN,
@@ -378,7 +386,7 @@ public final class RdbmsExporter {
    * single exported record. Adding the time spent in this job to the delay compensates for that.
    */
   private void scheduleIntervalFlush(final long workStartNanos) {
-    final Duration workDuration = Duration.ofNanos(nanoClock.getAsLong() - workStartNanos);
+    final var workDuration = Duration.ofNanos(nanoClock.getAsLong() - workStartNanos);
     currentFlushTask =
         controller.scheduleCancellableTask(
             flushInterval.plus(workDuration), this::flushAndReschedule);
@@ -454,6 +462,8 @@ public final class RdbmsExporter {
     final long workStartNanos = nanoClock.getAsLong();
     try {
       flushExecutionQueue();
+    } catch (final ExporterPositionMismatchException e) {
+      throw reopenOnPositionMismatch(e);
     } catch (final Exception e) {
       log(
           WARN,
@@ -463,6 +473,19 @@ public final class RdbmsExporter {
     } finally {
       scheduleIntervalFlush(workStartNanos);
     }
+  }
+
+  private ExporterException reopenOnPositionMismatch(final ExporterPositionMismatchException e) {
+    log(
+        WARN,
+        "Exporter position conflict detected during flush — requesting reopen to re-sync from DB position.");
+    return new ExporterException(
+        String.format(
+            "[RDBMS Exporter P%d T-%s] Flush failed due to exporter position conflict;"
+                + " exporter will reopen to re-sync.",
+            partitionId, physicalTenantId),
+        e,
+        ExporterException.Compensation.REOPEN);
   }
 
   @VisibleForTesting(
@@ -512,6 +535,12 @@ public final class RdbmsExporter {
     private HistoryDeletionService historyDeletionService;
     private ReplicationControllerFactory replicationControllerFactory;
     private LongSupplier nanoClock = System::nanoTime;
+    private ScheduledExecutorFactory scheduledExecutorFactory = ScheduledExecutorFactory.UNGATED;
+
+    Builder context(final Context context) {
+      scheduledExecutorFactory = context::createScheduledExecutor;
+      return this;
+    }
 
     public Builder partitionId(final int value) {
       partitionId = value;
@@ -591,7 +620,8 @@ public final class RdbmsExporter {
           historyCleanupService,
           historyDeletionService,
           replicationControllerFactory,
-          nanoClock);
+          nanoClock,
+          scheduledExecutorFactory);
     }
   }
 }

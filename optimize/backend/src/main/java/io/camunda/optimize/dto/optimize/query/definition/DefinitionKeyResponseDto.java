@@ -46,7 +46,7 @@ public class DefinitionKeyResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DefinitionKeyResponseDto that = (DefinitionKeyResponseDto) o;
+    final var that = (DefinitionKeyResponseDto) o;
     return Objects.equals(key, that.key) && Objects.equals(name, that.name);
   }
 

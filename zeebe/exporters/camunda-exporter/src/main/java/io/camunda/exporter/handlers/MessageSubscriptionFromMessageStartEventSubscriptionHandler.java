@@ -88,7 +88,7 @@ public class MessageSubscriptionFromMessageStartEventSubscriptionHandler
         .setPositionProcessMessageSubscription(record.getPosition())
         .setMessageSubscriptionType("START_EVENT");
 
-    final MessageSubscriptionMetadataEntity metadata = new MessageSubscriptionMetadataEntity();
+    final var metadata = new MessageSubscriptionMetadataEntity();
     metadata.setMessageName(value.getMessageName());
     metadata.setCorrelationKey(value.getCorrelationKey());
 

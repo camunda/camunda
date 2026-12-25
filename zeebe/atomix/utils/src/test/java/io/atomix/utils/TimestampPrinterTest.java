@@ -27,7 +27,7 @@ public class TimestampPrinterTest {
   @Test
   @Ignore // Timestamp is environment specific
   public void testTimestampPrinter() throws Exception {
-    final TimestampPrinter printer = TimestampPrinter.of(1);
+    final var printer = TimestampPrinter.of(1);
     assertThat(printer.toString()).isEqualTo("1969-12-31 04:00:00,001");
   }
 }

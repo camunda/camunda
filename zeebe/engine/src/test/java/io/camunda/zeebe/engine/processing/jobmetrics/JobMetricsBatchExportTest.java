@@ -239,7 +239,7 @@ public final class JobMetricsBatchExportTest {
     // Build a record with worst case: keys with max length strings
     // In the worst case, each key has unique jobType, worker, and tenantId
     // That means N unique jobTypes + N unique workers + N unique tenantIds = 3N strings
-    final JobMetricsBatchRecord record = new JobMetricsBatchRecord();
+    final var record = new JobMetricsBatchRecord();
     final var now = System.currentTimeMillis();
     record.setBatchStartTime(now);
     record.setBatchEndTime(now);
@@ -256,7 +256,7 @@ public final class JobMetricsBatchExportTest {
 
     // Add all job metrics entries
     for (int i = 0; i < maxNumberOfKeys; i++) {
-      final JobMetrics jobMetrics = new JobMetrics();
+      final var jobMetrics = new JobMetrics();
       jobMetrics.setJobTypeIndex(i * 3); // index into encoded strings for job type
       jobMetrics.setTenantIdIndex(i * 3 + 1); // index for tenant
       jobMetrics.setWorkerNameIndex(i * 3 + 2); // index for worker

@@ -36,7 +36,7 @@ public class LinkedResourcesTransformer {
   }
 
   private LinkedResource toLinkedResourceModel(final ZeebeLinkedResource zeebeLinkedResource) {
-    final LinkedResource linkedResource = new LinkedResource();
+    final var linkedResource = new LinkedResource();
     linkedResource.setResourceId(zeebeLinkedResource.getResourceId());
     linkedResource.setLinkName(zeebeLinkedResource.getLinkName());
     linkedResource.setResourceType(zeebeLinkedResource.getResourceType());

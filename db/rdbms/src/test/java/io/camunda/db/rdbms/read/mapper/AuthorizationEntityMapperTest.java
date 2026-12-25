@@ -9,7 +9,6 @@ package io.camunda.db.rdbms.read.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.db.rdbms.write.domain.AuthorizationDbModel;
 import io.camunda.db.rdbms.write.domain.AuthorizationDbModel.Builder;
 import io.camunda.search.entities.AuthorizationEntity;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -21,7 +20,7 @@ public class AuthorizationEntityMapperTest {
   @Test
   public void testToEntity() {
     // Given
-    final AuthorizationDbModel model =
+    final var model =
         new Builder()
             .authorizationKey(1L)
             .ownerId("ownerId")
@@ -51,7 +50,7 @@ public class AuthorizationEntityMapperTest {
   @Test
   public void testToEntityWithNullPermissionTypes() {
     // Given
-    final AuthorizationDbModel model =
+    final var model =
         new Builder()
             .authorizationKey(1L)
             .ownerId("ownerId")

@@ -30,11 +30,11 @@ class AuditLogDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final AuditLogQuery query = AuditLogQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = AuditLogQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
-                RequiredAuthorization.of(a -> a.readProcessInstance().read())),
+                RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
             TenantCheck.disabled());
 
     final var items = auditLogDbReader.search(query, resourceAccessChecks).items();
@@ -43,8 +43,8 @@ class AuditLogDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final AuditLogQuery query = AuditLogQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = AuditLogQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = auditLogDbReader.search(query, resourceAccessChecks).items();
@@ -55,8 +55,8 @@ class AuditLogDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(auditLogMapper.count(any())).thenReturn(21L);
 
-    final AuditLogQuery query = AuditLogQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = AuditLogQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = auditLogDbReader.search(query, resourceAccessChecks);

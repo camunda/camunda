@@ -26,7 +26,7 @@ final class MessageStartEventSubscriptionRecordTest {
             .setStorageOrdinal(1234);
 
     // when
-    final MessageStartEventSubscriptionRecord copy = new MessageStartEventSubscriptionRecord();
+    final var copy = new MessageStartEventSubscriptionRecord();
     copy.wrap(original);
 
     // then

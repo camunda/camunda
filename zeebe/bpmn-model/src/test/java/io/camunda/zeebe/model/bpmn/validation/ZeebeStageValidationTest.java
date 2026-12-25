@@ -36,6 +36,158 @@ public class ZeebeStageValidationTest {
   private static final String ONLY_IN_CASE_MESSAGE =
       "The stage marker 'zeebe:stage' is only allowed in a process that is marked as a case with 'zeebe:case'";
 
+  private static final String EVENT_SUB_PROCESS_NOT_ALTERNATIVE_MESSAGE =
+      "The stage marker 'zeebe:stage' on an event sub-process must set 'alternative' to 'true'";
+  private static final String NON_INTERRUPTING_MESSAGE =
+      "The stage marker 'zeebe:stage' is not allowed on a non-interrupting event sub-process";
+  private static final String MULTI_INSTANCE_MESSAGE =
+      "The stage marker 'zeebe:stage' is not allowed on a multi-instance sub-process";
+
+  @Test
+  void shouldRejectEventSubProcessStageWithoutAlternative() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("event-stage-without-alternative")
+            .zeebeCase(CASE_TITLE)
+            .eventSubProcess(
+                "stage", stage -> stage.zeebeStage().startEvent().signal("signal").endEvent())
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, EVENT_SUB_PROCESS_NOT_ALTERNATIVE_MESSAGE));
+  }
+
+  @Test
+  void shouldRejectEventSubProcessStageWithAlternativeFalse() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("event-stage-alternative-false")
+            .zeebeCase(CASE_TITLE)
+            .eventSubProcess(
+                "stage", stage -> stage.zeebeStage(false).startEvent().signal("signal").endEvent())
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, EVENT_SUB_PROCESS_NOT_ALTERNATIVE_MESSAGE));
+  }
+
+  @Test
+  void shouldRejectNonInterruptingEventSubProcessStage() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("non-interrupting-event-stage")
+            .zeebeCase(CASE_TITLE)
+            .eventSubProcess(
+                "stage",
+                stage ->
+                    stage
+                        .zeebeStage(true)
+                        .startEvent()
+                        .interrupting(false)
+                        .signal("signal")
+                        .endEvent())
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, NON_INTERRUPTING_MESSAGE));
+  }
+
+  @Test
+  void shouldReportAllViolationsOfNonInterruptingEventSubProcessStageWithoutAlternative() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("non-interrupting-event-stage-without-alternative")
+            .zeebeCase(CASE_TITLE)
+            .eventSubProcess(
+                "stage",
+                stage ->
+                    stage.zeebeStage().startEvent().interrupting(false).signal("signal").endEvent())
+            .startEvent()
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process,
+        expect(ZeebeStage.class, EVENT_SUB_PROCESS_NOT_ALTERNATIVE_MESSAGE),
+        expect(ZeebeStage.class, NON_INTERRUPTING_MESSAGE));
+  }
+
+  @Test
+  void shouldRejectMultiInstanceSubProcessStage() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("multi-instance-stage")
+            .zeebeCase(CASE_TITLE)
+            .startEvent()
+            .subProcess(
+                "stage",
+                stage ->
+                    stage
+                        .zeebeStage()
+                        .multiInstance(m -> m.zeebeInputCollectionExpression("=items"))
+                        .embeddedSubProcess()
+                        .startEvent())
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, MULTI_INSTANCE_MESSAGE));
+  }
+
+  @Test
+  void shouldRejectMultiInstanceAdHocSubProcessStage() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("multi-instance-ad-hoc-stage")
+            .zeebeCase(CASE_TITLE)
+            .startEvent()
+            .adHocSubProcess(
+                "stage",
+                stage -> {
+                  stage.zeebeStage();
+                  stage.multiInstance(m -> m.zeebeInputCollectionExpression("=items"));
+                  stage.task("task");
+                })
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, MULTI_INSTANCE_MESSAGE));
+  }
+
+  @Test
+  void shouldAcceptMultiInstanceSubProcessWithoutStageMarkerInCase() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("multi-instance-without-stage")
+            .zeebeCase(CASE_TITLE)
+            .startEvent()
+            .subProcess(
+                "sub-process",
+                subProcess ->
+                    subProcess
+                        .multiInstance(m -> m.zeebeInputCollectionExpression("=items"))
+                        .embeddedSubProcess()
+                        .startEvent())
+            .endEvent()
+            .done();
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessIsValid(process);
+  }
+
   @Test
   void shouldAcceptStageOnTopLevelSubProcess() {
     // given
@@ -78,7 +230,7 @@ public class ZeebeStageValidationTest {
         Bpmn.createExecutableProcess("stage-on-event-sub-process")
             .zeebeCase(CASE_TITLE)
             .eventSubProcess(
-                "stage", stage -> stage.zeebeStage().startEvent().signal("signal").endEvent())
+                "stage", stage -> stage.zeebeStage(true).startEvent().signal("signal").endEvent())
             .startEvent()
             .endEvent()
             .done();
@@ -260,6 +412,27 @@ public class ZeebeStageValidationTest {
     // when/then
     ProcessValidationUtil.assertThatProcessHasViolations(
         process, expect(ZeebeStage.class, String.format(ONLY_ON_SUB_PROCESS_MESSAGE, "process")));
+  }
+
+  @Test
+  void shouldRejectStageWhenAlternativeIsNotTrueOrFalse() {
+    // given
+    final BpmnModelInstance process =
+        Bpmn.createExecutableProcess("stage-with-invalid-alternative")
+            .zeebeCase(CASE_TITLE)
+            .startEvent()
+            .subProcess("stage", stage -> stage.zeebeStage().embeddedSubProcess().startEvent())
+            .endEvent()
+            .done();
+    process
+        .<SubProcess>getModelElementById("stage")
+        .getSingleExtensionElement(ZeebeStage.class)
+        .getDomElement()
+        .setAttribute("alternative", "yes");
+
+    // when/then
+    ProcessValidationUtil.assertThatProcessHasViolations(
+        process, expect(ZeebeStage.class, "Attribute 'alternative' must be one of: true, false"));
   }
 
   @Test

@@ -32,7 +32,7 @@ public class BasicAuthCsrfFilteringDisabledTest extends AbstractWebSecurityConfi
   @Test
   public void shouldNotRequireCsrfTokenWithSessionAuthentication() {
     // given
-    final MockHttpSession mockHttpSession = new MockHttpSession();
+    final var mockHttpSession = new MockHttpSession();
 
     // when
     final MvcTestResult result =

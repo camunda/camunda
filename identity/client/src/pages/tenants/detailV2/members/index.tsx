@@ -19,6 +19,8 @@ import AssignMemberModal from "src/pages/tenants/detailV2/members/AssignMemberMo
 import { UserKeys } from "src/utility/api/users";
 import { useEnrichedUsers } from "src/components/global/useEnrichUsers";
 import TabEmptyState from "src/components/layoutV2/TabEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
+import { useClampPageNumber } from "src/utility/api";
 
 type MembersProps = {
   tenantId: string;
@@ -28,17 +30,31 @@ type MembersProps = {
 const Members: FC<MembersProps> = ({ tenantId, isOIDC }) => {
   const { t } = useTranslate("tenants");
 
-  const { users, loading, success, reload, paginationProps } = useEnrichedUsers(
-    "tenants",
-    getMembersByTenantId,
-    {
-      tenantId,
-    },
-    isOIDC,
-  );
+  const { users, loading, success, reload, paginationProps, isFetching } =
+    useEnrichedUsers(
+      "tenants",
+      getMembersByTenantId,
+      {
+        tenantId,
+      },
+      isOIDC,
+    );
   const noop = () => {};
 
-  const isAssignedUsersListEmpty = !users || users.length === 0;
+  useClampPageNumber(
+    paginationProps.page,
+    paginationProps.setPageNumber,
+    paginationProps.page.totalItems,
+    isFetching,
+  );
+
+  const isAssignedUsersListEmpty = !paginationProps.page.totalItems;
+  const { startPolling } = useListPollingReload(
+    reload,
+    users,
+    "username",
+    paginationProps.page.totalItems,
+  );
   const [assignUsers, assignUsersModal] = useEntityModal(
     isOIDC ? AssignMemberModal : AssignMembersModal,
     noop,
@@ -47,7 +63,7 @@ const Members: FC<MembersProps> = ({ tenantId, isOIDC }) => {
   const openAssignModal = () => assignUsers({ tenantId });
   const [unassignMember, unassignMemberModal] = useEntityModal(
     DeleteModal,
-    noop,
+    () => startPolling(-1),
     {
       tenant: tenantId,
     },

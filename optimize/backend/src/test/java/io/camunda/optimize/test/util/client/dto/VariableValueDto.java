@@ -47,7 +47,7 @@ public class VariableValueDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableValueDto that = (VariableValueDto) o;
+    final var that = (VariableValueDto) o;
     return Objects.equals(value, that.value) && type == that.type;
   }
 

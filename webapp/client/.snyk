@@ -9,4 +9,13 @@ ignore:
           dependency of @camunda/lint-config that is lint tooling and never shipped in the bundle.
           Revisit when eslint drops ajv@6 or uri-js publishes a fix.
         expires: '2027-02-20T00:00:00.000Z'
+  SNYK-JS-DIFF-24169313:
+    - '*':
+        reason: >-
+          No released diff version has the fix for the applyPatches() stack overflow; it is merged
+          on jsdiff master (kpdecker/jsdiff#740) but unpublished. diff is only reached through
+          @tanstack/router-utils (diffWords for log output in the Vite route plugin) and @kubb/cli
+          (dev-only codegen), neither of which calls applyPatches(), and is never shipped in the
+          bundle. Revisit when diff publishes a release after 9.0.0.
+        expires: '2027-01-10T00:00:00.000Z'
 patch: {}

@@ -27,7 +27,7 @@ public final class DbStringTest {
     zbString.wrapString("foo");
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbString.write(buffer, 0);
 
     // then
@@ -43,7 +43,7 @@ public final class DbStringTest {
     zbString.wrapBuffer(wrapString("foo"));
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbString.write(buffer, 0);
 
     // then
@@ -63,7 +63,7 @@ public final class DbStringTest {
     zbString.wrapBuffer(view);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbString.write(buffer, 0);
 
     // then
@@ -76,13 +76,13 @@ public final class DbStringTest {
   @Test
   public void shouldWrap() {
     // given
-    final ExpandableArrayBuffer valueBuffer = new ExpandableArrayBuffer();
+    final var valueBuffer = new ExpandableArrayBuffer();
     valueBuffer.putInt(0, 3, ZB_DB_BYTE_ORDER);
     valueBuffer.putBytes(Integer.BYTES, "bar".getBytes());
     zbString.wrap(valueBuffer, 0, 3 + Integer.BYTES);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbString.write(buffer, 0);
 
     // then

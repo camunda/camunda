@@ -20,7 +20,7 @@ import {Pencil, Eye} from '@camunda/design-system/icons';
 import {useTranslation} from 'react-i18next';
 import {CopyButton} from '#/operate/shared/CopyButton/shadcn.components/CopyButton';
 import type {EditorHandle} from '#/operate/shared/Editors/MonacoEditor';
-import {beautifyJSON} from '#/shared/json/beautifyJSON';
+import {beautifyEditorJSON, compactJSON} from '#/operate/shared/Editors/variableJSON';
 import {isValidJSON} from '#/shared/json/isValidJSON';
 import {RichTextEditor} from './RichTextEditor';
 
@@ -49,7 +49,7 @@ const ModalContent = ({
 	variableName,
 }: Props) => {
 	const {t} = useTranslation();
-	const initialValue = useMemo(() => (language === 'json' ? beautifyJSON(value) : value), [language, value]);
+	const initialValue = useMemo(() => (language === 'json' ? beautifyEditorJSON(value) : value), [language, value]);
 	const [editedValue, setEditedValue] = useState(initialValue);
 	const [isInEditMode, setIsInEditMode] = useState(!readOnly);
 	const [hasValidationError, setHasValidationError] = useState(false);
@@ -59,7 +59,7 @@ const ModalContent = ({
 	const transformCopyValue = useCallback(
 		(valueToCopy: string) =>
 			language === 'json' && variableName !== undefined && isValidJSON(valueToCopy)
-				? JSON.stringify({[variableName]: JSON.parse(valueToCopy)})
+				? compactJSON(valueToCopy, variableName)
 				: valueToCopy,
 		[language, variableName],
 	);
@@ -139,7 +139,7 @@ const ModalContent = ({
 									editorRef.current?.showMarkers();
 									return;
 								}
-								onApply?.(language === 'json' ? JSON.stringify(JSON.parse(editedValue)) : editedValue);
+								onApply?.(language === 'json' ? compactJSON(editedValue) : editedValue);
 							}}
 						>
 							{t('operate.shared.editors.apply')}

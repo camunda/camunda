@@ -58,7 +58,7 @@ public final class PanelNotificationMetaDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PanelNotificationMetaDataDto that = (PanelNotificationMetaDataDto) o;
+    final var that = (PanelNotificationMetaDataDto) o;
     return Objects.equals(identifier, that.identifier)
         && Arrays.equals(permissions, that.permissions)
         && Objects.equals(href, that.href)

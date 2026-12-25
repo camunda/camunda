@@ -152,7 +152,7 @@ public final class DbDeploymentState implements MutableDeploymentState {
       final PendingDeploymentVisitor pendingDeploymentVisitor) {
 
     final MutableReference<DirectBuffer> lastDeployment = new MutableReference<>();
-    final MutableLong lastDeploymentKey = new MutableLong(0);
+    final var lastDeploymentKey = new MutableLong(0);
     pendingDeploymentColumnFamily.forEachKey(
         (compositeKey) -> {
           final var deploymentKey = compositeKey.first().getValue();

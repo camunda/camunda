@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.protocol.record.value.VariableRecordValue;
@@ -66,9 +67,15 @@ public final class CompleteUserTaskVariableAuditTest {
   }
 
   @Test
-  public void shouldNotNameCausingElementOnVariableOfUserTaskCompletion() {
+  public void shouldNameTheUserTaskAsCausingElementOnVariableOfUserTaskCompletion() {
     // given
     final long processInstanceKey = createInstance(userTaskProcess());
+    final long taskKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("task")
+            .getFirst()
+            .getKey();
 
     // when
     ENGINE.userTask().ofInstance(processInstanceKey).withVariable("foo", "bar").complete();
@@ -81,8 +88,8 @@ public final class CompleteUserTaskVariableAuditTest {
             .getFirst()
             .getValue()
             .getSource();
-    assertThat(source.getElementInstanceKey()).isEqualTo(-1L);
-    assertThat(source.getElementId()).isEmpty();
+    assertThat(source.getElementInstanceKey()).isEqualTo(taskKey);
+    assertThat(source.getElementId()).isEqualTo("task");
   }
 
   @Test
@@ -113,7 +120,7 @@ public final class CompleteUserTaskVariableAuditTest {
   }
 
   @Test
-  public void shouldOnlyMarkOutputMappingResultAsComingFromUserTaskCompletion() {
+  public void shouldMarkOutputMappingResultAsComingFromUserTaskCompletionOutputMapping() {
     // given
     final long processInstanceKey =
         createInstance(
@@ -144,11 +151,11 @@ public final class CompleteUserTaskVariableAuditTest {
         .filteredOn(record -> "result".equals(record.getValue().getName()))
         .singleElement()
         .extracting(record -> record.getValue().getSource().getType())
-        .isEqualTo(VariableOperationType.USER_TASK_COMPLETION);
+        .isEqualTo(VariableOperationType.USER_TASK_COMPLETION_OUTPUT_MAPPING);
     assertThat(completionVariables)
         .filteredOn(record -> !"result".equals(record.getValue().getName()))
         .extracting(record -> record.getValue().getSource().getType())
-        .containsOnly(VariableOperationType.UNKNOWN);
+        .containsOnly(VariableOperationType.USER_TASK_COMPLETION_LOCAL);
   }
 
   private static long createInstance(final BpmnModelInstance process) {

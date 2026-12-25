@@ -113,7 +113,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterOSTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any())).thenReturn(List.of());
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -130,7 +130,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterOSTest {
         .thenReturn(Map.of(PROCESS_DEFINITION_VERSION_AGGREGATION, stringTermsAggregate()));
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -146,7 +146,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterOSTest {
     when(distributedByInterpreter.retrieveResult(any(), any(), any())).thenReturn(List.of());
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 
@@ -162,7 +162,7 @@ class ProcessGroupByProcessDefinitionVersionInterpreterOSTest {
         .thenReturn(Map.of(PROCESS_DEFINITION_VERSION_AGGREGATION, stringTermsAggregate()));
     when(distributedByInterpreter.isKeyOfNumericType(any())).thenReturn(false);
 
-    final CompositeCommandResult result =
+    final var result =
         new CompositeCommandResult(new ProcessReportDataDto(), ViewProperty.FREQUENCY);
     underTest.addQueryResult(result, response, context);
 

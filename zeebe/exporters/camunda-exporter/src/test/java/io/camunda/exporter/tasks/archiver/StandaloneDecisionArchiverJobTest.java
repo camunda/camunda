@@ -78,7 +78,7 @@ final class StandaloneDecisionArchiverJobTest extends ArchiverJobRecordingMetric
   @Test
   void shouldOnlyMoveDecisionInstancesWhenNoDependentTemplates() {
     // given
-    final StandaloneDecisionArchiverJob standaloneDecisionArchiverJob =
+    final var standaloneDecisionArchiverJob =
         new StandaloneDecisionArchiverJob(
             repository, decisionInstanceTemplate, metrics, LOGGER, executor, List.of());
 

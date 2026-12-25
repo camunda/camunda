@@ -202,7 +202,7 @@ public class TableColumnDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TableColumnDto that = (TableColumnDto) o;
+    final var that = (TableColumnDto) o;
     return includeNewVariables == that.includeNewVariables
         && Objects.equals(excludedColumns, that.excludedColumns)
         && Objects.equals(includedColumns, that.includedColumns)

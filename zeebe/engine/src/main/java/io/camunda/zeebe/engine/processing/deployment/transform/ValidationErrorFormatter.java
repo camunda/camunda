@@ -63,7 +63,7 @@ public final class ValidationErrorFormatter implements ValidationResultFormatter
       }
     } while (current != null);
 
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
 
     for (int i = 0; i < identifiableElementChain.size(); i++) {
       final ModelElementInstance chainElement = identifiableElementChain.get(i);

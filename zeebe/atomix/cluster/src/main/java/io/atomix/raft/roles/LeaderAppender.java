@@ -19,11 +19,13 @@ package io.atomix.raft.roles;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftException;
 import io.atomix.raft.RaftException.AppendFailureException;
 import io.atomix.raft.RaftException.CommitFailedException;
 import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.cluster.impl.RaftMemberContext;
@@ -48,8 +50,10 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -81,6 +85,7 @@ final class LeaderAppender {
   private final long heartbeatTime;
   private final int minStepDownFailureCount;
   private final long maxQuorumResponseTimeout;
+  private final Map<MemberId, Long> lastFencedNotice = new HashMap<>();
 
   LeaderAppender(final LeaderRole leader) {
     raft = checkNotNull(leader.raft, "context cannot be null");
@@ -215,11 +220,15 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .append(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
-              if (open) {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
+              if (isCurrent(member, incarnation)) {
                 // Complete the append to the member.
                 final long appendLatency = System.currentTimeMillis() - timestamp;
                 metrics.appendComplete(appendLatency, member.getMember().memberId().id());
@@ -238,6 +247,16 @@ final class LeaderAppender {
     if (!request.entries().isEmpty() && hasMoreEntries(member)) {
       appendEntries(member);
     }
+  }
+
+  /**
+   * Whether a request to the member completes for the member context as it is now. The context was
+   * reset when it followed another incarnation of the member, or closed when the member was
+   * removed, so a request sent before must not change what the context tracks, nor the leader's
+   * term.
+   */
+  private boolean isCurrent(final RaftMemberContext member, final long incarnation) {
+    return open && member.isOpen() && member.getMember().incarnation() == incarnation;
   }
 
   /** Succeeds an attempt to contact a member. */
@@ -299,6 +318,66 @@ final class LeaderAppender {
     }
   }
 
+  /**
+   * Sends the committed configuration, marked as committed, to each member that it fences, at most
+   * once per heartbeat interval for each member. The member can still be in the configuration, for
+   * example a voter that a forced change made passive, or it can be one that a change removed. A
+   * member acts on the notice only if the fence entry has its own current incarnation. The notice
+   * carries no entries, and the answer does not matter.
+   */
+  private void sendFencedNotices() {
+    if (!raft.isFencingEnabled()) {
+      return;
+    }
+    final var committed = raft.getCluster().getCommittedConfiguration();
+    if (committed == null || committed.fenced().isEmpty()) {
+      return;
+    }
+    final var now = System.currentTimeMillis();
+    final var interval = raft.getHeartbeatInterval().toMillis();
+    final var local = raft.getCluster().getLocalMember().memberId();
+    final var targets =
+        committed.fenced().stream()
+            .map(FencedMember::memberId)
+            .filter(member -> !member.equals(local))
+            .distinct()
+            .toList();
+    if (targets.isEmpty()) {
+      return;
+    }
+    final var request =
+        ConfigureRequest.builder()
+            .withTerm(raft.getTerm())
+            .withConfigurationTerm(committed.term())
+            .withLeader(raft.getLeader().memberId())
+            .withIndex(committed.index())
+            .withTime(committed.time())
+            .withNewMembers(committed.newMembers())
+            .withOldMembers(committed.oldMembers())
+            .withFenced(committed.fenced())
+            .withMembershipVersion(committed.membershipVersion())
+            .withCommitted(true)
+            .build();
+    request.stampIncarnation(raft.getLocalIncarnation());
+    for (final var target : targets) {
+      final var last = lastFencedNotice.get(target);
+      if (last != null && now - last < interval) {
+        continue;
+      }
+      lastFencedNotice.put(target, now);
+      LOGGER.trace("Sending the fenced notice {} to {}", request, target);
+      raft.getProtocol()
+          .configure(target, request)
+          .whenCompleteAsync(
+              (response, error) -> {
+                if (error != null) {
+                  LOGGER.trace("The fenced notice to {} failed", target, error);
+                }
+              },
+              raft.getThreadContext());
+    }
+  }
+
   /** Builds a configure request for the given member. */
   private ConfigureRequest buildConfigureRequest() {
     final var leader = raft.getLeader();
@@ -316,6 +395,8 @@ final class LeaderAppender {
         .withTime(configuration.time())
         .withNewMembers(configuration.newMembers())
         .withOldMembers(configuration.oldMembers())
+        .withFenced(configuration.fenced())
+        .withMembershipVersion(configuration.membershipVersion())
         .build();
   }
 
@@ -330,11 +411,15 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .configure(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
-              if (open) {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
+              if (isCurrent(member, incarnation)) {
                 // Complete the configure to the member.
                 member.completeConfigure();
 
@@ -367,8 +452,9 @@ final class LeaderAppender {
       final RaftMemberContext member,
       final ConfigureRequest request,
       final ConfigureResponse response) {
-    // Reset the member failure count and update the member's status if necessary.
-    succeedAttempt(member);
+    // The failure count is not reset here: a replica that answers a configuration but fails the
+    // next append would otherwise restart the count, and its log throttling, on every resend. An
+    // OK append or install response resets it.
 
     // Update the member's current configuration term and index according to the installed
     // configuration.
@@ -459,7 +545,7 @@ final class LeaderAppender {
       // the number of bytes remaining in the buffer.
       final DefaultRaftMember leader = raft.getLeader();
 
-      final InstallRequest request =
+      final var request =
           InstallRequest.builder()
               .withCurrentTerm(raft.getTerm())
               .withLeader(leader.memberId())
@@ -493,11 +579,15 @@ final class LeaderAppender {
     final long timestamp = System.currentTimeMillis();
 
     LOGGER.trace("Sending {} to {}", request, member.getMember().memberId());
+    request.stampIncarnation(raft.getLocalIncarnation());
+    final long incarnation = member.getMember().incarnation();
     raft.getProtocol()
         .install(member.getMember().memberId(), request)
         .whenCompleteAsync(
-            (response, error) -> {
-              if (open) {
+            (response, sendError) -> {
+              final var error =
+                  raft.responseError(member.getMember().memberId(), response, sendError);
+              if (isCurrent(member, incarnation)) {
                 // Complete the install to the member.
                 member.completeInstall();
 
@@ -571,12 +661,22 @@ final class LeaderAppender {
     appendEntries(member);
   }
 
+  private void invalidateConfigurationIfUnavailable(
+      final RaftMemberContext member, final RaftResponse response) {
+    // A replica can restart with the same incarnation before it stores the configuration it
+    // acknowledged. Retry configuration on the next heartbeat, before another append or install.
+    if (response.error() != null && response.error().type() == RaftError.Type.UNAVAILABLE) {
+      member.setConfigTerm(0);
+      member.setConfigIndex(0);
+    }
+  }
+
   /** Handles an ERROR install response. */
-  @SuppressWarnings("unused")
   private void handleInstallResponseError(
       final RaftMemberContext member,
       final InstallRequest request,
       final InstallResponse response) {
+    invalidateConfigurationIfUnavailable(member, response);
     LOGGER.warn(
         "Failed to send {} to member {}, with {}. Restart sending snapshot.",
         request,
@@ -648,8 +748,10 @@ final class LeaderAppender {
   public CompletableFuture<Long> appendEntries() {
     raft.checkThread();
 
-    // If there are no other active members in the cluster, simply complete the append operation.
-    if (raft.getCluster().getReplicationTargets().isEmpty()) {
+    sendFencedNotices();
+
+    // Fenced targets receive notices only, so no append response will complete a heartbeat.
+    if (raft.getCluster().getReplicationTargets().stream().noneMatch(this::canReplicateTo)) {
       return CompletableFuture.completedFuture(null);
     }
 
@@ -792,6 +894,26 @@ final class LeaderAppender {
     recordHeartbeat(member, timestamp);
   }
 
+  /**
+   * Steps down a leader whose voters can never form a quorum, as a joint configuration replaced the
+   * incarnation of too many of them. Their answers do not fail, so failAttempt never sees it.
+   */
+  void stepDownIfQuorumUnreachable() {
+    if (!open || !raft.getCluster().hasUnreachableQuorum()) {
+      return;
+    }
+    final long quorumResponseTime =
+        System.currentTimeMillis() - Math.max(computeResponseTime(), leaderTime);
+    if (quorumResponseTime > maxQuorumResponseTimeout) {
+      LOGGER.warn(
+          "No quorum can answer for {} > {}, stepping down",
+          quorumResponseTime,
+          maxQuorumResponseTimeout);
+      raft.setLeader(null);
+      raft.transition(RaftServer.Role.FOLLOWER);
+    }
+  }
+
   private void handleAppendResponseOk(
       final RaftMemberContext member,
       final SizedAppendRequest sizedRequest,
@@ -867,6 +989,11 @@ final class LeaderAppender {
       return;
     }
 
+    // A fenced member gets no entries. It gets the fenced notice instead, see sendFencedNotices.
+    if (!canReplicateTo(member)) {
+      return;
+    }
+
     if (!member.hasReplicationContext()) {
       member.openReplicationContext(raft.getLog());
     }
@@ -905,6 +1032,12 @@ final class LeaderAppender {
     }
   }
 
+  private boolean canReplicateTo(final RaftMemberContext member) {
+    return !raft.isFencingEnabled()
+        || !raft.getCluster()
+            .isFenced(member.getMember().memberId(), member.getMember().incarnation());
+  }
+
   private boolean hasMoreEntries(final RaftMemberContext member) {
     // If the member's nextIndex is an entry in the local log then more entries can be sent.
     return !member.hasReplicationContext() || member.hasNextEntry();
@@ -914,6 +1047,7 @@ final class LeaderAppender {
       final RaftMemberContext member,
       final SizedAppendRequest sizedRequest,
       final AppendResponse response) {
+    invalidateConfigurationIfUnavailable(member, response);
     // If we've received a greater term, update the term and transition back to follower.
     if (response.term() > raft.getTerm()) {
       LOGGER.info(
@@ -950,6 +1084,18 @@ final class LeaderAppender {
       final long timestamp) {
     if (response.status() == RaftResponse.Status.OK) {
       handleConfigureResponseOk(member, request, response);
+    } else if (response.term() > raft.getTerm()) {
+      // The member rejected the configuration of an earlier term. Retrying it never sends an
+      // append that would tell this leader about the term, so it has to step down here.
+      LOGGER.warn(
+          "Received error configure response with higher term ({} > {}) from {}, implying there is a new leader, transitioning to follower",
+          response.term(),
+          raft.getTerm(),
+          member.getMember());
+      raft.setTerm(response.term());
+      raft.setLeader(null);
+      raft.transition(RaftServer.Role.FOLLOWER);
+      return;
     }
 
     // In the event of a configure response error, simply do nothing and await the next heartbeat.

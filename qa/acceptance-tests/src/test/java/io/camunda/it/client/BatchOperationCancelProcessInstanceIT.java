@@ -66,7 +66,7 @@ public class BatchOperationCancelProcessInstanceIT {
     testScopeId =
         testInfo.getTestMethod().map(Method::toString).orElse(UUID.randomUUID().toString());
 
-    final List<String> processes = List.of("service_tasks_v1.bpmn", "service_tasks_v2.bpmn");
+    final var processes = List.of("service_tasks_v1.bpmn", "service_tasks_v2.bpmn");
 
     processes.forEach(
         process ->

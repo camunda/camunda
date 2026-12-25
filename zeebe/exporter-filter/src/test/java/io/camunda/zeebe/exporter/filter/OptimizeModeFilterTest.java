@@ -220,8 +220,7 @@ final class OptimizeModeFilterTest {
   private static Record<ProcessInstanceRecordValue> processInstanceRecord(
       final ProcessInstanceIntent intent, final BpmnElementType elementType) {
 
-    final Record<ProcessInstanceRecordValue> record =
-        (Record<ProcessInstanceRecordValue>) mock(Record.class);
+    final var record = (Record<ProcessInstanceRecordValue>) mock(Record.class);
     final ProcessInstanceRecordValue value = mock(ProcessInstanceRecordValue.class);
 
     when(record.getValueType()).thenReturn(ValueType.PROCESS_INSTANCE);
@@ -234,7 +233,7 @@ final class OptimizeModeFilterTest {
 
   @SuppressWarnings("unchecked")
   private static Record<?> record(final ValueType valueType, final Intent intent) {
-    final Record<?> record = (Record<?>) mock(Record.class);
+    final var record = (Record<?>) mock(Record.class);
     when(record.getValueType()).thenReturn(valueType);
     if (intent != null) {
       when(record.getIntent()).thenReturn(intent);

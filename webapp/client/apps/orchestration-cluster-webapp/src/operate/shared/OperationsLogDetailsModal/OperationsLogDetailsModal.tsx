@@ -24,6 +24,7 @@ import type {AuditLog, AuditLogEntityType} from '@camunda/camunda-api-zod-schema
 import {formatTimestamp} from '#/operate/shared/utils/formatTimestamp';
 import {spaceAndCapitalize} from '#/operate/shared/utils/spaceAndCapitalize';
 import {getClientConfig} from '#/shared/config/getClientConfig';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {ActorIcon} from './ActorIcon';
 import {AiAgentIcon} from './AiAgentIcon';
 import {McpIcon} from './McpIcon';
@@ -31,6 +32,7 @@ import {OperationsLogResultIcon} from './OperationsLogResultIcon';
 import {
 	formatBatchTitle,
 	formatModalHeading,
+	getVariableHistoryLink,
 	hasActorIcon,
 	isValidProcessInstanceKey,
 	mapToCellDetailsData,
@@ -71,6 +73,7 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 		auditLog.decisionDefinitionId,
 	);
 	const detailsData = mapToCellDetailsData(t, auditLog);
+	const variableHistoryLink = getVariableHistoryLink(t, auditLog, ENABLE_VARIABLE_HISTORY);
 
 	return (
 		<Modal
@@ -212,6 +215,13 @@ const OperationsLogDetailsModal: React.FC<Props> = ({isOpen, onClose, auditLog})
 							)}
 							&nbsp;
 							{auditLog.entityDescription?.trim() || entityKeyData.name}
+							{variableHistoryLink !== null && (
+								<div>
+									<ProcessInstanceLink to="/operate/processes/$processInstanceId/variables" {...variableHistoryLink}>
+										{t('operate.operationsLog.entityLinks.viewHistory')}
+									</ProcessInstanceLink>
+								</div>
+							)}
 						</SecondColumn>
 					</VerticallyAlignedRow>
 					{PARENT_ENTITY_TYPES.includes(auditLog.entityType) &&

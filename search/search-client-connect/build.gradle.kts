@@ -1,4 +1,7 @@
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
+}
 
 dependencies {
   implementation(project(":zeebe-util"))
@@ -23,6 +26,7 @@ dependencies {
   api(libs.jakarta.json.jakarta.json.api)
   implementation(libs.org.slf4j.slf4j.api)
   api(libs.org.agrona.agrona)
+  implementation(libs.org.jspecify.jspecify)
   testImplementation(libs.org.mockito.mockito.core)
   testImplementation(libs.net.bytebuddy.byte.buddy)
   testImplementation(libs.org.wiremock.wiremock.standalone)

@@ -175,7 +175,7 @@ final class PhysicalTenantAuthorizationEnablementIT {
 
   private CamundaClient restrictedClient(final String tenantId, final String username) {
     final String base = BROKER.restAddress().toString().replaceAll("/+$", "");
-    final URI restAddress = URI.create(base + "/physical-tenants/" + tenantId);
+    final var restAddress = URI.create(base + "/physical-tenants/" + tenantId);
     return BROKER
         .newClientBuilder()
         .physicalTenantId(tenantId)

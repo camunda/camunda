@@ -15,103 +15,89 @@ import {
 	mockGetProcessDefinitionInstanceStatisticsEndpoint,
 	mockLicenseEndpoint,
 	mockLoginEndpoint,
+	mockQueryProcessDefinitionsEndpoint,
+	mockQueryProcessInstancesEndpoint,
 	mockSystemConfigurationEndpoint,
 } from '#/shared-test-modules/mock-handlers';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {createLicense} from '#/shared-test-modules/api-mocks/license';
 import {createAnonymousCurrentUser, createCurrentUser} from '#/shared-test-modules/api-mocks/current-user';
+import {createQueryProcessDefinitionsResponse} from '#/shared-test-modules/api-mocks/process-definitions';
+import {createQueryProcessInstancesResponse} from '#/shared-test-modules/api-mocks/process-instances';
 import {createPaginatedResponse} from '#/shared-test-modules/api-mocks/shared';
 
-test('should redirect to the initial page on success', async ({network, page, loginPage}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: new HttpResponse(null, {status: 401}),
-		}),
-		mockLoginEndpoint({
-			successResponse: new HttpResponse(null, {status: 200}),
-		}),
-	);
+test.describe('redirect after login', () => {
+	test.beforeEach(({network}) => {
+		network.use(
+			mockCurrentUserEndpoint({
+				successResponse: new HttpResponse(null, {status: 401}),
+			}),
+			mockLoginEndpoint({
+				successResponse: new HttpResponse(null, {status: 200}),
+			}),
+			mockSystemConfigurationEndpoint({
+				successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+			}),
+			mockLicenseEndpoint({
+				successResponse: HttpResponse.json(createLicense()),
+			}),
+			mockQueryProcessDefinitionsEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse()),
+			}),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(createQueryProcessInstancesResponse()),
+			}),
+		);
+	});
 
-	await loginPage.goto();
-	await expect(loginPage.usernameInput).toBeVisible();
-
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser()),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(createLicense()),
-		}),
-		mockGetProcessDefinitionInstanceStatisticsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-	);
-
-	await loginPage.fillCredentials('demo', 'demo');
-	await loginPage.submitButton.click();
-
-	await expect(page).toHaveURL('/operate');
-});
-
-test('should redirect to the referrer page', async ({network, page, loginPage}) => {
-	const systemConfigurationMock = createSystemConfiguration({components: {active: ['operate']}});
-	const licenseMock = createLicense();
-
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: new HttpResponse(null, {status: 401}),
-		}),
-		mockLoginEndpoint({
-			successResponse: new HttpResponse(null, {status: 200}),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(systemConfigurationMock),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(licenseMock),
-		}),
-	);
-
-	await page.goto('/operate/processes?active=true');
-	await expect(loginPage.usernameInput).toBeVisible();
-
-	network.use(
+	const authenticate = () =>
 		mockCurrentUserEndpoint({
 			successResponse: HttpResponse.json(createCurrentUser()),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(systemConfigurationMock),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(licenseMock),
-		}),
-		mockGetProcessDefinitionInstanceStatisticsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-		mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse()),
-		}),
-	);
+		});
 
-	await loginPage.fillCredentials('demo', 'demo');
-	await loginPage.submitButton.click();
+	test('should redirect to the initial page on success', async ({network, page, loginPage}) => {
+		network.use(
+			mockGetProcessDefinitionInstanceStatisticsEndpoint({
+				successResponse: HttpResponse.json(createPaginatedResponse()),
+			}),
+			mockGetIncidentProcessInstanceStatisticsByErrorEndpoint({
+				successResponse: HttpResponse.json(createPaginatedResponse()),
+			}),
+			mockGetIncidentProcessInstanceStatisticsByDefinitionEndpoint({
+				successResponse: HttpResponse.json(createPaginatedResponse()),
+			}),
+		);
 
-	await expect(page).toHaveURL('/operate/processes?active=true');
+		await loginPage.goto();
+		await loginPage.fillCredentials('demo', 'demo');
+		network.use(authenticate());
+		await loginPage.submitButton.click();
+
+		await expect(page).toHaveURL('/operate');
+	});
+
+	test('should redirect to the referrer page', async ({network, page, loginPage, operateProcessesPage}) => {
+		await operateProcessesPage.goto('?active=true');
+		await loginPage.fillCredentials('demo', 'demo');
+		network.use(authenticate());
+		await loginPage.submitButton.click();
+
+		await expect(page).toHaveURL('/operate/processes?active=true');
+		await expect(operateProcessesPage.filtersPanel).toBeVisible();
+	});
+
+	test('should honor an explicit redirect after login', async ({network, page, loginPage, operateProcessesPage}) => {
+		await loginPage.goto('/operate/processes?active=true');
+		await loginPage.fillCredentials('demo', 'demo');
+		network.use(authenticate());
+		await loginPage.submitButton.click();
+
+		await expect(page).toHaveURL('/operate/processes?active=true');
+		await expect(operateProcessesPage.filtersPanel).toBeVisible();
+	});
 });
 
-test('should show an error for wrong credentials', async ({network, loginPage}) => {
+test('should submit prefilled credentials without changing focus', async ({network, page, loginPage}) => {
 	network.use(
 		mockCurrentUserEndpoint({
 			successResponse: new HttpResponse(null, {status: 401}),
@@ -122,8 +108,15 @@ test('should show an error for wrong credentials', async ({network, loginPage}) 
 	);
 
 	await loginPage.goto();
-	await loginPage.fillCredentials('demo', 'wrong-password');
-	await loginPage.submitButton.click();
+
+	await expect(loginPage.usernameInput).toBeFocused();
+	await expect(loginPage.errorMessage).toHaveCount(0);
+
+	await loginPage.simulateAutofill('demo', 'wrong-password');
+	await expect(loginPage.usernameInput).toHaveValue('demo');
+	await expect(loginPage.passwordInput).toHaveValue('wrong-password');
+	await expect(loginPage.usernameInput).toBeFocused();
+	await page.keyboard.press('Enter');
 
 	await expect(loginPage.errorMessage).toContainText(/username and password do not match/i);
 });
@@ -185,4 +178,17 @@ test('should redirect to Operate login when the API answers with an anonymous us
 
 	await expect(page).toHaveURL('/operate/login');
 	await expect(loginPage.usernameInput).toBeVisible();
+});
+
+test('should render the shared login form for Operate', async ({network, loginPage}) => {
+	network.use(
+		mockCurrentUserEndpoint({
+			successResponse: new HttpResponse(null, {status: 401}),
+		}),
+	);
+
+	await loginPage.goto();
+
+	await expect(loginPage.operateTitle).toBeVisible();
+	await expect(loginPage.showPasswordButton).toBeVisible();
 });

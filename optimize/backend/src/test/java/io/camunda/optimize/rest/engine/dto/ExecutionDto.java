@@ -41,7 +41,7 @@ public class ExecutionDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExecutionDto that = (ExecutionDto) o;
+    final var that = (ExecutionDto) o;
     return Objects.equals(id, that.id) && Objects.equals(processInstanceId, that.processInstanceId);
   }
 

@@ -1,0 +1,30 @@
+{
+  "cacheCreationTokenCount" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "cacheReadTokenCount" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "inputTokens" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "modelCalls" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "outputTokens" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "reasoningTokenCount" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "toolCalls" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

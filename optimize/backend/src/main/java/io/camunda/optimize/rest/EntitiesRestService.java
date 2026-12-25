@@ -56,7 +56,7 @@ public class EntitiesRestService {
       @RequestParam(name = "sortBy", required = false) final String sortBy,
       @RequestParam(name = "sortOrder", required = false) final SortOrder sortOrder,
       final HttpServletRequest request) {
-    final EntitySorter entitySorter = new EntitySorter(sortBy, sortOrder);
+    final var entitySorter = new EntitySorter(sortBy, sortOrder);
     final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
     final List<EntityResponseDto> entities = entitiesService.getAllEntities(userId);
     entities.forEach(entityRestMapper::prepareRestResponse);

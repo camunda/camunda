@@ -26,7 +26,7 @@ public class ESQuerySerializer implements AutoCloseable {
 
     // To serialize ES queries to json
     out = new StringWriter();
-    final BufferedWriter w = new BufferedWriter(out);
+    final var w = new BufferedWriter(out);
     final JsonGenerator jsonGenerator = new JsonFactory().createGenerator(w);
 
     jacksonJsonpGenerator = new JacksonJsonpGenerator(jsonGenerator);

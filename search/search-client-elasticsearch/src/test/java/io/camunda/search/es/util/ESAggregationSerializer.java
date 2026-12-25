@@ -26,7 +26,7 @@ public class ESAggregationSerializer implements AutoCloseable {
   public ESAggregationSerializer() throws IOException {
     // To serialize OS aggregations to JSON
     out = new StringWriter();
-    final BufferedWriter w = new BufferedWriter(out);
+    final var w = new BufferedWriter(out);
     final JsonGenerator jsonGenerator = new JsonFactory().createGenerator(w);
 
     jacksonJsonpGenerator = new JacksonJsonpGenerator(jsonGenerator);

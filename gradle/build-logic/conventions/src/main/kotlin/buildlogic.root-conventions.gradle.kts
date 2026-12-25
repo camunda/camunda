@@ -22,7 +22,7 @@ plugins {
 
 val isCi =
   providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().orElse(false)
+val quickly = providers.gradleProperty("quickly").asEnabledFlag()
 
 // Single source of truth shared with the Maven spotless config.
 val ktfmtVersion =
@@ -35,10 +35,10 @@ val ktfmtVersion =
 extensions.configure<SpotlessExtension> {
   isEnforceCheck = isCi
 
+  // Markdown and kotlin mirror the spotless config of the root pom.xml, entry for entry and in the
+  // same order. Excludes go on the file tree rather than on targetExclude, which only filters
+  // after the walk.
   flexmark {
-    // Directory excludes live on the file tree so the walk skips them. A targetExclude is
-    // subtracted from the target after both trees are listed, which still walks every
-    // node_modules directory.
     target(
       fileTree(projectDir) {
         include("**/*.md")
@@ -48,24 +48,22 @@ extensions.configure<SpotlessExtension> {
           "**/build/**",
           "**/.gradle/**",
           ".claude/worktrees/**",
-          "operate/client/**",
+          "optimize/client/**",
           "webapp/client/**",
+          ".github/instructions/**",
+          ".claude/agents/**",
+          ".claude/skills/**",
+          ".agents/skills/**",
+          ".github/agents/**",
+          ".github/workflows/**",
+          "load-tests/skills/**",
+          "docs/monorepo-docs/**",
+          // The risk files start with a YAML front matter that agents read, see
+          // docs/zeebe/risks/README.md; flexmark would reformat the markdown around it. Mirrors the
+          // exclude in the root pom.xml.
+          "docs/zeebe/risks/**",
         )
       }
-    )
-    // Keep in sync with the <markdown><excludes> list in the root pom.xml, which is the Maven
-    // source of truth. Formatting a file here that Maven excludes makes the two formatters fight.
-    targetExclude(
-      "optimize/client/**/*.md",
-      ".github/instructions/**/*.md",
-      ".claude/agents/**/*.md",
-      ".claude/skills/**/*.md",
-      ".agents/agents/**/*.md",
-      ".agents/skills/**/*.md",
-      ".github/agents/**/*.md",
-      ".github/workflows/**/*.md",
-      "load-tests/skills/**/*.md",
-      "docs/monorepo-docs/**/*.md",
     )
     flexmark()
   }
@@ -74,17 +72,29 @@ extensions.configure<SpotlessExtension> {
     target(
       fileTree(projectDir) {
         include("**/*.kt")
-        exclude("**/build/**", "**/node_modules/**", "**/target/**")
+        exclude("**/target/**", "**/node_modules/**", "**/build/**")
       }
     )
     ktfmt(ktfmtVersion).googleStyle()
   }
 
+  // Maven runs the pom step once per module, so it formats every reactor POM without a recursive
+  // glob. Here the step is configured only on the root project, whose Spotless default target is
+  // just ./pom.xml; configuring it per Gradle project would still miss aggregator POMs.
+  // Walk the repo instead to cover the same POM set Maven formats.
   pom {
     target(
       fileTree(projectDir) {
         include("**/pom.xml")
-        exclude("**/build/**", "**/node_modules/**", "**/target/**")
+        exclude(
+          "**/build/**",
+          "**/node_modules/**",
+          "**/target/**",
+          // Test resources are test data, not build inputs; fixture POMs may be deliberately
+          // malformed or byte-sensitive. Maven's pom step only formats each module's own pom.xml,
+          // so it never reaches them.
+          "**/src/test/resources/**",
+        )
       }
     )
     targetExclude(

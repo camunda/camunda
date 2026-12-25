@@ -34,7 +34,7 @@ public final class ObjectMappingDefaultValuesTest {
             });
 
     final long defaultValue = -1L;
-    final DefaultValuesPOJO pojo = new DefaultValuesPOJO(defaultValue);
+    final var pojo = new DefaultValuesPOJO(defaultValue);
 
     // when
     pojo.wrap(msgPackBuffer);
@@ -58,7 +58,7 @@ public final class ObjectMappingDefaultValuesTest {
             });
 
     final long defaultValue = -1L;
-    final DefaultValuesPOJO pojo = new DefaultValuesPOJO(defaultValue);
+    final var pojo = new DefaultValuesPOJO(defaultValue);
 
     // when
     pojo.wrap(msgPackBuffer);
@@ -82,7 +82,7 @@ public final class ObjectMappingDefaultValuesTest {
             });
 
     final long defaultValue = -1L;
-    final DefaultValuesPOJO pojo = new DefaultValuesPOJO(defaultValue);
+    final var pojo = new DefaultValuesPOJO(defaultValue);
     pojo.wrap(msgPackBuffer);
 
     // when
@@ -100,16 +100,16 @@ public final class ObjectMappingDefaultValuesTest {
   public void shouldWriteDefaultValue() {
     // given
     final long defaultValue = -1L;
-    final DefaultValuesPOJO pojo = new DefaultValuesPOJO(defaultValue);
+    final var pojo = new DefaultValuesPOJO(defaultValue);
     pojo.setNoDefaultValueProperty(123123L);
 
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[pojo.getLength()]);
+    final var buf = new UnsafeBuffer(new byte[pojo.getLength()]);
 
     // when
     pojo.write(buf, 0);
 
     // then
-    final MsgPackReader reader = new MsgPackReader();
+    final var reader = new MsgPackReader();
     reader.wrap(buf, 0, buf.capacity());
     final Map<String, Object> msgPackMap = MsgPackUtil.asMap(buf, 0, buf.capacity());
 
@@ -131,7 +131,7 @@ public final class ObjectMappingDefaultValuesTest {
               w.writeInteger(456L);
             });
 
-    final AllTypesDefaultValuesPOJO pojo =
+    final var pojo =
         new AllTypesDefaultValuesPOJO(
             POJOEnum.FOO,
             654L,

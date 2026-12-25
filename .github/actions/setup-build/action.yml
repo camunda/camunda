@@ -9,9 +9,18 @@ inputs:
   camunda-nexus:
     description: |
       If enabled, Camunda Nexus will be configured and used as a mirror for Maven repositories
+      (mirror and server id `nexus-mirror`), with the monorepo's read-only Nexus account.
+      The C8Run role uses its own Nexus account instead.
       Camunda Nexus is automatically disabled for fork PRs.
     required: false
     default: "true"
+  artifactory-publish:
+    description: |
+      If enabled, adds a Maven server `camunda-nexus` (the id of the project's deploy repositories)
+      with the monorepo's scoped Artifactory token. Only jobs that deploy or release should set it.
+      Artifactory publishing is automatically disabled for fork PRs.
+    required: false
+    default: "false"
   dockerhub:
     description: |
       If enabled, logs into DockerHub with a CI account.
@@ -63,10 +72,12 @@ inputs:
       cache; see the setup-maven-cache action for why the bound exists.
     required: false
     default: "3"
-  skip-maven-cache:
-    description: Skip Maven cache setup (e.g. when running Gradle instead of Maven)
+  build-tool:
+    description: |
+      Build tool the job runs, `maven` or `gradle`. `gradle` sets up Gradle (with the shared Gradle
+      cache) and skips the Maven cache.
     required: false
-    default: "false"
+    default: maven
   maven-mirrors:
     description: |
       JSON list of extra Maven mirrors.
@@ -93,14 +104,8 @@ inputs:
   vault-address:
     description: Vault URL to retrieve secrets from
     required: false
-  vault-role-id:
-    description: Vault Role ID to use
-    required: false
-  vault-secret-id:
-    description: Vault Secret ID to use
-    required: false
   vault-jwt-role:
-    description: 'Vault JWT role; when set, the action logs in via JWT/OIDC and the job needs id-token: write'
+    description: 'Vault JWT role; the job needs id-token: write'
     required: false
   vault-jwt-path:
     description: 'Vault JWT auth backend path'
@@ -114,79 +119,36 @@ outputs: {}
 runs:
   using: composite
   steps:
+  - name: Begin Engineering Operations ownership
+    uses: ./.github/actions/begin-engops-ownership
   - name: Check for Fork
     uses: ./.github/actions/is-fork
     id: is-fork
-  - name: Preliminary checks
-    id: checks
+  - name: Select build credentials
+    id: credentials
     env:
-      DOCKERHUB: ${{ inputs.dockerhub }}
-      DOCKERHUB_READONLY: ${{ inputs.dockerhub-readonly }}
-      # Paths to Vault secrets for DockerHub accounts
-      DOCKERHUB_VAULT_PATHS: >-
-        {
-          "camunda": {
-            "path": "secret/data/products/camunda/ci/github-actions"
-          },
-          "operate": {
-            "path": "secret/data/products/operate/ci/github-actions"
-          },
-          "optimize": {
-            "path": "secret/data/products/optimize/ci/camunda-optimize"
-          },
-          "zeebe": {
-            "path": "secret/data/products/zeebe/ci/zeebe"
-          }
-        }
+      CAMUNDA_NEXUS: ${{ inputs.camunda-nexus == 'true' }}
+      C8RUN_NEXUS: ${{ inputs.vault-jwt-role == 'smx-gha-c8run' }}
+      DOCKERHUB: ${{ inputs.dockerhub == 'true' }}
+      DOCKERHUB_READONLY: ${{ inputs.dockerhub-readonly == 'true' }}
+      HARBOR: ${{ inputs.harbor == 'true' }}
+      MINIMUS: ${{ inputs.minimus == 'true' }}
+      ARTIFACTORY_PUBLISH: ${{ inputs.artifactory-publish == 'true' }}
+      GRADLE: ${{ inputs.build-tool == 'gradle' }}
       WORKFLOW_REF: ${{ github.workflow_ref }}
     shell: bash
-    run: |
-      ## Preliminary checks
-
-      # Check if current workflow run is related to a fork PR
-      if [[ "${{ steps.is-fork.outputs.is-fork }}" == "true" ]]; then
-        echo "The current workflow run is related to a fork PR."
-        echo "As a result, Vault secrets cannot be recovered, Camunda Nexus and DockerHub/Harbor login will be disabled."
-      fi
-
-      # Check if DockerHub and DockerHub-readonly are both enabled
-      if [[ "${DOCKERHUB}" == "true" && "${DOCKERHUB_READONLY}" == "true" ]]; then
-        echo "Both dockerhub and dockerhub-readonly inputs are enabled. Only one can be enabled at a time."
-        exit 1
-      fi
-
-      # Infer team from workflow (.yml) file name if possible, otherwise default to camunda
-      worklow=$(basename ${WORKFLOW_REF%@*})  # remove Github ref part and extract filename
-      team=camunda
-      if [[ "$worklow" =~ ^(operate|optimize|zeebe)-.*\.(yml|yaml)$ ]]; then
-        team=${BASH_REMATCH[1]}
-      fi
-
-      # Get Vault path to the DockerHub account to use, and check JSON validity at the same time
-      dockerhub_vault_path=$(echo ${DOCKERHUB_VAULT_PATHS} | jq -r --arg team "$team" '.[$team].path')
-
-      echo dockerhub-vault-path="${dockerhub_vault_path}" | tee -a $GITHUB_OUTPUT
+    run: bash "$GITHUB_ACTION_PATH/select-secrets.sh" >> "$GITHUB_OUTPUT"
   - name: Import Secrets
-    # Secrets are imported only if current workflow run is not related to a fork PR
-    if: steps.is-fork.outputs.is-fork != 'true'
+    if: steps.is-fork.outputs.is-fork != 'true' && steps.credentials.outputs.requests != ''
     id: secrets
     uses: ./.github/actions/vault-action-with-retry
     with:
       url: ${{ inputs.vault-address }}
-      method: ${{ inputs.vault-jwt-role != '' && 'jwt' || 'approle' }}
-      path: ${{ inputs.vault-jwt-role != '' && inputs.vault-jwt-path || '' }}
+      method: jwt
+      path: ${{ inputs.vault-jwt-path }}
       role: ${{ inputs.vault-jwt-role }}
       jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
-      roleId: ${{ inputs.vault-jwt-role == '' && inputs.vault-role-id || '' }}
-      secretId: ${{ inputs.vault-jwt-role == '' && inputs.vault-secret-id || '' }}
-      secrets: |
-        secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
-        secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username;
-        ${{ steps.checks.outputs.dockerhub-vault-path }} REGISTRY_HUB_DOCKER_COM_PSW${{ inputs.dockerhub-readonly == 'true' && '_READ_ONLY' || ''}} | dockerhub-token;
-        ${{ steps.checks.outputs.dockerhub-vault-path }} REGISTRY_HUB_DOCKER_COM_USR | dockerhub-username;
-        secret/data/products/camunda/ci/github-actions REGISTRY_MINIMUS_PSW | minimus-token;
-        secret/data/products/camunda/ci/harbor username | harbor-username;
-        secret/data/products/camunda/ci/harbor password | harbor-password
+      secrets: ${{ steps.credentials.outputs.requests }}
   - name: Setup Java
     # Retries setup-java through transient network/setup failures (INC-7417). The pin for
     # setup-java itself lives in that action, not here.
@@ -198,13 +160,32 @@ runs:
     shell: bash
     run: echo "::add-matcher::.github/maven-matcher.json"
   - name: Configure Maven cache
-    if: inputs.skip-maven-cache != 'true'
+    if: inputs.build-tool != 'gradle'
     uses: ./.github/actions/setup-maven-cache
     with:
       maven-cache-key-modifier: ${{ inputs.maven-cache-key-modifier }}
       test-run-order-key-modifier: ${{ inputs.test-run-order-key-modifier }}
       cache-download-timeout-mins: ${{ inputs.maven-cache-download-timeout-mins }}
-  # Camunda Nexus and extra mirrors/servers must be merged on ids (extra values have precedence).
+  - name: Setup Gradle
+    if: inputs.build-tool == 'gradle'
+    uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+    with:
+      cache-encryption-key: ${{ fromJSON(steps.secrets.outputs.secrets || '{}').gradle-encryption-key }}
+      # Only main and stable pushes warm the shared cache; all other runs only read it.
+      cache-read-only: >-
+        ${{
+          !(
+            github.event_name == 'push' &&
+            (
+              github.ref == 'refs/heads/main' ||
+              startsWith(github.ref, 'refs/heads/stable/')
+            )
+          )
+        }}
+  # Camunda Nexus, the Artifactory publish server and extra mirrors/servers must be merged on ids
+  # (extra values have precedence). Maven picks server credentials by id, and `camunda-nexus` is the
+  # id of the deploy repositories. The Nexus mirror therefore uses its own id, `nexus-mirror`, so this
+  # action only adds a `camunda-nexus` server when `artifactory-publish` is set.
   - name: Get Maven mirrors and servers to use
     id: maven
     env:
@@ -216,16 +197,28 @@ runs:
         }}
       CAMUNDA_NEXUS_MAVEN_MIRROR: >-
         [{
-          "id": "camunda-nexus",
+          "id": "nexus-mirror",
           "name": "Camunda Nexus",
           "url": "https://repository.nexus.camunda.cloud/content/groups/internal/",
           "mirrorOf": "camunda-bpm,camunda-identity,zeebe,zeebe-snapshots"
         }]
       CAMUNDA_NEXUS_MAVEN_SERVER: >-
         [{
+          "id": "nexus-mirror",
+          "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').nexus-mirror-username }}",
+          "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').nexus-mirror-password }}"
+        }]
+      # Artifactory publishing is disabled for fork PRs
+      ARTIFACTORY_PUBLISH_ENABLED: >-
+        ${{
+          steps.is-fork.outputs.is-fork != 'true' &&
+          inputs.artifactory-publish == 'true'
+        }}
+      ARTIFACTORY_PUBLISH_MAVEN_SERVER: >-
+        [{
           "id": "camunda-nexus",
-          "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').ci-account-username }}",
-          "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').ci-account-password }}"
+          "username": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').artifactory-publish-username }}",
+          "password": "${{ fromJSON(steps.secrets.outputs.secrets || '{}').artifactory-publish-token }}"
         }]
       # Avoid rate limiting on repo.maven.apache.org by mirroring central via Google's
       # public Maven Central mirror. Applies to all artifacts (deps, plugins, extensions, BOM).
@@ -244,6 +237,9 @@ runs:
         CAMUNDA_NEXUS_MAVEN_MIRROR="[]"
         CAMUNDA_NEXUS_MAVEN_SERVER="[]"
       fi
+      if [ "${ARTIFACTORY_PUBLISH_ENABLED}" != "true" ]; then
+        ARTIFACTORY_PUBLISH_MAVEN_SERVER="[]"
+      fi
 
       # Use jq 'add' operator to merge grouped sublists
       mirrors=$(\
@@ -256,8 +252,9 @@ runs:
       servers=$(\
         jq -n \
         --argjson nexus_server "${CAMUNDA_NEXUS_MAVEN_SERVER}" \
+        --argjson publish_server "${ARTIFACTORY_PUBLISH_MAVEN_SERVER}" \
         --argjson maven_servers "${EXTRA_MAVEN_SERVERS}" \
-        '[ $nexus_server + $maven_servers | group_by(.id)[] | add ]'
+        '[ $nexus_server + $publish_server + $maven_servers | group_by(.id)[] | add ]'
       )
 
       echo mirrors=$mirrors >> $GITHUB_OUTPUT
@@ -275,7 +272,7 @@ runs:
   # success -- so a mirror outage cannot fail an otherwise-ready runner.
   - name: Install tzdata
     if: inputs.time-zone != '' && runner.os == 'Linux'
-    uses: camunda/infra-global-github-actions/apt-install@35bad6aafa9872fbbe53725eab8e5365f2691897 # apt-install-1.0.0
+    uses: camunda/infra-global-github-actions/apt-install@9547751e1748d096c559639f012fd6c20315e8ab # apt-install-1.0.1
     with:
       packages: tzdata
       no-install-recommends: "false"
@@ -354,3 +351,6 @@ runs:
     # action allows per attempt when it pre-pulls Elasticsearch for the database ITs.
     run: echo "TESTCONTAINERS_PULL_TIMEOUT=600" >> "$GITHUB_ENV"
     shell: bash
+
+  - name: End Engineering Operations ownership
+    uses: ./.github/actions/end-engops-ownership

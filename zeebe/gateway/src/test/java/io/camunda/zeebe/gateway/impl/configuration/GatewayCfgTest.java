@@ -181,7 +181,7 @@ public final class GatewayCfgTest {
     setEnv("zeebe.gateway.cluster.socketSendBuffer", "3MB");
     setEnv("zeebe.gateway.cluster.socketReceiveBuffer", "3MB");
 
-    final GatewayCfg expected = new GatewayCfg();
+    final var expected = new GatewayCfg();
     expected
         .getNetwork()
         .setHost("zeebe")

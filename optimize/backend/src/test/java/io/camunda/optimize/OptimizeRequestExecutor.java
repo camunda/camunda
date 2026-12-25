@@ -260,7 +260,7 @@ public class OptimizeRequestExecutor {
   }
 
   private String authenticateUserRequest(final String username, final String password) {
-    final CredentialsRequestDto entity = new CredentialsRequestDto(username, password);
+    final var entity = new CredentialsRequestDto(username, password);
     final Response response =
         defaultWebTarget.path("authentication").request().post(Entity.json(entity));
     return AuthCookieService.createOptimizeAuthCookieValue(response.readEntity(String.class));
@@ -279,8 +279,7 @@ public class OptimizeRequestExecutor {
 
   private Client createClient() {
     // register the default object provider for serialization/deserialization ob objects
-    final OptimizeObjectMapperContextResolver provider =
-        new OptimizeObjectMapperContextResolver(objectMapper);
+    final var provider = new OptimizeObjectMapperContextResolver(objectMapper);
 
     final Client client = ClientBuilder.newClient().register(provider);
     client.register(
@@ -356,7 +355,7 @@ public class OptimizeRequestExecutor {
 
     final byte[] entity = new byte[MAX_LOGGED_BODY_SIZE + 1];
     final int entitySize = entityStream.read(entity);
-    final StringBuilder stringBuilder =
+    final var stringBuilder =
         new StringBuilder(
             new String(
                 entity, 0, Math.min(entitySize, MAX_LOGGED_BODY_SIZE), StandardCharsets.UTF_8));

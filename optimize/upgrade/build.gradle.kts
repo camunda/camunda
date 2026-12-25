@@ -2,6 +2,7 @@ import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.optimize-conventions")
 }
@@ -24,8 +25,6 @@ dependencies {
   testImplementation(projectArtifact(":optimize-backend", ArtifactKind.TESTS))
   testImplementation(project(":optimize-commons"))
   testImplementation(libs.org.junit.platform.junit.platform.suite.api)
-  testImplementation(libs.org.junit.platform.junit.platform.suite)
-  testRuntimeOnly(libs.org.junit.platform.junit.platform.suite.engine)
   testImplementation(libs.org.apache.httpcomponents.httpclient)
   testImplementation(libs.org.mock.server.mockserver.netty)
   testImplementation(libs.org.mock.server.mockserver.core)

@@ -66,7 +66,7 @@ final class ExecutionListenerJobIT {
     final long processDefinitionKey = resourcesHelper.deployProcess(modelInstance);
     resourcesHelper.createProcessInstance(processDefinitionKey, "{}");
 
-    final RecordingJobHandler elJobHandler = new RecordingJobHandler();
+    final var elJobHandler = new RecordingJobHandler();
     client.newWorker().jobType(startElJobType).handler(elJobHandler).open();
 
     waitUntil(() -> !elJobHandler.getHandledJobs().isEmpty());
@@ -106,7 +106,7 @@ final class ExecutionListenerJobIT {
     final long processDefinitionKey = resourcesHelper.deployProcess(modelInstance);
     resourcesHelper.createProcessInstance(processDefinitionKey, "{}");
 
-    final RecordingJobHandler elJobHandler = new RecordingJobHandler();
+    final var elJobHandler = new RecordingJobHandler();
     client.newWorker().jobType(firstStartElJobType).handler(elJobHandler).open();
     client.newWorker().jobType(secondStartElJobType).handler(elJobHandler).open();
 
@@ -155,7 +155,7 @@ final class ExecutionListenerJobIT {
     final long processInstanceKey =
         resourcesHelper.createProcessInstance(processDefinitionKey, "{}");
 
-    final RecordingJobHandler elJobHandler = new RecordingJobHandler();
+    final var elJobHandler = new RecordingJobHandler();
     client.newWorker().jobType(processStartElJobType).handler(elJobHandler).open();
     client.newWorker().jobType(serviceTaskJobType).handler(elJobHandler).open();
     client.newWorker().jobType(processEndElJobType).handler(elJobHandler).open();
@@ -213,8 +213,8 @@ final class ExecutionListenerJobIT {
     final long processInstanceKey =
         resourcesHelper.createProcessInstance(processDefinitionKey, "{}");
 
-    final RecordingJobHandler elJobHandler = new RecordingJobHandler();
-    final RecordingJobHandler serviceTaskHandler = new RecordingJobHandler();
+    final var elJobHandler = new RecordingJobHandler();
+    final var serviceTaskHandler = new RecordingJobHandler();
     client.newWorker().jobType(beforeAllElJobType).handler(elJobHandler).open();
     client.newWorker().jobType(serviceTaskJobType).handler(serviceTaskHandler).open();
 
@@ -229,7 +229,7 @@ final class ExecutionListenerJobIT {
         .as("service task jobs should not be created before the beforeAll listener completes")
         .isEmpty();
 
-    final List<Integer> items = List.of(1, 2, 3);
+    final var items = List.of(1, 2, 3);
     client
         .newCompleteCommand(beforeAllJob.getKey())
         .variables(Map.of("items", items))
@@ -285,8 +285,8 @@ final class ExecutionListenerJobIT {
     final long processDefinitionKey = resourcesHelper.deployProcess(modelInstance);
     resourcesHelper.createProcessInstance(processDefinitionKey, "{}");
 
-    final RecordingJobHandler elJobHandler = new RecordingJobHandler();
-    final RecordingJobHandler serviceTaskHandler = new RecordingJobHandler();
+    final var elJobHandler = new RecordingJobHandler();
+    final var serviceTaskHandler = new RecordingJobHandler();
     client.newWorker().jobType(beforeAllElJobType).handler(elJobHandler).open();
     client.newWorker().jobType(serviceTaskJobType).handler(serviceTaskHandler).open();
 
@@ -294,7 +294,7 @@ final class ExecutionListenerJobIT {
     final ActivatedJob beforeAllJob = elJobHandler.getHandledJobs().getFirst();
 
     // when: complete the beforeAll listener with the loop collection AND a non-collection variable
-    final List<Integer> items = List.of(1, 2, 3);
+    final var items = List.of(1, 2, 3);
     final String varName = "foo";
     final String varValue = "bar";
     client

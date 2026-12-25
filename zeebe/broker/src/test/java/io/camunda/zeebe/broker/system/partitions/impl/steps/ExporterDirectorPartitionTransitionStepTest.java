@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions.impl.steps;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -188,8 +189,7 @@ class ExporterDirectorPartitionTransitionStepTest {
         getExporterConfig(
             enabledExporterId, State.ENABLED, configNotFoundExporterId, State.CONFIG_NOT_FOUND);
 
-    final Map<String, ExporterDescriptor> exporters =
-        Map.of(enabledExporterId, new ExporterDescriptor(enabledExporterId));
+    final var exporters = Map.of(enabledExporterId, new ExporterDescriptor(enabledExporterId));
     when(exporterRepository.getExporters()).thenReturn(exporters);
     transitionContext.setDynamicPartitionConfig(exporterConfig);
 
@@ -280,7 +280,7 @@ class ExporterDirectorPartitionTransitionStepTest {
             configuredExporterId, State.ENABLED, configNotFoundExporterId, State.CONFIG_NOT_FOUND);
 
     // expB is absent from the repository because its static config was removed
-    final Map<String, ExporterDescriptor> exporters =
+    final var exporters =
         Map.of(configuredExporterId, new ExporterDescriptor(configuredExporterId));
     when(exporterRepository.getExporters()).thenReturn(exporters);
     transitionContext.setDynamicPartitionConfig(exporterConfig);
@@ -327,7 +327,57 @@ class ExporterDirectorPartitionTransitionStepTest {
 
     // then
     verify(mockedExporterDirector, timeout(1000))
-        .enableExporterWithRetry(eq(reEnabledExporterId), any(), any());
+        .enableExporter(eq(reEnabledExporterId), any(), any());
+  }
+
+  @Test
+  void shouldRestartExporterIfArgumentsWereReplacedConcurrently() {
+    // given
+    final String exporterId = "expA";
+    final var started = new ExporterDescriptor(exporterId);
+    when(exporterRepository.getExporters()).thenReturn(Map.of(exporterId, started));
+    transitionContext.setDynamicPartitionConfig(
+        getExporterConfig(exporterId, State.ENABLED, "expB", State.DISABLED));
+
+    final var mockedExporterDirector = mock(ExporterDirector.class);
+    final var startingFuture = new TestActorFuture<Void>();
+    when(mockedExporterDirector.startAsync(any())).thenReturn(startingFuture);
+    final var exporterDirectorStep =
+        new ExporterDirectorPartitionTransitionStep((ctx, phase) -> mockedExporterDirector);
+
+    // when
+    exporterDirectorStep.prepareTransition(transitionContext, 1, Role.LEADER).join();
+    exporterDirectorStep.transitionTo(transitionContext, 1, Role.LEADER);
+
+    final var replaced = started.withArguments(Map.of("key", "new"));
+    when(exporterRepository.getExporters()).thenReturn(Map.of(exporterId, replaced));
+    startingFuture.complete(null);
+
+    // then
+    verify(mockedExporterDirector, timeout(1000)).restartExporter(eq(exporterId), same(replaced));
+  }
+
+  @Test
+  void shouldNotRestartExporterIfArgumentsWereNotReplaced() {
+    // given
+    final String exporterId = "expA";
+    when(exporterRepository.getExporters())
+        .thenReturn(Map.of(exporterId, new ExporterDescriptor(exporterId)));
+    transitionContext.setDynamicPartitionConfig(
+        getExporterConfig(exporterId, State.ENABLED, "expB", State.DISABLED));
+
+    final var mockedExporterDirector = mock(ExporterDirector.class);
+    when(mockedExporterDirector.startAsync(any()))
+        .thenReturn(TestActorFuture.completedFuture(null));
+    final var exporterDirectorStep =
+        new ExporterDirectorPartitionTransitionStep((ctx, phase) -> mockedExporterDirector);
+
+    // when
+    exporterDirectorStep.prepareTransition(transitionContext, 1, Role.LEADER).join();
+    exporterDirectorStep.transitionTo(transitionContext, 1, Role.LEADER).join();
+
+    // then
+    verify(mockedExporterDirector, never()).restartExporter(any(), any());
   }
 
   @ParameterizedTest
@@ -446,7 +496,7 @@ class ExporterDirectorPartitionTransitionStepTest {
       final String enabledExporterId,
       final String disabledExporterId,
       final DynamicPartitionConfig exporterConfig) {
-    final Map<String, ExporterDescriptor> exporters =
+    final var exporters =
         Map.of(
             enabledExporterId,
             new ExporterDescriptor(enabledExporterId),

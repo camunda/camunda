@@ -18,7 +18,8 @@ body:
         - <!-- Data Layer- -->
         - <!-- Feel- -->
         - <!-- Identity- -->
-        - <!-- Load Tests- -->
+        - <!-- Load Test Setup- -->
+        - <!-- Load Tester- -->
         - <!-- Management Identity- -->
         - <!-- Operate- -->
         - <!-- Optimize- -->

@@ -30,8 +30,8 @@ class UserDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final UserQuery query = UserQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UserQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.user().read())),
             TenantCheck.disabled());
@@ -42,8 +42,8 @@ class UserDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final UserQuery query = UserQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UserQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = userDbReader.search(query, resourceAccessChecks).items();
@@ -54,8 +54,8 @@ class UserDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(userMapper.count(any())).thenReturn(21L);
 
-    final UserQuery query = UserQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UserQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = userDbReader.search(query, resourceAccessChecks);

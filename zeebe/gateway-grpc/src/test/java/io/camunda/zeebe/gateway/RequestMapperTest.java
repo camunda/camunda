@@ -25,7 +25,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ThrowErrorRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobPriorityRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobRetriesRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobTimeoutRequest;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
@@ -55,13 +55,11 @@ public class RequestMapperTest {
   // BigInteger larger than 2^64-1
   private static final String BIG_INTEGER =
       "{\"mybigintistoolong\": 123456789012345678901234567890}";
-  private static final int DEFAULT_MAX_VARIABLE_NAME_LENGTH =
-      VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH;
 
   @AfterEach
   public void resetRequestMapperState() {
     RequestMapper.setMultiTenancyEnabled(false);
-    RequestMapper.setMaxVariableNameLength(DEFAULT_MAX_VARIABLE_NAME_LENGTH);
+    RequestMapper.setVariableNameLimits(VariableNameLimits.DEFAULT);
   }
 
   @Test
@@ -883,10 +881,12 @@ public class RequestMapperTest {
   class VariableNameLengthValidationTest {
 
     private static final int MAX_VARIABLE_NAME_LENGTH = 5;
+    private static final int MAX_VARIABLE_NAME_BYTES = 6;
 
     @BeforeEach
     public void setup() {
-      RequestMapper.setMaxVariableNameLength(MAX_VARIABLE_NAME_LENGTH);
+      RequestMapper.setVariableNameLimits(
+          new VariableNameLimits(MAX_VARIABLE_NAME_LENGTH, MAX_VARIABLE_NAME_BYTES));
     }
 
     @Test
@@ -940,6 +940,23 @@ public class RequestMapperTest {
           .isInstanceOf(InvalidVariableRequestException.class)
           .hasMessageContaining("Expected variable names to be no longer than 5 characters")
           .hasMessageContaining("length 6");
+    }
+
+    @Test
+    public void shouldRejectCompleteJobWhenVariableNameExceedsMaxBytes() {
+      // given - 4 characters, but 8 bytes in UTF-8
+      final var tooLargeVariableName = "é".repeat(4);
+      final var grpcRequest =
+          CompleteJobRequest.newBuilder()
+              .setJobKey(123L)
+              .setVariables("{\"" + tooLargeVariableName + "\":1}")
+              .build();
+
+      // when/then
+      assertThatThrownBy(() -> RequestMapper.toCompleteJobRequest(grpcRequest))
+          .isInstanceOf(InvalidVariableRequestException.class)
+          .hasMessageContaining("Expected variable names to be no longer than 6 bytes in UTF-8")
+          .hasMessageContaining("with 8 bytes");
     }
   }
 

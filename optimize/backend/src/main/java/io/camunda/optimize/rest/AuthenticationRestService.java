@@ -43,7 +43,7 @@ public class AuthenticationRestService {
       final HttpServletRequest request,
       final HttpServletResponse response)
       throws IOException {
-    final AuthCodeDto authCode = new AuthCodeDto(code, state, error);
+    final var authCode = new AuthCodeDto(code, state, error);
     authenticationService.loginCallback(authCode, getUri(request), response);
   }
 

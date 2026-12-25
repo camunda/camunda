@@ -39,7 +39,7 @@ public class ReadDeploymentValueTest {
     // given
     final BeanInfo classInfo = beanInfo(new WithSingleClassPathResource());
 
-    final DeploymentValue expectedDeploymentValue =
+    final var expectedDeploymentValue =
         new DeploymentValue(
             Collections.singletonList("classpath*:/1.bpmn"),
             null,
@@ -59,7 +59,7 @@ public class ReadDeploymentValueTest {
     // given
     final BeanInfo classInfo = beanInfo(new WithMultipleClassPathResource());
 
-    final DeploymentValue expectedDeploymentValue =
+    final var expectedDeploymentValue =
         new DeploymentValue(
             Arrays.asList("classpath*:/1.bpmn", "classpath*:/2.bpmn"),
             null,
@@ -89,7 +89,7 @@ public class ReadDeploymentValueTest {
   @Test
   void shouldReadOwnJarOnly() {
     final BeanInfo classInfo = beanInfo(new WithOwnJarOnly());
-    final DeploymentValue expectedDeploymentValue =
+    final var expectedDeploymentValue =
         new DeploymentValue(
             Collections.singletonList("classpath*:/1.bpmn"),
             null,

@@ -154,7 +154,11 @@ public class UserTaskCreatingHandler
     if (!ExporterUtil.isEmpty(businessId)) {
       entity.setBusinessId(businessId);
     }
-    final TaskJoinRelationship joinRelation = new TaskJoinRelationship();
+    final String displayName = record.getValue().getDisplayName();
+    if (!ExporterUtil.isEmpty(displayName)) {
+      entity.setDisplayName(displayName);
+    }
+    final var joinRelation = new TaskJoinRelationship();
     joinRelation.setName(TaskJoinRelationshipType.TASK.getType());
     joinRelation.setParent(Long.parseLong(entity.getProcessInstanceId()));
     entity.setJoin(joinRelation);

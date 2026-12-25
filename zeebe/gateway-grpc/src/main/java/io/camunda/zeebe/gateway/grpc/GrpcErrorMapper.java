@@ -126,9 +126,7 @@ public final class GrpcErrorMapper {
 
         // RequestRetriesExhaustedException will sometimes carry suppressed exceptions which can be
         // added/mapped as error details to give more information to the user
-        for (final Throwable suppressed : error.getSuppressed()) {
-          builder.addDetails(Any.pack(SILENT_MAPPER.mapErrorToStatus(rootError, suppressed)));
-        }
+        addSuppressedAsDetails(builder, rootError, error);
 
         // this error occurs when all partitions have exhausted for requests which have no fixed
         // partitions - it will then also occur when back pressure kicks in, leading to a large
@@ -145,6 +143,8 @@ public final class GrpcErrorMapper {
       }
       case final PartitionInRecoveryException ignored -> {
         builder.setCode(Code.UNAVAILABLE_VALUE).setMessage(error.getMessage());
+        // after round-robin retries, carries why the partitions tried before were rejected
+        addSuppressedAsDetails(builder, rootError, error);
         logger.trace(
             "Expected to handle gRPC request, but the target partition is in recovery mode",
             rootError);
@@ -185,6 +185,13 @@ public final class GrpcErrorMapper {
     }
 
     return builder.build();
+  }
+
+  private void addSuppressedAsDetails(
+      final Builder builder, final Throwable rootError, final Throwable error) {
+    for (final Throwable suppressed : error.getSuppressed()) {
+      builder.addDetails(Any.pack(SILENT_MAPPER.mapErrorToStatus(rootError, suppressed)));
+    }
   }
 
   private Status mapBrokerErrorToStatus(final Throwable rootError, final BrokerError error) {

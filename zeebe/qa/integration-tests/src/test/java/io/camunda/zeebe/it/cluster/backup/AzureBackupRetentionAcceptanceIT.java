@@ -30,7 +30,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @ZeebeIntegration
 public class AzureBackupRetentionAcceptanceIT implements BackupRetentionAcceptance {
   @Container private static final AzuriteContainer AZURITE_CONTAINER = new AzuriteContainer();
-  private static final String CONTAINER_NAME = RandomStringUtils.randomAlphabetic(10).toLowerCase();
+  private final String containerName = RandomStringUtils.randomAlphabetic(10).toLowerCase();
 
   @RegisterExtension
   @SuppressWarnings("unused")
@@ -61,10 +61,10 @@ public class AzureBackupRetentionAcceptanceIT implements BackupRetentionAcceptan
 
   @BeforeEach
   void configureBrokersAndStartCluster() {
-    final AzureBackupConfig config =
+    final var config =
         new AzureBackupConfig.Builder()
             .withConnectionString(AZURITE_CONTAINER.getConnectString())
-            .withContainerName(CONTAINER_NAME)
+            .withContainerName(containerName)
             .build();
     backupStore = AzureBackupStore.of(config);
   }
@@ -86,7 +86,7 @@ public class AzureBackupRetentionAcceptanceIT implements BackupRetentionAcceptan
       final var azure = backup.getAzure();
 
       backup.setStore(PrimaryStorageBackup.BackupStoreType.AZURE);
-      azure.setBasePath(CONTAINER_NAME);
+      azure.setBasePath(containerName);
       azure.setConnectionString(AZURITE_CONTAINER.getConnectString());
     };
   }

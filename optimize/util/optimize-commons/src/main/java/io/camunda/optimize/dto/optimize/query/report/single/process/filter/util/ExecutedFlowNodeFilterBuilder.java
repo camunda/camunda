@@ -74,10 +74,10 @@ public final class ExecutedFlowNodeFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final ExecutedFlowNodeFilterDataDto dataDto = new ExecutedFlowNodeFilterDataDto();
+    final var dataDto = new ExecutedFlowNodeFilterDataDto();
     dataDto.setOperator(membershipFilterOperator);
     dataDto.setValues(new ArrayList<>(values));
-    final ExecutedFlowNodeFilterDto executedFlowNodeFilterDto = new ExecutedFlowNodeFilterDto();
+    final var executedFlowNodeFilterDto = new ExecutedFlowNodeFilterDto();
     executedFlowNodeFilterDto.setData(dataDto);
     executedFlowNodeFilterDto.setFilterLevel(filterLevel);
     Optional.ofNullable(appliedTo)

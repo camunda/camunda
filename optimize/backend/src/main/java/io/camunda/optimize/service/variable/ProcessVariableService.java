@@ -63,8 +63,7 @@ public class ProcessVariableService {
         convertReportsToVariableQuery(
             reportService.getAllReportsForIds(reportIds), this::convertToProcessToQueryDto);
 
-    final ProcessVariableNameRequestDto processVariableNameRequestDto =
-        new ProcessVariableNameRequestDto(processesToQuery);
+    final var processVariableNameRequestDto = new ProcessVariableNameRequestDto(processesToQuery);
     return processVariableReader.getVariableNames(processVariableNameRequestDto);
   }
 
@@ -74,8 +73,7 @@ public class ProcessVariableService {
         convertAuthorizedReportsToVariableQuery(
             userId, reportIds, this::convertToProcessToQueryDto);
 
-    final ProcessVariableNameRequestDto processVariableNameRequestDto =
-        new ProcessVariableNameRequestDto(processesToQuery);
+    final var processVariableNameRequestDto = new ProcessVariableNameRequestDto(processesToQuery);
     return processVariableReader.getVariableNames(processVariableNameRequestDto);
   }
 
@@ -88,8 +86,7 @@ public class ProcessVariableService {
             .flatMap(Collection::stream)
             .toList();
 
-    final ProcessVariableNameRequestDto processVariableNameRequestDto =
-        new ProcessVariableNameRequestDto(processesToQuery);
+    final var processVariableNameRequestDto = new ProcessVariableNameRequestDto(processesToQuery);
     return processVariableReader.getVariableNames(processVariableNameRequestDto);
   }
 
@@ -198,7 +195,7 @@ public class ProcessVariableService {
     return reportDefinitionDto.getData().getDefinitions().stream()
         .map(
             definitionDto -> {
-              final ProcessToQueryDto processToQuery = new ProcessToQueryDto();
+              final var processToQuery = new ProcessToQueryDto();
               processToQuery.setProcessDefinitionKey(definitionDto.getKey());
               processToQuery.setProcessDefinitionVersions(definitionDto.getVersions());
               processToQuery.setTenantIds(

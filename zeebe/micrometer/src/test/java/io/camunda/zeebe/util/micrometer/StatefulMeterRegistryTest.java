@@ -125,7 +125,7 @@ final class StatefulMeterRegistryTest {
     final long[] deadlockedThreads = bean.findDeadlockedThreads();
 
     if (deadlockedThreads != null) {
-      final StringBuilder sb = new StringBuilder("Deadlock detected by JVM ThreadMXBean:\n");
+      final var sb = new StringBuilder("Deadlock detected by JVM ThreadMXBean:\n");
       for (final long id : deadlockedThreads) {
         sb.append("Deadlocked Thread ID: ").append(id).append("\n");
         sb.append(bean.getThreadInfo(id)).append("\n");

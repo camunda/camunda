@@ -12,6 +12,8 @@ import sys
 from datetime import datetime, timedelta
 from typing import Any
 
+import resolve_daily as _resolver
+
 
 # ---------- parsing ----------
 
@@ -98,13 +100,37 @@ def verdict(
 # ---------- rendering ----------
 
 def optimal_metrics(optimal: dict, storage_type: str) -> dict:
-    # The max scenario starts more instances without secondary storage (see
+    # The stress scenario starts more instances without secondary storage (see
     # load-tests/setup/common.mk), so the optimal values of that storage differ.
     base = optimal.get("metrics", {})
     overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})
     return {
         name: {**(base.get(name) or {}), **(overrides.get(name) or {})}
         for name in base.keys() | overrides.keys()
+    }
+
+
+# Setups with a daily variant of their own run at the rate of that storage. resolve_daily.py
+# defines them, so that both scripts agree on which daily a setup compares with.
+SETUPS_WITH_OWN_DAILY = _resolver.SETUPS_WITH_OWN_DAILY
+
+
+def rate_overrides(optimal: dict, storage_type: str, protocol: str = "rest") -> set:
+    """Metrics that this storage type expects at another value than the daily run.
+
+    The daily run of the other storages uses the base values (see resolve_daily.py), so comparing
+    these metrics with it would flag the different rate. A storage with a daily variant of its own
+    runs at the same rate as that variant.
+    """
+    if (storage_type, protocol) in SETUPS_WITH_OWN_DAILY:
+        return set()
+    base = optimal.get("metrics", {})
+    overrides = optimal.get("storage-type-overrides", {}).get(storage_type, {})
+    return {
+        name
+        for name, spec in overrides.items()
+        if (spec or {}).get("expected") is not None
+        and spec["expected"] != (base.get(name) or {}).get("expected")
     }
 
 
@@ -122,6 +148,9 @@ def load_inputs() -> dict:
         "protocol": os.environ.get("PROTOCOL", ""),
         "queries": queries_doc["queries"],
         "optimal_metrics": optimal_metrics(optimal, os.environ.get("STORAGE_TYPE", "")),
+        "rate_overrides": rate_overrides(
+            optimal, os.environ.get("STORAGE_TYPE", ""), os.environ.get("PROTOCOL") or "rest"
+        ),
         "results": read_results(os.environ.get("PR_RESULTS_FILE"), "Current"),
         "daily_results": read_results(os.environ.get("DAILY_RESULTS_FILE"), "Daily"),
     }
@@ -133,13 +162,17 @@ def render_row(q: dict, ctx: dict) -> str:
     spec = ctx["optimal_metrics"].get(q["name"], {}) or {}
     optimal_val = spec.get("expected")
     daily_cell = "-" if daily is None else format_value(daily, q)
+    # A metric bound to the rate of another storage cannot be compared with the daily run.
+    other_rate = q["name"] in ctx.get("rate_overrides", ())
+    baseline = optimal_val if other_rate else daily
+    delta_cell = "-" if other_rate else delta(current, daily)
     return (
         f"| {q['description']} "
         f"| {format_value(current, q)} "
         f"| {daily_cell} "
         f"| {format_value(optimal_val, q)} "
-        f"| {delta(current, daily)} "
-        f"| {verdict(current, daily, spec.get('tolerance-percent'), q.get('higher_is_better', False))} |"
+        f"| {delta_cell} "
+        f"| {verdict(current, baseline, spec.get('tolerance-percent'), q.get('higher_is_better', False))} |"
     )
 
 
@@ -162,9 +195,18 @@ def render_body(ctx: dict) -> str:
     heading = f"## 📈 Load Test Metrics - {setup}" if setup else "## 📈 Load Test Metrics"
     daily_at = ctx["daily_at"]
     window_start = daily_window_start(daily_at, ctx["duration_seconds"])
+    protocol = ctx.get("protocol") or "rest"
+    key = _resolver.daily_variant(ctx["storage_type"], protocol)
+    variant = _resolver.VARIANT_LABELS[key]
+    own_daily = (
+        ctx["storage_type"] in ("", "elasticsearch")
+        or (ctx["storage_type"], protocol) in SETUPS_WITH_OWN_DAILY
+    )
     daily_line = (
         f"Daily reference: `{ctx['daily_namespace']}`"
         + (f" · first 30 min from `{window_start}`" if window_start else "")
+        + f" · Daily variant: {variant}"
+        + ("" if own_daily else f" (no daily of its own for {ctx['storage_type'] or 'this setup'})")
         if ctx["daily_namespace"]
         else "_No completed daily-on-main run found; Daily column shows `-`._"
     )
@@ -190,6 +232,11 @@ def render_body(ctx: dict) -> str:
         f"📊 [Grafana dashboard]({dashboard}) · 🔁 [Workflow run]({run_link})",
         "",
         "_Verdict compares Current to Daily; ⚠️ flags regressions only._",
+        *(
+            ["_Rows with a `-` in Δ run at another rate than the daily run and compare Current to Optimal._"]
+            if ctx.get("rate_overrides")
+            else []
+        ),
     ]
     return "\n".join(lines)
 

@@ -71,8 +71,8 @@ public class ProcessDistributedByProcessInterpreterOS
       final Query baseQuery) {
     final Integer size =
         configurationService.getOpenSearchConfiguration().getAggregationBucketLimit();
-    final Map<String, SortOrder> order = Map.of(AGGREGATION_FIELD_KEY, SortOrder.Asc);
-    final Aggregation tenantAgg =
+    final var order = Map.of(AGGREGATION_FIELD_KEY, SortOrder.Asc);
+    final var tenantAgg =
         new Aggregation.Builder()
             .terms(
                 b ->

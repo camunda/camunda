@@ -41,8 +41,12 @@ class CurrentClusterConfigurationTest {
   }
 
   private static BrokerPartitionState brokerPartition(final int partitionId) {
-    return new BrokerPartitionState(
-        1, Instant.EPOCH, Map.of(partitionId, partition()), Mode.PROCESSING);
+    return withPartitions(Map.of(partitionId, partition()));
+  }
+
+  private static BrokerPartitionState withPartitions(
+      final Map<Integer, PartitionState> partitions) {
+    return new BrokerPartitionState(1, Instant.EPOCH, partitions, Mode.PROCESSING);
   }
 
   private static BrokerPartitionState brokerPartition(final int partitionId, final int priority) {
@@ -381,7 +385,7 @@ class CurrentClusterConfigurationTest {
     @Test
     void shouldDelegatePhasedChangeStateMerge() {
       // given — same plan id, this at phase 0, other at phase 1
-      final List<Phase> phases = List.of(new GlobalPhase(List.of()), new GlobalPhase(List.of()));
+      final var phases = List.<Phase>of(new GlobalPhase(List.of()), new GlobalPhase(List.of()));
       final var atPhase0 = PhasedChangeState.empty().initPlan(phases);
       final var atPhase1 = atPhase0.withAdvancedPlan(atPhase0.onlyPending().withNextPhase());
       final var left = config(global(1, Map.of()), Map.of(), atPhase0);
@@ -555,6 +559,95 @@ class CurrentClusterConfigurationTest {
 
       // when / then
       assertThat(config.activePartitionGroups()).isEmpty();
+    }
+  }
+
+  @Nested
+  class PartitionCountsByTenant {
+
+    @Test
+    void shouldCountThePartitionsOfEachGroupOfTheMember() {
+      // given a member with one partition in "a" and two in "b"
+      final var config =
+          config(
+              global(1, Map.of()),
+              Map.of(
+                  "a", group(1, Map.of(MEMBER_0, withPartitions(Map.of(1, partition())))),
+                  "b",
+                      group(
+                          1,
+                          Map.of(
+                              MEMBER_0, withPartitions(Map.of(1, partition(), 2, partition()))))),
+              PhasedChangeState.empty());
+
+      // when / then
+      assertThat(config.partitionCountsByTenant(MEMBER_0))
+          .containsExactlyInAnyOrderEntriesOf(Map.of("a", 1, "b", 2));
+    }
+
+    @Test
+    void shouldCountPartitionsInAnyState() {
+      // given a member with one active and one joining partition
+      final var config =
+          config(
+              global(1, Map.of()),
+              Map.of(
+                  "a",
+                  group(
+                      1,
+                      Map.of(
+                          MEMBER_0,
+                          withPartitions(
+                              Map.of(
+                                  1, partition(),
+                                  2, PartitionState.joining(1, DynamicPartitionConfig.init())))))),
+              PhasedChangeState.empty());
+
+      // when / then
+      assertThat(config.partitionCountsByTenant(MEMBER_0)).containsEntry("a", 2);
+    }
+
+    @Test
+    void shouldIncludeAGroupTheMemberHasNoPartitionsIn() {
+      // given a member known to a group without holding a partition in it
+      final var config =
+          config(
+              global(1, Map.of()),
+              Map.of("a", group(1, Map.of(MEMBER_0, withPartitions(Map.of())))),
+              PhasedChangeState.empty());
+
+      // when / then a known member with no partitions is not the same as an unknown one
+      assertThat(config.partitionCountsByTenant(MEMBER_0)).containsEntry("a", 0);
+    }
+
+    @Test
+    void shouldExcludeGroupsTheMemberIsNotIn() {
+      // given a member that only appears in "a"
+      final var config =
+          config(
+              global(1, Map.of()),
+              Map.of(
+                  "a", group(1, Map.of(MEMBER_0, withPartitions(Map.of(1, partition())))),
+                  "b", group(1, Map.of(MEMBER_1, withPartitions(Map.of(1, partition()))))),
+              PhasedChangeState.empty());
+
+      // when / then
+      assertThat(config.partitionCountsByTenant(MEMBER_0)).containsOnlyKeys("a");
+    }
+
+    @Test
+    void shouldExcludeADisabledGroup() {
+      // given a member in a group that was disabled
+      final var config =
+          config(
+              global(1, Map.of()),
+              Map.of(
+                  "a",
+                  group(1, Map.of(MEMBER_0, withPartitions(Map.of(1, partition())))).disable()),
+              PhasedChangeState.empty());
+
+      // when / then
+      assertThat(config.partitionCountsByTenant(MEMBER_0)).isEmpty();
     }
   }
 

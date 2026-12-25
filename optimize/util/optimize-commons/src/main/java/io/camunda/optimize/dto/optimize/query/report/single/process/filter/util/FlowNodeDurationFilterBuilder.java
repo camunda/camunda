@@ -40,7 +40,7 @@ public final class FlowNodeDurationFilterBuilder extends DurationFilterBuilder {
 
   @Override
   public ProcessFilterBuilder add() {
-    final FlowNodeDurationFilterDto filter = new FlowNodeDurationFilterDto();
+    final var filter = new FlowNodeDurationFilterDto();
     filter.setData(flowNodeFilters);
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);

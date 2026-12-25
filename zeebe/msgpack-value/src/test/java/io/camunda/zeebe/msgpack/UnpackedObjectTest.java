@@ -151,7 +151,7 @@ public class UnpackedObjectTest {
     @Test
     void shouldSanitizePojoWithAllProperties() {
       // given
-      final TestSanitizedPojo pojo = new TestSanitizedPojo();
+      final var pojo = new TestSanitizedPojo();
 
       // when
       final String result = pojo.toString();
@@ -167,7 +167,7 @@ public class UnpackedObjectTest {
     @Test
     void shouldNotSanitizeValuesWhenSerializingToJson() {
       // given
-      final TestSanitizedPojo pojo = new TestSanitizedPojo();
+      final var pojo = new TestSanitizedPojo();
 
       // when
       final var sb = new StringBuilder();

@@ -82,7 +82,7 @@ public class AtomixClusterTest {
             Node.builder().withId("bar").withAddress(Address.from("localhost:5001")).build(),
             Node.builder().withId("baz").withAddress(Address.from("localhost:5002")).build());
 
-    final AtomixCluster cluster1 =
+    final var cluster1 =
         AtomixCluster.builder(atomixClusterRule.registry)
             .withMemberId("foo")
             .withHost("localhost")
@@ -94,7 +94,7 @@ public class AtomixClusterTest {
 
     assertThat(cluster1.getMembershipService().getLocalMember().id().id()).isEqualTo("foo");
 
-    final AtomixCluster cluster2 =
+    final var cluster2 =
         AtomixCluster.builder(atomixClusterRule.registry)
             .withMemberId("bar")
             .withHost("localhost")
@@ -106,7 +106,7 @@ public class AtomixClusterTest {
 
     assertThat(cluster2.getMembershipService().getLocalMember().id().id()).isEqualTo("bar");
 
-    final AtomixCluster cluster3 =
+    final var cluster3 =
         AtomixCluster.builder(atomixClusterRule.registry)
             .withMemberId("baz")
             .withHost("localhost")

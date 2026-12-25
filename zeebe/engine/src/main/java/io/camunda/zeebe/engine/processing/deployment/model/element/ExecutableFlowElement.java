@@ -27,4 +27,12 @@ public interface ExecutableFlowElement {
   BpmnEventType getEventType();
 
   Map<String, String> getProperties();
+
+  /**
+   * Whether the element is a stage of a case: a top-level sub-process with a {@code zeebe:stage}
+   * marker of a case process.
+   */
+  default boolean isStage() {
+    return false;
+  }
 }

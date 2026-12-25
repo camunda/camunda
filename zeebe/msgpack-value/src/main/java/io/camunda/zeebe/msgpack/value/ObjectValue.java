@@ -144,7 +144,7 @@ public class ObjectValue extends BaseValue {
 
   @Override
   public String toString() {
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
     builder.append("{");
     final int start = builder.length();
     writeJson(builder, start, declaredProperties, true);
@@ -220,7 +220,7 @@ public class ObjectValue extends BaseValue {
       return false;
     }
 
-    final ObjectValue that = (ObjectValue) o;
+    final var that = (ObjectValue) o;
     return Objects.equals(declaredProperties, that.declaredProperties)
         && Objects.equals(undeclaredProperties, that.undeclaredProperties)
         && Objects.equals(recycledProperties, that.recycledProperties);

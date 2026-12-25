@@ -100,7 +100,7 @@ final class DefaultRecordFilterTest {
     final var filter = new DefaultRecordFilter(configuration);
 
     @SuppressWarnings("unchecked")
-    final Record<?> jobRecord = (Record<?>) mock(Record.class);
+    final var jobRecord = (Record<?>) mock(Record.class);
     when(jobRecord.getRecordType()).thenReturn(RecordType.EVENT);
     when(jobRecord.getValueType()).thenReturn(ValueType.JOB);
     when(jobRecord.getBrokerVersion()).thenReturn("8.9.0");
@@ -402,7 +402,7 @@ final class DefaultRecordFilterTest {
   private static Record<VariableRecordValue> variableRecord(
       final String name, final String rawValue) {
 
-    final Record<VariableRecordValue> record = (Record<VariableRecordValue>) mock(Record.class);
+    final var record = (Record<VariableRecordValue>) mock(Record.class);
     final var value = mock(VariableRecordValue.class);
 
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
@@ -431,7 +431,7 @@ final class DefaultRecordFilterTest {
       final long scopeKey,
       final String brokerVersion) {
 
-    final Record<VariableRecordValue> record = (Record<VariableRecordValue>) mock(Record.class);
+    final var record = (Record<VariableRecordValue>) mock(Record.class);
     final var value = mock(VariableRecordValue.class);
 
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
@@ -450,8 +450,7 @@ final class DefaultRecordFilterTest {
   private static Record<ProcessInstanceRecordValue> processInstanceRecord(
       final String bpmnProcessId) {
 
-    final Record<ProcessInstanceRecordValue> record =
-        (Record<ProcessInstanceRecordValue>) mock(Record.class);
+    final var record = (Record<ProcessInstanceRecordValue>) mock(Record.class);
     final var value = mock(ProcessInstanceRecordValue.class);
 
     when(record.getRecordType()).thenReturn(RecordType.EVENT);

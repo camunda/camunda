@@ -16,8 +16,22 @@ import {getBootConfig} from '#/shared/config/getBootConfig';
 import {parseSearchValueSafe} from '#/shared/parseSearchValueSafe';
 import {loadOsano} from '#/shared/osano';
 import {preserveProcessSearchStrings} from '#/operate/shared/utils/migrateLegacyProcessSearch';
+import {toggleRuntimeFeature} from '#/shared/feature-flags';
+import {runtimeFeatureSchema} from '#/shared/runtime-feature';
 
 initI18next();
+
+window.toggleFeature = (flagName) => {
+	const result = runtimeFeatureSchema.safeParse(flagName);
+
+	if (!result.success) {
+		console.warn(`Unknown feature "${flagName}". Available: ${runtimeFeatureSchema.options.join(', ')}`);
+		return;
+	}
+
+	toggleRuntimeFeature(result.data);
+	window.location.reload();
+};
 
 const router = createRouter({
 	routeTree,

@@ -156,6 +156,9 @@ public class AlignmentTest {
           entry(
               "camunda.client.keep-alive",
               new Getter(CamundaClientProperties::getKeepAlive, DURATION_MAPPER)),
+          entry(
+              "camunda.client.connect-timeout",
+              new Getter(CamundaClientProperties::getConnectTimeout, DURATION_MAPPER)),
           entry("camunda.client.mode", new Getter(CamundaClientProperties::getMode)),
           entry(
               "camunda.client.override-authority",
@@ -291,7 +294,7 @@ public class AlignmentTest {
     final JsonNode jsonNode =
         MAPPER.readTree(
             ResourceUtils.getFile("classpath:META-INF/spring-configuration-metadata.json"));
-    final ArrayNode properties = (ArrayNode) jsonNode.get("properties");
+    final var properties = (ArrayNode) jsonNode.get("properties");
     return properties
         .valueStream()
         .filter(p -> !p.has("deprecation"))
@@ -335,7 +338,7 @@ public class AlignmentTest {
         MAPPER.readTree(
             ResourceUtils.getFile(
                 "classpath:META-INF/additional-spring-configuration-metadata.json"));
-    final ArrayNode properties = (ArrayNode) jsonNode.get("properties");
+    final var properties = (ArrayNode) jsonNode.get("properties");
     return properties
         .valueStream()
         .filter(p -> p.has("deprecation") && p.get("deprecation").has("replacement"))

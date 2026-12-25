@@ -117,7 +117,7 @@ public final class IntermediateThrowEventTransformer
       final ExecutableIntermediateThrowEvent executableElement,
       final CompensateEventDefinition eventDefinition) {
 
-    final ExecutableCompensation compensation = new ExecutableCompensation(eventDefinition.getId());
+    final var compensation = new ExecutableCompensation(eventDefinition.getId());
 
     final Activity activityRef = eventDefinition.getActivity();
     if (activityRef != null) {

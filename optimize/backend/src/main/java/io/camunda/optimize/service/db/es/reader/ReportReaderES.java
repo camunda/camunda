@@ -16,6 +16,7 @@ import static io.camunda.optimize.service.db.schema.index.report.CombinedReportI
 import static io.camunda.optimize.service.db.schema.index.report.CombinedReportIndex.REPORTS;
 import static io.camunda.optimize.service.db.schema.index.report.CombinedReportIndex.REPORT_ITEM_ID;
 import static io.camunda.optimize.service.db.schema.index.report.SingleProcessReportIndex.AGENTIC_CONTROL_REPORT;
+import static io.camunda.optimize.service.db.schema.index.report.SingleProcessReportIndex.AGENT_INSIGHTS_REPORT;
 import static io.camunda.optimize.service.db.schema.index.report.SingleProcessReportIndex.BUSINESS_VALUE_REPORT;
 import static io.camunda.optimize.service.db.schema.index.report.SingleProcessReportIndex.INSTANT_PREVIEW_REPORT;
 import static io.camunda.optimize.service.db.schema.index.report.SingleProcessReportIndex.MANAGEMENT_REPORT;
@@ -152,7 +153,7 @@ public class ReportReaderES implements ReportReader {
       return Collections.emptyList();
     }
     LOG.debug("Fetching all report definitions for Ids {}", reportIds);
-    final Query.Builder qb = new Query.Builder();
+    final var qb = new Query.Builder();
     qb.ids(i -> i.values(reportIds));
 
     final SearchResponse<ReportDefinitionDto> searchResponse =
@@ -183,13 +184,14 @@ public class ReportReaderES implements ReportReader {
   public List<ReportDefinitionDto> getAllPrivateReportsOmitXml() {
     LOG.debug("Fetching all available private reports");
 
-    final Query.Builder qb = new Query.Builder();
+    final var qb = new Query.Builder();
     qb.bool(
         b ->
             b.mustNot(m -> m.term(t -> t.field(DATA + "." + MANAGEMENT_REPORT).value(true)))
                 .mustNot(m -> m.term(t -> t.field(DATA + "." + INSTANT_PREVIEW_REPORT).value(true)))
                 .mustNot(m -> m.term(t -> t.field(DATA + "." + AGENTIC_CONTROL_REPORT).value(true)))
                 .mustNot(m -> m.term(t -> t.field(DATA + "." + BUSINESS_VALUE_REPORT).value(true)))
+                .mustNot(m -> m.term(t -> t.field(DATA + "." + AGENT_INSIGHTS_REPORT).value(true)))
                 .mustNot(m -> m.exists(e -> e.field(COLLECTION_ID))));
     final SearchResponse<ReportDefinitionDto> searchResponse =
         performGetReportRequestOmitXml(
@@ -272,6 +274,15 @@ public class ReportReaderES implements ReportReader {
                                                                   DATA
                                                                       + "."
                                                                       + BUSINESS_VALUE_REPORT)
+                                                              .value(true)))
+                                          .mustNot(
+                                              m ->
+                                                  m.term(
+                                                      t ->
+                                                          t.field(
+                                                                  DATA
+                                                                      + "."
+                                                                      + AGENT_INSIGHTS_REPORT)
                                                               .value(true))))));
     } else {
       countRequest =
@@ -287,7 +298,7 @@ public class ReportReaderES implements ReportReader {
 
   @Override
   public long getUserTaskReportCount() {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b ->
             b.mustNot(m -> m.term(t -> t.field(DATA + "." + MANAGEMENT_REPORT).value(true)))
@@ -315,7 +326,7 @@ public class ReportReaderES implements ReportReader {
     LOG.debug(
         "Fetching all available process reports for process definition key {}", definitionKey);
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b ->
             b.must(
@@ -347,7 +358,7 @@ public class ReportReaderES implements ReportReader {
       final List<String> simpleReportIds) {
     LOG.debug("Fetching first combined reports using simpleReports with ids {}", simpleReportIds);
 
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.nested(
         n ->
             n.path(DATA)
@@ -393,7 +404,7 @@ public class ReportReaderES implements ReportReader {
       final String collectionId, final boolean includeXml) {
     LOG.debug("Fetching reports using collection with id {}", collectionId);
 
-    final Query.Builder qb = new Query.Builder();
+    final var qb = new Query.Builder();
     qb.bool(
         b ->
             b.must(m -> m.term(t -> t.field(COLLECTION_ID).value(collectionId)))
@@ -430,7 +441,7 @@ public class ReportReaderES implements ReportReader {
     if (reportIds.isEmpty()) {
       return Collections.emptyList();
     }
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.ids(i -> i.values(reportIds));
     final SearchResponse<T> searchResponse =
         performGetReportRequestOmitXml(builder, indices, reportIds.size(), reportType);
@@ -489,7 +500,7 @@ public class ReportReaderES implements ReportReader {
       final String[] indices,
       final int size,
       final String[] excludeFields) {
-    final OptimizeSearchRequestBuilderES builder = new OptimizeSearchRequestBuilderES();
+    final var builder = new OptimizeSearchRequestBuilderES();
     builder.optimizeIndex(esClient, indices);
     builder.query(query.build());
     builder.size(size);
@@ -523,7 +534,7 @@ public class ReportReaderES implements ReportReader {
 
   private <T> MgetResponse<T> performMultiGetReportRequest(
       final String reportId, final Class<T> clas) {
-    final MgetRequest.Builder request = new MgetRequest.Builder();
+    final var request = new MgetRequest.Builder();
     request.docs(
         MultiGetOperation.of(
             m ->

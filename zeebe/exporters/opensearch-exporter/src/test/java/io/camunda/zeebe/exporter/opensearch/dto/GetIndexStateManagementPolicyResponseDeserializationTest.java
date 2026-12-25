@@ -90,7 +90,7 @@ final class GetIndexStateManagementPolicyResponseDeserializationTest {
    */
   @Test
   void libraryDeserializerOverflowsOnLastUpdatedTime() {
-    final JacksonJsonpMapper mapper = new JacksonJsonpMapper();
+    final var mapper = new JacksonJsonpMapper();
 
     assertThatThrownBy(
             () -> {
@@ -111,7 +111,7 @@ final class GetIndexStateManagementPolicyResponseDeserializationTest {
    */
   @Test
   void customJsonpDeserializerDeserializesAllFields() {
-    final JacksonJsonpMapper mapper = new JacksonJsonpMapper();
+    final var mapper = new JacksonJsonpMapper();
     final JsonParser parser =
         mapper.jsonProvider().createParser(new StringReader(ISM_POLICY_RESPONSE_JSON));
 

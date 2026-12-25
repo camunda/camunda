@@ -32,8 +32,8 @@ class DecisionDefinitionDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedResourceIdsIsNull() {
-    final DecisionDefinitionQuery query = DecisionDefinitionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = DecisionDefinitionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.decisionDefinition().read())),
@@ -45,8 +45,8 @@ class DecisionDefinitionDbReaderTest {
 
   @Test
   void shouldReturnEmptyResultWhenAuthorizedTenantIdsIsNull() {
-    final DecisionDefinitionQuery query = DecisionDefinitionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = DecisionDefinitionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = decisionDefinitionDbReader.search(query, resourceAccessChecks).items();
@@ -57,8 +57,8 @@ class DecisionDefinitionDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(decisionDefinitionMapper.count(any())).thenReturn(21L);
 
-    final DecisionDefinitionQuery query = DecisionDefinitionQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = DecisionDefinitionQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = decisionDefinitionDbReader.search(query, resourceAccessChecks);

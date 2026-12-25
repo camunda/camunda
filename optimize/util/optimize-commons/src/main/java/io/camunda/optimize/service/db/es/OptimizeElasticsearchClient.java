@@ -150,6 +150,8 @@ import org.springframework.context.ApplicationContext;
 public class OptimizeElasticsearchClient extends DatabaseClient {
 
   private static final Logger LOG = LoggerFactory.getLogger(OptimizeElasticsearchClient.class);
+  private static final JacksonJsonpMapper SEARCH_RESPONSE_JSONP_MAPPER =
+      new JacksonJsonpMapper(OPTIMIZE_MAPPER);
   private Rest5Client restClient;
   private final ObjectMapper objectMapper;
   private ElasticsearchClient esClient;
@@ -199,47 +201,47 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
   // Once all indices have this field specified, this method can be removed
   public GetIndicesSettingsResponse getOldIndexSettings() throws IOException {
     final String endpoint = "/" + indexNameService.getIndexPrefix() + "*/_settings";
-    final Request request = new Request(HttpGet.METHOD_NAME, endpoint);
+    final var request = new Request(HttpGet.METHOD_NAME, endpoint);
     request.setOptions(transportOptionsProvider.getRequestOptions());
-    final Response response = restClient.performRequest(request);
+    final Response response = performRequestFailingOnErrorStatus(request);
     final Map<String, Map> responseContentAsMap =
         OPTIMIZE_MAPPER.readValue(response.getEntity().getContent(), Map.class);
     for (final Map contentEntry : responseContentAsMap.values()) {
-      final Map settings = (Map) contentEntry.get("settings");
+      final var settings = (Map) contentEntry.get("settings");
       if (settings == null) {
         continue;
       }
-      final Map index = (Map) settings.get("index");
+      final var index = (Map) settings.get("index");
       if (index == null) {
         continue;
       }
-      final Map analysis = (Map) index.get("analysis");
+      final var analysis = (Map) index.get("analysis");
       if (analysis == null) {
         continue;
       }
-      final Map analyzerWrapper = (Map) analysis.get("analyzer");
+      final var analyzerWrapper = (Map) analysis.get("analyzer");
       if (analyzerWrapper == null) {
         continue;
       }
-      final Map analyzer = (Map) analyzerWrapper.get("is_present_analyzer");
+      final var analyzer = (Map) analyzerWrapper.get("is_present_analyzer");
       if (analyzer == null) {
         continue;
       }
       if (!List.class.isInstance(analyzer.get("filter"))) {
         analyzer.put("filter", List.of(analyzer.get("filter")));
       }
-      final Map lowercaseNgram = (Map) analyzerWrapper.get("lowercase_ngram");
+      final var lowercaseNgram = (Map) analyzerWrapper.get("lowercase_ngram");
       if (lowercaseNgram == null) {
         continue;
       }
       if (!List.class.isInstance(lowercaseNgram.get("filter"))) {
         lowercaseNgram.put("filter", List.of(lowercaseNgram.get("filter")));
       }
-      final Map tokenizer = (Map) analysis.get("tokenizer");
+      final var tokenizer = (Map) analysis.get("tokenizer");
       if (tokenizer == null) {
         continue;
       }
-      final Map ngramTokenizer = (Map) tokenizer.get("ngram_tokenizer");
+      final var ngramTokenizer = (Map) tokenizer.get("ngram_tokenizer");
       if (!ngramTokenizer.containsKey("token_chars")) {
         ngramTokenizer.put(
             "token_chars",
@@ -306,7 +308,17 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
 
   public Response performRequest(final Request request) throws IOException {
     request.setOptions(transportOptionsProvider.getRequestOptions());
-    return restClient.performRequest(request);
+    return performRequestFailingOnErrorStatus(request);
+  }
+
+  // Rest5Client only throws for 5xx and hands back 4xx (e.g. a 404 index_not_found_exception) as
+  // a regular response, unlike the former RestClient which threw for every non-2xx status.
+  private Response performRequestFailingOnErrorStatus(final Request request) throws IOException {
+    final Response response = restClient.performRequest(request);
+    if (response.getStatusCode() >= 300) {
+      throw new ResponseException(response);
+    }
+    return response;
   }
 
   public final <T> IndexResponse index(final IndexRequest<T> indexRequest) throws IOException {
@@ -321,7 +333,7 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
     if (entityCollection.isEmpty()) {
       LOG.warn("Cannot perform bulk request with empty collection of {}.", importItemName);
     } else {
-      final BulkRequest bulkRequest =
+      final var bulkRequest =
           BulkRequest.of(
               b -> {
                 entityCollection.forEach(dto -> addDtoToRequestConsumer.accept(b, dto));
@@ -466,7 +478,7 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
 
   @Override
   public boolean triggerRollover(final String indexAliasName, final int maxIndexSizeGB) {
-    final RolloverRequest rolloverRequest =
+    final var rolloverRequest =
         RolloverRequest.of(
             b ->
                 b.alias(convertToPrefixedAliasName(indexAliasName))
@@ -507,7 +519,7 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
 
   @Override
   public void refresh(final String indexPattern) {
-    final RefreshRequest.Builder builder = new RefreshRequest.Builder();
+    final var builder = new RefreshRequest.Builder();
     applyIndexPrefixes(builder, List.of(indexPattern));
     try {
       esWithTransportOptions().indices().refresh(builder.build());
@@ -596,7 +608,7 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
     if (importRequestDtos.isEmpty()) {
       return;
     }
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b -> {
               final Map<String, List<ImportRequestDto>> requestsByType =
@@ -827,17 +839,22 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
       path = path + "&scroll=" + searchRequest.scroll().time();
     }
     try {
-      final Request request = new Request(HttpPost.METHOD_NAME, path);
+      final var request = new Request(HttpPost.METHOD_NAME, path);
       final HttpEntity entity =
           new StringEntity(extractQuery(searchRequest), ContentType.APPLICATION_JSON);
       request.setEntity(entity);
-      final Response response = restClient.performRequest(request);
+      final Response response = performRequestFailingOnErrorStatus(request);
       final Map map = OPTIMIZE_MAPPER.readValue(response.getEntity().getContent(), Map.class);
       replaceNullWithNanInAggregations(map);
       return SearchResponse.of(
           s -> {
             try {
-              return s.withJson(new StringReader(OPTIMIZE_MAPPER.writeValueAsString(map)));
+              // Parsing via the default JsonProvider (Parsson) caps a response at 15M characters
+              return s.withJson(
+                  SEARCH_RESPONSE_JSONP_MAPPER
+                      .jsonProvider()
+                      .createParser(new StringReader(OPTIMIZE_MAPPER.writeValueAsString(map))),
+                  SEARCH_RESPONSE_JSONP_MAPPER);
             } catch (final JsonProcessingException e) {
               throw new RuntimeException(e);
             }
@@ -858,11 +875,10 @@ public class OptimizeElasticsearchClient extends DatabaseClient {
 
   String extractQuery(final SearchRequest searchRequest) {
     try {
-      final JacksonJsonpMapper jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
+      final var jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
 
-      final StringWriter writer = new StringWriter();
-      final JacksonJsonpGenerator generator =
-          new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
+      final var writer = new StringWriter();
+      final var generator = new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
       searchRequest.serialize(generator, jsonpMapper);
       generator.flush();
       return writer.toString();

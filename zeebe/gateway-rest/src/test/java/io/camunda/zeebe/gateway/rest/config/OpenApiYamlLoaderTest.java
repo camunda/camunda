@@ -259,7 +259,7 @@ class OpenApiYamlLoaderTest {
         """;
     final Path yamlFile = tempDir.resolve("test-api.yaml");
     Files.writeString(yamlFile, yaml);
-    final OpenAPI target = new OpenAPI();
+    final var target = new OpenAPI();
     target.setOpenapi("3.0.1");
 
     // when
@@ -273,11 +273,11 @@ class OpenApiYamlLoaderTest {
   void openApiLoadingExceptionShouldHaveCorrectMessageAndCause() {
     // given
     final String message = "Test error message";
-    final IOException cause = new IOException("IO error");
+    final var cause = new IOException("IO error");
 
     // when
-    final OpenApiLoadingException exceptionWithCause = new OpenApiLoadingException(message, cause);
-    final OpenApiLoadingException exceptionWithoutCause = new OpenApiLoadingException(message);
+    final var exceptionWithCause = new OpenApiLoadingException(message, cause);
+    final var exceptionWithoutCause = new OpenApiLoadingException(message);
 
     // then
     assertThat(exceptionWithCause.getMessage()).isEqualTo(message);

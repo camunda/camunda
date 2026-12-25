@@ -68,7 +68,7 @@ public abstract class DataSourceDto implements OptimizeDto, Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DataSourceDto that = (DataSourceDto) o;
+    final var that = (DataSourceDto) o;
     return Objects.equals(type, that.type) && Objects.equals(name, that.name);
   }
 

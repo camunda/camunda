@@ -53,7 +53,7 @@ public class CCSMRequestAdjustmentFilterTest {
   }
 
   private CCSMRequestAdjustmentFilter createFilter() throws Exception {
-    final CCSMRequestAdjustmentFilter filter = new CCSMRequestAdjustmentFilter();
+    final var filter = new CCSMRequestAdjustmentFilter();
     filter.init(filterConfig);
     return filter;
   }
@@ -84,7 +84,7 @@ public class CCSMRequestAdjustmentFilterTest {
           ArgumentCaptor.forClass(ServletRequest.class);
       verify(filterChain).doFilter(requestCaptor.capture(), eq(response));
 
-      final HttpServletRequest wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
+      final var wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
       assertThat(wrappedRequest).isNotSameAs(request);
       assertThat(wrappedRequest).isInstanceOf(PathRewritingRequestWrapper.class);
       assertThat(wrappedRequest.getRequestURI()).isEqualTo("/api/external/some-endpoint");
@@ -139,7 +139,7 @@ public class CCSMRequestAdjustmentFilterTest {
           ArgumentCaptor.forClass(ServletRequest.class);
       verify(filterChain).doFilter(requestCaptor.capture(), eq(response));
 
-      final HttpServletRequest wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
+      final var wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
       assertThat(wrappedRequest.getRequestURI())
           .describedAs("Rewritten URI must retain the context path")
           .isEqualTo("/optimize/api/external/some-endpoint");

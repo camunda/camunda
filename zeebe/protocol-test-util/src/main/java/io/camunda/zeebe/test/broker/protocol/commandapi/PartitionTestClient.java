@@ -118,7 +118,7 @@ public final class PartitionTestClient {
 
   public ExecuteCommandResponse deployWithResponse(
       final BpmnModelInstance process, final String resourceName) {
-    final ByteArrayOutputStream outStream = new ByteArrayOutputStream();
+    final var outStream = new ByteArrayOutputStream();
     Bpmn.writeModelToStream(outStream, process);
     final byte[] resource = outStream.toByteArray();
 
@@ -145,8 +145,8 @@ public final class PartitionTestClient {
   }
 
   public ProcessMetadata deployProcess(final BpmnModelInstance process) {
-    final DeploymentRecord request = new DeploymentRecord();
-    final ByteArrayOutputStream outStream = new ByteArrayOutputStream();
+    final var request = new DeploymentRecord();
+    final var outStream = new ByteArrayOutputStream();
     Bpmn.writeModelToStream(outStream, process);
 
     request.resources().add().setResource(outStream.toByteArray()).setResourceName("process.bpmn");

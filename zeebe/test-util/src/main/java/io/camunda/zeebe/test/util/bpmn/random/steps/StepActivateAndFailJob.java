@@ -71,7 +71,7 @@ public final class StepActivateAndFailJob extends AbstractExecutionStep {
       return false;
     }
 
-    final StepActivateAndFailJob that = (StepActivateAndFailJob) o;
+    final var that = (StepActivateAndFailJob) o;
 
     if (updateRetries != that.updateRetries) {
       return false;

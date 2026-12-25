@@ -1,4 +1,7 @@
 ---
+# description: Weekly report of recent CI changes that could raise CI costs
+# type: scheduled agentic workflow
+# owner: @camunda/engineering-operations
 emoji: 💰
 name: CI Change Cost Impact Analysis
 description: Weekly report analyzing recent CI changes for potential cost increases
@@ -15,10 +18,16 @@ permissions:
   actions: read
   issues: read
   pull-requests: read
+  # Copilot inference through the Actions token, so no PAT or API key secret is needed.
+  copilot-requests: write
 tools:
   github:
     mode: gh-proxy
     toolsets: [default]
+  # The agent only reads the pre-computed files under /tmp/gh-aw/data. gh-aw adds its default
+  # read-only commands (echo, ls, sort, ...) and gh for the gh-proxy GitHub tool on top.
+  bash: [cat, head, tail, wc, grep]
+  edit: false
 steps:
   - name: Collect cost-relevant workflow diffs (DataOps)
     shell: bash
@@ -67,16 +76,37 @@ steps:
       } > /tmp/gh-aw/data/summary.txt
       cat /tmp/gh-aw/data/summary.txt
 safe-outputs:
-  create-issue:
-    max: 1
-    labels: [area/build, component/build-pipeline]
-  update-issue:
-    max: 1
-    target: "*"
+  # The only write is the body of the persistent report issue. A script rather than update-issue,
+  # whose handler also applies any state, labels, assignees or milestone the agent sends.
+  scripts:
+    update-report:
+      description: Replace the body of the weekly CI cost report issue with the new report
+      inputs:
+        body:
+          description: The full report in GitHub-flavored markdown
+          required: true
+          type: string
+      script: |
+        // Same sanitizing the built-in update-issue applies to bodies.
+        const report = typeof item.body === "string" ? sanitizeContent(item.body).trim() : "";
+        if (!report) {
+          return { success: false, error: "update_report needs a non-empty body" };
+        }
+        if (report.length > 60000) {
+          return { success: false, error: `update_report body is ${report.length} characters, limit 60000` };
+        }
+        await github.rest.issues.update({
+          owner: context.repo.owner,
+          repo: context.repo.repo,
+          issue_number: 61419,
+          body: report,
+        });
+        return { success: true };
   threat-detection:
+    continue-on-error: false
     engine:
       id: copilot
-      model: detection
+      model: sonnet
 ---
 
 # CI Change Cost Impact Analysis
@@ -87,10 +117,7 @@ You are a CI/CD cost analyst. Analyze all changes made to GitHub Actions workflo
 
 **Cost model for this repo**: `camunda/camunda` is a public repository, so standard GitHub-hosted runners are free — including single-CPU variants like `ubuntu-slim` (see [GitHub's docs](https://docs.github.com/en/enterprise-cloud@latest/actions/reference/runners/github-hosted-runners#single-cpu-runners)) and the regular labels `ubuntu-latest`, `ubuntu-24.04`, `windows-latest`, `macos-latest`. Cost is incurred on **self-hosted runners** (labels like `gcp-*`, `aws-*`). Note: GitHub-hosted *larger/premium* runners (e.g., `*-16-core`, `macos-large`, GPU runners) can still be billed and should be treated as cost-relevant if they appear.
 
-Use exactly one persistent issue for reporting:
-- **Persistent issue title**: `Weekly CI Change Cost Impact Analysis`
-- Do not create rotating weekly issues.
-- Overwrite the persistent issue body with the latest report each run.
+Use exactly one persistent issue for reporting: #61419 (`Weekly CI Change Cost Impact Analysis`). Overwrite its body with the latest report each run.
 
 ## Steps
 
@@ -127,18 +154,14 @@ Use exactly one persistent issue for reporting:
 
    Changes that only affect standard free GitHub-hosted runners have zero cost impact and must not appear in the report.
 
-4. **Generate report body**. The body must fit under the 10 KB `update-issue` safe-output limit; the structural caps below keep it well under that budget without measuring bytes:
+4. **Generate report body**. The body must stay under 10 KB; the structural caps below keep it well under that budget without measuring bytes:
    - A summary section with the total number of CI changes and how many are cost-relevant (use the counts in `/tmp/gh-aw/data/summary.txt`)
    - A table of cost-impacting changes with columns: File, Change Type, Impact Level, Description including link to commit or Pull Request. Include at most **15 rows**, ranked by Impact Level (High → Medium → Low). Keep each Description cell under **200 characters**. If more than 15 cost-impacting changes were detected, note the omitted count in the summary.
    - Up to **5 recommendations** for cost optimization where applicable, one short paragraph each. Only include recommendations that would actually **save money** (e.g. shrink a paid runner, remove a redundant paid-runner job, tighten path filters on a paid-runner workflow, add concurrency cancellation). Do **not** include speculative future-watch items, "monitor X", "audit for potential future migration", or anything that does not reduce spend today. If there are no money-saving recommendations, omit the section entirely rather than padding it.
    - Address the report to the CI DRI by mentioning `@camunda/monorepo-ci-dri` in the report body (e.g. in the summary or a short intro line) so they are notified.
    - Do NOT inline diff snippets, `<details>` blocks, or per-change breakdowns — link to the commit or PR instead.
 
-5. **Upsert persistent issue**:
-   - Search for an existing issue with exact title `Weekly CI Change Cost Impact Analysis`
-   - If it exists, replace its body with the newly generated report body using `update-issue`
-   - If it does not exist, create it once with `create-issue` using that exact title, then ensure its body is the generated report
-   - Ensure labels `area/build` and `component/build-pipeline` are present
+5. **Update the persistent issue**: call `update_report` once with the generated report as `body`; it replaces the body of issue #61419.
 
 ## Output Format
 

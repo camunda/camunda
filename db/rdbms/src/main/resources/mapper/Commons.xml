@@ -288,6 +288,10 @@
     <if test="sort != null and sort.orderings != null and !sort.orderings.isEmpty()">
       <foreach collection="sort.orderings" open="ORDER BY " separator=", " item="item">
         <bind name="seekOrder" value="page != null and page.searchBefore ? item.reversedOrder : item.order"/>
+        <!-- DESC already puts NULLs last. For ASC, reverse the NULL rank along with the seek. -->
+        <if test="item.column.alwaysSortNullsLast() and item.order.name().equals('ASC')">
+          CASE WHEN ${item.column} IS NULL THEN 1 ELSE 0 END ${seekOrder},
+        </if>
         ${item.column} ${seekOrder}
       </foreach>
     </if>
@@ -298,13 +302,18 @@
     H2/MySQL/MariaDB: NULLs FIRST for ASC, NULLs LAST for DESC
     This override ensures consistent NULL ordering across all databases.
   -->
+  <sql id="nullOrdering">
+    <choose>
+      <when test="item.column.alwaysSortNullsLast() ? (page != null and page.searchBefore) : seekOrder.name().equals('ASC')">NULLS FIRST</when>
+      <otherwise>NULLS LAST</otherwise>
+    </choose>
+  </sql>
   <sql id="orderBy" databaseId="oracle">
     <if test="sort != null and sort.orderings != null and !sort.orderings.isEmpty()">
       <foreach collection="sort.orderings" open="ORDER BY " separator=", " item="item">
         <bind name="seekOrder" value="page != null and page.searchBefore ? item.reversedOrder : item.order"/>
         ${item.column} ${seekOrder}
-        <if test="seekOrder.name().equals('ASC')">NULLS FIRST</if>
-        <if test="seekOrder.name().equals('DESC')">NULLS LAST</if>
+        <include refid="io.camunda.db.rdbms.sql.Commons.nullOrdering"/>
       </foreach>
     </if>
   </sql>
@@ -313,8 +322,7 @@
       <foreach collection="sort.orderings" open="ORDER BY " separator=", " item="item">
         <bind name="seekOrder" value="page != null and page.searchBefore ? item.reversedOrder : item.order"/>
         ${item.column} ${seekOrder}
-        <if test="seekOrder.name().equals('ASC')">NULLS FIRST</if>
-        <if test="seekOrder.name().equals('DESC')">NULLS LAST</if>
+        <include refid="io.camunda.db.rdbms.sql.Commons.nullOrdering"/>
       </foreach>
     </if>
   </sql>

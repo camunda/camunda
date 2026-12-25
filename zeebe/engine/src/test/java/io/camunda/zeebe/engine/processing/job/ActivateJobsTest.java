@@ -127,7 +127,7 @@ public final class ActivateJobsTest {
         .withXmlResource(PROCESS_ID + ".bpmn", MODEL_SUPPLIER.apply(taskType))
         .deploy();
 
-    final Duration timeout = Duration.ofMinutes(12);
+    final var timeout = Duration.ofMinutes(12);
 
     // when
     final Record<JobBatchRecordValue> batchRecord =
@@ -159,7 +159,7 @@ public final class ActivateJobsTest {
             .getKey();
 
     final String worker = "myTestWorker";
-    final Duration timeout = Duration.ofMinutes(12);
+    final var timeout = Duration.ofMinutes(12);
 
     // when
     final Record<JobBatchRecordValue> batchRecord =
@@ -339,7 +339,7 @@ public final class ActivateJobsTest {
     clock.pinCurrentTime();
 
     final String worker = "testWorker";
-    final Duration timeout = Duration.ofMinutes(4);
+    final var timeout = Duration.ofMinutes(4);
 
     ENGINE
         .deployment()
@@ -623,6 +623,32 @@ public final class ActivateJobsTest {
         .hasSize(1)
         .allSatisfy(
             job -> assertThat(job.getTenantId()).isEqualTo(TenantOwned.DEFAULT_TENANT_IDENTIFIER));
+  }
+
+  @Test
+  public void shouldFetchShadowingTaskLocalVariableForJob() {
+    // given
+    final String processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            processId + ".bpmn",
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(
+                    "task", t -> t.zeebeJobType(taskType).zeebeInputExpression("\"local\"", "x"))
+                .endEvent()
+                .done())
+        .deploy();
+    ENGINE.processInstance().ofBpmnProcessId(processId).withVariable("x", "root").create();
+
+    // when
+    final var batch = ENGINE.jobs().withType(taskType).withFetchVariables("x").activate();
+
+    // then
+    assertThat(batch.getValue().getJobs()).hasSize(1);
+    assertThat(batch.getValue().getJobs().getFirst().getVariables())
+        .containsExactly(entry("x", "local"));
   }
 
   private JobBatchRecordValue getActivatedJobBatch() {

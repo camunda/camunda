@@ -39,12 +39,16 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProces
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.dto.optimize.query.report.single.result.ResultType;
 import io.camunda.optimize.dto.optimize.query.variable.ProcessVariableNameResponseDto;
 import io.camunda.optimize.dto.optimize.query.variable.VariableType;
 import io.camunda.optimize.dto.optimize.rest.AuthorizedReportDefinitionResponseDto;
+import io.camunda.optimize.rest.AgenticPhase2Guard;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.DefinitionService;
+import io.camunda.optimize.service.db.report.interpreter.plan.process.AgentRunExecutionPlanInterpreter;
 import io.camunda.optimize.service.exceptions.OptimizeException;
 import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import io.camunda.optimize.service.exceptions.evaluation.ReportEvaluationException;
@@ -86,6 +90,7 @@ public abstract class ReportEvaluationHandler {
   private final ProcessVariableService processVariableService;
   private final DefinitionService definitionService;
   private final CollapsedSubprocessNodesService collapsedSubprocessNodesService;
+  private final AgenticPhase2Guard agenticPhase2Guard;
 
   public ReportEvaluationHandler(
       final ReportService reportService,
@@ -93,13 +98,15 @@ public abstract class ReportEvaluationHandler {
       final CombinedReportEvaluator combinedReportEvaluator,
       final ProcessVariableService processVariableService,
       final DefinitionService definitionService,
-      final CollapsedSubprocessNodesService collapsedSubprocessNodesService) {
+      final CollapsedSubprocessNodesService collapsedSubprocessNodesService,
+      final AgenticPhase2Guard agenticPhase2Guard) {
     this.reportService = reportService;
     this.singleReportEvaluator = singleReportEvaluator;
     this.combinedReportEvaluator = combinedReportEvaluator;
     this.processVariableService = processVariableService;
     this.definitionService = definitionService;
     this.collapsedSubprocessNodesService = collapsedSubprocessNodesService;
+    this.agenticPhase2Guard = agenticPhase2Guard;
   }
 
   public AuthorizedReportEvaluationResult evaluateReport(
@@ -107,6 +114,7 @@ public abstract class ReportEvaluationHandler {
     final long startNanos = System.nanoTime();
     try {
       evaluationInfo.postFetchSavedReport(reportService);
+      validateAgentInsightsReport(evaluationInfo);
       updateAndSetLatestReportDefinitionXml(evaluationInfo);
       setDataSourcesForSystemGeneratedReports(evaluationInfo);
       final RoleType currentUserRole =
@@ -163,6 +171,47 @@ public abstract class ReportEvaluationHandler {
         .ifPresent(reportEvaluationInfo::updateReportDefinitionXml);
   }
 
+  /**
+   * Agent insights reports and the agent run report parts ({@link
+   * ProcessReportDataDto#getAgentRunOnlyParts()}) belong to agentic Phase 2: while it is switched
+   * off they do not exist (404). The agent run parts are only evaluated in the seeded, non-editable
+   * agent insights reports, which get the user's definitions filled in below. They are served to
+   * Hub through report evaluation only, so the CSV and JSON exports reject them.
+   */
+  private void validateAgentInsightsReport(final ReportEvaluationInfo evaluationInfo) {
+    final ReportDefinitionDto<?> report = evaluationInfo.getReport();
+    if (report == null || !(report.getData() instanceof final ProcessReportDataDto data)) {
+      return;
+    }
+    final List<String> agentRunOnlyParts = data.getAgentRunOnlyParts();
+    final boolean agentRunView =
+        data.getView() != null && data.getView().getEntity() == ProcessViewEntity.AGENT_RUN;
+    if (data.isAgentInsightsReport() || !agentRunOnlyParts.isEmpty()) {
+      agenticPhase2Guard.requireEnabled();
+    }
+    if (!agentRunOnlyParts.isEmpty() && !data.isAgentInsightsReport()) {
+      throw new BadRequestException(
+          "The report uses "
+              + String.join(", ", agentRunOnlyParts)
+              + ", which only the agent insights reports may use.");
+    }
+    if (data.isAgentInsightsReport()
+        && (evaluationInfo.isCsvExport() || evaluationInfo.isJsonExport())) {
+      throw new BadRequestException("Agent insights reports cannot be exported.");
+    }
+    // Checked before the additional filters are merged into the report, which drops variable
+    // filters for variables the report does not know and would evaluate without them.
+    if (agentRunView && evaluationInfo.getAdditionalFilters() != null) {
+      try {
+        AgentRunExecutionPlanInterpreter.validateFilters(
+            Optional.ofNullable(evaluationInfo.getAdditionalFilters().getFilter())
+                .orElse(List.of()));
+      } catch (final OptimizeValidationException e) {
+        throw new BadRequestException(e.getMessage(), e);
+      }
+    }
+  }
+
   private void setDataSourcesForSystemGeneratedReports(
       final ReportEvaluationInfo reportEvaluationInfo) {
     // Overwrite tenant selection for management and instant reports to ensure reports are always
@@ -170,7 +219,9 @@ public abstract class ReportEvaluationHandler {
     // from all tenants the given definition currently exists on
     if (reportEvaluationInfo.getReport().getData()
         instanceof final ProcessReportDataDto processReportData) {
-      if (processReportData.isAgenticControlReport() || processReportData.isBusinessValueReport()) {
+      if (processReportData.isAgenticControlReport()
+          || processReportData.isBusinessValueReport()
+          || processReportData.isAgentInsightsReport()) {
         final List<ReportDataDefinitionDto> scopedDefinitions =
             Optional.ofNullable(reportEvaluationInfo.getAdditionalFilters())
                 .map(AdditionalProcessReportEvaluationFilterDto::getDefinitions)
@@ -324,7 +375,7 @@ public abstract class ReportEvaluationHandler {
 
   private CombinedReportEvaluationResult evaluateCombinedReport(
       final ReportEvaluationInfo evaluationInfo, final RoleType currentUserRole) {
-    final CombinedReportDefinitionRequestDto combinedReportDefinitionDto =
+    final var combinedReportDefinitionDto =
         (CombinedReportDefinitionRequestDto) evaluationInfo.getReport();
     ValidationHelper.validateCombinedReportDefinition(combinedReportDefinitionDto, currentUserRole);
     evaluationInfo
@@ -366,7 +417,7 @@ public abstract class ReportEvaluationHandler {
 
   private List<SingleProcessReportDefinitionRequestDto> getAuthorizedSingleReportDefinitions(
       final ReportEvaluationInfo evaluationInfo) {
-    final CombinedReportDefinitionRequestDto combinedReportDefinitionDto =
+    final var combinedReportDefinitionDto =
         (CombinedReportDefinitionRequestDto) evaluationInfo.getReport();
     final String userId = evaluationInfo.getUserId();
     final List<String> singleReportIds = combinedReportDefinitionDto.getData().getReportIds();
@@ -398,12 +449,12 @@ public abstract class ReportEvaluationHandler {
           ReportEvaluationContext.fromReportEvaluation(evaluationInfo);
       return singleReportEvaluator.evaluate(context);
     } catch (final OptimizeException | OptimizeValidationException e) {
-      final AuthorizedReportDefinitionResponseDto authorizedReportDefinitionDto =
+      final var authorizedReportDefinitionDto =
           new AuthorizedReportDefinitionResponseDto(evaluationInfo.getReport(), currentUserRole);
       throw new ReportEvaluationException(authorizedReportDefinitionDto, e);
     } catch (final RuntimeException e) {
       if (isTooManyBucketsException(e)) {
-        final AuthorizedReportDefinitionResponseDto authorizedReportDefinitionDto =
+        final var authorizedReportDefinitionDto =
             new AuthorizedReportDefinitionResponseDto(evaluationInfo.getReport(), currentUserRole);
         OptimizeMetrics.recordError(TOO_MANY_BUCKETS);
         throw new TooManyBucketsException(authorizedReportDefinitionDto, e);

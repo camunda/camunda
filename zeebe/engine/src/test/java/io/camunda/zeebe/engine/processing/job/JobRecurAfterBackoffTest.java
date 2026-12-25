@@ -36,7 +36,7 @@ public final class JobRecurAfterBackoffTest {
     // given - the clock only moves when the test moves it, so the backoff check and the processing
     // of its command both observe the job's recurring time
     engine.getClock().pinCurrentTime();
-    final Duration backOff = Duration.ofSeconds(30);
+    final var backOff = Duration.ofSeconds(30);
     final Record<JobRecordValue> job = engine.createJob(jobType, Strings.newRandomValidBpmnId());
     final long jobKey = job.getKey();
     engine.jobs().withType(jobType).activate();

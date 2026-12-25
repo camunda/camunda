@@ -139,8 +139,9 @@ public class MultiTenancyIT {
         .start();
 
     // We can do the setup with any user. We pick user A for convenience.
-    try (final var client = createCamundaClient(USER_TENANT_A)) {
-      final var authUtil = new AuthorizationsUtil(BROKER, client, CONTAINER.getHttpHostAddress());
+    try (final var client = createCamundaClient(USER_TENANT_A);
+        final var authUtil =
+            new AuthorizationsUtil(BROKER, client, CONTAINER.getHttpHostAddress())) {
       authUtil.awaitUserExistsInElasticsearch(USER_TENANT_A);
       authUtil.awaitUserExistsInElasticsearch(USER_TENANT_B);
       authUtil.awaitUserExistsInElasticsearch(USER_TENANT_A_AND_B);
@@ -454,7 +455,7 @@ public class MultiTenancyIT {
           .describedAs("Process definition should exist for tenant-a but not for tenant-b")
           .withMessageContaining("NOT_FOUND")
           .withMessageContaining("Expected to find process definition with process ID")
-          .withMessageContaining("but none found");
+          .withMessageContaining("but no active definition was found");
     }
   }
 

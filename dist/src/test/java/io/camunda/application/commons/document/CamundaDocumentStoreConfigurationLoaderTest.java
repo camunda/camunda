@@ -17,36 +17,43 @@ import io.camunda.document.store.aws.AwsDocumentStoreProvider;
 import io.camunda.document.store.azure.AzureBlobDocumentStoreProvider;
 import io.camunda.document.store.gcp.GcpDocumentStoreProvider;
 import io.camunda.document.store.localstorage.LocalStorageDocumentStoreProvider;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.util.List;
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 
+@Isolated("Changes the static UnifiedConfigurationHelper environment and logger level")
 class CamundaDocumentStoreConfigurationLoaderTest {
 
   @Test
   void shouldLoadStoresFromUnifiedConfiguration() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getDocument().setDefaultStoreId("aws1");
     camunda.getDocument().setThreadPoolSize(10);
 
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketName("docs");
     awsStore.setBucketPath("prod/");
     awsStore.setBucketTtl(30L);
     camunda.getDocument().getAws().put("aws1", awsStore);
 
-    final Document.GcpStore gcpStore = new Document.GcpStore();
+    final var gcpStore = new Document.GcpStore();
     gcpStore.setBucketName("gcp-docs");
     gcpStore.setPrefix("temp/");
     camunda.getDocument().getGcp().put("gcp1", gcpStore);
 
-    final Document.AzureStore azureStore = new Document.AzureStore();
+    final var azureStore = new Document.AzureStore();
     azureStore.setContainerName("container");
     azureStore.setEndpoint("https://account.blob.core.windows.net");
     camunda.getDocument().getAzure().put("az1", azureStore);
 
-    final Document.LocalStore localStore = new Document.LocalStore();
+    final var localStore = new Document.LocalStore();
     localStore.setPath("/var/camunda/documents");
     camunda.getDocument().getLocal().put("local1", localStore);
 
@@ -143,8 +150,8 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldOmitNullUnifiedFieldsFromStoreProperties() {
     // given
-    final Camunda camunda = new Camunda();
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var camunda = new Camunda();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketName("my-bucket");
     camunda.getDocument().getAws().put("s3", awsStore);
 
@@ -169,10 +176,10 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldPreferUnifiedConfigurationOverLegacy() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getDocument().setDefaultStoreId("aws1");
     camunda.getDocument().setThreadPoolSize(12);
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketName("new-bucket");
     camunda.getDocument().getAws().put("aws1", awsStore);
 
@@ -217,10 +224,10 @@ class CamundaDocumentStoreConfigurationLoaderTest {
   @Test
   void shouldPreferResolvedTenantValuesWithoutRootUnifiedProperties() {
     // given
-    final Camunda tenantConfig = new Camunda();
+    final var tenantConfig = new Camunda();
     tenantConfig.getDocument().setDefaultStoreId("aws");
     tenantConfig.getDocument().setThreadPoolSize(12);
-    final Document.AwsStore awsStore = new Document.AwsStore();
+    final var awsStore = new Document.AwsStore();
     awsStore.setBucketPath("documents/tenanta");
     tenantConfig.getDocument().getAws().put("aws", awsStore);
 
@@ -256,6 +263,50 @@ class CamundaDocumentStoreConfigurationLoaderTest {
       System.clearProperty("DOCUMENT_STORE_AWS_CLASS");
       System.clearProperty("DOCUMENT_STORE_AWS_BUCKET");
       System.clearProperty("DOCUMENT_STORE_AWS_BUCKET_PATH");
+    }
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "synthetic-unified-azure-connection-string")
+  void shouldRedactAzureConnectionStringsInCompatibilityDiagnostics(
+      final String unifiedConnectionString) {
+    // given
+    final String storeId = "traceaz";
+    final String legacyKey = "DOCUMENT_STORE_TRACEAZ_CONNECTION_STRING";
+    final String legacyConnectionString = "synthetic-legacy-azure-connection-string";
+    final var camunda = new Camunda();
+    final var azureStore = new Document.AzureStore();
+    camunda.getDocument().getAzure().put(storeId, azureStore);
+
+    final var mockEnv = new MockEnvironment();
+    mockEnv.setProperty(legacyKey, legacyConnectionString);
+    if (unifiedConnectionString != null) {
+      azureStore.setConnectionString(unifiedConnectionString);
+      mockEnv.setProperty(
+          "camunda.document.azure." + storeId + ".connection-string", unifiedConnectionString);
+    }
+    UnifiedConfigurationHelper.setCustomEnvironment(mockEnv);
+
+    try (final var logs = LogCapturer.capturing(UnifiedConfigurationHelper.class, Level.TRACE)) {
+      // when
+      final var configuration =
+          new CamundaDocumentStoreConfigurationLoader(camunda).loadConfiguration();
+
+      // then
+      assertThat(store(storeId, configuration.documentStores()).properties())
+          .containsEntry(
+              "CONNECTION_STRING",
+              unifiedConnectionString == null ? legacyConnectionString : unifiedConnectionString);
+      assertThat(logs.messagesAt(Level.TRACE))
+          .anySatisfy(
+              message -> assertThat(message).contains("Parsing legacy property", legacyKey));
+      assertThat(logs.contains(legacyConnectionString)).isFalse();
+      if (unifiedConnectionString != null) {
+        assertThat(logs.contains(unifiedConnectionString)).isFalse();
+      }
+    } finally {
+      UnifiedConfigurationHelper.setCustomEnvironment(null);
     }
   }
 

@@ -482,7 +482,7 @@ public class ExpressionEvaluationIT {
   void shouldEvaluateExpressionWithGlobalClusterVariableObject() {
     // given
     final String variableName = "globalObjectVar_" + UUID.randomUUID().toString().replace("-", "");
-    final Map<String, Object> objectValue = Map.of("name", "John", "age", 30);
+    final var objectValue = Map.of("name", "John", "age", 30);
     camundaClient
         .newGloballyScopedClusterVariableCreateRequest()
         .create(variableName, objectValue)
@@ -506,7 +506,7 @@ public class ExpressionEvaluationIT {
   void shouldEvaluateExpressionWithGlobalClusterVariableNestedObject() {
     // given
     final String variableName = "globalNestedVar_" + UUID.randomUUID().toString().replace("-", "");
-    final Map<String, Object> nestedObject =
+    final var nestedObject =
         Map.of("person", Map.of("name", "Jane", "address", Map.of("city", "Berlin")));
     camundaClient
         .newGloballyScopedClusterVariableCreateRequest()
@@ -584,7 +584,7 @@ public class ExpressionEvaluationIT {
     // given
     final String variableName = "tenantObjectVar_" + UUID.randomUUID().toString().replace("-", "");
     final String tenantId = "<default>";
-    final Map<String, Object> objectValue = Map.of("product", "Widget", "price", 19.99);
+    final var objectValue = Map.of("product", "Widget", "price", 19.99);
     camundaClient
         .newTenantScopedClusterVariableCreateRequest(tenantId)
         .create(variableName, objectValue)
@@ -610,7 +610,7 @@ public class ExpressionEvaluationIT {
     // given
     final String variableName = "tenantNestedVar_" + UUID.randomUUID().toString().replace("-", "");
     final String tenantId = "<default>";
-    final Map<String, Object> nestedObject =
+    final var nestedObject =
         Map.of("config", Map.of("settings", Map.of("enabled", true, "maxRetries", 3)));
     camundaClient
         .newTenantScopedClusterVariableCreateRequest(tenantId)
@@ -718,8 +718,7 @@ public class ExpressionEvaluationIT {
   void shouldEvaluateExpressionWithEnvNestedVariable() {
     // given
     final String variableName = "envNestedVar_" + UUID.randomUUID().toString().replace("-", "");
-    final Map<String, Object> nestedObject =
-        Map.of("database", Map.of("host", "localhost", "port", 5432));
+    final var nestedObject = Map.of("database", Map.of("host", "localhost", "port", 5432));
     camundaClient
         .newGloballyScopedClusterVariableCreateRequest()
         .create(variableName, nestedObject)

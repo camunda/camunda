@@ -140,8 +140,11 @@ for attempt in 1 2 3 4 5; do
         # The post-merge verdicts are a fresh measurement of the same merged
         # fixes, so this pick's replace the ones already on the board.
         printf '%s' "${BOARD_JSON}" | jq -c '.post_merge // []' > "${state}/postmerge.tmp"
+        # --owner only fills a board that has none: today's message already
+        # names an owner, and the roster may have rolled over since it posted.
         node "${script_dir}/board.mjs" --merge "${state}/${file}" \
           --targets "${state}/targets.tmp" --postmerge "${state}/postmerge.tmp" \
+          --owner "$(printf '%s' "${BOARD_JSON}" | jq -r '.owner // ""')" \
           > "${state}/${file}.tmp"
         rm -f "${state}/targets.tmp" "${state}/postmerge.tmp"
       else

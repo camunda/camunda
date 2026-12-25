@@ -257,7 +257,7 @@ public class ElasticsearchClientBuilder {
   private static Certificate loadCertificateFromPath(final String certificatePath)
       throws IOException, CertificateException {
     final Certificate cert;
-    final FileInputStream fileInputStream = new FileInputStream(certificatePath);
+    final var fileInputStream = new FileInputStream(certificatePath);
     try (final BufferedInputStream bis = new BufferedInputStream(fileInputStream)) {
       final CertificateFactory cf = CertificateFactory.getInstance("X.509");
 
@@ -281,8 +281,7 @@ public class ElasticsearchClientBuilder {
 
   public static TransportOptions getTransportOptions(
       final ConfigurationService configurationService) {
-    final TransportOptionsProvider transportOptionsProvider =
-        new TransportOptionsProvider(configurationService);
+    final var transportOptionsProvider = new TransportOptionsProvider(configurationService);
     return transportOptionsProvider.getTransportOptions();
   }
 

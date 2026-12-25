@@ -31,8 +31,8 @@ class BatchOperationItemDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(batchOperationMapper.countItems(any())).thenReturn(21L);
 
-    final BatchOperationItemQuery query = BatchOperationItemQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = BatchOperationItemQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = batchOperationItemDbReader.search(query, resourceAccessChecks);

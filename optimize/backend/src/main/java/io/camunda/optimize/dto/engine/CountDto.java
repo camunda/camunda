@@ -38,7 +38,7 @@ public class CountDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CountDto that = (CountDto) o;
+    final var that = (CountDto) o;
     return count == that.count;
   }
 

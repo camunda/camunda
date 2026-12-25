@@ -14,11 +14,11 @@ import io.atomix.cluster.messaging.MessagingConfig;
 import io.atomix.cluster.protocol.SwimMembershipProtocolConfig;
 import io.atomix.utils.net.Address;
 import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerConfiguration;
+import io.camunda.application.commons.actor.ActorSchedulerConfiguration.SchedulerIdentity;
 import io.camunda.application.commons.broker.client.BrokerClientConfiguration.BrokerClientCfg;
 import io.camunda.application.commons.condition.ConditionalOnAnyHttpGatewayEnabled;
 import io.camunda.application.commons.job.HttpJobHandlerConfiguration.ActivateJobHandlerConfiguration;
 import io.camunda.configuration.beans.GatewayBasedProperties;
-import io.camunda.zeebe.broker.system.configuration.TenantActorPoolCfg;
 import io.camunda.zeebe.gateway.RestApiCompositeFilter;
 import io.camunda.zeebe.gateway.impl.configuration.ClusterCfg;
 import io.camunda.zeebe.gateway.impl.configuration.FilterCfg;
@@ -105,12 +105,17 @@ public final class GatewayBasedConfiguration {
   }
 
   @Bean
+  public SchedulerIdentity schedulerIdentity() {
+    return new SchedulerIdentity("Gateway", properties.getCluster().getMemberId());
+  }
+
+  @Bean
   public SchedulerConfiguration schedulerConfiguration() {
     final var cpuThreads = properties.getThreads().getManagementThreads();
     // We set ioThreads to zero as the Gateway isn't using any IO threads.
     final var ioThreads = 0;
     final var metricsEnabled = false;
-    final var nodeId = properties.getCluster().getMemberId();
+    final var identity = schedulerIdentity();
     // the gateway is the only component of the process, so it needs no separate scheduler
     final var gatewayCpuThreads = 0;
     return new SchedulerConfiguration(
@@ -118,9 +123,9 @@ public final class GatewayBasedConfiguration {
         ioThreads,
         gatewayCpuThreads,
         metricsEnabled,
-        "Gateway",
-        nodeId,
-        TenantActorPoolCfg.DISABLED);
+        identity.prefix(),
+        identity.nodeId(),
+        false);
   }
 
   @Bean

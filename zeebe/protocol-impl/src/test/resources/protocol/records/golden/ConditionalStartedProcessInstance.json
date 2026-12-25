@@ -1,0 +1,14 @@
+{
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

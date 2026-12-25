@@ -16,6 +16,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnUserTaskBehavior;
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior.ActivatedElementKeys;
@@ -47,6 +48,7 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceModificationTerminateInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceModificationVariableInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.AsyncRequestIntent;
@@ -60,6 +62,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordV
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationMoveInstructionValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationTerminateInstructionValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationVariableInstructionValue;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.ExceededBatchRecordSizeException;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
@@ -210,6 +213,7 @@ public final class ProcessInstanceModificationModifyProcessor
   private final ElementActivationBehavior elementActivationBehavior;
   private final VariableBehavior variableBehavior;
   private final BpmnUserTaskBehavior userTaskBehavior;
+  private final CaseBehavior caseBehavior;
   private final CslAuthorizationCheck cslCheck;
 
   public ProcessInstanceModificationModifyProcessor(
@@ -230,8 +234,14 @@ public final class ProcessInstanceModificationModifyProcessor
     incidentBehavior = bpmnBehaviors.incidentBehavior();
     catchEventBehavior = bpmnBehaviors.catchEventBehavior();
     elementActivationBehavior = bpmnBehaviors.elementActivationBehavior();
-    variableBehavior = bpmnBehaviors.variableBehavior();
+    variableBehavior =
+        bpmnBehaviors
+            .variableBehavior()
+            .withVariableSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.PROCESS_INSTANCE_MODIFICATION));
     userTaskBehavior = bpmnBehaviors.userTaskBehavior();
+    caseBehavior = bpmnBehaviors.caseBehavior();
     this.cslCheck = cslCheck;
   }
 
@@ -1486,11 +1496,30 @@ public final class ProcessInstanceModificationModifyProcessor
                 stateWriter.appendFollowUpEvent(
                     cancelRequest.key(), AsyncRequestIntent.PROCESSED, cancelRequest.record());
               },
-              () ->
-                  stateWriter.appendFollowUpEvent(
-                      elementInstanceKey,
-                      ProcessInstanceIntent.ELEMENT_TERMINATED,
-                      elementInstanceRecord));
+              () -> {
+                stateWriter.appendFollowUpEvent(
+                    elementInstanceKey,
+                    ProcessInstanceIntent.ELEMENT_TERMINATED,
+                    elementInstanceRecord);
+              });
+      if (elementInstanceRecord.getBpmnElementType() != BpmnElementType.PROCESS) {
+        // the stack can hold elements of called child processes, so use the record's definition
+        caseBehavior.terminateStageIfMarked(
+            processState.getFlowElement(
+                elementInstanceRecord.getProcessDefinitionKey(),
+                elementInstanceRecord.getTenantId(),
+                elementInstanceRecord.getElementIdBuffer(),
+                ExecutableFlowElement.class),
+            elementInstanceRecord);
+      }
+      endCaseIfProcess(elementInstanceRecord);
+    }
+  }
+
+  private void endCaseIfProcess(final ProcessInstanceRecord elementInstanceRecord) {
+    if (elementInstanceRecord.getBpmnElementType() == BpmnElementType.PROCESS) {
+      caseBehavior.endCaseIfExists(
+          elementInstanceRecord.getProcessInstanceKey(), ProcessInstanceIntent.ELEMENT_TERMINATED);
     }
   }
 

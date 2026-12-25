@@ -22,8 +22,10 @@ import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.Partition;
 import io.atomix.primitive.partition.PartitionManagementService;
 import io.atomix.primitive.partition.PartitionMetadata;
+import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
 import io.camunda.cluster.PartitionId;
@@ -35,10 +37,14 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.File;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,21 +58,32 @@ public final class RaftPartition implements Partition, HealthMonitorable {
   private final RaftPartitionConfig config;
   private final File dataDirectory;
   private final MeterRegistry meterRegistry;
+  private final @Nullable RaftThreadContextFactory threadContextFactory;
   private final Set<RaftRoleChangeListener> deferredRoleChangeListeners =
       new CopyOnWriteArraySet<>();
   private final PartitionMetadata partitionMetadata;
-  private RaftPartitionServer server;
+  private volatile RaftPartitionServer server;
 
   public RaftPartition(
       final PartitionMetadata partitionMetadata,
       final RaftPartitionConfig config,
       final File dataDirectory,
       final MeterRegistry meterRegistry) {
+    this(partitionMetadata, config, dataDirectory, meterRegistry, null);
+  }
+
+  public RaftPartition(
+      final PartitionMetadata partitionMetadata,
+      final RaftPartitionConfig config,
+      final File dataDirectory,
+      final MeterRegistry meterRegistry,
+      final @Nullable RaftThreadContextFactory threadContextFactory) {
     partitionId = partitionMetadata.id();
     this.partitionMetadata = partitionMetadata;
     this.config = config;
     this.dataDirectory = dataDirectory;
     this.meterRegistry = meterRegistry;
+    this.threadContextFactory = threadContextFactory;
   }
 
   public void addRoleChangeListener(final RaftRoleChangeListener listener) {
@@ -91,15 +108,29 @@ public final class RaftPartition implements Partition, HealthMonitorable {
     return dataDirectory;
   }
 
-  /** Bootstraps a partition. */
+  /** Bootstraps a partition in which every member is a voter. */
   public CompletableFuture<RaftPartition> bootstrap(
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore) {
-    if (partitionMetadata
-        .members()
-        .contains(managementService.getMembershipService().getLocalMember().id())) {
-      initServer(managementService, snapshotStore);
-      return server.bootstrap().thenApply(v -> this);
+    return bootstrap(
+        managementService,
+        snapshotStore,
+        partitionMetadata.members().stream()
+            .collect(Collectors.toMap(member -> member, member -> RaftMember.Type.ACTIVE)));
+  }
+
+  /**
+   * Bootstraps a partition with typed members, so that only some members are voters. Does nothing
+   * if the local member is not one of the given members. See {@link
+   * io.atomix.raft.RaftServer#bootstrap(Map)}.
+   */
+  public CompletableFuture<RaftPartition> bootstrap(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore,
+      final Map<MemberId, RaftMember.Type> members) {
+    if (members.containsKey(managementService.getMembershipService().getLocalMember().id())) {
+      return startNewServer(
+          managementService, snapshotStore, startedServer -> startedServer.bootstrap(members));
     }
     return CompletableFuture.completedFuture(this);
   }
@@ -112,8 +143,72 @@ public final class RaftPartition implements Partition, HealthMonitorable {
       final RaftMember.Type type,
       final PartitionManagementService managementService,
       final ReceivableSnapshotStore snapshotStore) {
+    return startNewServer(
+        managementService, snapshotStore, startedServer -> startedServer.join(type));
+  }
+
+  /**
+   * Starts the partition without a configuration, see {@link
+   * io.atomix.raft.RaftServer#startWithoutConfiguration()}.
+   */
+  public CompletableFuture<RaftPartition> startWithoutConfiguration(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore) {
+    return startNewServer(
+        managementService, snapshotStore, RaftPartitionServer::startWithoutConfiguration);
+  }
+
+  /**
+   * Replaces the server of the partition with a new one and starts it. If the start fails, the new
+   * server is stopped and the previous server, if there is one, stays the server of the partition.
+   */
+  private CompletableFuture<RaftPartition> startNewServer(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore,
+      final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
+    return replaceServer(managementService, snapshotStore, start);
+  }
+
+  private synchronized CompletableFuture<RaftPartition> replaceServer(
+      final PartitionManagementService managementService,
+      final ReceivableSnapshotStore snapshotStore,
+      final Function<RaftPartitionServer, CompletableFuture<RaftPartitionServer>> start) {
+    final var previous = server;
     initServer(managementService, snapshotStore);
-    return server.join(type).thenApply(v -> this);
+    final var startedServer = server;
+    CompletableFuture<RaftPartitionServer> startup;
+    try {
+      startup = start.apply(startedServer);
+    } catch (final RuntimeException e) {
+      startup = CompletableFuture.failedFuture(e);
+    }
+    return startup
+        .handle((started, error) -> error)
+        .thenCompose(
+            error -> {
+              if (error == null) {
+                return CompletableFuture.completedFuture(this);
+              }
+              // the failed server holds the directory and its handlers until it is stopped
+              return startedServer
+                  .stop()
+                  .<RaftPartition>handle(
+                      (stopped, stopError) -> {
+                        synchronized (RaftPartition.this) {
+                          // without a previous server, the stopped one stays: the partition is
+                          // still asked for its health and its role after a failed start
+                          if (server == startedServer && previous != null) {
+                            server = previous;
+                          }
+                        }
+                        if (stopError != null) {
+                          error.addSuppressed(stopError);
+                        }
+                        throw error instanceof final CompletionException e
+                            ? e
+                            : new CompletionException(error);
+                      });
+            });
   }
 
   public CompletableFuture<RaftPartition> leave() {
@@ -162,7 +257,8 @@ public final class RaftPartition implements Partition, HealthMonitorable {
         managementService.getMessagingService(),
         snapshotStore,
         partitionMetadata,
-        meterRegistry);
+        meterRegistry,
+        threadContextFactory);
   }
 
   /**
@@ -205,7 +301,7 @@ public final class RaftPartition implements Partition, HealthMonitorable {
             });
   }
 
-  private CompletableFuture<Void> closeServer() {
+  private synchronized CompletableFuture<Void> closeServer() {
     if (server != null) {
       return server.stop();
     }
@@ -275,6 +371,19 @@ public final class RaftPartition implements Partition, HealthMonitorable {
 
   public CompletableFuture<Void> stepDown() {
     return server.stepDown();
+  }
+
+  /** Hands leadership over to the given member, see {@link RaftServer#handOffLeadershipTo}. */
+  public CompletableFuture<LeadershipTransferResult> handOffLeadershipTo(final MemberId target) {
+    return server.handOffLeadershipTo(target);
+  }
+
+  /**
+   * Permanently prevents this partition's server from starting elections, see {@link
+   * RaftServer#disallowCampaigning()}.
+   */
+  public CompletableFuture<Void> disallowCampaigning() {
+    return server.disallowCampaigning();
   }
 
   /**

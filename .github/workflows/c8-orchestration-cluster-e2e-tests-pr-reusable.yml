@@ -27,8 +27,14 @@ jobs:
   # keep the job id.
   tests:
     # Fork PRs get no secrets; for those, a maintainer runs the on-demand
-    # workflow on a copy of the branch in camunda/camunda.
-    if: github.event.pull_request.head.repo.fork != true
+    # workflow on a copy of the branch in camunda/camunda. Agent branches
+    # are skipped too: a reviewer reads the diff before it runs with secrets.
+    # Stable branches call main's copy of this file, so the gate lives here.
+    if: >-
+      github.event.pull_request.head.repo.fork != true
+      && !startsWith(github.head_ref, 'fix/nightly-')
+      && !startsWith(github.head_ref, 'auto/unskip-')
+      && !startsWith(github.head_ref, 'flaky-fix/')
     uses: ./.github/workflows/c8-orchestration-cluster-e2e-tests-reusable.yml
     secrets: inherit
     permissions:
@@ -47,7 +53,7 @@ jobs:
   triage:
     name: Triage comment
     needs: tests
-    if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
+    if: ${{ !cancelled() && needs.tests.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true

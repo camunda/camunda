@@ -15,6 +15,7 @@ import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.logstreams.log.LogStreamReader;
 import io.camunda.zeebe.logstreams.log.LogStreamWriter;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
 import io.camunda.zeebe.stream.api.EventFilter;
@@ -27,8 +28,10 @@ import io.camunda.zeebe.stream.api.state.MutableLastProcessedPositionState;
 import io.camunda.zeebe.stream.impl.StreamProcessor.Phase;
 import io.camunda.zeebe.stream.impl.records.RecordValues;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 public final class StreamProcessorContext implements ReadonlyStreamProcessorContext {
@@ -62,6 +65,7 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
   private @Nullable LogStreamWriter logStreamWriter;
   private @Nullable CommandResponseWriter commandResponseWriter;
   private @Nullable InterPartitionCommandSender partitionCommandSender;
+  private Consumer<VersionInfo> onRecordFromNewerVersion = version -> {};
 
   // this is accessed outside, which is why we need to make sure that it is thread-safe
   private volatile StreamProcessor.Phase phase = Phase.INITIAL;
@@ -73,6 +77,7 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
   private @Nullable ControllableStreamClock clock;
   private @Nullable MeterRegistry meterRegistry;
   private Duration scheduledTaskCheckInterval = Duration.ofSeconds(1);
+  private @Nullable OpenTelemetry openTelemetry;
 
   public StreamProcessorContext actor(final ActorControl actor) {
     this.actor = actor;
@@ -262,6 +267,14 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
     this.partitionCommandSender = partitionCommandSender;
   }
 
+  public Consumer<VersionInfo> getOnRecordFromNewerVersion() {
+    return onRecordFromNewerVersion;
+  }
+
+  public void onRecordFromNewerVersion(final Consumer<VersionInfo> onRecordFromNewerVersion) {
+    this.onRecordFromNewerVersion = onRecordFromNewerVersion;
+  }
+
   public Phase getStreamProcessorPhase() {
     return phase;
   }
@@ -304,6 +317,15 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
   public StreamProcessorContext processingFilter(final EventFilter processingFilter) {
     this.processingFilter = processingFilter;
     return this;
+  }
+
+  public StreamProcessorContext openTelemetry(final @Nullable OpenTelemetry openTelemetry) {
+    this.openTelemetry = openTelemetry;
+    return this;
+  }
+
+  public @Nullable OpenTelemetry getOpenTelemetry() {
+    return openTelemetry;
   }
 
   public StreamProcessorContext meterRegistry(final MeterRegistry meterRegistry) {

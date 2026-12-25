@@ -72,7 +72,7 @@ public final class WorkloadGenerator {
             .getProcessInstanceKey();
 
     // create job worker which fails on first try and sets retries to 0 to create an incident
-    final AtomicBoolean fail = new AtomicBoolean(true);
+    final var fail = new AtomicBoolean(true);
     final JobWorker worker =
         client
             .newWorker()

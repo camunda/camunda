@@ -31,8 +31,8 @@ class FormDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(formMapper.count(any())).thenReturn(21L);
 
-    final FormQuery query = FormQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = FormQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = formDbReader.search(query, resourceAccessChecks);

@@ -21,8 +21,8 @@ class UsageMetricRecordTest {
   @Test
   void testCounterValues() {
     // given
-    final UsageMetricRecord usageMetricRecord = new UsageMetricRecord();
-    final Map<String, Long> counterValues = Map.of("tenant1", 63L, "tenant2", 91L);
+    final var usageMetricRecord = new UsageMetricRecord();
+    final var counterValues = Map.of("tenant1", 63L, "tenant2", 91L);
     final byte[] msgPackBytes = MsgPackConverter.convertToMsgPack(counterValues);
     final MutableDirectBuffer buffer = new UnsafeBuffer(msgPackBytes);
     // when
@@ -35,8 +35,8 @@ class UsageMetricRecordTest {
   @Test
   void testSetValues() {
     // given
-    final UsageMetricRecord usageMetricRecord = new UsageMetricRecord();
-    final Map<String, Set<Long>> setValues = Map.of("tenant1", Set.of(1234567L, 7654321L));
+    final var usageMetricRecord = new UsageMetricRecord();
+    final var setValues = Map.of("tenant1", Set.of(1234567L, 7654321L));
     final byte[] msgPackBytes = MsgPackConverter.convertToMsgPack(setValues);
     final MutableDirectBuffer buffer = new UnsafeBuffer(msgPackBytes);
     // when

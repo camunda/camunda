@@ -38,7 +38,7 @@ public class CanceledFlowNodeQueryFilterES implements QueryFilterES<CanceledFlow
   }
 
   private Query createFilterQueryBuilder(final CanceledFlowNodeFilterDataDto flowNodeFilter) {
-    final Query.Builder builder = new Query.Builder();
+    final var builder = new Query.Builder();
     builder.bool(
         b -> {
           for (final String value : flowNodeFilter.getValues()) {

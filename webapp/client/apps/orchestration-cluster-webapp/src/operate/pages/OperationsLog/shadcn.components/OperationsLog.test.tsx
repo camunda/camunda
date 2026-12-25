@@ -350,6 +350,7 @@ describe('<OperationsLog />', () => {
 		])(
 			'should show a failed refetch for $description with a notification and recover',
 			async ({items, expectedText}, {worker}) => {
+				vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
 				worker.use(
 					mockQueryProcessDefinitionsEndpoint({successResponse: PROCESS_DEFINITIONS}),
 					mockQueryDecisionDefinitionsEndpoint({successResponse: NO_DECISION_DEFINITIONS}),
@@ -362,6 +363,7 @@ describe('<OperationsLog />', () => {
 				await expect.element(screen.getByText(expectedText)).toBeVisible();
 
 				worker.use(mockQueryAuditLogsEndpoint({successResponse: AUDIT_LOG_ERROR}));
+				await vi.advanceTimersByTimeAsync(5_000);
 
 				await expect.element(screen.getByRole('alert')).toMatchTextContent("Couldn't fetch audit logs");
 				await expect.element(screen.getByRole('button', {name: 'Try again'})).toBeVisible();

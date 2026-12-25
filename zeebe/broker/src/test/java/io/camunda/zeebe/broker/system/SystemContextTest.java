@@ -43,10 +43,12 @@ import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.config.gossip.ClusterConfigurationGossiperConfig;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.netty.handler.ssl.util.SelfSignedCertificate;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.File;
 import java.security.cert.CertificateException;
 import java.time.Duration;
@@ -67,7 +69,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfSnapshotPeriodIsNegative() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getData().setSnapshotPeriod(Duration.ofMinutes(-1));
 
     // when - then
@@ -81,7 +83,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfSnapshotPeriodIsTooSmall() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getData().setSnapshotPeriod(Duration.ofSeconds(1));
 
     // when - then
@@ -95,7 +97,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchSizeIsNegative() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().setMaxAppendBatchSize(DataSize.of(-1, DataUnit.BYTES));
 
     // when - then
@@ -108,7 +110,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchSizeIsTooLarge() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().setMaxAppendBatchSize(DataSize.of(3, DataUnit.GIGABYTES));
 
     // when - then
@@ -121,7 +123,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowExceptionIfSnapshotPeriodIsEqualToOneMinute() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getData().setSnapshotPeriod(Duration.ofMinutes(1));
 
     // when
@@ -135,7 +137,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfFixedPartitioningSchemeDoesNotSpecifyAnyPartitions() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     config.setScheme(Scheme.FIXED);
     config.setFixed(List.of());
@@ -151,7 +153,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfFixedPartitioningSchemeIsNotExhaustive() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     config.setScheme(Scheme.FIXED);
@@ -171,7 +173,7 @@ final class SystemContextTest {
   @ValueSource(ints = {-1, 2})
   void shouldThrowExceptionIfFixedPartitioningSchemeUsesInvalidPartitionId(final int invalidId) {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     config.setScheme(Scheme.FIXED);
@@ -191,7 +193,7 @@ final class SystemContextTest {
   @ValueSource(ints = {-1, 2})
   void shouldThrowExceptionIfFixedPartitioningSchemeUsesInvalidNodeId(final int invalidId) {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     final var node = new NodeCfg();
@@ -212,7 +214,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfFixedPartitioningSchemeHasSamePriorities() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     final var nodes = List.of(new NodeCfg(), new NodeCfg());
@@ -240,7 +242,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowExceptionIfFixedPartitioningSchemeHasWrongPrioritiesWhenPriorityDisabled() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var config = brokerCfg.getExperimental().getPartitioning();
     final var fixedPartition = new FixedPartitionCfg();
     final var nodes = List.of(new NodeCfg(), new NodeCfg());
@@ -578,6 +580,7 @@ final class SystemContextTest {
             mock(AtomixCluster.class),
             mock(BrokerClient.class),
             new SimpleMeterRegistry(),
+            OpenTelemetry.noop(),
             Map.of(
                 tenantId,
                 new PhysicalTenantContext(
@@ -587,7 +590,9 @@ final class SystemContextTest {
                     new BrokerCfg(),
                     new ExporterRepository(),
                     new SecretStoreRegistry(Map.of()),
-                    TestEngineFactory.create())),
+                    TestEngineFactory.create(),
+                    null,
+                    FanoutFactories.NOT_CONNECTED)),
             ignored -> mock(UserServices.class),
             mock(PasswordEncoder.class),
             authConfig -> mock(JwtDecoder.class),
@@ -595,7 +600,8 @@ final class SystemContextTest {
             mock(SearchClientsProxy.class),
             Map.of(),
             mock(NodeIdProvider.class),
-            PhysicalTenantIds.DEFAULT);
+            PhysicalTenantIds.DEFAULT,
+            CpuAllocationConfiguration.disabled());
 
     // when / then
     assertThat(ctx.getPhysicalTenantContext(tenantId).featureFlags()).isSameAs(flags);
@@ -924,7 +930,9 @@ final class SystemContextTest {
                         brokerCfg,
                         new ExporterRepository(),
                         new SecretStoreRegistry(Map.of()),
-                        TestEngineFactory.create())));
+                        TestEngineFactory.create(),
+                        null,
+                        FanoutFactories.NOT_CONNECTED)));
     return new SystemContext(
         SystemContext.DEFAULT_SHUTDOWN_TIMEOUT,
         brokerCfg,
@@ -933,6 +941,7 @@ final class SystemContextTest {
         mock(AtomixCluster.class),
         mock(BrokerClient.class),
         new SimpleMeterRegistry(),
+        OpenTelemetry.noop(),
         contextsByTenant,
         tenantId -> mock(UserServices.class),
         mock(PasswordEncoder.class),
@@ -941,7 +950,8 @@ final class SystemContextTest {
         mock(SearchClientsProxy.class),
         Map.of(),
         mock(NodeIdProvider.class),
-        PhysicalTenantIds.DEFAULT);
+        PhysicalTenantIds.DEFAULT,
+        CpuAllocationConfiguration.disabled());
   }
 
   @Test
@@ -1030,7 +1040,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowExceptionForDefaultBatchOperationConfig() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
 
     // when
     final var systemContext = initSystemContext(brokerCfg);
@@ -1048,7 +1058,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationSchedulerIntervalIsNegative() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1065,7 +1075,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationChunkSizeIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setChunkSize(0);
 
     // when - then
@@ -1078,7 +1088,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryPageSizeIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryPageSize(0);
 
     // when - then
@@ -1091,7 +1101,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryInClauseSizeIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryInClauseSize(0);
 
     // when - then
@@ -1104,7 +1114,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryMaxIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryRetryMax(-1);
 
     // when - then
@@ -1117,7 +1127,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryBackoffFactorInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.getExperimental().getEngine().getBatchOperations().setQueryRetryBackoffFactor(0);
 
     // when - then
@@ -1130,7 +1140,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryInitialDelayIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1147,7 +1157,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryMaxDelayIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1164,7 +1174,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowExceptionIfBatchOperationQueryRetryMaxDelayIsLowerThanInitialDelay() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1186,7 +1196,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreInvalidEventTypesForGlobalTaskListeners() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1209,7 +1219,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreGlobalTaskListenerWithoutJobType() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1234,7 +1244,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreGlobalTaskListenerWithoutEventTypes() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1262,7 +1272,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreExtraEventTypesWhenConfiguringGenericGlobalTaskListener() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1284,7 +1294,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreGlobalTaskListenerWithNonNumericalOrNegativeRetries() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1311,7 +1321,7 @@ final class SystemContextTest {
   @Test
   void shouldIgnoreDuplicatedEventTypesWhenConfiguringGenericGlobalTaskListener() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg
         .getExperimental()
         .getEngine()
@@ -1334,7 +1344,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenInitialContactPointsIsNotInACluster() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var clusterCfg = brokerCfg.getCluster();
     clusterCfg.setClusterSize(1);
     clusterCfg.setPartitionsCount(1);
@@ -1347,7 +1357,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenInitialContactPointsIsNotSetWHenClustering() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var clusterCfg = brokerCfg.getCluster();
     clusterCfg.setClusterSize(2);
     clusterCfg.setPartitionsCount(1);
@@ -1363,7 +1373,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenBackupScheduleIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1381,7 +1391,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowValidationErrorWhenBackupRetentionScheduleIsInvalid() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1400,7 +1410,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenRequiredIsFalse() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(false);
@@ -1412,7 +1422,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowWhenBackupIsRequiredButStoreIsNone() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setRequired(true);
     backupCfg.setStore(BackupStoreType.NONE);
@@ -1426,7 +1436,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowWhenBackupIsNotRequiredAndStoreIsNone() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setRequired(false);
     backupCfg.setStore(BackupStoreType.NONE);
@@ -1438,7 +1448,7 @@ final class SystemContextTest {
   @Test
   void shouldThrowWhenExportOnlyBackedUpRecordsIsEnabledButStoreIsNone() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setExporting(new ExportingCfg(null, null, 100_000, true));
     brokerCfg.getData().getBackup().setStore(BackupStoreType.NONE);
 
@@ -1452,7 +1462,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowWhenExportOnlyBackedUpRecordsIsEnabledAndStoreIsConfigured() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     brokerCfg.setExporting(new ExportingCfg(null, null, 100_000, true));
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setStore(BackupStoreType.FILESYSTEM);
@@ -1465,7 +1475,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenRequiredIsFalseWithNoValues() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(false);
@@ -1479,7 +1489,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenContinuousIsFalse() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(false);
     backupCfg.setRequired(true);
@@ -1495,7 +1505,7 @@ final class SystemContextTest {
   @Test
   void shouldNotThrowValidationErrorWhenNoScheduleProvidedAndIsRequired() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(false);
@@ -1506,26 +1516,44 @@ final class SystemContextTest {
   }
 
   @Test
-  void shouldThrowValidationErrorWhenNoScheduleProvidedAndIsRequired() {
-    // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+  void shouldLeaveMandatoryBackupScheduleToStorageAwareConfigurationValidation() {
+    // given - a required continuous backup without a backup schedule, which is valid on document
+    // stores; the unified configuration rejects it on other secondary storages
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
     backupCfg.setStore(BackupStoreType.FILESYSTEM);
     backupCfg.getFilesystem().setBasePath("/tmp");
     backupCfg.setSchedule(null);
+    backupCfg.getRetention().setCleanupSchedule("PT1H");
+
+    // when/then
+    assertThatNoException().isThrownBy(() -> initSystemContext(brokerCfg));
+  }
+
+  @Test
+  void shouldRequireRetentionScheduleForRequiredContinuousBackupsWithoutBackupSchedule() {
+    // given - the shape of a required continuous backup on a document store
+    final var brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setRequired(true);
+    backupCfg.setStore(BackupStoreType.FILESYSTEM);
+    backupCfg.getFilesystem().setBasePath("/tmp");
+    backupCfg.setSchedule(null);
+    backupCfg.getRetention().setCleanupSchedule(null);
 
     // when/then
     assertThatThrownBy(() -> initSystemContext(brokerCfg))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Backup schedule is mandatory, none provided.");
+        .hasMessageContaining("Backup retention schedule is mandatory, none provided.");
   }
 
   @Test
   void shouldThrowValidationErrorWhenNoRetentionScheduleProvidedAndIsRequired() {
     // given
-    final BrokerCfg brokerCfg = new BrokerCfg();
+    final var brokerCfg = new BrokerCfg();
     final var backupCfg = brokerCfg.getData().getBackup();
     backupCfg.setContinuous(true);
     backupCfg.setRequired(true);
@@ -1540,8 +1568,101 @@ final class SystemContextTest {
         .hasMessageContaining("Backup retention schedule is mandatory, none provided.");
   }
 
+  @Test
+  void shouldRejectLogUploadIntervalWithoutContinuousBackups() {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(false);
+    backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
+
+    // when/then
+    assertThatThrownBy(() -> initSystemContext(brokerCfg))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("camunda.data.primary-storage.backup.continuous");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PT0S", "-PT1M"})
+  void shouldRejectNonPositiveLogUploadInterval(final String interval) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setLogUploadInterval(Duration.parse(interval));
+
+    // when/then
+    assertThatThrownBy(() -> initSystemContext(brokerCfg))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("must be positive");
+  }
+
+  @Test
+  void shouldAcceptLogUploadIntervalWhenContinuousBackupsEnabled() {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    final var backupCfg = brokerCfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
+
+    // when/then
+    assertThatNoException().isThrownBy(() -> initSystemContext(brokerCfg));
+  }
+
+  @Test
+  void shouldRejectNonDefaultPhysicalTenantLogUploadIntervalWithoutContinuousBackups() {
+    // given
+    final var rootCfg = new BrokerCfg();
+    final var tenantACfg = new BrokerCfg();
+    final var backupCfg = tenantACfg.getData().getBackup();
+    backupCfg.setContinuous(false);
+    backupCfg.setLogUploadInterval(Duration.ofMinutes(1));
+
+    // when/then
+    assertThatThrownBy(
+            () ->
+                initSystemContextWithBrokerCfgs(
+                    rootCfg,
+                    Map.of(
+                        PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                        rootCfg,
+                        "tenantA",
+                        tenantACfg)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("camunda.data.primary-storage.backup.continuous")
+        .hasMessageContaining("physical tenant 'tenantA'");
+  }
+
+  @Test
+  void shouldRejectNonDefaultPhysicalTenantNonPositiveLogUploadInterval() {
+    // given
+    final var rootCfg = new BrokerCfg();
+    final var tenantACfg = new BrokerCfg();
+    final var backupCfg = tenantACfg.getData().getBackup();
+    backupCfg.setContinuous(true);
+    backupCfg.setLogUploadInterval(Duration.ZERO);
+
+    // when/then
+    assertThatThrownBy(
+            () ->
+                initSystemContextWithBrokerCfgs(
+                    rootCfg,
+                    Map.of(
+                        PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                        rootCfg,
+                        "tenantA",
+                        tenantACfg)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.data.primary-storage.backup.log-upload-interval")
+        .hasMessageContaining("must be positive")
+        .hasMessageContaining("physical tenant 'tenantA'");
+  }
+
   private GlobalListenerCfg createListenerCfg(final String type, final List<String> eventTypes) {
-    final GlobalListenerCfg listenerCfg = new GlobalListenerCfg();
+    final var listenerCfg = new GlobalListenerCfg();
     listenerCfg.setId("GlobalListener_" + type);
     listenerCfg.setType(type);
     listenerCfg.setEventTypes(eventTypes);

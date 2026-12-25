@@ -56,7 +56,7 @@ public class LastProcessedChunkRecordEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final LastProcessedChunkRecordEntity that = (LastProcessedChunkRecordEntity) o;
+    final var that = (LastProcessedChunkRecordEntity) o;
     return partitionId == that.partitionId && recordKey == that.recordKey;
   }
 

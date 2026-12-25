@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.system.partitions;
 
 import io.atomix.cluster.BrokerMemberId;
+import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartition;
@@ -15,9 +16,15 @@ import io.camunda.cluster.PartitionId;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.backup.api.BackupManager;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.processing.CheckpointRecordsProcessor;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
+import io.camunda.zeebe.broker.backup.upload.LogUploadService;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressDistributionService;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.exporter.repo.ExporterDescriptor;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -44,6 +51,7 @@ import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.engine.api.EngineDependencies;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.state.QueryService;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.logstreams.log.LogStream;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -57,9 +65,11 @@ import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.camunda.zeebe.util.health.ComponentTreeListener;
 import io.camunda.zeebe.util.health.HealthMonitor;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -86,12 +96,14 @@ public class PartitionStartupAndTransitionContextImpl
   private final PartitionId partitionId;
   private final int maxFragmentSize;
   private final ExporterRepository exporterRepository;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
   private final PartitionProcessingState partitionProcessingState;
   private final DiskSpaceUsageMonitor diskSpaceUsageMonitor;
   private final SnapshotCopy snapshotCopy;
   private final StateController stateController;
   private DynamicPartitionConfig dynamicPartitionConfig;
   private StreamProcessor streamProcessor;
+  private final OpenTelemetry openTelemetry;
   private LogStream logStream;
   private AsyncSnapshotDirector snapshotDirector;
   private HealthMonitor criticalComponentsHealthMonitor;
@@ -112,6 +124,12 @@ public class PartitionStartupAndTransitionContextImpl
   private CheckpointRecordsProcessor checkpointRecordsProcessor;
   private final TopologyManager topologyManager;
   private BackupStore backupStore;
+  private BackupCompressor backupCompressor;
+  private UploadProgress uploadProgress = UploadProgress.empty();
+  private UploadProgressDistributionService uploadProgressDistributionService;
+  private volatile LogUploadService logUploadService;
+  private volatile SnapshotUploader snapshotUploader;
+  private BackupFormatGate backupFormatGate = BackupFormatGate.alwaysLegacy();
   private AdminApiRequestHandler adminApiService;
   private PartitionAdminAccess adminAccess;
   private ControllableStreamClock clock;
@@ -125,6 +143,7 @@ public class PartitionStartupAndTransitionContextImpl
   private final BrokerClient brokerClient;
   private SnapshotApiRequestHandler snapshotApiRequestHandler;
   private ClusterConfigurationService clusterConfigurationService;
+  private ClusterMembershipService membershipService;
 
   public PartitionStartupAndTransitionContextImpl(
       final BrokerMemberId memberId,
@@ -150,7 +169,11 @@ public class PartitionStartupAndTransitionContextImpl
       final TopologyManager topologyManager,
       final BrokerHealthCheckService brokerHealthCheckService,
       final EngineSecurityConfig securityConfig,
-      final MeterRegistry startupMeterRegistry) {
+      final MeterRegistry startupMeterRegistry,
+      final OpenTelemetry openTelemetry,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
+    this.openTelemetry = openTelemetry;
     this.memberId = memberId;
     this.partitionCount = partitionCount;
     this.clusterCommunicationService = clusterCommunicationService;
@@ -262,6 +285,11 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setStreamProcessor(final StreamProcessor streamProcessor) {
     this.streamProcessor = streamProcessor;
+  }
+
+  @Override
+  public OpenTelemetry getOpenTelemetry() {
+    return openTelemetry;
   }
 
   @Override
@@ -395,6 +423,66 @@ public class PartitionStartupAndTransitionContextImpl
   }
 
   @Override
+  public BackupCompressor getBackupCompressor() {
+    return backupCompressor;
+  }
+
+  @Override
+  public void setBackupCompressor(final BackupCompressor backupCompressor) {
+    this.backupCompressor = backupCompressor;
+  }
+
+  @Override
+  public UploadProgress getUploadProgress() {
+    return uploadProgress;
+  }
+
+  public void setUploadProgress(final UploadProgress uploadProgress) {
+    this.uploadProgress = Objects.requireNonNull(uploadProgress, "uploadProgress");
+  }
+
+  @Override
+  public UploadProgressDistributionService getUploadProgressDistributionService() {
+    return uploadProgressDistributionService;
+  }
+
+  @Override
+  public void setUploadProgressDistributionService(
+      final UploadProgressDistributionService uploadProgressDistributionService) {
+    this.uploadProgressDistributionService = uploadProgressDistributionService;
+  }
+
+  @Override
+  public LogUploadService getLogUploadService() {
+    return logUploadService;
+  }
+
+  @Override
+  public void setLogUploadService(final LogUploadService logUploadService) {
+    this.logUploadService = logUploadService;
+  }
+
+  @Override
+  public SnapshotUploader getSnapshotUploader() {
+    return snapshotUploader;
+  }
+
+  @Override
+  public void setSnapshotUploader(final SnapshotUploader snapshotUploader) {
+    this.snapshotUploader = snapshotUploader;
+  }
+
+  @Override
+  public BackupFormatGate getBackupFormatGate() {
+    return backupFormatGate;
+  }
+
+  @Override
+  public void setBackupFormatGate(final BackupFormatGate backupFormatGate) {
+    this.backupFormatGate = backupFormatGate;
+  }
+
+  @Override
   public MeterRegistry getPartitionStartupMeterRegistry() {
     return startupMeterRegistry;
   }
@@ -448,6 +536,16 @@ public class PartitionStartupAndTransitionContextImpl
   public void setClusterConfigurationService(
       final ClusterConfigurationService clusterConfigurationService) {
     this.clusterConfigurationService = clusterConfigurationService;
+  }
+
+  @Override
+  public ClusterMembershipService getMembershipService() {
+    return membershipService;
+  }
+
+  @Override
+  public void setMembershipService(final ClusterMembershipService membershipService) {
+    this.membershipService = membershipService;
   }
 
   @Override
@@ -659,6 +757,10 @@ public class PartitionStartupAndTransitionContextImpl
   @Override
   public void setConcurrencyControl(final ConcurrencyControl concurrencyControl) {
     this.concurrencyControl = concurrencyControl;
+  }
+
+  public ScheduledExecutorFactory getScheduledExecutorFactory() {
+    return scheduledExecutorFactory;
   }
 
   public ExporterRepository getExporterRepository() {

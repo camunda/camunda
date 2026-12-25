@@ -51,7 +51,7 @@ public class OutputVariableEntry extends VariableEntry {
     if (!super.equals(o)) {
       return false;
     }
-    final OutputVariableEntry that = (OutputVariableEntry) o;
+    final var that = (OutputVariableEntry) o;
     return Objects.equals(values, that.values);
   }
 

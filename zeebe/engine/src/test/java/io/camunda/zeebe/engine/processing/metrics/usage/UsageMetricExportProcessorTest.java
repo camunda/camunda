@@ -54,7 +54,7 @@ class UsageMetricExportProcessorTest {
     record = mock(TypedRecord.class);
     clock = mock(InstantSource.class);
     meterRegistry = new SimpleMeterRegistry();
-    final UsageMetricRecord recordValue = new UsageMetricRecord();
+    final var recordValue = new UsageMetricRecord();
     final var keyGenerator = mock(KeyGenerator.class);
     final var writers = mock(Writers.class);
 

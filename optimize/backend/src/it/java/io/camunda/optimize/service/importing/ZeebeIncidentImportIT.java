@@ -249,7 +249,7 @@ public class ZeebeIncidentImportIT extends AbstractCCSMIT {
 
   private void waitUntilIncidentRecordsForInstanceExported(
       final long minCount, final long processInstanceKey) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeIncidentRecordDto.Fields.value + "." + ZeebeIncidentDataDto.Fields.processInstanceKey,
         String.valueOf(processInstanceKey));
@@ -259,7 +259,7 @@ public class ZeebeIncidentImportIT extends AbstractCCSMIT {
 
   private void waitUntilProcessInstanceElementRecordForInstanceExported(
       final long processInstanceKey, final String elementId) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeProcessInstanceRecordDto.Fields.value
             + "."
@@ -275,7 +275,7 @@ public class ZeebeIncidentImportIT extends AbstractCCSMIT {
   }
 
   private void waitUntilIncidentRecordForInstanceExported(final long processInstanceKey) {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeIncidentRecordDto.Fields.value + "." + ZeebeIncidentDataDto.Fields.processInstanceKey,
         String.valueOf(processInstanceKey));
@@ -283,7 +283,7 @@ public class ZeebeIncidentImportIT extends AbstractCCSMIT {
   }
 
   private TermsQueryContainer getQueryForIncidentEvents() {
-    final TermsQueryContainer query = new TermsQueryContainer();
+    final var query = new TermsQueryContainer();
     query.addTermQuery(
         ZeebeProcessInstanceRecordDto.Fields.intent,
         List.of(IncidentIntent.CREATED.name(), IncidentIntent.RESOLVED.name()));
@@ -305,7 +305,7 @@ public class ZeebeIncidentImportIT extends AbstractCCSMIT {
         Optional.ofNullable(incidentsForRecordByIntent.get(IncidentIntent.RESOLVED))
             .map(incidentRecords -> incidentRecords.get(0))
             .orElse(null);
-    final IncidentDto incident = new IncidentDto();
+    final var incident = new IncidentDto();
     incident.setId(String.valueOf(createdRecord.getKey()));
     incident.setDefinitionKey(deployedInstance.getBpmnProcessId());
     incident.setDefinitionVersion(String.valueOf(deployedInstance.getVersion()));
@@ -318,7 +318,7 @@ public class ZeebeIncidentImportIT extends AbstractCCSMIT {
         IncidentType.valueOfId(createdRecord.getValue().getErrorType().toString()));
     incident.setIncidentMessage(createdRecord.getValue().getErrorMessage());
     incident.setIncidentStatus(incidentStatus);
-    final OffsetDateTime createTime =
+    final var createTime =
         OffsetDateTime.ofInstant(
             Instant.ofEpochMilli(createdRecord.getTimestamp()), ZoneId.systemDefault());
     incident.setCreateTime(createTime);

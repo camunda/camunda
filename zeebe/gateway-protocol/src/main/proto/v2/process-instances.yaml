@@ -1365,8 +1365,10 @@ components:
         propertyName: type
         mapping:
           TERMINATE_PROCESS_INSTANCE: '#/components/schemas/ProcessInstanceCreationTerminateInstruction'
+          STUB_CALL_ACTIVITIES: '#/components/schemas/ProcessInstanceCreationStubCallActivitiesInstruction'
       oneOf:
         - $ref: '#/components/schemas/ProcessInstanceCreationTerminateInstruction'
+        - $ref: '#/components/schemas/ProcessInstanceCreationStubCallActivitiesInstruction'
 
     ProcessInstanceCreationTerminateInstruction:
       type: object
@@ -1376,7 +1378,10 @@ components:
         - afterElementId
       properties:
         type:
-          description: The type of the runtime instruction
+          description: |
+            The type of the runtime instruction. Optional since 8.9: an instruction without `type`
+            is treated as `TERMINATE_PROCESS_INSTANCE`. The discriminator cannot express this
+            default.
           type: string
           example: TERMINATE_PROCESS_INSTANCE
         afterElementId:
@@ -1388,6 +1393,43 @@ components:
       x-properties-added-in-version:
         - propertyName: type
           addedInVersion: "8.9"
+
+    ProcessInstanceCreationStubCallActivitiesInstruction:
+      type: object
+      title: Stub call activities instruction
+      description: |
+        Stubs every call activity in the process instance tree that calls one of the listed
+        processes. Instead of starting the called process, the engine creates a job of kind
+        `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
+        The job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example
+        `io.camunda.zeebe:callActivityStub:child-a`.
+
+        This instruction is an alpha feature and may be subject to change
+        in future releases.
+
+        Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
+      additionalProperties: false
+      required:
+        - type
+        - processDefinitionIds
+      properties:
+        type:
+          description: The type of the runtime instruction, `STUB_CALL_ACTIVITIES`.
+          type: string
+          example: STUB_CALL_ACTIVITIES
+        processDefinitionIds:
+          description: |
+            The ids of the called processes (BPMN process ids). Every call activity that calls one
+            of them is stubbed.
+          type: array
+          minItems: 1
+          items:
+            $ref: 'identifiers.yaml#/components/schemas/ProcessDefinitionId'
+      x-properties-added-in-version:
+        - propertyName: type
+          addedInVersion: "8.9"
+        - propertyName: processDefinitionIds
+          addedInVersion: "8.11"
 
     CreateProcessInstanceResult:
       x-semantic-provider:
@@ -1401,6 +1443,7 @@ components:
         - processInstanceKey
         - tags
         - businessId
+        - processName
       type: object
       properties:
         processDefinitionId:
@@ -1423,7 +1466,10 @@ components:
           example: <default>
         variables:
           additionalProperties: true
-          description: All the variables visible in the root scope.
+          description: |
+            The result variables of the process instance. Only filled when the request sets
+            `awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`
+            to limit which variables are returned.
           type: object
         processDefinitionKey:
           allOf:
@@ -1443,11 +1489,19 @@ components:
           description: Business id as provided on creation.
           allOf:
             - $ref: 'identifiers.yaml#/components/schemas/BusinessId'
+        processName:
+          type: string
+          description: |
+            The name of the process which this instance was created for, as defined in the BPMN.
+            Returns an empty string if no name was defined in the BPMN.
+          example: My Process
       x-properties-added-in-version:
         - propertyName: tags
           addedInVersion: "8.8"
         - propertyName: businessId
           addedInVersion: "8.9"
+        - propertyName: processName
+          addedInVersion: "8.11"
 
     ProcessInstanceSearchQuerySortRequest:
       type: object

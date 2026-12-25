@@ -1,0 +1,14 @@
+{
+  "outputId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "outputName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "outputValue" : {
+    "type" : "binary",
+    "hasDefault" : false
+  }
+}

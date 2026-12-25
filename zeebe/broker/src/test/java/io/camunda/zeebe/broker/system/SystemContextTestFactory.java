@@ -22,9 +22,11 @@ import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -121,6 +123,7 @@ public final class SystemContextTestFactory {
         cluster,
         brokerClient,
         meterRegistry,
+        OpenTelemetry.noop(),
         singleValueMap(
             physicalTenantIds,
             new PhysicalTenantContext(
@@ -130,7 +133,9 @@ public final class SystemContextTestFactory {
                 brokerCfg,
                 exporterRepository,
                 new SecretStoreRegistry(Map.of()),
-                TestEngineFactory.create())),
+                TestEngineFactory.create(),
+                null,
+                FanoutFactories.NOT_CONNECTED)),
         tenantId -> userServices,
         passwordEncoder,
         authConfig -> jwtDecoder,
@@ -138,7 +143,8 @@ public final class SystemContextTestFactory {
         searchClientsProxy,
         Map.of(),
         nodeIdProvider,
-        physicalTenantIds);
+        physicalTenantIds,
+        CpuAllocationConfiguration.disabled());
   }
 
   /**
@@ -196,7 +202,9 @@ public final class SystemContextTestFactory {
                   tenantCfg,
                   exporterRepository,
                   new SecretStoreRegistry(Map.of()),
-                  TestEngineFactory.create()));
+                  TestEngineFactory.create(),
+                  null,
+                  FanoutFactories.NOT_CONNECTED));
         });
 
     return new SystemContext(
@@ -207,6 +215,7 @@ public final class SystemContextTestFactory {
         cluster,
         brokerClient,
         meterRegistry,
+        OpenTelemetry.noop(),
         contextsByTenant,
         tenantId -> userServices,
         passwordEncoder,
@@ -215,7 +224,8 @@ public final class SystemContextTestFactory {
         searchClientsProxy,
         Map.of(),
         nodeIdProvider,
-        physicalTenantIds);
+        physicalTenantIds,
+        CpuAllocationConfiguration.disabled());
   }
 
   private static FeatureFlags featureFlagsFrom(final BrokerCfg brokerCfg) {

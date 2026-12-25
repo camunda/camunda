@@ -140,7 +140,8 @@ final class VariableRecordTest {
         new VariableSourceRecord()
             .setType(VariableOperationType.JOB_COMPLETION)
             .setElementInstanceKey(42L)
-            .setElementId("ChargeCard");
+            .setElementId("ChargeCard")
+            .setItemIndex(3);
     final var record = new VariableRecord();
 
     // when
@@ -151,6 +152,24 @@ final class VariableRecordTest {
     assertThat(record.getSource().getType()).isEqualTo(VariableOperationType.JOB_COMPLETION);
     assertThat(record.getSource().getElementInstanceKey()).isEqualTo(42L);
     assertThat(record.getSource().getElementId()).isEqualTo("ChargeCard");
+    assertThat(record.getSource().getItemIndex()).isEqualTo(3);
+  }
+
+  @Test
+  void shouldResetTheItemIndexWhenTheSourceIsReplacedByOneWithoutIndex() {
+    // given a record that was written with an item index, as the engine reuses its variable record
+    final var record = new VariableRecord();
+    record.setSource(
+        new VariableSourceRecord()
+            .setType(VariableOperationType.MULTI_INSTANCE_OUTPUT_COLLECTION)
+            .setItemIndex(3));
+
+    // when
+    record.setSource(new VariableSourceRecord().setType(VariableOperationType.API));
+
+    // then
+    assertThat(record.getSource().getType()).isEqualTo(VariableOperationType.API);
+    assertThat(record.getSource().getItemIndex()).isEqualTo(-1);
   }
 
   @Test
@@ -162,7 +181,8 @@ final class VariableRecordTest {
                 new VariableSourceRecord()
                     .setType(VariableOperationType.JOB_COMPLETION)
                     .setElementInstanceKey(42L)
-                    .setElementId("ChargeCard"));
+                    .setElementId("ChargeCard")
+                    .setItemIndex(3));
     final var buffer = new UnsafeBuffer(new byte[original.getLength()]);
     original.write(buffer, 0);
     final var readBack = new VariableRecord();
@@ -174,6 +194,7 @@ final class VariableRecordTest {
     assertThat(readBack.getSource().getType()).isEqualTo(VariableOperationType.JOB_COMPLETION);
     assertThat(readBack.getSource().getElementInstanceKey()).isEqualTo(42L);
     assertThat(readBack.getSource().getElementId()).isEqualTo("ChargeCard");
+    assertThat(readBack.getSource().getItemIndex()).isEqualTo(3);
   }
 
   private VariableRecord createFullRecord(final String jsonValue) {

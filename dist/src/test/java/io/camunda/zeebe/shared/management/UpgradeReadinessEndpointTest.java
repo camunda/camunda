@@ -22,7 +22,7 @@ final class UpgradeReadinessEndpointTest {
   @Test
   void shouldExposeEveryRegisteredProviderUnderItsConditionNamePerPhysicalTenant() {
     // given
-    final MigrationStatusProvider provider =
+    final var provider =
         new MigrationStatusProvider() {
           @Override
           public String conditionName() {
@@ -66,7 +66,7 @@ final class UpgradeReadinessEndpointTest {
   @Test
   void shouldReportNotUpgradeableWhenAConditionIsInProgress() {
     // given
-    final MigrationStatusProvider provider =
+    final var provider =
         new MigrationStatusProvider() {
           @Override
           public String conditionName() {

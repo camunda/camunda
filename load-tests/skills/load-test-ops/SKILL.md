@@ -31,6 +31,12 @@ back to it afterward.
 >   Stream interim status updates so the user can interrupt if something looks wrong. Don't
 >   ask "should I wait?" or "want me to fetch the result?" — that's friction; chaining is
 >   the default.
+> - **Clean up what you start.** Every namespace you create is yours to delete: once the numbers
+>   are captured (about 30 to 60 min of runtime), delete each one by explicit name and verify it
+>   is gone. Do not leave it to the TTL and do not ask the user first; the rule is standing. Keep a
+>   namespace only if the next step reuses it (see [Update / redeploy](#update--redeploy)) or the
+>   user asked to keep it. Name the namespaces and the delete step in the plan when you dispatch,
+>   see [Stop / clean up](#stop--clean-up).
 > - For GHA dispatches specifically: capture the run ID via
 >   `gh run list --workflow=<file> --repo camunda/camunda --limit 1 --json databaseId --jq '.[0].databaseId'`,
 >   watch it with `gh run watch <id> --repo camunda/camunda --exit-status`, then pull the
@@ -81,8 +87,9 @@ Most runs follow the same arc — each step links to its own section for full op
    report.
 6. **[Compare against a baseline](#compare-against-a-baseline)** — diff against daily tests or a
    parallel `main` run; absolute numbers are rarely conclusive on their own.
-7. **[Stop / clean up](#stop--clean-up)** — delete the namespace to free benchmark resources
-   (also auto-cleaned at `deadline-date`).
+7. **[Stop / clean up](#stop--clean-up)**: mandatory, not optional. Delete every namespace you
+   started, by explicit name, as soon as the results are captured. The TTL (`deadline-date`) is only
+   the safety net, and idle clusters hold benchmark node capacity.
 
 For automation, a downstream job can download the metrics workflow's
 `load-test-results-<namespace>` artifact (`results.json`, metric values only) and pass the
@@ -133,7 +140,7 @@ Most useful inputs:
 |--------------------------|---------------------------------------------------------------|
 | `name` (required)        | Namespace suffix; full namespace becomes `c8-<name>`          |
 | `ref`                    | Git ref to build the image from (defaults to `main`)          |
-| `scenario`               | `latency` / `realistic` / `typical` / `max` / `archiver`      |
+| `scenario`               | `latency` / `realistic` / `typical` / `stress` / `archiver`   |
 | `secondary-storage-type` | `elasticsearch` (default) / `opensearch` / `postgresql` / ... |
 | `reuse-tag`              | Skip the build and reuse a previously built tag               |
 | `orchestration-tag`      | Use a released Docker Hub image instead of building           |
@@ -143,6 +150,9 @@ Most useful inputs:
 | `ttl`                    | Days before auto-cleanup (defaults to `1`)                    |
 
 The full input list lives in the `inputs:` block of `.github/workflows/camunda-load-test.yml`.
+The image builds run in the reusable `.github/workflows/camunda-load-test-build.yml` (job `build`); a run with `reuse-tag` skips it.
+The deploy runs in the reusable `.github/workflows/camunda-load-test-deploy.yml`, which takes the image tags as inputs.
+To run several tests from one build, dispatch `camunda-load-test-build.yml` once (inputs `image-tag`, `ref`) and pass the same tag as `reuse-tag` to each test.
 
 > **Pick the right tag input — `reuse-tag` and `orchestration-tag` hit different registries:**
 > - `reuse-tag` pulls from the **internal Camunda registry**. Only works for tags built by a
@@ -162,6 +172,43 @@ The full input list lives in the `inputs:` block of `.github/workflows/camunda-l
 > Full guidance with copy-paste examples in the
 > [Trigger Camunda Load Test GitHub Workflow](https://github.com/camunda/camunda/blob/main/load-tests/README.md#trigger-camunda-load-test-github-workflow-recommended)
 > section of `load-tests/README.md`.
+
+### Build only a starter/worker image from a stable branch
+
+To get a worker image from `stable/X.Y` without building the platform, dispatch the workflow
+from that branch (`gh workflow run camunda-load-test.yml --repo camunda/camunda --ref stable/X.Y`, since the `ref` input
+only selects the checkout and the workflow on `main` calls scripts the stable branch lacks) with
+`ref=stable/X.Y`, `orchestration-tag=<released tag>` and the usual scenario inputs, then wait with
+`gh run watch <run-id> --repo camunda/camunda` and check `gh run view <run-id> --json conclusion,jobs`.
+Swap the image into an existing namespace with `kubectl set image` on the worker deployments, to
+the image digest (the same tag is a no-op) or follow with `kubectl rollout restart`.
+
+- With push access to a registry the cluster can pull from, build the image yourself instead. Check
+  out the ref, then from `load-tests/load-tester` run
+  `make docker-worker IMAGE=REGISTRY/worker:UNIQUE_TAG` (or
+  `make docker-starter IMAGE=REGISTRY/starter:UNIQUE_TAG`). The target first builds and installs the
+  upstream modules, so the image carries the Java client of your checkout, then pushes exactly `IMAGE`.
+  Use a tag nobody else uses: without `IMAGE` it pushes the shared `${docker.registry}/worker:SNAPSHOT`
+  (or `starter:SNAPSHOT`). `stable/8.8` and newer have these targets, `stable/8.7` has no Makefile there. No cluster is deployed, so there is nothing to delete.
+- The dispatch still deploys a full cluster under the `name` you pass. Delete that namespace
+  when you have the image, see [Stop / clean up](#stop--clean-up).
+- The build overwrites `starter:<released tag>` and `worker:<released tag>`, which every cluster
+  on that tag shares, including release-pinned load tests. See the next section.
+
+### Client A/B: one image per arm
+
+With `orchestration-tag` set, the workflow pushes `starter:<orchestration-tag>` and
+`worker:<orchestration-tag>`, and the tag must be an existing Docker Hub tag, so every cluster on it shares
+those images. Two dispatches from different refs overwrite each other (seen: a cluster meant to run a
+client fix ran the build without it, and the result was worthless). Do not use the workflow for a client A/B.
+
+Build one image per arm with the make targets from the build section, each with its own tag, for
+example `IMAGE=REGISTRY/worker:ab-baseline` on the baseline ref and `IMAGE=REGISTRY/worker:ab-fix` on
+the fix ref. Both refs need the `IMAGE` targets: the tip of `main` and of `stable/8.8` and newer have them,
+older commits and `stable/8.7` do not, and there `IMAGE` is silently ignored and the push lands on the
+shared `SNAPSHOT`. Use the tip of the stable branch for the baseline, not an older release commit.
+Point each cluster at its own tag with `kubectl set image`. Before measuring, run
+`sha256sum /app/libs/camunda-client-java-*.jar` in one pod per arm and expect different hashes.
 
 ### Via manual setup (kubectl, existing image only)
 
@@ -188,7 +235,7 @@ For example:
 Override individual keys by passing extra `--set` flags to the `make` calls (see Update / redeploy below). Full reference in
 `load-tests/setup/README.md`.
 
-Depending on the use case (clarify with the user) different scenarios can be started, e.g realistic, max. 
+Depending on the use case (clarify with the user) different scenarios can be started, e.g realistic, stress. 
 
 ```bash
 make realistic # Installs the camunda platform and load tester with the realistic scenario configuration, which is defined in the values file.
@@ -196,6 +243,12 @@ make realistic # Installs the camunda platform and load tester with the realisti
 
 After running the script, check the deployment via kubectl (this path doesn't dispatch a GHA workflow, so `gh run view` won't show anything). Use the kubectl commands in the
 [Check status](#check-status) section below.
+
+### Physical tenants runs
+
+Only for the physical tenants mode. The sizing rules (broker RocksDB memory, PostgreSQL connections,
+offered load) and the broker counters to measure on live in the `physical-tenants-load-test` skill —
+load it before dispatching one.
 
 ---
 
@@ -286,7 +339,7 @@ cd load-tests/setup
 
 # Upgrade platform Helm chart — pin the image tag explicitly
 cd <namespace>
-make max additional_platform_configuration="\
+make stress additional_platform_configuration="\
   --set-string orchestration.image.tag=<image-tag> \
   --set orchestration.resources.limits.memory=4Gi" \
   additional_load_test_configuration="--set starter.rate=200"
@@ -394,6 +447,21 @@ outputs. The metrics workflow's `load-test-results-<namespace>` artifact makes t
 ---
 
 ## Stop / clean up
+
+### Rules
+
+- Delete after the read window, about 30 to 60 min of runtime. The data stays in Prometheus after
+  deletion, so nothing is lost by deleting early.
+- Delete by explicit full namespace name, never by pattern. Include every arm of a paired run
+  (baseline, branch, realistic, stress).
+- Do it as part of the same follow-through as the measurement, without asking, and report which
+  namespaces were deleted.
+- Verify afterwards: `kubectl get ns <name>` returns NotFound for each deleted name (deletion takes
+  about 3 min). Without kubectl, the delete workflow only starts the deletion
+  (`--wait=false`), so report the run link and that the deletion is not verified.
+- A PR benchmark started by a `benchmark-*` label tears itself down after its run once the metrics
+  comment is posted; otherwise it waits for an unlabel, the PR close or the TTL. The other
+  namespaces you dispatched do not tear down on their own.
 
 ### Via GHA (default — no kubectl needed)
 

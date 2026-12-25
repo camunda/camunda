@@ -16,6 +16,7 @@ import io.atomix.cluster.ClusterMembershipEvent.Type;
 import io.atomix.cluster.Member;
 import io.atomix.cluster.MemberConfig;
 import io.atomix.cluster.MemberId;
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.broker.client.impl.BrokerTopologyManagerImpl;
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
@@ -362,7 +363,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldNotifyListenerWhenBrokerAdded() {
     // given
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     final var brokerId = BrokerMemberId.from(1);
@@ -383,7 +384,7 @@ final class BrokerTopologyManagerTest {
     notifyEvent(createMemberAddedEvent(broker));
 
     // when
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     // then
@@ -393,7 +394,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldNotifyListenerWhenBrokerRemoved() {
     // given
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     final var brokerId = BrokerMemberId.from(1);
@@ -410,7 +411,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldNotifyListenerWhenClusterChangeCompleted() {
     // given
-    final ClusterCompletedChangeListener listener = new ClusterCompletedChangeListener();
+    final var listener = new ClusterCompletedChangeListener();
     addTopologyListener(listener);
 
     // when
@@ -438,7 +439,7 @@ final class BrokerTopologyManagerTest {
   @Test
   void shouldRemoveListener() {
     // given
-    final RecordingTopologyListener topology = new RecordingTopologyListener();
+    final var topology = new RecordingTopologyListener();
     addTopologyListener(topology);
 
     final var brokerId = BrokerMemberId.from(1);
@@ -671,7 +672,7 @@ final class BrokerTopologyManagerTest {
     final BrokerInfo defaultInfo = createBroker(brokerId);
     final BrokerInfo tenant1Info = createBrokerWithGroup(brokerId, "tenant1");
 
-    final Member member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
     defaultInfo.writeIntoProperties(member.properties());
     tenant1Info.writeIntoProperties(member.properties());
     members.add(member);
@@ -708,7 +709,7 @@ final class BrokerTopologyManagerTest {
     tenant1Info.setFollowerForPartition(partitionTenant1);
 
     // Write both groups into the same member properties
-    final Member member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
     defaultInfo.writeIntoProperties(member.properties());
     tenant1Info.writeIntoProperties(member.properties());
     members.add(member);
@@ -728,6 +729,58 @@ final class BrokerTopologyManagerTest {
   }
 
   @Test
+  void shouldKnowTheLeaderOfTheSystemPartitionWithoutAConfigurationEntry() {
+    // given -- the system partition group is published like any group, but the cluster
+    // configuration only holds the groups of the data partitions
+    final var leaderId = BrokerMemberId.from(1);
+    final var followerId = BrokerMemberId.from(2);
+    final var leader = createBrokerWithGroup(leaderId, PartitionId.SYSTEM_PARTITION_GROUP);
+    leader.setLeaderForPartition(0, 3L);
+    final var follower = createBrokerWithGroup(followerId, PartitionId.SYSTEM_PARTITION_GROUP);
+    follower.setFollowerForPartition(0);
+    notifyEvent(createMemberAddedEvent(leader));
+    notifyEvent(createMemberAddedEvent(follower));
+
+    // when -- the configuration of the cluster is gossiped
+    topologyManager.onClusterConfigurationUpdated(
+        DefaultTenantConfiguration.init()
+            .addMember(MemberId.from("1"))
+            .addMember(MemberId.from("2"))
+            .configuration());
+    actorSchedulerRule.workUntilDone();
+
+    // then
+    final var systemTopology = topologyManager.getTopology(PartitionId.SYSTEM_PARTITION_GROUP);
+    assertThat(systemTopology.getLeaderForPartition(0)).isEqualTo(leaderId);
+    assertThat(systemTopology.getFollowersForPartition(0)).containsExactly(followerId);
+    assertThat(topologyManager.getTopology().getLeaderForPartition(0))
+        .describedAs("the default group does not see the system partition")
+        .isNull();
+  }
+
+  @Test
+  void shouldMoveTheLeaderOfTheSystemPartitionOnANewTerm() {
+    // given
+    final var oldLeaderId = BrokerMemberId.from(1);
+    final var newLeaderId = BrokerMemberId.from(2);
+    final var oldLeader = createBrokerWithGroup(oldLeaderId, PartitionId.SYSTEM_PARTITION_GROUP);
+    oldLeader.setLeaderForPartition(0, 1L);
+    notifyEvent(createMemberAddedEvent(oldLeader));
+
+    // when
+    final var newLeader = createBrokerWithGroup(newLeaderId, PartitionId.SYSTEM_PARTITION_GROUP);
+    newLeader.setLeaderForPartition(0, 2L);
+    notifyEvent(createMemberAddedEvent(newLeader));
+
+    // then
+    assertThat(
+            topologyManager
+                .getTopology(PartitionId.SYSTEM_PARTITION_GROUP)
+                .getLeaderForPartition(0))
+        .isEqualTo(newLeaderId);
+  }
+
+  @Test
   void shouldRemoveBrokerFromAllGroupsOnMemberRemoved() {
     // given — broker 0 is present in default and tenant1 groups
     final var brokerId = BrokerMemberId.from(0);
@@ -736,7 +789,7 @@ final class BrokerTopologyManagerTest {
     final BrokerInfo tenant1Info = createBrokerWithGroup(brokerId, "tenant1");
     tenant1Info.setLeaderForPartition(1, 1L);
 
-    final Member member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(defaultInfo.brokerIdStr()));
     defaultInfo.writeIntoProperties(member.properties());
     tenant1Info.writeIntoProperties(member.properties());
     members.add(member);
@@ -1035,6 +1088,56 @@ final class BrokerTopologyManagerTest {
   }
 
   @Test
+  void shouldNotReportAnyBrokerRecoveringForUnknownTenant() {
+    // given -- no configuration was ever received for this tenant
+
+    // when / then -- unlike isRecovering, no broker is known to be recovering, so callers keep
+    // reporting their usual error instead of a recovery error
+    assertThat(topologyManager.isAnyRecovering("unknowntenant", List.of(BrokerMemberId.from(1))))
+        .isFalse();
+  }
+
+  @Test
+  void shouldReportAnyBrokerRecoveringWhenOneOfThemIsRecovering() {
+    // given
+    topologyManager.onClusterConfigurationUpdated(
+        configureTenantWithMode(
+            Map.of(MemberId.from("1"), Mode.PROCESSING, MemberId.from("2"), Mode.RECOVERING)));
+    actorSchedulerRule.workUntilDone();
+
+    // when / then
+    assertThat(
+            topologyManager.isAnyRecovering(
+                "tenant1", List.of(BrokerMemberId.from(1), BrokerMemberId.from(2))))
+        .isTrue();
+  }
+
+  @Test
+  void shouldNotReportAnyBrokerRecoveringWhileTheyAreProcessing() {
+    // given -- another broker of the tenant is recovering, but it is not one of those asked about
+    topologyManager.onClusterConfigurationUpdated(
+        configureTenantWithMode(
+            Map.of(MemberId.from("1"), Mode.PROCESSING, MemberId.from("2"), Mode.RECOVERING)));
+    actorSchedulerRule.workUntilDone();
+
+    // when / then
+    assertThat(topologyManager.isAnyRecovering("tenant1", List.of(BrokerMemberId.from(1))))
+        .isFalse();
+  }
+
+  @Test
+  void shouldNotReportAnyBrokerRecoveringForBrokerOutsideTheTenant() {
+    // given
+    topologyManager.onClusterConfigurationUpdated(
+        configureTenantWithMode(Map.of(MemberId.from("1"), Mode.RECOVERING)));
+    actorSchedulerRule.workUntilDone();
+
+    // when / then -- broker 3 is not a member of the tenant, so its mode is unknown here
+    assertThat(topologyManager.isAnyRecovering("tenant1", List.of(BrokerMemberId.from(3))))
+        .isFalse();
+  }
+
+  @Test
   void shouldReportTenantWithoutBrokersAsRecoveringOrUnknown() {
     // given -- a configured group that carries no brokers at all
     final var configuration = configureTenantWithMode(Map.of());
@@ -1247,14 +1350,14 @@ final class BrokerTopologyManagerTest {
   }
 
   private Member createMemberFromBrokerInfo(final BrokerInfo broker) {
-    final Member member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
     broker.writeIntoProperties(member.properties());
     members.add(member);
     return member;
   }
 
   private ClusterMembershipEvent createMemberRemoveEvent(final BrokerInfo broker) {
-    final Member member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
+    final var member = new Member(new MemberConfig().setId(broker.brokerIdStr()));
     broker.writeIntoProperties(member.properties());
     return new ClusterMembershipEvent(Type.MEMBER_REMOVED, member);
   }

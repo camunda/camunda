@@ -17,10 +17,12 @@ package io.camunda.process.test.impl.cleanup;
 
 import io.camunda.process.test.api.DataDeletionMode;
 
-public final class DefaultCleanupStrategyFactory implements CleanupStrategyFactory {
+/** Creates the {@link CleanupStrategy} for a {@link DataDeletionMode}. */
+public final class DefaultCleanupStrategyFactory {
 
-  @Override
-  public CleanupStrategy create(final DataDeletionMode dataDeletionMode) {
+  private DefaultCleanupStrategyFactory() {}
+
+  public static CleanupStrategy create(final DataDeletionMode dataDeletionMode) {
     if (dataDeletionMode == null) {
       return new NoneCleanupStrategy();
     }
@@ -28,6 +30,8 @@ public final class DefaultCleanupStrategyFactory implements CleanupStrategyFacto
     switch (dataDeletionMode) {
       case CLUSTER_PURGE:
         return new ClusterPurgeCleanupStrategy();
+      case CANCEL_PROCESS_INSTANCES:
+        return new CancelProcessInstancesCleanupStrategy();
       case NONE:
         return new NoneCleanupStrategy();
       default:

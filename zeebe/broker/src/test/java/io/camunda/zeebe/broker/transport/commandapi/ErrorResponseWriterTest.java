@@ -31,7 +31,7 @@ public final class ErrorResponseWriterTest {
   @Test
   public void shouldWriteResponse() {
     responseWriter.errorCode(ErrorCode.PARTITION_LEADER_MISMATCH).errorMessage("error message");
-    final UnsafeBuffer buf = new UnsafeBuffer(new byte[responseWriter.getLength()]);
+    final var buf = new UnsafeBuffer(new byte[responseWriter.getLength()]);
 
     // when
     responseWriter.write(buf, 0);

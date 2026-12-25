@@ -29,7 +29,7 @@ public final class SuspendedInstancesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final SuspendedInstancesOnlyFilterDto filter = new SuspendedInstancesOnlyFilterDto();
+    final var filter = new SuspendedInstancesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

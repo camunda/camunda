@@ -237,8 +237,8 @@ public class MultiDbConfigurator {
    */
   private static String generateTablePrefix() {
     final String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    final StringBuilder sb = new StringBuilder(10);
-    final java.util.Random random = new java.util.Random();
+    final var sb = new StringBuilder(10);
+    final var random = new java.util.Random();
     for (int i = 0; i < 10; i++) {
       sb.append(chars.charAt(random.nextInt(chars.length())));
     }

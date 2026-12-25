@@ -14,7 +14,7 @@ import java.util.List;
 public class UpgradePlanBuilder {
 
   public static AddFromVersionBuilder createUpgradePlan() {
-    final UpgradePlan upgradePlan = new UpgradePlan();
+    final var upgradePlan = new UpgradePlan();
     return new UpgradePlanBuilder().startUpgradePlanBuild(upgradePlan);
   }
 

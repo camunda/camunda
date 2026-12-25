@@ -46,6 +46,7 @@ import io.camunda.zeebe.util.concurrency.FuturesUtil;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.event.Level;
 
 /** Follower state. */
 public final class FollowerRole extends ActiveRole {
@@ -66,7 +67,7 @@ public final class FollowerRole extends ActiveRole {
   public synchronized CompletableFuture<RaftRole> start() {
     raft.getMembershipService().addListener(clusterListener);
 
-    if (raft.getCluster().isSingleMemberCluster()) {
+    if (raft.getCluster().isSingleMemberCluster() && !raft.isCampaigningDisallowed()) {
       log.info("Single member cluster. Transitioning directly to candidate.");
       raft.transition(RaftServer.Role.CANDIDATE);
       return CompletableFuture.completedFuture(this);
@@ -120,8 +121,14 @@ public final class FollowerRole extends ActiveRole {
    * CANDIDATE state.
    */
   private void sendPollRequests() {
+    if (raft.isCampaigningDisallowed()) {
+      log.debug("Not polling for an election, this node may not campaign");
+      return;
+    }
+
     // Create a quorum that will track the number of nodes that have responded to the poll request.
-    final AtomicBoolean complete = new AtomicBoolean();
+    final var complete = new AtomicBoolean();
+    final var configuration = raft.getCluster().getConfiguration();
     final var votingMembers = raft.getCluster().getVotingMembers();
 
     // If there are no other members in the cluster, immediately transition to leader.
@@ -141,7 +148,7 @@ public final class FollowerRole extends ActiveRole {
                   // to
                   // candidate.
                   complete.set(true);
-                  if (raft.getLeader() == null && elected) {
+                  if (raft.getLeader() == null && elected && !raft.isCampaigningDisallowed()) {
                     raft.transition(RaftServer.Role.CANDIDATE);
                   } else {
                     electionTimer.reset();
@@ -163,17 +170,28 @@ public final class FollowerRole extends ActiveRole {
     // of the cluster and vote each member for a vote.
     for (final RaftMember member : votingMembers) {
       log.debug("Polling {} for next term {}", member, raft.getTerm() + 1);
-      final PollRequest request =
+      final var request =
           PollRequest.builder()
               .withTerm(raft.getTerm())
               .withCandidate(raft.getCluster().getLocalMember().memberId())
               .withLastLogIndex(lastEntry != null ? lastEntry.index() : 0)
               .withLastLogTerm(lastTerm)
               .build();
+      request.stampIncarnation(raft.getLocalIncarnation());
       raft.getProtocol()
           .poll(member.memberId(), request)
           .whenCompleteAsync(
-              (response, error) -> handlePollResponse(complete, quorum, member, response, error),
+              (response, sendError) -> {
+                final var error =
+                    raft.responseError(member.memberId(), configuration, response, sendError);
+                if (isRunning()
+                    && raft.isTermOfUnchangedVoter(
+                        error, member.memberId(), configuration, response)
+                    && response.term() > raft.getTerm()) {
+                  raft.setTerm(response.term());
+                }
+                handlePollResponse(complete, quorum, member, response, error);
+              },
               raft.getThreadContext());
     }
   }
@@ -205,6 +223,7 @@ public final class FollowerRole extends ActiveRole {
         .execute(
             () -> {
               if (!isRunning()
+                  || raft.isCampaigningDisallowed()
                   || !isTimeoutNowFromCurrentLeader(request.term(), request.leader())) {
                 future.complete(
                     logResponse(
@@ -310,7 +329,8 @@ public final class FollowerRole extends ActiveRole {
             .map(MemberId::id)
             .orElse("a known leader");
 
-    log.info("No heartbeat from {} since {}ms", leader, timeSinceLastHeartbeatMs);
+    log.atLevel(raft.isCampaigningDisallowed() ? Level.DEBUG : Level.INFO)
+        .log("No heartbeat from {} since {}ms", leader, timeSinceLastHeartbeatMs);
     raft.getRaftRoleMetrics().countHeartbeatMiss();
 
     raft.setLeader(null);
@@ -345,7 +365,7 @@ public final class FollowerRole extends ActiveRole {
           quorum.fail(member.memberId(), VoteErrorStatus.INVALID_TERM);
         } else {
           log.debug("Received accepted poll from {}", member);
-          quorum.succeed(member.memberId());
+          quorum.succeed(member.memberId(), response.incarnation());
         }
       }
     }

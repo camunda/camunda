@@ -13,6 +13,7 @@ import static io.camunda.service.authorization.Authorizations.COMPONENT_ACCESS_A
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +21,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.search.entities.UserEntity;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import io.camunda.security.core.authz.ResourceAccess;
 import io.camunda.security.core.authz.ResourceAccessProvider;
 import io.camunda.service.UserServices;
@@ -51,6 +53,9 @@ public class BasicCamundaUserServiceTest {
   @BeforeEach
   public void setUp() throws Exception {
     MockitoAnnotations.openMocks(this).close();
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    lenient().doCallRealMethod().when(authenticationProvider).hasAuthentication();
 
     when(resourceAccessProvider.resolveResourceAccess(
             eq(authentication), eq(COMPONENT_ACCESS_AUTHORIZATION)))
@@ -219,7 +224,8 @@ public class BasicCamundaUserServiceTest {
   @Test
   void shouldReturnNullIfNoAuthenticationPresent() {
     // given
-    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+    when(authenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
 
     // when
     final var currentUser = basicCamundaUserService.getCurrentUser();

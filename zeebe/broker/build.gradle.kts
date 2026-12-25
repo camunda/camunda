@@ -2,8 +2,10 @@ import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 plugins {
   id("buildlogic.sbe-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.mutation-testing-conventions")
+  id("buildlogic.container-test-conventions")
 }
 
 sbe {
@@ -14,6 +16,7 @@ sbe {
 }
 
 dependencies {
+  compileOnly(libs.com.google.errorprone.error.prone.annotations)
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":camunda-cluster"))
   implementation(libs.com.fasterxml.jackson.core.jackson.core)
@@ -45,12 +48,18 @@ dependencies {
   implementation(project(":zeebe-micrometer"))
   implementation(project(":zeebe-scheduler"))
   implementation(project(":zeebe-workflow-engine-api"))
+  api(libs.io.camunda.fanout.fanout.client)
+  implementation(project(":zeebe-cluster-behavior-api"))
+  implementation(project(":zeebe-cluster-behavior-impl"))
   implementation(project(":zeebe-backup"))
   implementation(project(":zeebe-backup-store-s3"))
   implementation(project(":zeebe-backup-store-gcs"))
   implementation(project(":zeebe-backup-store-azure"))
   implementation(project(":zeebe-backup-store-filesystem"))
   implementation(project(":zeebe-journal"))
+  implementation(project(":zeebe-log-format"))
+  implementation(project(":zeebe-metadata-store-api"))
+  implementation(project(":zeebe-metadata-store-raft"))
   api(project(":zeebe-cluster-config-api"))
   implementation(project(":zeebe-cluster-config-impl"))
   implementation(project(":zeebe-restore"))
@@ -58,6 +67,7 @@ dependencies {
   testImplementation(libs.io.camunda.identity.sdk)
   implementation(libs.io.micrometer.micrometer.core)
   implementation(libs.io.micrometer.micrometer.commons)
+  api(libs.io.opentelemetry.opentelemetry.api)
   implementation(libs.org.slf4j.slf4j.api)
   implementation(libs.org.springframework.boot.spring.boot.actuator)
   implementation(libs.org.springframework.spring.beans)
@@ -75,6 +85,8 @@ dependencies {
   testImplementation(libs.org.springframework.boot.spring.boot)
   testImplementation(projectArtifact(":zeebe-atomix-cluster", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-scheduler", ArtifactKind.TESTS))
+  testImplementation(project(":zeebe-backup-segment"))
+  testImplementation(project(":zeebe-log-records"))
   testImplementation(project(":zeebe-bpmn-model"))
   testImplementation(projectArtifact(":zeebe-logstreams", ArtifactKind.TESTS))
   testImplementation(projectArtifact(":zeebe-util", ArtifactKind.TESTS))
@@ -84,6 +96,8 @@ dependencies {
   testImplementation(project(":zeebe-exporter-test"))
   testImplementation(projectArtifact(":zeebe-db", ArtifactKind.TESTS))
   testImplementation(libs.junit.junit)
+  testImplementation(libs.org.testcontainers.testcontainers)
+  testImplementation(libs.com.github.docker.java.docker.java.api)
   testImplementation(libs.net.bytebuddy.byte.buddy)
   testImplementation(libs.org.awaitility.awaitility)
   testImplementation(libs.org.junit.vintage.junit.vintage.engine)
@@ -100,6 +114,10 @@ dependencies {
   testAnnotationProcessor(libs.org.openjdk.jmh.jmh.generator.annprocess)
 }
 
-tasks.withType<Test>().configureEach { jvmArgs("-Xmx2g") }
+tasks.named<Test>("dockerIt") {
+  systemProperty("camunda.docker.test.enabled", "true")
+  outputs.upToDateWhen { false }
+  outputs.doNotCacheIf("Depends on the local container runtime and cgroup support") { true }
+}
 
 description = "Zeebe Broker"

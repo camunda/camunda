@@ -61,7 +61,7 @@ public class EntitiesDeleteRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntitiesDeleteRequestDto that = (EntitiesDeleteRequestDto) o;
+    final var that = (EntitiesDeleteRequestDto) o;
     return Objects.equals(reports, that.reports)
         && Objects.equals(collections, that.collections)
         && Objects.equals(dashboards, that.dashboards);

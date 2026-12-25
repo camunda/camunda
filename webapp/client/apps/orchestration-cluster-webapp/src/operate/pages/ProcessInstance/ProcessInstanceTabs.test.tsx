@@ -157,16 +157,25 @@ describe('<ProcessInstanceTabs />', () => {
 		await expect.element(screen.getByRole('link', {name: /Incidents/})).not.toBeInTheDocument();
 	});
 
-	it('should count incidents of a selected element instance', async ({worker}) => {
-		const elementInstance = createElementInstance({elementInstanceKey: '2251799813685299', hasIncident: true});
+	it('should count only the incidents of the selected element, not those of a called instance', async ({worker}) => {
+		const elementInstance = createElementInstance({
+			elementId: 'call',
+			elementInstanceKey: '2251799813685299',
+			type: 'CALL_ACTIVITY',
+			hasIncident: true,
+		});
 		worker.use(
 			waitStates(),
 			mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(elementInstance)}),
-			mockQueryElementInstanceIncidentsEndpoint({successResponse: incidentsCount(1)}),
+			mockQueryElementInstanceIncidentsEndpoint({
+				schema: z.object({filter: z.object({state: z.literal('ACTIVE'), elementId: z.literal('call')}).strict()}),
+				successResponse: incidentsCount(1),
+				failureResponse: incidentsCount(2),
+			}),
 			mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidentsCount(5)}),
 		);
 		const screen = await renderTabs({
-			initialEntry: `incidents?elementId=user-task&elementInstanceKey=${elementInstance.elementInstanceKey}`,
+			initialEntry: `incidents?elementId=call&elementInstanceKey=${elementInstance.elementInstanceKey}`,
 			processInstance: createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, hasIncident: true}),
 		});
 

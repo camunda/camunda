@@ -54,8 +54,9 @@ class OperateHomePage {
     });
     this.editVariableButton = page.getByTestId('edit-variable-button');
     this.variableValueInput = page.getByTestId('edit-variable-value');
-    // CodeMirror (#62782) has no role="code", so target its testid.
-    this.variableValueEditor = page.getByTestId('code-mirror-editor');
+    this.variableValueEditor = page
+      .getByRole('group')
+      .filter({has: page.getByRole('textbox')});
     this.saveVariableButton = page.getByLabel('Save');
     this.editVariableSpinner = page
       .getByTestId('variable-operation-spinner')

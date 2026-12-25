@@ -29,7 +29,7 @@ public class VariableEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableEntry that = (VariableEntry) o;
+    final var that = (VariableEntry) o;
     return Objects.equals(id, that.id) && Objects.equals(name, that.name) && type == that.type;
   }
 

@@ -50,7 +50,7 @@ public class PanelNotificationConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PanelNotificationConfiguration that = (PanelNotificationConfiguration) o;
+    final var that = (PanelNotificationConfiguration) o;
     return enabled == that.enabled
         && Objects.equals(url, that.url)
         && Objects.equals(m2mTokenAudience, that.m2mTokenAudience);

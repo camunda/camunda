@@ -72,7 +72,7 @@ public final class RemoveStreamRequest implements BufferReader, BufferWriter {
       return false;
     }
 
-    final RemoveStreamRequest that = (RemoveStreamRequest) o;
+    final var that = (RemoveStreamRequest) o;
     return Objects.equals(streamId, that.streamId);
   }
 

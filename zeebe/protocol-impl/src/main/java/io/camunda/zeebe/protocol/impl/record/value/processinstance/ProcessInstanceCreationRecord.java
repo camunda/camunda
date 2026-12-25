@@ -50,6 +50,7 @@ public final class ProcessInstanceCreationRecord extends UnifiedRecordValue
   private static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
   private static final StringValue BUSINESS_ID_KEY = new StringValue("businessId");
   private static final StringValue VERSION_TAG_KEY = new StringValue("versionTag");
+  private static final StringValue PROCESS_NAME_KEY = new StringValue("processName");
 
   private final StringProperty bpmnProcessIdProperty = new StringProperty(BPMN_PROCESS_ID_KEY, "");
   private final LongProperty processDefinitionKeyProperty =
@@ -77,9 +78,10 @@ public final class ProcessInstanceCreationRecord extends UnifiedRecordValue
       new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
   private final StringProperty businessIdProperty = new StringProperty(BUSINESS_ID_KEY, "");
   private final StringProperty versionTagProperty = new StringProperty(VERSION_TAG_KEY, "");
+  private final StringProperty processNameProperty = new StringProperty(PROCESS_NAME_KEY, "");
 
   public ProcessInstanceCreationRecord() {
-    super(14);
+    super(15);
     declareProperty(bpmnProcessIdProperty)
         .declareProperty(processDefinitionKeyProperty)
         .declareProperty(processInstanceKeyProperty)
@@ -93,7 +95,8 @@ public final class ProcessInstanceCreationRecord extends UnifiedRecordValue
         .declareProperty(rootProcessInstanceKeyProperty)
         .declareProperty(storageOrdinalProperty)
         .declareProperty(businessIdProperty)
-        .declareProperty(versionTagProperty);
+        .declareProperty(versionTagProperty)
+        .declareProperty(processNameProperty);
   }
 
   @Override
@@ -137,8 +140,7 @@ public final class ProcessInstanceCreationRecord extends UnifiedRecordValue
     return runtimeInstructionsProperty.stream()
         .map(
             element -> {
-              final ProcessInstanceCreationRuntimeInstruction elementCopy =
-                  ProcessInstanceCreationRuntimeInstruction.createInstruction();
+              final var elementCopy = ProcessInstanceCreationRuntimeInstruction.createInstruction();
               elementCopy.copy(element);
               return (ProcessInstanceCreationRuntimeInstructionValue) elementCopy;
             })
@@ -194,6 +196,21 @@ public final class ProcessInstanceCreationRecord extends UnifiedRecordValue
 
   public ProcessInstanceCreationRecord setVersionTag(final String versionTag) {
     versionTagProperty.setValue(versionTag);
+    return this;
+  }
+
+  @Override
+  public String getProcessName() {
+    return bufferAsString(processNameProperty.getValue());
+  }
+
+  public ProcessInstanceCreationRecord setProcessName(final String processName) {
+    processNameProperty.setValue(processName);
+    return this;
+  }
+
+  public ProcessInstanceCreationRecord setProcessName(final DirectBuffer processName) {
+    processNameProperty.setValue(processName);
     return this;
   }
 

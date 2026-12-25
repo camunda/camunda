@@ -89,7 +89,7 @@ public class CombinedReportDataDto implements ReportDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedReportDataDto that = (CombinedReportDataDto) o;
+    final var that = (CombinedReportDataDto) o;
     return Objects.equals(configuration, that.configuration)
         && visualization == that.visualization
         && Objects.equals(reports, that.reports);

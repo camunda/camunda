@@ -45,7 +45,7 @@ class SuspensionBatchSizeTest {
   void shouldSuspendInstanceWithOnlyJobs(final int elementCount) throws Throwable {
     final TestContext ctx = TestEngine.createTestContext();
     try {
-      final TestEngine engine = TestEngine.createSinglePartitionEngine(ctx);
+      final var engine = TestEngine.createSinglePartitionEngine(ctx);
       final ProcessInstanceClient piClient = engine.createProcessInstanceClient();
       resetExporter();
 
@@ -95,7 +95,7 @@ class SuspensionBatchSizeTest {
   void shouldSuspendInstanceWithOnlySubscriptions(final int elementCount) throws Throwable {
     final TestContext ctx = TestEngine.createTestContext();
     try {
-      final TestEngine engine = TestEngine.createSinglePartitionEngine(ctx);
+      final var engine = TestEngine.createSinglePartitionEngine(ctx);
       final ProcessInstanceClient piClient = engine.createProcessInstanceClient();
       resetExporter();
 
@@ -141,7 +141,7 @@ class SuspensionBatchSizeTest {
   void shouldSuspendInstanceWithJobsAndSubscriptions(final int elementCount) throws Throwable {
     final TestContext ctx = TestEngine.createTestContext();
     try {
-      final TestEngine engine = TestEngine.createSinglePartitionEngine(ctx);
+      final var engine = TestEngine.createSinglePartitionEngine(ctx);
       final ProcessInstanceClient piClient = engine.createProcessInstanceClient();
       resetExporter();
 

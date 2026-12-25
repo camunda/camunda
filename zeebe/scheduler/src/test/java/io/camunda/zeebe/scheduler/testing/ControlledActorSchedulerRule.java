@@ -34,8 +34,8 @@ public final class ControlledActorSchedulerRule extends ExternalResource {
   private final ControlledActorClock clock = new ControlledActorClock();
 
   public ControlledActorSchedulerRule() {
-    final ControlledActorThreadFactory actorTaskRunnerFactory = new ControlledActorThreadFactory();
-    final ActorTimerQueue timerQueue = new ActorTimerQueue(clock, 1);
+    final var actorTaskRunnerFactory = new ControlledActorThreadFactory();
+    final var timerQueue = new ActorTimerQueue(clock, 1);
     final ActorSchedulerBuilder builder =
         ActorScheduler.newActorScheduler()
             .setActorClock(clock)

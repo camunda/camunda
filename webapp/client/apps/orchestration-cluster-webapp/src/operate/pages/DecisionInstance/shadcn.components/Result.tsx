@@ -39,7 +39,7 @@ const Result: React.FC<Props> = ({query}) => {
 				/>
 			)}
 			{query.isSuccess && query.data.state !== 'FAILED' && (
-				<div data-testid="results-json-viewer" className="h-full w-full">
+				<div data-testid="results-json-viewer" className="h-full w-full p-4">
 					<RichTextEditor
 						value={query.data.result ?? '{}'}
 						readOnly

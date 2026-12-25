@@ -19,7 +19,7 @@ public class DurationProgressDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DurationProgressDto that = (DurationProgressDto) o;
+    final var that = (DurationProgressDto) o;
     return Objects.equals(baseline, that.baseline) && Objects.equals(target, that.target);
   }
 

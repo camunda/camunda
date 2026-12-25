@@ -52,7 +52,7 @@ public class ProcessViewDto implements Combinable {
     if (!(o instanceof ProcessViewDto)) {
       return false;
     }
-    final ProcessViewDto viewDto = (ProcessViewDto) o;
+    final var viewDto = (ProcessViewDto) o;
     if (getProperties().size() != 1 || viewDto.getProperties().size() != 1) {
       // multiple properties are not supported for combined reports
       return false;
@@ -117,7 +117,7 @@ public class ProcessViewDto implements Combinable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessViewDto that = (ProcessViewDto) o;
+    final var that = (ProcessViewDto) o;
     return entity == that.entity && Objects.equals(properties, that.properties);
   }
 

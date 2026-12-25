@@ -16,23 +16,29 @@ import io.atomix.cluster.AtomixCluster;
 import io.camunda.application.commons.secrets.SecretStoreRegistries;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
+import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
+import io.camunda.configuration.system.CpuAllocation.CpuAllocationMode;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.NoopSecretStore;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.service.UserServices;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.broker.system.configuration.engine.HubCfg;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.dynamic.nodeid.NodeInstance;
 import io.camunda.zeebe.dynamic.nodeid.Version;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,6 +90,64 @@ final class SystemContextLoaderTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageStartingWith(
             "Expected to find a 'className' configured for the exporter. Couldn't find a valid one for the following exporters ");
+  }
+
+  @Test
+  void shouldConfigureOnlyAHubManagedTenantAsHubManaged() {
+    // given
+    final var rootCamunda = new Camunda();
+    final var tenantCamunda = new Camunda();
+    tenantCamunda.getHub().setManaged(true);
+    tenantCamunda.getHub().setTarget("hub-target-a");
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                rootCamunda,
+                "tenanta",
+                tenantCamunda));
+
+    // when
+    final SystemContext systemContext = loader.createSystemContext();
+
+    // then
+    final var tenantHub = hubCfg(systemContext, "tenanta");
+    assertThat(tenantHub.isManaged()).isTrue();
+    assertThat(tenantHub.getTarget()).isEqualTo("hub-target-a");
+    final var defaultHub = hubCfg(systemContext, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    assertThat(defaultHub.isManaged()).isFalse();
+    assertThat(defaultHub.getTarget()).isNull();
+  }
+
+  @Test
+  void shouldHandTheHubFanoutFactoryToEveryTenant() {
+    // given
+    final var rootCamunda = new Camunda();
+    final var fanoutFactory = mock(FanoutFactory.class);
+    final var loader =
+        newLoader(
+                rootCamunda,
+                new BrokerCfg(),
+                Map.of(
+                    PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                    rootCamunda,
+                    "tenanta",
+                    new Camunda()))
+            .withHubFanoutFactory(fanoutFactory);
+
+    // when
+    final SystemContext systemContext = loader.createSystemContext();
+
+    // then
+    assertThat(systemContext.getPhysicalTenantContext("tenanta").hubFanoutFactory())
+        .isSameAs(fanoutFactory);
+    assertThat(
+            systemContext
+                .getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                .hubFanoutFactory())
+        .isSameAs(fanoutFactory);
   }
 
   @Test
@@ -229,6 +293,110 @@ final class SystemContextLoaderTest {
                 .secretStoreRegistry()
                 .getStores())
         .isEmpty();
+  }
+
+  @Test
+  void shouldLeaveCpuShareUnsetWhenAccountingIsDisabledAndNoShareIsConfigured() {
+    // given
+    final var rootCamunda = new Camunda();
+    final var defaultTenant = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
+    final var loader = newLoader(rootCamunda, new BrokerCfg(), Map.of(defaultTenant, rootCamunda));
+
+    // when
+    final var context = loader.createSystemContext();
+
+    // then
+    assertThat(context.getCpuAllocationConfiguration())
+        .isEqualTo(CpuAllocationConfiguration.disabled());
+    assertThat(context.getPhysicalTenantContext(defaultTenant).cpuShare()).isNull();
+  }
+
+  @Test
+  void shouldRejectCpuAllocationFixedModeWhenTenantActorPoolsAreDisabled() {
+    // given - mode=fixed without tenant actor pools enabled
+    final var rootCamunda = new Camunda();
+    rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
+    rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, rootCamunda));
+
+    // when - then
+    assertThatCode(loader::createSystemContext)
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("camunda.system.cpu-allocation.mode")
+        .hasMessageContaining("camunda.system.actor-pool.enabled");
+  }
+
+  @Test
+  void shouldRejectCpuAllocationFixedModeWhenNeitherTenantNorRootSetsShare() {
+    // given - mode=fixed with tenant actor pools enabled and no root share
+    final var rootCamunda = new Camunda();
+    rootCamunda.getSystem().getActorPool().setEnabled(true);
+    rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
+    final var defaultTenantCamunda = new Camunda();
+    defaultTenantCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                defaultTenantCamunda,
+                "tenanta",
+                new Camunda()));
+
+    // when - then
+    assertThatCode(loader::createSystemContext)
+        .isInstanceOf(UnifiedConfigurationException.class)
+        .hasMessageContaining("tenanta")
+        .hasMessageContaining("camunda.system.cpu-allocation.share");
+  }
+
+  @Test
+  void shouldAcceptValidCpuAllocationConfig() {
+    // given - mode=fixed, tenant actor pools enabled, and valid shares for every tenant
+    final var rootCamunda = new Camunda();
+    rootCamunda.getSystem().getActorPool().setEnabled(true);
+    rootCamunda.getSystem().getCpuAllocation().setMode(CpuAllocationMode.FIXED);
+    rootCamunda.getSystem().getCpuAllocation().setShare(1.0);
+    rootCamunda.getSystem().getCpuAllocation().setSamplePeriod(Duration.ofMillis(250));
+    rootCamunda.getSystem().getCpuAllocation().setReservedFraction(0.15);
+    final var tenantCamunda = new Camunda();
+    tenantCamunda.getSystem().getCpuAllocation().setShare(0.5);
+    final var loader =
+        newLoader(
+            rootCamunda,
+            new BrokerCfg(),
+            Map.of(
+                PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+                rootCamunda,
+                "tenanta",
+                tenantCamunda));
+
+    // when
+    final var context = loader.createSystemContext();
+
+    // then
+    assertThat(context.getCpuAllocationConfiguration())
+        .isEqualTo(CpuAllocationConfiguration.enabled(Duration.ofMillis(250), 0.15));
+    assertThat(
+            context
+                .getPhysicalTenantContext(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                .cpuShare())
+        .isEqualTo(1.0);
+    assertThat(context.getPhysicalTenantContext("tenanta").cpuShare()).isEqualTo(0.5);
+  }
+
+  private static HubCfg hubCfg(final SystemContext systemContext, final String physicalTenantId) {
+    return systemContext
+        .getPhysicalTenantContext(physicalTenantId)
+        .config()
+        .getExperimental()
+        .getEngine()
+        .getHub();
   }
 
   private SystemContextLoader newLoader(

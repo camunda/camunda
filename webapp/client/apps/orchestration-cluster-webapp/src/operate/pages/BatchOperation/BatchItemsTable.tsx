@@ -15,6 +15,7 @@ import {PaginatedSortableTable} from '#/operate/shared/PaginatedSortableTable/Pa
 import {PanelHeader} from '#/operate/shared/PanelHeader/PanelHeader';
 import {EmptyMessage} from '#/operate/shared/EmptyMessage/EmptyMessage';
 import {ErrorMessage} from '#/operate/shared/ErrorMessage/ErrorMessage';
+import type {Settlement} from './batchOperation.queries';
 import {formatDate} from './utils';
 import {ItemKeyCell} from './ItemKeyCell';
 import {StateCell} from './StateCell';
@@ -24,6 +25,8 @@ import {ItemLink, ItemsTableContainer, TableContainer} from './styled';
 type Props = {
 	batchOperationKey: string;
 	batchOperationType: BatchOperationType | null | undefined;
+	settlement?: Settlement;
+	itemsRefreshToken?: number;
 };
 
 const RouterItemLink = createLink<React.FC<React.ComponentProps<'a'>>>(ItemLink);
@@ -59,7 +62,12 @@ const ProcessInstanceKeyCell: React.FC<ProcessInstanceKeyCellProps> = ({
 		</ItemKeyCell>
 	);
 
-const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType}) => {
+const BatchItemsTable: React.FC<Props> = ({
+	batchOperationKey,
+	batchOperationType,
+	settlement = 'settled',
+	itemsRefreshToken,
+}) => {
 	const {t} = useTranslation();
 	const {
 		items,
@@ -76,7 +84,7 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 		isFetchNextPageError,
 		isFetchPreviousPageError,
 		refetch,
-	} = useBatchOperationItems(batchOperationKey);
+	} = useBatchOperationItems(batchOperationKey, itemsRefreshToken);
 
 	const columns = useMemo(() => {
 		const state = {
@@ -224,7 +232,13 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 						rowSucceeded={(row) => row.state === 'COMPLETED'}
 						isFetching={isFetching && !isError && !isFetchingPreviousPage && !isFetchingNextPage}
 						emptyState={
-							isError ? undefined : <EmptyMessage message={t('operate.batchOperation.itemsTable.emptyMessage')} />
+							isError ? undefined : (
+								<EmptyMessage
+									message={t(
+										`operate.batchOperation.itemsTable.${settlement === 'settled' ? 'empty' : settlement}Message`,
+									)}
+								/>
+							)
 						}
 						pagination={{
 							hasPreviousPage,

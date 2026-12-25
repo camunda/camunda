@@ -29,14 +29,14 @@ class AuditLogTest {
 
   @Test
   void shouldBeEnabledByDefault() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.isEnabled()).as("AuditLog should be enabled by default").isTrue();
   }
 
   @Test
   void shouldHaveClientDefaults() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.getClient().getCategories())
         .as("Client categories should be empty by default (opt-in logging)")
@@ -48,7 +48,7 @@ class AuditLogTest {
 
   @Test
   void shouldHaveUserDefaults() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.getUser().getCategories())
         .as("All categories should be enabled for user by default")
@@ -64,7 +64,7 @@ class AuditLogTest {
 
   @Test
   void shouldHaveUnknownDefaults() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     assertThat(auditLog.getUnknown().getCategories())
         .as("Unknown categories should be empty by default (opt-in logging)")
@@ -77,7 +77,7 @@ class AuditLogTest {
   @Test
   void shouldHaveEngineDefaults() {
     // when
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     // then
     assertThat(auditLog.getEngine().getCategories())
@@ -89,20 +89,20 @@ class AuditLogTest {
   }
 
   @Test
-  void shouldDisableVariableHistoryByDefault() {
+  void shouldEnableVariableHistoryByDefault() {
     // when
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     // then
     assertThat(auditLog.isVariableHistoryEnabled())
-        .as("The variable history is off until it is switched on")
-        .isFalse();
-    assertThat(auditLog.toConfiguration().isVariableHistoryEnabled()).isFalse();
+        .as("The variable history is on unless it is switched off")
+        .isTrue();
+    assertThat(auditLog.toConfiguration().isVariableHistoryEnabled()).isTrue();
   }
 
   @Test
   void shouldConvertToAuditLogConfiguration() {
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
 
     final AuditLogConfiguration config = auditLog.toConfiguration();
 
@@ -131,23 +131,23 @@ class AuditLogTest {
 
   @Test
   void shouldConvertVariableHistorySwitch() {
-    // given the switch is on and no actor has categories
-    final AuditLog auditLog = new AuditLog();
+    // given the switch is off, against its default, and no actor has categories
+    final var auditLog = new AuditLog();
     auditLog.getUser().setCategories(Set.of());
-    auditLog.setVariableHistoryEnabled(true);
+    auditLog.setVariableHistoryEnabled(false);
 
     // when
     final AuditLogConfiguration config = auditLog.toConfiguration();
 
     // then the switch is converted and does not enable the audit log by itself
-    assertThat(config.isVariableHistoryEnabled()).isTrue();
+    assertThat(config.isVariableHistoryEnabled()).isFalse();
     assertThat(config.isEnabled()).isFalse();
   }
 
   @Test
   void shouldConvertConfiguredEngineSection() {
     // given
-    final AuditLog auditLog = new AuditLog();
+    final var auditLog = new AuditLog();
     auditLog.getEngine().setCategories(Set.of(AuditLogOperationCategory.DEPLOYED_RESOURCES));
     auditLog.getEngine().setExcludes(Set.of(AuditLogEntityType.INCIDENT));
 
@@ -180,7 +180,7 @@ class AuditLogTest {
         "camunda.data.audit-log.unknown.excludes[0]=VARIABLE",
         "camunda.data.audit-log.engine.categories[0]=DEPLOYED_RESOURCES",
         "camunda.data.audit-log.engine.excludes[0]=USER",
-        "camunda.data.audit-log.variable-history-enabled=true"
+        "camunda.data.audit-log.variable-history-enabled=false"
       })
   class RDBMSExporterTest {
     @Test
@@ -209,7 +209,7 @@ class AuditLogTest {
           .containsExactlyInAnyOrder(AuditLogOperationCategory.DEPLOYED_RESOURCES);
       assertThat(config.getAuditLog().getEngine().getExcludes())
           .containsExactlyInAnyOrder(AuditLogEntityType.USER);
-      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isTrue();
+      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isFalse();
     }
   }
 
@@ -233,7 +233,7 @@ class AuditLogTest {
         "camunda.data.audit-log.unknown.excludes[0]=PROCESS_INSTANCE",
         "camunda.data.audit-log.engine.categories[0]=USER_TASKS",
         "camunda.data.audit-log.engine.excludes[0]=PROCESS_INSTANCE",
-        "camunda.data.audit-log.variable-history-enabled=true"
+        "camunda.data.audit-log.variable-history-enabled=false"
       })
   class CamundaExporterTest {
     @Test
@@ -262,7 +262,7 @@ class AuditLogTest {
           .containsExactlyInAnyOrder(AuditLogOperationCategory.USER_TASKS);
       assertThat(config.getAuditLog().getEngine().getExcludes())
           .containsExactlyInAnyOrder(AuditLogEntityType.PROCESS_INSTANCE);
-      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isTrue();
+      assertThat(config.getAuditLog().isVariableHistoryEnabled()).isFalse();
     }
   }
 

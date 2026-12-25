@@ -47,6 +47,12 @@
     </dependency>
 
     <dependency>
+      <groupId>com.google.errorprone</groupId>
+      <artifactId>error_prone_annotations</artifactId>
+      <scope>provided</scope>
+    </dependency>
+
+    <dependency>
       <groupId>com.google.guava</groupId>
       <artifactId>guava</artifactId>
     </dependency>
@@ -161,6 +167,21 @@
       <artifactId>zeebe-workflow-engine-api</artifactId>
     </dependency>
 
+    <dependency>
+      <groupId>io.camunda.fanout</groupId>
+      <artifactId>fanout-client</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-behavior-impl</artifactId>
+    </dependency>
+
     <!--
       TestEngineFactory discovers the implementation through ServiceLoader at test runtime.
       Maven has no test-runtime-only scope; runtime keeps engine classes off test compilation,
@@ -175,6 +196,11 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-backup</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-backup-store-common</artifactId>
     </dependency>
 
     <dependency>
@@ -199,6 +225,20 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>zeebe-journal</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-format</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-metadata-store-api</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-metadata-store-raft</artifactId>
     </dependency>
 
     <dependency>
@@ -235,6 +275,11 @@
     <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-core</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-api</artifactId>
     </dependency>
 
     <dependency>
@@ -439,6 +484,18 @@
     </dependency>
 
     <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>com.github.docker-java</groupId>
+      <artifactId>docker-java-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
       <groupId>org.apache.commons</groupId>
       <artifactId>commons-lang3</artifactId>
     </dependency>
@@ -493,6 +550,18 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>dynamic-node-id-provider</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-backup-segment</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-log-records</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 

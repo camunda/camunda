@@ -7,15 +7,14 @@
  */
 package io.camunda.zeebe.engine.processing.resource;
 
-import static io.camunda.zeebe.engine.state.instance.TimerInstance.NO_ELEMENT_INSTANCE;
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
 import io.camunda.security.core.authz.TenantAccess;
 import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnProcessDeletionBehavior;
-import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
-import io.camunda.zeebe.engine.processing.deployment.StartEventSubscriptionManager;
+import io.camunda.zeebe.engine.processing.common.ExpressionProcessor.EvaluationException;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.historydeletion.HistoryDeletionBehavior;
 import io.camunda.zeebe.engine.processing.identity.PermissionsBehavior;
@@ -40,7 +39,6 @@ import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.immutable.ResourceState;
 import io.camunda.zeebe.engine.state.immutable.TenantState;
-import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DecisionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DecisionRequirementsRecord;
@@ -63,17 +61,17 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import org.agrona.DirectBuffer;
 
 public class ResourceDeletionDeleteProcessor
     implements DistributedTypedRecordProcessor<ResourceDeletionRecord> {
 
   private static final List<ResourceType> SUPPORTED_HISTORY_DELETION_TYPES =
       List.of(ResourceType.PROCESS_DEFINITION, ResourceType.DECISION_REQUIREMENTS);
+  private static final String COULD_NOT_CREATE_TIMER_MESSAGE =
+      "Expected to delete process definition `%d`, but failed to create a timer of the version taking over: %s";
 
   private final StateWriter stateWriter;
   private final TypedResponseWriter responseWriter;
@@ -84,13 +82,10 @@ public class ResourceDeletionDeleteProcessor
   private final ProcessState processState;
   private final BpmnProcessDeletionBehavior processDeletionBehavior;
   private final ElementInstanceState elementInstanceState;
-  private final TimerInstanceState timerInstanceState;
   private final BannedInstanceState bannedInstanceState;
-  private final CatchEventBehavior catchEventBehavior;
-  private final StartEventSubscriptions startEventSubscriptions;
+  private final StartEventHandover startEventHandover;
   private final PermissionsBehavior permissionsBehavior;
   private final CslTenantCheck tenantCheck;
-  private final StartEventSubscriptionManager startEventSubscriptionManager;
   private final FormState formState;
   private final ResourceState resourceState;
   private final TenantState tenantState;
@@ -107,7 +102,8 @@ public class ResourceDeletionDeleteProcessor
       final PermissionsBehavior permissionsBehavior,
       final CslTenantCheck tenantCheck,
       final ProcessDefinitionMetrics processDefinitionMetrics,
-      final RoutingInfo routingInfo) {
+      final RoutingInfo routingInfo,
+      final StartEventHandover startEventHandover) {
     stateWriter = writers.state();
     responseWriter = writers.response();
     rejectionWriter = writers.rejection();
@@ -117,16 +113,10 @@ public class ResourceDeletionDeleteProcessor
     processState = processingState.getProcessState();
     processDeletionBehavior = bpmnBehaviors.processDeletionBehavior();
     elementInstanceState = processingState.getElementInstanceState();
-    timerInstanceState = processingState.getTimerState();
     bannedInstanceState = processingState.getBannedInstanceState();
-    catchEventBehavior = bpmnBehaviors.catchEventBehavior();
+    this.startEventHandover = startEventHandover;
     this.permissionsBehavior = permissionsBehavior;
     this.tenantCheck = tenantCheck;
-    startEventSubscriptionManager =
-        new StartEventSubscriptionManager(processingState, keyGenerator, stateWriter);
-    startEventSubscriptions =
-        new StartEventSubscriptions(
-            bpmnBehaviors.expressionProcessor(), catchEventBehavior, startEventSubscriptionManager);
     formState = processingState.getFormState();
     resourceState = processingState.getResourceState();
     tenantState = processingState.getTenantState();
@@ -174,6 +164,10 @@ public class ResourceDeletionDeleteProcessor
   @Override
   public ProcessingError tryHandleError(
       final TypedRecord<ResourceDeletionRecord> command, final Throwable error) {
+    // The state transaction is rolled back, but marking a process draining also updated the
+    // in-memory cache. Drop it so a rejected deletion leaves the version active.
+    processState.clearCache();
+
     if (error instanceof final ForbiddenException exception) {
       rejectionWriter.appendRejection(
           command, exception.getRejectionType(), exception.getMessage());
@@ -192,6 +186,20 @@ public class ResourceDeletionDeleteProcessor
       responseWriter.writeRejectedResponseOnCommand(
           command, RejectionType.INVALID_STATE, exception.getMessage());
       acknowledgeIfDistributed(command);
+      return ProcessingError.EXPECTED_ERROR;
+    } else if (error instanceof final EvaluationException exception
+        && !command.isCommandDistributed()
+        && exception.getCause() == null) {
+      // Distributed deletions must be retried, so they are not acknowledged with a rejection.
+      // A failure with a cause is not an invalid timer, and stays unexpected to be logged.
+      final var reason =
+          String.format(
+              COULD_NOT_CREATE_TIMER_MESSAGE,
+              command.getValue().getResourceKey(),
+              exception.getMessage());
+      rejectionWriter.appendRejection(command, RejectionType.PROCESSING_ERROR, reason);
+      responseWriter.writeRejectedResponseOnCommand(
+          command, RejectionType.PROCESSING_ERROR, reason);
       return ProcessingError.EXPECTED_ERROR;
     }
 
@@ -417,22 +425,18 @@ public class ResourceDeletionDeleteProcessor
     final var processIdBuffer = process.getBpmnProcessId();
     final var tenantId = process.getTenantId();
     final var processRecord = process.toProcessRecord();
-    final String processId = processRecord.getBpmnProcessId();
-    final var latestVersion = processState.getLatestProcessVersion(processId, tenantId);
 
     processRecord.setDrainPartitions(routingInfo.desiredPartitions());
     processRecord.setDeleteHistory(command.getValue().isDeleteHistory());
-    stateWriter.appendFollowUpEvent(keyGenerator.nextKey(), ProcessIntent.DRAINING, processRecord);
-
-    // If we are deleting the latest version we must unsubscribe the start events
-    if (latestVersion == process.getVersion()) {
-      unsubscribeStartEvents(process);
-
-      // Hand the start subscription down to the latest ACTIVE version; DRAINING/deleted versions
-      // reject new instances so must stay unsubscribed.
-      findLatestActiveVersionBelow(processIdBuffer, processId, latestVersion, tenantId)
-          .ifPresent(startEventSubscriptions::resubscribeToStartEvents);
-    }
+    // A draining version rejects new instances, so the start events move to the owner it leaves.
+    startEventHandover.applyAndHandOver(
+        processIdBuffer,
+        tenantId,
+        () -> {
+          stateWriter.appendFollowUpEvent(
+              keyGenerator.nextKey(), ProcessIntent.DRAINING, processRecord);
+          return null;
+        });
 
     final var bannedInstances = bannedInstanceState.getBannedProcessInstanceKeys();
     final boolean finalizedImmediately =
@@ -497,48 +501,6 @@ public class ResourceDeletionDeleteProcessor
 
     resourceDeletionRecord.setBatchOperationKey(batchOperationKey);
     resourceDeletionRecord.setBatchOperationType(BatchOperationType.DELETE_DECISION_INSTANCE);
-  }
-
-  /**
-   * Latest active version (see {@link DeployedProcess#isActive()}) strictly below {@code version}.
-   * Skips draining versions so they do not hold start-event subscriptions.
-   *
-   * <p>Loads known versions once and scans newest-first. {@code version >=} the deleted latest is
-   * skipped because that version is already draining.
-   */
-  private Optional<DeployedProcess> findLatestActiveVersionBelow(
-      final DirectBuffer processIdBuffer,
-      final String processId,
-      final int version,
-      final String tenantId) {
-    final var knownVersions = processState.getKnownProcessVersions(processId, tenantId);
-    for (int i = knownVersions.size() - 1; i >= 0; i--) {
-      final int candidateVersion = knownVersions.get(i).intValue();
-      if (candidateVersion >= version) {
-        continue;
-      }
-      final var process =
-          processState.getProcessByProcessIdAndVersion(processIdBuffer, candidateVersion, tenantId);
-      if (process != null && process.isActive()) {
-        return Optional.of(process);
-      }
-    }
-    return Optional.empty();
-  }
-
-  private void unsubscribeStartEvents(final DeployedProcess deployedProcess) {
-    final var process = deployedProcess.getProcess();
-    if (process.hasTimerStartEvent()) {
-      timerInstanceState.forEachTimerForElementInstance(
-          NO_ELEMENT_INSTANCE,
-          timer -> {
-            if (timer.getProcessDefinitionKey() == deployedProcess.getKey()) {
-              catchEventBehavior.unsubscribeFromTimerEvent(timer);
-            }
-          });
-    }
-
-    startEventSubscriptionManager.closeStartEventSubscriptions(deployedProcess);
   }
 
   private void deleteForm(final PersistedForm persistedForm) {

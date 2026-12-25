@@ -83,7 +83,7 @@ class PathRewritingRequestWrapperTest {
     void delegatesToUnderlyingRequestWhenForwardAttributePresent() {
       // given — initial REQUEST dispatch
       final HttpServletRequest original = mock(HttpServletRequest.class);
-      final PathRewritingRequestWrapper wrapper = new PathRewritingRequestWrapper(original, "/");
+      final var wrapper = new PathRewritingRequestWrapper(original, "/");
 
       // Verify initial behavior
       assertThat(wrapper.getRequestURI()).isEqualTo("/");

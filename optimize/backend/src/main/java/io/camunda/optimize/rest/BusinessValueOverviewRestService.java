@@ -46,7 +46,7 @@ public class BusinessValueOverviewRestService {
     try {
       metricRange = MetricRange.fromId(range);
     } catch (final IllegalArgumentException e) {
-      throw new BadRequestException(e.getMessage(), e);
+      throw new BadRequestException("Invalid range '" + range + "'", e);
     }
     return readService.getOverview(userId, metricRange);
   }

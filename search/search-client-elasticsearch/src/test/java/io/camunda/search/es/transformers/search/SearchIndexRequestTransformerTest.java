@@ -41,8 +41,9 @@ public class SearchIndexRequestTransformerTest {
   public void shouldCreateIndexRequest() {
     // given
     final var doc = new TestDocument("test");
-    final SearchIndexRequest<TestDocument> searchIndexRequest =
-        SearchIndexRequest.of(b -> b.id("foo").index("bar").routing("foobar").document(doc));
+    final var searchIndexRequest =
+        SearchIndexRequest.<TestDocument>of(
+            b -> b.id("foo").index("bar").routing("foobar").document(doc));
 
     // when
     final var result = requestTransformer.apply(searchIndexRequest);
@@ -59,8 +60,8 @@ public class SearchIndexRequestTransformerTest {
   @NullAndEmptySource
   public void shouldNotSendRoutingWhenNoneIsGiven(final String routing) {
     // given
-    final SearchIndexRequest<TestDocument> searchIndexRequest =
-        SearchIndexRequest.of(
+    final var searchIndexRequest =
+        SearchIndexRequest.<TestDocument>of(
             b -> b.id("foo").index("bar").routing(routing).document(new TestDocument("test")));
 
     // when
@@ -73,7 +74,7 @@ public class SearchIndexRequestTransformerTest {
   @Test
   public void shouldCreateIndexResponse() {
     // given
-    final IndexResponse indexResponse =
+    final var indexResponse =
         IndexResponse.of(
             b ->
                 b.id("foo")
@@ -97,13 +98,14 @@ public class SearchIndexRequestTransformerTest {
   @Test
   public void shouldFailToBuildIndexRequestWhenIndexNotPresent() {
     assertThatExceptionOfType(NullPointerException.class)
-        .isThrownBy(() -> SearchIndexRequest.of(b -> b.document(new TestDocument("test"))));
+        .isThrownBy(
+            () -> SearchIndexRequest.<TestDocument>of(b -> b.document(new TestDocument("test"))));
   }
 
   @Test
   public void shouldFailToBuildIndexRequestWhenDocumentNotPresent() {
     assertThatExceptionOfType(NullPointerException.class)
-        .isThrownBy(() -> SearchIndexRequest.of(b -> b.index("bar")));
+        .isThrownBy(() -> SearchIndexRequest.<TestDocument>of(b -> b.index("bar")));
   }
 
   record TestDocument(String id) {}

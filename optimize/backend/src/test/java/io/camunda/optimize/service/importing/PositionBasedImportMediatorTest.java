@@ -138,7 +138,7 @@ class PositionBasedImportMediatorTest {
     return IntStream.range(0, count)
         .mapToObj(
             i -> {
-              final ZeebeVariableRecordDto record = new ZeebeVariableRecordDto();
+              final var record = new ZeebeVariableRecordDto();
               record.setValueType(ValueType.VARIABLE);
               record.setPartitionId(partitionId);
               record.setPosition(i);

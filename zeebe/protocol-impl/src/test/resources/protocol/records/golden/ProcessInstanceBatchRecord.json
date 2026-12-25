@@ -1,0 +1,22 @@
+{
+  "batchElementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "index" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

@@ -24,11 +24,11 @@ public final class EnvironmentConfigUtil {
 
   public static void createEnvConfig(final String content) throws Exception {
     final File env = getClasspathFolder();
-    final File config = new File(env.getAbsolutePath() + "/environment-config.yaml");
+    final var config = new File(env.getAbsolutePath() + "/environment-config.yaml");
 
     if (!config.exists()) {
       config.createNewFile();
-      final FileWriter fileWriter = new FileWriter(config);
+      final var fileWriter = new FileWriter(config);
       if (content != null && !content.isEmpty()) {
         fileWriter.append(content);
       } else {
@@ -40,7 +40,7 @@ public final class EnvironmentConfigUtil {
 
   public static void deleteEnvConfig() throws Exception {
     final File env = getClasspathFolder();
-    final File config = new File(env.getAbsolutePath() + "/environment-config.yaml");
+    final var config = new File(env.getAbsolutePath() + "/environment-config.yaml");
 
     if (config.exists()) {
       config.delete();

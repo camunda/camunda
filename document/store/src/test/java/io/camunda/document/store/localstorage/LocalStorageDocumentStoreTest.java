@@ -9,6 +9,7 @@ package io.camunda.document.store.localstorage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,11 +20,13 @@ import io.camunda.document.api.DocumentError.DocumentHashMismatch;
 import io.camunda.document.api.DocumentError.DocumentNotFound;
 import io.camunda.document.api.DocumentError.InvalidInput;
 import io.camunda.document.api.DocumentError.OperationNotSupported;
+import io.camunda.document.api.DocumentError.UnknownDocumentError;
 import io.camunda.document.api.DocumentMetadataModel;
 import io.camunda.document.api.DocumentStore;
 import io.camunda.document.api.DocumentStoreConfiguration.DocumentStoreConfigurationRecord;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,7 +36,9 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,10 +73,9 @@ class LocalStorageDocumentStoreTest {
     // given
     final String documentId = UUID.randomUUID().toString();
     final byte[] content = "some content I don't know".getBytes();
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+    final var inputStream = new ByteArrayInputStream(content);
     final DocumentMetadataModel metadata = givenMetadata(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(documentId, inputStream, metadata);
+    final var request = new DocumentCreationRequest(documentId, inputStream, metadata);
 
     // when
     final var result = documentStore.createDocument(request).join();
@@ -94,10 +98,9 @@ class LocalStorageDocumentStoreTest {
   void createDocumentWithoutIdShouldReturnTheDocumentId() {
     // given
     final byte[] content = "test-content".getBytes();
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+    final var inputStream = new ByteArrayInputStream(content);
     final DocumentMetadataModel metadata = givenMetadata(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(null, inputStream, metadata);
+    final var request = new DocumentCreationRequest(null, inputStream, metadata);
 
     // when
     final var result = documentStore.createDocument(request).join();
@@ -121,7 +124,7 @@ class LocalStorageDocumentStoreTest {
     final byte[] content = "test-content".getBytes();
     createDocumentForTest(content, documentId); // create a document to simulate existing document
 
-    final DocumentCreationRequest request =
+    final var request =
         new DocumentCreationRequest(
             documentId, new ByteArrayInputStream(content), givenMetadata(content));
 
@@ -140,7 +143,7 @@ class LocalStorageDocumentStoreTest {
     final byte[] content = "test-content".getBytes();
     createDocumentForTest(content, documentId);
 
-    final DocumentCreationRequest request =
+    final var request =
         new DocumentCreationRequest(
             documentId, new ByteArrayInputStream(content), givenMetadata(content));
 
@@ -209,6 +212,69 @@ class LocalStorageDocumentStoreTest {
   }
 
   @Test
+  void shouldReturnNotFoundWhenDeletingUnknownDocument() {
+    // given
+    final String documentId = UUID.randomUUID().toString();
+
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft()).isInstanceOf(DocumentNotFound.class);
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideLeftoverFileSuffix")
+  void shouldDeleteLeftoverFileWhenOnlyOneDocumentFileExists(final String leftoverSuffix)
+      throws IOException {
+    // given
+    final String documentId = UUID.randomUUID().toString();
+    final Path leftoverPath = storagePath.resolve(documentId + leftoverSuffix);
+    Files.writeString(leftoverPath, "leftover");
+
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    assertThat(Files.exists(leftoverPath)).isFalse();
+  }
+
+  @Test
+  void shouldNotReportNotFoundWhenStorageAccessIsDenied() {
+    // given
+    // static mocks only apply to the calling thread, so the store must run delete on it
+    final var store =
+        new LocalStorageDocumentStore(
+            storagePath, new ObjectMapper(), new CallerThreadExecutorService());
+    final String documentId = UUID.randomUUID().toString();
+
+    try (final MockedStatic<Files> mockedFiles = mockStatic(Files.class)) {
+      mockedFiles
+          .when(() -> Files.deleteIfExists(any(Path.class)))
+          .thenThrow(new AccessDeniedException(documentId));
+
+      // when
+      final var result = store.deleteDocument(documentId).join();
+
+      // then
+      assertThat(result.isLeft()).isTrue();
+      assertThat(result.getLeft()).isInstanceOf(UnknownDocumentError.class);
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("provideInvalidDocumentId")
+  void shouldFailToDeleteDocumentIfDocumentIdIsInvalid(final String documentId) {
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.getLeft()).isInstanceOf(InvalidInput.class);
+  }
+
+  @Test
   void createLinkShouldFail() {
     // given
     final String documentId = UUID.randomUUID().toString();
@@ -243,17 +309,17 @@ class LocalStorageDocumentStoreTest {
     // given
     final byte[] content = "test content".getBytes();
     final Path tempPath = Files.createTempDirectory("test");
-    final DocumentStoreConfigurationRecord config =
+    final var config =
         new DocumentStoreConfigurationRecord(
             "localstorage",
             LocalStorageDocumentStoreProvider.class,
             Map.of("PATH", tempPath.toString()));
 
-    final LocalStorageDocumentStoreProvider provider = new LocalStorageDocumentStoreProvider();
+    final var provider = new LocalStorageDocumentStoreProvider();
     final DocumentStore store =
         provider.createDocumentStore(config, Executors.newSingleThreadExecutor());
 
-    final DocumentMetadataModel metadata =
+    final var metadata =
         new DocumentMetadataModel(
             "text/plain",
             "test.txt",
@@ -264,7 +330,7 @@ class LocalStorageDocumentStoreTest {
             null);
 
     // when - store document with OffsetDateTime
-    final DocumentCreationRequest request =
+    final var request =
         new DocumentCreationRequest(
             UUID.randomUUID().toString(), new ByteArrayInputStream(content), metadata);
     final var result = store.createDocument(request).join();
@@ -279,9 +345,8 @@ class LocalStorageDocumentStoreTest {
     // given
     final String documentId = UUID.randomUUID().toString();
     final byte[] content = "test content".getBytes();
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(documentId, inputStream, metadata);
+    final var inputStream = new ByteArrayInputStream(content);
+    final var request = new DocumentCreationRequest(documentId, inputStream, metadata);
 
     // when
     final var result = documentStore.createDocument(request).join();
@@ -357,10 +422,9 @@ class LocalStorageDocumentStoreTest {
   }
 
   private void createDocumentForTest(final byte[] content, final String documentId) {
-    final ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+    final var inputStream = new ByteArrayInputStream(content);
     final DocumentMetadataModel metadata = givenMetadata(content);
-    final DocumentCreationRequest request =
-        new DocumentCreationRequest(documentId, inputStream, metadata);
+    final var request = new DocumentCreationRequest(documentId, inputStream, metadata);
     documentStore.createDocument(request).join();
   }
 
@@ -382,7 +446,46 @@ class LocalStorageDocumentStoreTest {
             new DocumentMetadataModel(null, null, null, null, null, null, Map.of("key", "value"))));
   }
 
+  private static List<String> provideLeftoverFileSuffix() {
+    return List.of("", LocalStorageDocumentStore.METADATA_SUFFIX);
+  }
+
   private static List<String> provideInvalidDocumentId() {
     return List.of("/test", "\\what.txt", "..file.tiff", "../../../back.png");
+  }
+
+  private static final class CallerThreadExecutorService extends AbstractExecutorService {
+    private volatile boolean shutdown;
+
+    @Override
+    public void execute(final Runnable command) {
+      command.run();
+    }
+
+    @Override
+    public void shutdown() {
+      shutdown = true;
+    }
+
+    @Override
+    public List<Runnable> shutdownNow() {
+      shutdown = true;
+      return List.of();
+    }
+
+    @Override
+    public boolean isShutdown() {
+      return shutdown;
+    }
+
+    @Override
+    public boolean isTerminated() {
+      return shutdown;
+    }
+
+    @Override
+    public boolean awaitTermination(final long timeout, final TimeUnit unit) {
+      return true;
+    }
   }
 }

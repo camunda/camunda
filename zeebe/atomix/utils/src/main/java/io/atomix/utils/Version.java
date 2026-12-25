@@ -105,7 +105,7 @@ public final class Version implements Comparable<Version> {
       return false;
     }
 
-    final Version that = (Version) object;
+    final var that = (Version) object;
     return major == that.major
         && minor == that.minor
         && patch == that.patch

@@ -28,12 +28,14 @@ import io.atomix.raft.LeadershipTransferCoordinatorCheck;
 import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.RaftCommitListener;
+import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftException.CommitFailedException;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.RebalanceConfiguration;
 import io.atomix.raft.SnapshotReplicationListener;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
@@ -44,7 +46,10 @@ import io.atomix.raft.metrics.RaftServiceMetrics;
 import io.atomix.raft.metrics.RebalanceMetrics;
 import io.atomix.raft.partition.RaftElectionConfig;
 import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.protocol.AbstractRaftRequest;
+import io.atomix.raft.protocol.AbstractRaftResponse;
 import io.atomix.raft.protocol.AppendResponse;
+import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.ForceConfigureResponse;
 import io.atomix.raft.protocol.InstallResponse;
@@ -73,16 +78,20 @@ import io.atomix.raft.roles.RaftRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.StorageException;
 import io.atomix.raft.storage.log.RaftLog;
+import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.storage.system.MetaStore;
 import io.atomix.raft.utils.StateUtil;
 import io.atomix.raft.zeebe.EntryValidator;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
+import io.camunda.zeebe.journal.CorruptedJournalException;
 import io.camunda.zeebe.journal.SegmentInfo;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
+import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
 import io.camunda.zeebe.util.health.FailureListener;
 import io.camunda.zeebe.util.health.HealthMonitorable;
@@ -136,6 +145,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       new CopyOnWriteArraySet<>();
   private final Set<SnapshotReplicationListener> snapshotReplicationListeners =
       new CopyOnWriteArraySet<>();
+  private final Set<Runnable> fencedListeners = new CopyOnWriteArraySet<>();
+  private volatile boolean fenced;
   private final Set<FailureListener> failureListeners = new CopyOnWriteArraySet<>();
   private final RaftRoleMetrics raftRoleMetrics;
   private final RebalanceMetrics rebalanceMetrics;
@@ -152,6 +163,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private volatile MemberId leader;
   private volatile long term;
   private MemberId lastVotedFor;
+  private long lastVotedForIncarnation;
   private long commitIndex;
   private long firstCommitIndex;
   private volatile boolean started;
@@ -166,6 +178,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private final int snapshotChunkSize;
 
   private boolean ongoingTransition = false;
+  // Raft thread only. Never reset: it lives as long as this context.
+  private boolean campaigningDisallowed = false;
   // Keeps track of snapshot replication to notify new listeners about missed events
   private MissedSnapshotReplicationEvents missedSnapshotReplicationEvents =
       MissedSnapshotReplicationEvents.NONE;
@@ -228,6 +242,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     // Load the current term and last vote from disk.
     term = meta.loadTerm();
     lastVotedFor = meta.loadVote();
+    lastVotedForIncarnation = meta.loadVoteIncarnation();
     // Construct the core log, reader, writer, and compactor.
     raftLog =
         storage.openLog(
@@ -238,7 +253,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
     // Open the snapshot store.
     persistedSnapshotStore = storage.getPersistedSnapshotStore();
-    persistedSnapshotStore.addSnapshotListener(this::onNewPersistedSnapshot);
+    persistedSnapshotStore.addSnapshotListener(new SnapshotStoreListener());
     // Update the current snapshot because the listener only notifies when a new snapshot is
     // created.
     persistedSnapshotStore
@@ -322,10 +337,6 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     return context;
   }
 
-  private void onNewPersistedSnapshot(final PersistedSnapshot persistedSnapshot) {
-    threadContext.execute(this::updateCurrentSnapshot);
-  }
-
   private void onUncaughtException(final Throwable error) {
     LOGGER.error("An uncaught exception occurred, transition to inactive role", error);
     try {
@@ -358,7 +369,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     protocol.registerConfigureHandler(
         request ->
             handleRequestOnContext(
-                request, () -> role.onConfigure(request), ConfigureResponse::builder));
+                request,
+                () -> request.committed() ? handleFencedNotice(request) : role.onConfigure(request),
+                ConfigureResponse::builder));
     protocol.registerInstallHandler(
         request ->
             handleRequestOnContext(
@@ -411,6 +424,102 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
             handleRequestOnContext(request, () -> role.onVote(request), VoteResponse::builder));
   }
 
+  private Either<RaftError, Void> acceptRequest(final RaftRequest request) {
+    // Until the start, the server has neither its incarnation nor the configuration it starts
+    // with: a configuration that it applied could be older than the stored one, and an answer
+    // could count for another life of the member.
+    if (!cluster.isStarted()) {
+      return Either.left(new RaftError(RaftError.Type.UNAVAILABLE, "The server is not started"));
+    }
+    final var rejection = rejectionOfFencedSender(request);
+    return rejection != null ? Either.left(rejection) : role.shouldAcceptRequest(request);
+  }
+
+  /**
+   * A member of the system partition rejects a poll, a vote, an append, an install, a configure and
+   * a join request of a sender that is on its fence list, before a role handles it, so that it does
+   * not update its term for it. The sender is only the member with this id and this incarnation:
+   * another incarnation of the same member is not rejected. The error is {@code FENCED} if the
+   * entry is committed in the view of this member, else {@code ILLEGAL_MEMBER_STATE}, which the
+   * sender ignores.
+   */
+  private RaftError rejectionOfFencedSender(final RaftRequest request) {
+    if (!isFencingEnabled()
+        || !(request instanceof final AbstractRaftRequest sent)
+        || !RaftRequest.isRejectedFromFencedSender(request)) {
+      return null;
+    }
+    final var sender = request.from();
+    final var incarnation = sent.incarnation();
+    if (sender == null || !cluster.isFenced(sender, incarnation)) {
+      return null;
+    }
+    final var type =
+        cluster.isCommittedFence(sender, incarnation)
+            ? RaftError.Type.FENCED
+            : RaftError.Type.ILLEGAL_MEMBER_STATE;
+    return new RaftError(
+        type,
+        "Expected a request of a member that is not fenced, but %s with incarnation %d is on the fence list"
+            .formatted(sender, incarnation));
+  }
+
+  /**
+   * The fenced notice is the committed configuration of the leader, sent to a member that it
+   * fences. It is never applied as a configuration. A member that is on its fence list with its own
+   * current incarnation becomes inactive and calls the fenced listeners; any other member ignores
+   * it.
+   */
+  private CompletableFuture<ConfigureResponse> handleFencedNotice(final ConfigureRequest request) {
+    if (isFencingEnabled()
+        && request
+            .fenced()
+            .contains(
+                new FencedMember(cluster.getLocalMember().memberId(), getLocalIncarnation()))) {
+      onFenced(
+          "the leader %s sent the committed configuration that fences it"
+              .formatted(request.leader()));
+    }
+    return CompletableFuture.completedFuture(
+        ConfigureResponse.builder().withStatus(Status.OK).build());
+  }
+
+  /**
+   * Makes this server inactive for good and calls the fenced listeners, once. It is called for the
+   * system partition only, when this server's own incarnation is on the fence list of a committed
+   * configuration, or a member answered a request of this server with {@code FENCED}. Must be
+   * called on the Raft thread.
+   */
+  public void onFenced(final String reason) {
+    checkThread();
+    if (fenced) {
+      return;
+    }
+    fenced = true;
+    LOGGER.warn("This member is fenced, becoming inactive: {}", reason);
+    try {
+      transition(Role.INACTIVE);
+    } catch (final Exception e) {
+      LOGGER.error("Failed to become inactive after it was fenced", e);
+    }
+    for (final var listener : fencedListeners) {
+      try {
+        listener.run();
+      } catch (final Exception e) {
+        LOGGER.error("A fenced listener failed", e);
+      }
+    }
+  }
+
+  /** Adds a listener that is called, on the Raft thread, when this member is fenced. */
+  public void addFencedListener(final Runnable listener) {
+    fencedListeners.add(listener);
+  }
+
+  public boolean isFenced() {
+    return fenced;
+  }
+
   private <T extends Builder<T, R>, R extends RaftResponse>
       CompletableFuture<R> handleRequestOnContext(
           final RaftRequest request,
@@ -420,7 +529,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     final CompletableFuture<R> future = new CompletableFuture<>();
     threadContext.execute(
         () ->
-            role.shouldAcceptRequest(request)
+            acceptRequest(request)
                 .ifRightOrLeft(
                     ignore ->
                         function
@@ -428,7 +537,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
                             .whenComplete(
                                 (response, error) -> {
                                   if (error == null) {
-                                    future.complete(response);
+                                    future.complete(stamped(response));
                                   } else {
                                     future.completeExceptionally(error);
                                   }
@@ -437,10 +546,126 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
                       final R response =
                           responseBuilder.get().withStatus(Status.ERROR).withError(error).build();
                       LOGGER.trace("Sending {}", response);
-                      future.complete(response);
+                      future.complete(stamped(response));
                     }));
 
     return future;
+  }
+
+  private <R extends RaftResponse> R stamped(final R response) {
+    if (response instanceof final AbstractRaftResponse abstractResponse) {
+      abstractResponse.stampIncarnation(getLocalIncarnation());
+    }
+    return response;
+  }
+
+  /**
+   * Returns the incarnation that requests and responses of this server carry. It can be read from
+   * any thread.
+   */
+  public long getLocalIncarnation() {
+    return cluster.getLocalIncarnation();
+  }
+
+  /**
+   * Decides what to do with the answer of a member to a request of this server: a response of
+   * another incarnation than the one that the configuration has for the member is the answer of a
+   * member that cannot take part, so it counts as a failed request. This is true for everything
+   * that a response can change: the quorum, the votes, the match index and the term. Must be called
+   * on the Raft thread, as the configuration changes there.
+   *
+   * @return the error to handle in place of the response, or the error of the request if it has
+   *     one, or null if the response is the answer of the member of the configuration
+   */
+  public Throwable responseError(
+      final MemberId from, final AbstractRaftResponse response, final Throwable error) {
+    if (error != null || response == null) {
+      return error;
+    }
+    if (isFencingEnabled() && cluster.isFenced(from, response.incarnation())) {
+      return new FencedException(from, response.incarnation());
+    }
+    final var expected = cluster.getExpectedIncarnation(from);
+    if (expected.isPresent() && expected.getAsLong() != response.incarnation()) {
+      return new UnexpectedIncarnationException(from, expected.getAsLong(), response.incarnation());
+    }
+    if (isFencingEnabled()
+        && response.status() == Status.ERROR
+        && response.error() != null
+        && response.error().type() == RaftError.Type.FENCED) {
+      onFenced("%s rejected its request as fenced: %s".formatted(from, response.error().message()));
+      return new FencedException(from, response.incarnation());
+    }
+    return null;
+  }
+
+  /**
+   * Like {@link #responseError(MemberId, AbstractRaftResponse, Throwable)}, for a vote or a poll:
+   * the response also counts as a failed request if the configuration changed since the request was
+   * sent. The quorum counts the voters of the configuration the request was sent with, and the
+   * member may since have been removed, demoted, or replaced by another incarnation, or other
+   * voters may have been added: its answer cannot change the votes. Its term still counts if {@link
+   * #isTermOfUnchangedVoter}. Must be called on the Raft thread.
+   *
+   * @param sentWith the configuration that this server had when the request was sent
+   */
+  public Throwable responseError(
+      final MemberId from,
+      final Configuration sentWith,
+      final AbstractRaftResponse response,
+      final Throwable error) {
+    if (error != null || response == null) {
+      return error;
+    }
+    if (cluster.getConfiguration() != sentWith) {
+      return new StaleRequestException(from, sentWith);
+    }
+    return responseError(from, response, null);
+  }
+
+  /**
+   * Whether the term of a vote or poll response still counts although {@link
+   * #responseError(MemberId, Configuration, AbstractRaftResponse, Throwable)} gave the error: the
+   * configuration changed, but the member is the same voter, of the same incarnation, in both
+   * configurations, and it answered as that incarnation. Without this, a server would keep
+   * following a leader of a lower term than the one a voter told it about. Must be called on the
+   * Raft thread.
+   */
+  public boolean isTermOfUnchangedVoter(
+      final Throwable error,
+      final MemberId from,
+      final Configuration sentWith,
+      final AbstractRaftResponse response) {
+    if (!(error instanceof StaleRequestException) || response == null) {
+      return false;
+    }
+    final var before = voter(sentWith, from);
+    final var now = voter(cluster.getConfiguration(), from);
+    return before != null
+        && now != null
+        && before.incarnation() == now.incarnation()
+        && now.incarnation() == response.incarnation();
+  }
+
+  private static RaftMember voter(final Configuration configuration, final MemberId id) {
+    return configuration
+        .getMember(id)
+        .filter(m -> m.getType() == RaftMember.Type.ACTIVE)
+        .orElse(null);
+  }
+
+  /** True for the system partition, whose first leader appends a configuration entry. */
+  public boolean isSystemPartition() {
+    return partitionConfig.isSystemPartition();
+  }
+
+  /**
+   * Returns true if this partition uses the fence list: members reject requests of fenced senders,
+   * the leader sends the fenced notice, and a fenced member becomes inactive. Only the system
+   * partition does; data partitions keep incarnation 0 and an empty fence list.
+   */
+  public boolean isFencingEnabled() {
+    return isSystemPartition();
   }
 
   public int getMaxAppendBatchSize() {
@@ -740,6 +965,24 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       return;
     }
 
+    // A fenced member stays inactive: a configuration cannot make it a member again, as it starts
+    // again without data, as a new incarnation.
+    if (fenced && role != Role.INACTIVE) {
+      return;
+    }
+
+    // A demotion takes effect on the member type when its configuration entry is appended, while
+    // the role changes only when it commits. In between, a poll or a timeout-now would make a
+    // member
+    // that has lost its vote a candidate, so every path to the candidate role is checked here.
+    if (role == Role.CANDIDATE && cluster.getLocalMember().getType() != RaftMember.Type.ACTIVE) {
+      LOGGER.warn(
+          "Expected to transition to CANDIDATE with an ACTIVE local member, but it is {}; staying {}",
+          cluster.getLocalMember().getType(),
+          this.role.role());
+      return;
+    }
+
     LOGGER.info(
         "Transitioning to {}: term={}, lastFlushedIdx={}, commitIdx={}",
         role,
@@ -767,11 +1010,16 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         this.role = newRole;
       }
       this.role.start().get();
+    } catch (final CorruptedJournalException e) {
+      // A vote response can start the leader before any heartbeat can report the failure.
+      onUncaughtException(e);
+      return;
     } catch (final InterruptedException | ExecutionException e) {
       throw new IllegalStateException("failed to initialize Raft state", e);
     }
 
-    if (!this.role.role().active() && role.active()) {
+    // A single member starts the leader inside the candidate transition.
+    if (!this.role.role().active() && role.active() && !health.isDead()) {
       health = HealthReport.healthy(this);
       failureListeners.forEach(l -> l.onRecovered(health));
     }
@@ -780,7 +1028,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       if (this.role.role() == Role.LEADER) {
         // It is safe to assume that transition to leader is only complete after the initial entries
         // are committed.
-        final LeaderRole leaderRole = (LeaderRole) this.role;
+        final var leaderRole = (LeaderRole) this.role;
         leaderRole.onInitialEntriesCommitted(
             () -> {
               if (this.role == leaderRole) { // ensure no other role change happened in between
@@ -799,6 +1047,35 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   public MeterRegistry getMeterRegistry() {
     return meterRegistry;
+  }
+
+  /**
+   * Whether this node may start elections. Must be read on the Raft thread. A node that may not
+   * campaign still grants votes and polls.
+   */
+  public boolean isCampaigningDisallowed() {
+    return campaigningDisallowed;
+  }
+
+  /**
+   * Permanently prevents this node from starting elections until the context is closed. Unlike
+   * {@link #transition(Role)} this does not step down a leader, the caller is responsible for that.
+   * A candidate falls back to follower.
+   *
+   * @return a future that completes once the flag is set, on the Raft thread
+   */
+  public CompletableFuture<Void> disallowCampaigning() {
+    return CompletableFuture.runAsync(
+        () -> {
+          if (!campaigningDisallowed) {
+            LOGGER.info("This node will not campaign for leadership anymore");
+          }
+          campaigningDisallowed = true;
+          if (role.role() == Role.CANDIDATE) {
+            transition(Role.FOLLOWER);
+          }
+        },
+        threadContext);
   }
 
   private void startTransition() {
@@ -1115,16 +1392,26 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   /**
-   * Sets the state last voted for candidate.
+   * Returns true if this server voted in its term for the given incarnation of the candidate.
+   * Another incarnation of the same member is another candidate, which does not have the vote.
+   */
+  public boolean hasVotedFor(final MemberId candidate, final long incarnation) {
+    return candidate.equals(lastVotedFor) && lastVotedForIncarnation == incarnation;
+  }
+
+  /**
+   * Sets the state last voted for candidate, and which incarnation of it has the vote.
    *
    * @param candidate The candidate that was voted for.
+   * @param incarnation The incarnation of the candidate.
    */
-  public void setLastVotedFor(final MemberId candidate) {
+  public void setLastVotedFor(final MemberId candidate, final long incarnation) {
     // If we've already voted for another candidate in this term then the last voted for candidate
     // cannot be overridden.
     checkState(!(lastVotedFor != null && candidate != null), "Already voted for another candidate");
     lastVotedFor = candidate;
-    meta.storeVote(lastVotedFor);
+    lastVotedForIncarnation = candidate != null ? incarnation : 0;
+    meta.storeVote(lastVotedFor, lastVotedForIncarnation);
 
     if (candidate != null) {
       LOGGER.debug("Voted for {}", candidate);
@@ -1285,8 +1572,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       this.term = term;
       leader = null;
       lastVotedFor = null;
+      lastVotedForIncarnation = 0;
       meta.storeTerm(this.term);
-      meta.storeVote(lastVotedFor);
+      meta.clearVote();
       LOGGER.debug("Set term {}", term);
     }
   }
@@ -1457,6 +1745,33 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     return fut;
   }
 
+  /** The member is on the fence list, or fenced this server, so its answer is not an answer. */
+  public static final class FencedException extends RuntimeException {
+    FencedException(final MemberId member, final long incarnation) {
+      super(
+          "Expected a response of a member that is not fenced, but %s with incarnation %d is fenced"
+              .formatted(member, incarnation));
+    }
+  }
+
+  /** The member answered as another life of the member than the one that the configuration has. */
+  public static final class UnexpectedIncarnationException extends RuntimeException {
+    UnexpectedIncarnationException(final MemberId member, final long expected, final long actual) {
+      super(
+          "Expected a response of incarnation %d of member %s, as in the configuration, but got incarnation %d"
+              .formatted(expected, member, actual));
+    }
+  }
+
+  /** The configuration changed while the request was in flight. */
+  public static final class StaleRequestException extends RuntimeException {
+    StaleRequestException(final MemberId member, final Configuration sentWith) {
+      super(
+          "The request to member %s was sent with configuration %d, which was replaced since"
+              .formatted(member, sentWith.index()));
+    }
+  }
+
   /** Raft server state. */
   public enum State {
     ACTIVE,
@@ -1472,6 +1787,19 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     NONE,
     STARTED,
     COMPLETED
+  }
+
+  private final class SnapshotStoreListener implements PersistedSnapshotListener {
+
+    @Override
+    public void onNewSnapshot(final PersistedSnapshot newPersistedSnapshot) {
+      threadContext.execute(RaftContext.this::updateCurrentSnapshot);
+    }
+
+    @Override
+    public void onCompactionBoundChanged() {
+      threadContext.execute(() -> logCompactor.compactFromSnapshots(persistedSnapshotStore));
+    }
   }
 
   /** Commit listener is active only until the server is ready */

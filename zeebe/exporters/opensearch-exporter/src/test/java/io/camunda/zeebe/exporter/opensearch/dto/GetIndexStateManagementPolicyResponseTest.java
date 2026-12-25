@@ -113,14 +113,14 @@ final class GetIndexStateManagementPolicyResponseTest {
       final String description,
       final String minimumAge,
       final String indexPattern) {
-    final States deleteState =
+    final var deleteState =
         States.builder()
             .name(OpensearchClient.ISM_INITIAL_STATE)
             .transitions(
                 t -> t.stateName("delete").conditions("min_index_age", JsonData.of(minimumAge)))
             .build();
 
-    final Policy policyResponse =
+    final var policyResponse =
         Policy.builder()
             .policyId(name)
             .description(description)

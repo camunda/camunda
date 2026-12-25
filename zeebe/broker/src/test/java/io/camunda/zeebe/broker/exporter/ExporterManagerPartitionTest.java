@@ -36,7 +36,7 @@ public final class ExporterManagerPartitionTest {
           brokerCfg -> {
             brokerCfg.getCluster().setPartitionsCount(PARTITIONS);
 
-            final ExporterCfg exporterCfg = new ExporterCfg();
+            final var exporterCfg = new ExporterCfg();
             exporterCfg.setClassName(TestExporter.class.getName());
 
             brokerCfg.getExporters().put(TEST_EXPORTER_ID, exporterCfg);

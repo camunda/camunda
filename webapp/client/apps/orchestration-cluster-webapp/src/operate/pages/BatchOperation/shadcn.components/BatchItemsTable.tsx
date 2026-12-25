@@ -16,6 +16,7 @@ import {ListChecks} from '@camunda/design-system/icons';
 import type {BatchOperationItem, BatchOperationType} from '@camunda/camunda-api-zod-schemas/8.11';
 import {PaginatedSortableTable} from '#/operate/shared/PaginatedSortableTable/shadcn.components/PaginatedSortableTable';
 import {PanelHeader} from '#/operate/shared/PanelHeader/shadcn.components/PanelHeader';
+import type {Settlement} from '../batchOperation.queries';
 import {formatDate} from '../utils';
 import {useBatchOperationItems} from '../useBatchOperationItems';
 import {ItemKeyCell} from './ItemKeyCell';
@@ -24,6 +25,8 @@ import {StateCell} from './StateCell';
 type Props = {
 	batchOperationKey: string;
 	batchOperationType: BatchOperationType | null | undefined;
+	settlement?: Settlement;
+	itemsRefreshToken?: number;
 };
 
 const TABLE_CONTAINER_CLASSES = [
@@ -66,7 +69,12 @@ const ProcessInstanceKeyCell: React.FC<ProcessInstanceKeyCellProps> = ({
 		</ItemKeyCell>
 	);
 
-const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType}) => {
+const BatchItemsTable: React.FC<Props> = ({
+	batchOperationKey,
+	batchOperationType,
+	settlement = 'settled',
+	itemsRefreshToken,
+}) => {
 	const {t} = useTranslation();
 	const {
 		items,
@@ -83,7 +91,7 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 		isFetchNextPageError,
 		isFetchPreviousPageError,
 		refetch,
-	} = useBatchOperationItems(batchOperationKey);
+	} = useBatchOperationItems(batchOperationKey, itemsRefreshToken);
 
 	const columns = useMemo(() => {
 		const state = {
@@ -236,8 +244,14 @@ const BatchItemsTable: React.FC<Props> = ({batchOperationKey, batchOperationType
 									size="sm"
 									headingLevel={3}
 									icon={<ListChecks aria-hidden />}
-									heading={t('operate.batchOperation.ds.itemsTable.emptyHeading')}
-									description={t('operate.batchOperation.ds.itemsTable.emptyDescription')}
+									heading={
+										settlement === 'settled'
+											? t('operate.batchOperation.ds.itemsTable.emptyHeading')
+											: t(`operate.batchOperation.itemsTable.${settlement}Message`)
+									}
+									description={
+										settlement === 'settled' ? t('operate.batchOperation.ds.itemsTable.emptyDescription') : undefined
+									}
 								/>
 							)
 						}

@@ -9,7 +9,6 @@ package io.camunda.db.rdbms.read.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.db.rdbms.write.domain.JobDbModel;
 import io.camunda.db.rdbms.write.domain.JobDbModel.Builder;
 import io.camunda.search.entities.JobEntity;
 import io.camunda.search.entities.JobEntity.JobKind;
@@ -26,7 +25,7 @@ public class JobEntityMapperTest {
   @Test
   public void testToEntity() {
     // Given
-    final JobDbModel jobDbModel =
+    final var jobDbModel =
         new Builder()
             .jobKey(1L)
             .type("testJobType")
@@ -73,9 +72,33 @@ public class JobEntityMapperTest {
   }
 
   @Test
+  public void shouldMapCallActivityStubKind() {
+    // Given
+    final var jobDbModel =
+        new Builder()
+            .jobKey(1L)
+            .state(JobState.CREATED)
+            .kind(JobKind.CALL_ACTIVITY_STUB)
+            .listenerEventType(ListenerEventType.UNSPECIFIED)
+            .retries(3)
+            .processDefinitionKey(1L)
+            .processInstanceKey(1L)
+            .elementInstanceKey(1L)
+            .creationTime(OffsetDateTime.now())
+            .lastUpdateTime(OffsetDateTime.now())
+            .build();
+
+    // When
+    final JobEntity entity = JobEntityMapper.toEntity(jobDbModel);
+
+    // Then
+    assertThat(entity.kind()).isEqualTo(JobKind.CALL_ACTIVITY_STUB);
+  }
+
+  @Test
   public void testToEntityWithNullValues() {
     // Given
-    final JobDbModel jobDbModel =
+    final var jobDbModel =
         new Builder()
             .jobKey(1L)
             .type(null)

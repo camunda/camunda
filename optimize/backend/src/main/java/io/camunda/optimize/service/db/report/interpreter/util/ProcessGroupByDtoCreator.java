@@ -28,8 +28,8 @@ public final class ProcessGroupByDtoCreator {
 
   public static StartDateGroupByDto createGroupByStartDateDto(
       final AggregateByDateUnit dateInterval) {
-    final StartDateGroupByDto groupByDto = new StartDateGroupByDto();
-    final DateGroupByValueDto valueDto = new DateGroupByValueDto();
+    final var groupByDto = new StartDateGroupByDto();
+    final var valueDto = new DateGroupByValueDto();
     valueDto.setUnit(dateInterval);
     groupByDto.setValue(valueDto);
 
@@ -37,8 +37,8 @@ public final class ProcessGroupByDtoCreator {
   }
 
   public static EndDateGroupByDto createGroupByEndDateDto(final AggregateByDateUnit dateInterval) {
-    final EndDateGroupByDto groupByDto = new EndDateGroupByDto();
-    final DateGroupByValueDto valueDto = new DateGroupByValueDto();
+    final var groupByDto = new EndDateGroupByDto();
+    final var valueDto = new DateGroupByValueDto();
     valueDto.setUnit(dateInterval);
     groupByDto.setValue(valueDto);
 
@@ -51,8 +51,8 @@ public final class ProcessGroupByDtoCreator {
 
   public static RunningDateGroupByDto createGroupByRunningDateDto(
       final AggregateByDateUnit dateInterval) {
-    final RunningDateGroupByDto groupByDto = new RunningDateGroupByDto();
-    final DateGroupByValueDto valueDto = new DateGroupByValueDto();
+    final var groupByDto = new RunningDateGroupByDto();
+    final var valueDto = new DateGroupByValueDto();
     valueDto.setUnit(dateInterval);
     groupByDto.setValue(valueDto);
 
@@ -89,10 +89,10 @@ public final class ProcessGroupByDtoCreator {
 
   public static VariableGroupByDto createGroupByVariable(
       final String variableName, final VariableType variableType) {
-    final VariableGroupByValueDto groupByValueDto = new VariableGroupByValueDto();
+    final var groupByValueDto = new VariableGroupByValueDto();
     groupByValueDto.setName(variableName);
     groupByValueDto.setType(variableType);
-    final VariableGroupByDto groupByDto = new VariableGroupByDto();
+    final var groupByDto = new VariableGroupByDto();
     groupByDto.setValue(groupByValueDto);
     return groupByDto;
   }

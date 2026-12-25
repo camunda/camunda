@@ -55,8 +55,7 @@ public class AuthorizedDashboardDefinitionResponseDto extends AuthorizedEntityDt
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedDashboardDefinitionResponseDto that =
-        (AuthorizedDashboardDefinitionResponseDto) o;
+    final var that = (AuthorizedDashboardDefinitionResponseDto) o;
     return Objects.equals(definitionDto, that.definitionDto);
   }
 

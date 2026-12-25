@@ -120,7 +120,7 @@ public final class EndEventTransformer implements ModelElementTransformer<EndEve
       final ExecutableEndEvent executableElement,
       final CompensateEventDefinition eventDefinition) {
 
-    final ExecutableCompensation compensation = new ExecutableCompensation(eventDefinition.getId());
+    final var compensation = new ExecutableCompensation(eventDefinition.getId());
 
     final Activity activityRef = eventDefinition.getActivity();
     if (activityRef != null) {

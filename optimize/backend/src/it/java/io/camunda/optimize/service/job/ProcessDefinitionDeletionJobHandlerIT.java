@@ -104,12 +104,12 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
 
     // multiple instances per version, so deletion is verified as a genuine delete-by-query over
     // all matching docs rather than a single-document coincidence
-    final List<ProcessInstanceDto> instancesV1 =
+    final var instancesV1 =
         List.of(
             instanceFor(bpmnProcessId, definitionIdV1, "1"),
             instanceFor(bpmnProcessId, definitionIdV1, "1"),
             instanceFor(bpmnProcessId, definitionIdV1, "1"));
-    final List<ProcessInstanceDto> instancesV2 =
+    final var instancesV2 =
         List.of(
             instanceFor(bpmnProcessId, definitionIdV2, "2"),
             instanceFor(bpmnProcessId, definitionIdV2, "2"));
@@ -307,7 +307,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
     final String definitionId = bpmnProcessId + ":1:" + UUID.randomUUID();
     persistProcessInstances(List.of(instanceFor(bpmnProcessId, definitionId, "1")));
 
-    final ProcessReportDataDto comparisonData = new ProcessReportDataDto();
+    final var comparisonData = new ProcessReportDataDto();
     comparisonData.setProcessDefinitionKey(bpmnProcessId);
     comparisonData.setTenantIds(new ArrayList<>(List.of(ZEEBE_DEFAULT_TENANT_ID)));
     comparisonData.getDefinitions().add(new ReportDataDefinitionDto("some-other-process"));
@@ -334,7 +334,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
     final String definitionId = bpmnProcessId + ":1:" + UUID.randomUUID();
     persistProcessInstances(List.of(instanceFor(bpmnProcessId, definitionId, "1")));
 
-    final ProcessReportDataDto comparisonData = new ProcessReportDataDto();
+    final var comparisonData = new ProcessReportDataDto();
     comparisonData.setProcessDefinitionKey("some-other-process");
     comparisonData.getDefinitions().add(new ReportDataDefinitionDto(bpmnProcessId));
     comparisonData.getConfiguration().setXml("<definitions>cached</definitions>");
@@ -455,7 +455,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
     assertThat(getCachedXml(reportId)).isNull();
 
     // simulate the leftover: a concurrent report evaluation re-writes the XML after the clear
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setProcessDefinitionKey(bpmnProcessId);
     reportData.setTenantIds(new ArrayList<>(List.of(ZEEBE_DEFAULT_TENANT_ID)));
     reportData.getConfiguration().setXml("<definitions>cached</definitions>");
@@ -480,7 +480,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
     refreshAllIndices();
 
     // when -- simulates a concurrent edit landing between candidate selection and the write
-    final ProcessReportDataDto changedData = new ProcessReportDataDto();
+    final var changedData = new ProcessReportDataDto();
     changedData.setProcessDefinitionKey("a-different-process");
     changedData.getConfiguration().setXml("<definitions>cached</definitions>");
     reportWriter.createOrUpdateSingleProcessReport(
@@ -517,7 +517,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
             })
         .when(failOnceThenDelegateWriter)
         .deleteInstancesByDefinitionId(anyString(), anyString());
-    final ProcessDefinitionDeletionJobHandler resumableHandler =
+    final var resumableHandler =
         new ProcessDefinitionDeletionJobHandler(
             processDefinitionReader,
             failOnceThenDelegateWriter,
@@ -644,7 +644,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
             "someone@camunda.com"));
     final List<BusinessValueOverviewDto> rows = new ArrayList<>();
     for (final MetricRange range : MetricRange.values()) {
-      final BusinessValueOverviewDto row = new BusinessValueOverviewDto();
+      final var row = new BusinessValueOverviewDto();
       row.setTenantId(ZEEBE_DEFAULT_TENANT_ID);
       row.setProcessDefinitionKey(bpmnProcessId);
       row.setProcessDefinitionName(bpmnProcessId);
@@ -668,7 +668,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
   }
 
   private String createSingleProcessReportWithCachedXml(final String bpmnProcessId) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setProcessDefinitionKey(bpmnProcessId);
     reportData.setTenantIds(new ArrayList<>(List.of(ZEEBE_DEFAULT_TENANT_ID)));
     reportData.getConfiguration().setXml("<definitions>cached</definitions>");
@@ -717,7 +717,7 @@ public class ProcessDefinitionDeletionJobHandlerIT extends AbstractBrokerlessZee
   }
 
   private String createReport(final String bpmnProcessId, final List<String> tenantIds) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setProcessDefinitionKey(bpmnProcessId);
     reportData.setTenantIds(new ArrayList<>(tenantIds));
     reportData.getConfiguration().setXml("<definitions>cached</definitions>");

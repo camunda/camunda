@@ -51,7 +51,7 @@ final class ClientStreamPusherTest {
   void shouldRetryWithAllAvailableClientsIfPushFailed() {
     // given
     final List<ClientStreamId> executedClients = new ArrayList<>();
-    final List<ClientStreamId> expected =
+    final var expected =
         List.of(
             addFailingClient(executedClients::add),
             addFailingClient(executedClients::add),
@@ -92,7 +92,7 @@ final class ClientStreamPusherTest {
     addFailingClient(s -> {});
     addFailingClient(s -> {});
 
-    final AtomicBoolean pushSucceeded = new AtomicBoolean(false);
+    final var pushSucceeded = new AtomicBoolean(false);
     final ClientStreamIdImpl streamId = getNextStreamId();
     addClient(
         streamId,

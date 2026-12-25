@@ -111,7 +111,7 @@ public class SchemaManagerConcurrencyIT {
     // when
     methodInterceptor.applyPostMethodAdvice("getMissingIndices");
     // Start schemaManager1 in a separate thread (it will pause after `getMissingIndices()`)
-    final Thread thread1 =
+    final var thread1 =
         new Thread(
             collectExceptions(
                 exceptions,
@@ -122,7 +122,7 @@ public class SchemaManagerConcurrencyIT {
             "schema-manager-1");
     thread1.start();
     // Start schemaManager2 that should execute while schemaManager1 is paused
-    final Thread thread2 =
+    final var thread2 =
         new Thread(
             collectExceptions(exceptions, () -> startupWithRetry(schemaManager2, config)),
             "schema-manager-2");
@@ -169,7 +169,7 @@ public class SchemaManagerConcurrencyIT {
     // when
     methodInterceptor.applyPostMethodAdvice("validateIndices");
     // Start schemaManager1 in a separate thread (it will pause after `validateIndices()`)
-    final Thread thread1 =
+    final var thread1 =
         new Thread(
             collectExceptions(
                 exceptions,
@@ -180,7 +180,7 @@ public class SchemaManagerConcurrencyIT {
             "schema-manager-1");
     thread1.start();
     // Start schemaManager2 that should execute while schemaManager1 is paused
-    final Thread thread2 =
+    final var thread2 =
         new Thread(
             collectExceptions(exceptions, () -> startupWithRetry(schemaManager2, config)),
             "schema-manager-2");
@@ -303,7 +303,7 @@ public class SchemaManagerConcurrencyIT {
 
     // when - Step 1: Node1 starts upgrade but pauses after checkVersionCompatibility
     methodInterceptor.applyPostMethodAdvice("checkVersionCompatibility");
-    final Thread thread1 =
+    final var thread1 =
         new Thread(
             collectExceptions(
                 exceptions,
@@ -315,7 +315,7 @@ public class SchemaManagerConcurrencyIT {
     thread1.start();
 
     // Step 2: Node2 starts upgrade (should upgrade while Node1 is paused)
-    final Thread thread2 =
+    final var thread2 =
         new Thread(
             collectExceptions(exceptions, () -> startupWithRetry(node2Version11, config)),
             "node2-restart");
@@ -400,7 +400,7 @@ public class SchemaManagerConcurrencyIT {
     final var node1Version11 =
         createSchemaManager(Set.of(index, metadataIndex), Set.of(indexTemplate), config, "1.1.0");
 
-    final Thread thread1 =
+    final var thread1 =
         new Thread(
             collectExceptions(
                 exceptions,
@@ -414,7 +414,7 @@ public class SchemaManagerConcurrencyIT {
     // Step 2: Node2 restarts with old version 1.0.0 (should skip - same version as schema)
     final var node2Version10 =
         createSchemaManager(Set.of(index, metadataIndex), Set.of(indexTemplate), config, "1.0.0");
-    final Thread thread2 =
+    final var thread2 =
         new Thread(
             collectExceptions(exceptions, () -> startupWithRetry(node2Version10, config)),
             "node2-restart");
@@ -485,7 +485,7 @@ public class SchemaManagerConcurrencyIT {
       final String version) {
     final SearchEngineClient searchEngineClient = searchEngineClientFromConfig(config);
     closeables.add(searchEngineClient);
-    final SchemaManager schemaManager =
+    final var schemaManager =
         new SchemaManager(
             searchEngineClient,
             indexDescriptors,

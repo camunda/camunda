@@ -7,10 +7,12 @@
  */
 package io.camunda.secretstore.azure;
 
+import static io.camunda.secretstore.SecretErrorCode.INVALID_REF;
 import static io.camunda.secretstore.SecretErrorCode.NOT_FOUND;
 import static java.util.stream.Collectors.toMap;
 
 import io.camunda.secretstore.SecretResolutionResult;
+import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import java.util.List;
 import java.util.Map;
@@ -30,10 +32,14 @@ interface AzureSecretResolver {
   Map<String, SecretResolutionResult> resolve(Set<String> names);
 
   /**
+   * Every secret this mode lists, with the properties its {@link SecretStates state} derives from.
+   * The store's {@link AzureKeyVaultSecretStore#list} and {@link
+   * AzureKeyVaultSecretStore#listEntries} both derive from it, so they name the same secrets.
+   *
    * @throws SecretStoreUnavailableException if the vault cannot be accessed or its content is
    *     malformed
    */
-  List<String> list();
+  List<ListedSecret> listSecrets();
 
   /**
    * How many names one {@link #resolve} call covers. {@code 1} for a resolver issuing one request
@@ -67,13 +73,17 @@ interface AzureSecretResolver {
    */
   boolean accessDeniedFailsResolution();
 
+  /** Refuses an empty reference name, which both modes reject before reading the vault. */
+  static Failed emptyNameRefusal() {
+    return new Failed(
+        INVALID_REF, "Invalid secret reference: the secret name must not be empty", null);
+  }
+
   static Map<String, SecretResolutionResult> notFound(final Set<String> names) {
     return names.stream()
         .collect(
             toMap(
                 Function.identity(),
-                name ->
-                    new SecretResolutionResult.Failed(
-                        NOT_FOUND, "Secret not found: " + name, null)));
+                name -> new Failed(NOT_FOUND, "Secret not found: " + name, null)));
   }
 }

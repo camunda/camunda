@@ -73,7 +73,7 @@ public class InstantDashboardDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final InstantDashboardDataDto that = (InstantDashboardDataDto) o;
+    final var that = (InstantDashboardDataDto) o;
     return templateHash == that.templateHash
         && Objects.equals(instantDashboardId, that.instantDashboardId)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

@@ -10,6 +10,7 @@ package io.camunda.application.commons.rdbms;
 import io.camunda.application.commons.pt.PerTenantSchemaInitialization;
 import io.camunda.application.commons.pt.PhysicalTenantSchemaInitializationHealthIndicator;
 import io.camunda.application.commons.search.SchemaInitializationRecoveryCheck;
+import io.camunda.application.commons.secrets.RefreshableClients;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.db.rdbms.PerTenantSchemaConfig;
 import io.camunda.db.rdbms.RdbmsSchemaManagers;
@@ -19,12 +20,14 @@ import io.camunda.db.rdbms.sql.ParameterMetaDataInterceptor;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import javax.sql.DataSource;
 import org.apache.commons.lang3.StringUtils;
@@ -37,6 +40,7 @@ import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
@@ -157,12 +161,18 @@ public class MyBatisConfiguration {
 
   @Bean
   public RdbmsDataSources rdbmsDataSources(
-      final PhysicalTenantResolver physicalTenantResolver, final MeterRegistry meterRegistry)
+      final PhysicalTenantResolver physicalTenantResolver,
+      final MeterRegistry meterRegistry,
+      final ObjectProvider<RefreshableClients> refreshableClients,
+      final ObjectProvider<PhysicalTenantActorSchedulers> actorSchedulers)
       throws IOException {
+    final var schedulers = Optional.ofNullable(actorSchedulers.getIfAvailable());
     return RdbmsDataSources.of(
         physicalTenantResolver.mapValues(
             camunda -> camunda.getData().getSecondaryStorage().getRdbms()),
-        meterRegistry);
+        meterRegistry,
+        refreshableClients.getIfAvailable(),
+        physicalTenantId -> schedulers.flatMap(s -> s.threadGroupOf(physicalTenantId)));
   }
 
   @Bean
@@ -247,13 +257,13 @@ public class MyBatisConfiguration {
     // a second time. SqlSessionFactoryBean would only call setDatabaseId on this same object.
     configuration.setDatabaseId(databaseProperties.databaseId());
 
-    final SqlSessionFactoryBean factoryBean = new SqlSessionFactoryBean();
+    final var factoryBean = new SqlSessionFactoryBean();
     factoryBean.setConfiguration(configuration);
     factoryBean.setDataSource(dataSource);
     factoryBean.addMapperLocations(
         new PathMatchingResourcePatternResolver().getResources("classpath*:mapper/*.xml"));
 
-    final Properties p = new Properties();
+    final var p = new Properties();
     p.put("prefix", StringUtils.trimToEmpty(prefix));
     p.putAll(databaseProperties.properties());
     factoryBean.setConfigurationProperties(p);

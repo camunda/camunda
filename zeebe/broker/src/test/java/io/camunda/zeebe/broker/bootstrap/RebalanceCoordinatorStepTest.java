@@ -293,13 +293,13 @@ class RebalanceCoordinatorStepTest {
     private CurrentClusterConfiguration twoPartitionsForTransfer(
         final MemberId from, final MemberId to) {
       final var partitionConfig = DynamicPartitionConfig.init();
-      final Map<Integer, PartitionState> partitions =
+      final var partitions =
           Map.of(
               1,
               PartitionState.active(1, partitionConfig),
               2,
               PartitionState.active(1, partitionConfig));
-      final Map<Integer, PartitionState> desiredPartitions =
+      final var desiredPartitions =
           Map.of(
               1,
               PartitionState.active(2, partitionConfig),
@@ -309,7 +309,7 @@ class RebalanceCoordinatorStepTest {
           Map.of(
               from, BrokerPartitionState.initialize(partitions),
               to, BrokerPartitionState.initialize(desiredPartitions));
-      final Map<MemberId, BrokerState> globalMembers =
+      final var globalMembers =
           Map.of(from, BrokerState.initializeAsActive(), to, BrokerState.initializeAsActive());
       final var group =
           new PartitionGroupConfiguration(

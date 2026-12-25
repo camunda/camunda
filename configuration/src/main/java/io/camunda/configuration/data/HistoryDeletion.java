@@ -57,8 +57,7 @@ public class HistoryDeletion {
 
   /** Converts this configuration to an {@link HistoryDeletionConfiguration} for the exporter. */
   public HistoryDeletionConfiguration toConfiguration() {
-    final HistoryDeletionConfiguration historyDeletionConfiguration =
-        new HistoryDeletionConfiguration();
+    final var historyDeletionConfiguration = new HistoryDeletionConfiguration();
     historyDeletionConfiguration.setDelayBetweenRuns(delayBetweenRuns);
     historyDeletionConfiguration.setMaxDelayBetweenRuns(maxDelayBetweenRuns);
     historyDeletionConfiguration.setQueueBatchSize(queueBatchSize);

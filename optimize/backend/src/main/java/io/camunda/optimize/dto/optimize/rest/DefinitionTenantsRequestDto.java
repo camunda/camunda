@@ -50,7 +50,7 @@ public class DefinitionTenantsRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DefinitionTenantsRequestDto that = (DefinitionTenantsRequestDto) o;
+    final var that = (DefinitionTenantsRequestDto) o;
     return Objects.equals(versions, that.versions)
         && Objects.equals(filterByCollectionScope, that.filterByCollectionScope);
   }

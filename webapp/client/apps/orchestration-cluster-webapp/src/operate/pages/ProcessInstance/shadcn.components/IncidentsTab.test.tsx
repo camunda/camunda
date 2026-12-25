@@ -502,6 +502,25 @@ describe('<IncidentsTab /> (design system)', () => {
 		await expect.element(screen.getByText('No open incidents')).toBeVisible();
 	});
 
+	it('should not render an empty result heading when there are no incidents', async ({worker}) => {
+		worker.use(...enrichment());
+		const screen = await renderIncidents('', {hasIncident: false});
+
+		await expect.element(screen.getByText('No open incidents')).toBeVisible();
+		await expect.element(screen.getByRole('heading', {level: 2})).not.toBeInTheDocument();
+	});
+
+	it('should keep the operations column pinned to the right edge of the table', async ({worker}) => {
+		worker.use(...enrichment());
+		worker.use(mockQueryProcessInstanceIncidentsEndpoint({successResponse: incidentsResponse([createIncident()])}));
+		const screen = await renderIncidents();
+
+		await expect.element(incidentRow(screen, 'No more retries left.')).toBeVisible();
+		const header = screen.getByRole('cell', {name: 'Operations', exact: true}).first().element();
+		expect(getComputedStyle(header).position).toBe('sticky');
+		expect(getComputedStyle(header).right).toBe('0px');
+	});
+
 	it('should show an error message when the incidents cannot be fetched', async ({worker}) => {
 		worker.use(...enrichment());
 		worker.use(mockQueryProcessInstanceIncidentsEndpoint({successResponse: serverError()}));

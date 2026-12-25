@@ -57,8 +57,19 @@ json_array() {
   jq -cn '$ARGS.positional' --args "$@"
 }
 
+# bq writes errors to stdout, so log them here, or jq hides them behind a parse error.
 bq_query() {
-  bq query --format=json --use_legacy_sql=false --quiet=true "$@"
+  local out attempt
+  for attempt in 1 2 3; do
+    if out="$(bq query --format=json --use_legacy_sql=false --quiet=true "$@")"; then
+      printf '%s\n' "$out"
+      return 0
+    fi
+    echo "::warning::bq query failed (attempt $attempt/3): $out" >&2
+    [[ "$attempt" -lt 3 ]] && sleep $((attempt * 10))
+  done
+  echo "::error::bq query failed after 3 attempts" >&2
+  return 1
 }
 
 top_tests() {
@@ -77,9 +88,9 @@ top_tests() {
 flaky_header() {
   local all_jobs flaky_jobs flaky_pct
   # shellcheck disable=SC2016
-  all_jobs=$(bq_query 'SELECT COUNT(*) as number_of_all_jobs FROM `ci-30-162810.prod_ci_analytics.build_status_v2` WHERE TIMESTAMP_SUB(TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY), INTERVAL 1 DAY)<=report_time AND report_time<=TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY) AND ci_url="https://github.com/camunda/camunda"' | jq -r '.[0].number_of_all_jobs')
+  all_jobs=$(bq_query 'SELECT COUNT(*) as number_of_all_jobs FROM `ci-30-162810.prod_ci_analytics.build_status_v2` WHERE TIMESTAMP_SUB(TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY), INTERVAL 1 DAY)<=report_time AND report_time<=TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY) AND ci_url="https://github.com/camunda/camunda"' | jq -r '.[0].number_of_all_jobs') || return
   # shellcheck disable=SC2016
-  flaky_jobs=$(bq_query 'SELECT COUNT(*) as number_of_all_jobs FROM `ci-30-162810.prod_ci_analytics.build_status_v2` WHERE TIMESTAMP_SUB(TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY), INTERVAL 1 DAY)<=report_time AND report_time<=TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY) AND ci_url="https://github.com/camunda/camunda" AND user_reason="flaky-tests"' | jq -r '.[0].number_of_all_jobs')
+  flaky_jobs=$(bq_query 'SELECT COUNT(*) as number_of_all_jobs FROM `ci-30-162810.prod_ci_analytics.build_status_v2` WHERE TIMESTAMP_SUB(TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY), INTERVAL 1 DAY)<=report_time AND report_time<=TIMESTAMP_TRUNC(CURRENT_TIMESTAMP, DAY) AND ci_url="https://github.com/camunda/camunda" AND user_reason="flaky-tests"' | jq -r '.[0].number_of_all_jobs') || return
 
   flaky_pct=$(echo "scale=1; 100 * $flaky_jobs / $all_jobs" | bc)
   [[ "$flaky_pct" == .* ]] && flaky_pct="0${flaky_pct}"

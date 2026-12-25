@@ -132,7 +132,7 @@ public final class PosixFs {
           "Failed to pre-allocate file natively: posix_fallocate is disabled");
     }
 
-    final int fd = (int) fileDescriptorFdField.get(descriptor);
+    final var fd = (int) fileDescriptorFdField.get(descriptor);
     final int result = libC.posix_fallocate(fd, offset, length);
     final Errno error = Errno.valueOf(result);
 
@@ -169,7 +169,7 @@ public final class PosixFs {
     }
 
     try (final var raf = new RandomAccessFile(file.toFile(), "r")) {
-      final int fd = (int) fileDescriptorFdField.get(raf.getFD());
+      final var fd = (int) fileDescriptorFdField.get(raf.getFD());
       final int result = libC.posix_fadvise(fd, 0, 0, posixFadviseDontNeed());
       if (result != 0) {
         LOGGER.debug(

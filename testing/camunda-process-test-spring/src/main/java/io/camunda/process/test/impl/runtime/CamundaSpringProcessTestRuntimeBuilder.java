@@ -16,6 +16,8 @@
 package io.camunda.process.test.impl.runtime;
 
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
 
 public class CamundaSpringProcessTestRuntimeBuilder {
@@ -79,6 +81,7 @@ public class CamundaSpringProcessTestRuntimeBuilder {
         .withRemoteConnectorsRestApiAddress(
             runtimeConfiguration.getRemote().getConnectorsRestApiAddress())
         .withRemoteRuntimeConnectionTimeout(
-            runtimeConfiguration.getRemote().getRuntimeConnectionTimeout());
+            runtimeConfiguration.getRemote().getRuntimeConnectionTimeout())
+        .withRemotePhysicalTenantId(runtimeConfiguration.getRemote().getPhysicalTenantId());
   }
 }

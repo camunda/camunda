@@ -9,12 +9,17 @@ package io.camunda.zeebe.scheduler;
 
 import io.camunda.zeebe.util.CloseableSilently;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.jspecify.annotations.Nullable;
 
 public interface ActorMetrics {
 
   boolean isEnabled();
 
-  ActorMetricsScoped scoped(final String actorName);
+  default ActorMetricsScoped scoped(final String actorName) {
+    return scoped(actorName, null);
+  }
+
+  ActorMetricsScoped scoped(String actorName, @Nullable String physicalTenant);
 
   void observeJobSchedulingLatency(final long waitTimeNs, final SubscriptionType subscriptionType);
 
@@ -34,7 +39,8 @@ public interface ActorMetrics {
       }
 
       @Override
-      public ActorMetricsScoped scoped(final String actorName) {
+      public ActorMetricsScoped scoped(
+          final String actorName, @Nullable final String physicalTenant) {
         return ActorMetricsScoped.noop();
       }
 

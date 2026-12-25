@@ -56,7 +56,7 @@ public final class StatefulMember extends Member {
       return false;
     }
 
-    final StatefulMember that = (StatefulMember) o;
+    final var that = (StatefulMember) o;
     return version.equals(that.version);
   }
 

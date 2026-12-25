@@ -80,7 +80,7 @@ public class ProcessDistributedByProcessInterpreterES
     viewInterpreter
         .createAggregations(context)
         .forEach((k, v) -> builder.aggregations(k, v.build()));
-    final Aggregation.Builder aggBuilder = new Aggregation.Builder();
+    final var aggBuilder = new Aggregation.Builder();
 
     return Map.of(
         PROC_DEF_KEY_AGG,

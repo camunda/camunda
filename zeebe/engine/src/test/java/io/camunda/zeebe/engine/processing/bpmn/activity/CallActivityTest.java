@@ -561,7 +561,7 @@ public final class CallActivityTest {
   }
 
   @Test
-  public void shouldApplyOutputMappingsIgnoringThePropagateAllProperty() {
+  public void shouldApplyOutputMappingsWhenPropagateAllChildVariablesIsTrue() {
     // given
     ENGINE
         .deployment()

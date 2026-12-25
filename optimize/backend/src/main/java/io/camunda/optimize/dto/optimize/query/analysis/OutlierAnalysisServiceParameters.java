@@ -56,7 +56,7 @@ public class OutlierAnalysisServiceParameters<T extends ProcessDefinitionParamet
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final OutlierAnalysisServiceParameters<?> that = (OutlierAnalysisServiceParameters<?>) o;
+    final var that = (OutlierAnalysisServiceParameters<?>) o;
     return Objects.equals(processDefinitionParametersDto, that.processDefinitionParametersDto)
         && Objects.equals(zoneId, that.zoneId)
         && Objects.equals(userId, that.userId);

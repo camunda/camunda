@@ -106,7 +106,7 @@ public final class Records {
   }
 
   private static RecordMetadata getMetadata(final LoggedEvent event) {
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
     event.readMetadata(metadata);
 
     return metadata;
@@ -188,7 +188,7 @@ public final class Records {
   }
 
   public static ErrorRecord error(final int instanceKey, final long pos) {
-    final ErrorRecord event = new ErrorRecord();
+    final var event = new ErrorRecord();
     event.initErrorRecord(new Exception("expected"), pos);
     event.setProcessInstanceKey(instanceKey);
     return event;
@@ -199,7 +199,7 @@ public final class Records {
   }
 
   public static JobRecord job(final long instanceKey, final String processId) {
-    final JobRecord record = new JobRecord();
+    final var record = new JobRecord();
     record.setProcessInstanceKey(instanceKey);
     record.setType("test");
     record.setBpmnProcessId(processId);
@@ -207,7 +207,7 @@ public final class Records {
   }
 
   public static TimerRecord timer(final long instanceKey) {
-    final TimerRecord event = new TimerRecord();
+    final var event = new TimerRecord();
     event
         .setProcessInstanceKey(instanceKey)
         .setElementInstanceKey(instanceKey)
@@ -226,10 +226,10 @@ public final class Records {
   }
 
   public static <T extends UnpackedObject & RecordValue> T cloneValue(final RecordValue value) {
-    final UnpackedObject unpackedValue = (UnpackedObject) value;
+    final var unpackedValue = (UnpackedObject) value;
     final MutableDirectBuffer buffer =
         new UnsafeBuffer(ByteBuffer.allocate(unpackedValue.getLength()));
-    final T cloned = (T) ReflectUtil.newInstance(value.getClass());
+    final var cloned = (T) ReflectUtil.newInstance(value.getClass());
 
     unpackedValue.write(buffer, 0);
     cloned.wrap(buffer, 0, unpackedValue.getLength());

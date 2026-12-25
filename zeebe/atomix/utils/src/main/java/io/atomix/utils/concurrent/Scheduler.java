@@ -85,7 +85,7 @@ public interface Scheduler extends CloseableSilently {
       final Predicate<Exception> shouldRetry) {
     final var result = new CompletableFuture<A>();
     // cannot be a lambda as it needs a reference to itself for scheduling
-    final Runnable runnable =
+    final var runnable =
         new Runnable() {
           Scheduled scheduled = null;
 

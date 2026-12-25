@@ -102,6 +102,11 @@ public interface ClusterMetadataStore {
    * errors it throws are all known when it is called; anything that happens after registration
    * reaches the listener through {@link WatchListener#onClosed}.
    *
+   * <p>A store whose view is still catching up with its own state, for example a replica that
+   * replays its log after a restart, cannot tell yet whether the namespace exists. It then returns
+   * the handle at once and checks the namespace when it registers the watch; a missing one ends the
+   * watch with {@link Subscription.CloseReason#NAMESPACE_DELETED}.
+   *
    * @throws ClusterMetadataStoreException.NamespaceNotFoundException if the namespace of the key
    *     does not exist; nothing is registered
    * @throws ClusterMetadataStoreException.ViewStalledException if this broker's view can no longer

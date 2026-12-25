@@ -51,7 +51,7 @@ public class StepActivateBPMNElement extends AbstractExecutionStep {
     if (!super.equals(o)) {
       return false;
     }
-    final StepActivateBPMNElement that = (StepActivateBPMNElement) o;
+    final var that = (StepActivateBPMNElement) o;
     return elementId.equals(that.elementId);
   }
 }

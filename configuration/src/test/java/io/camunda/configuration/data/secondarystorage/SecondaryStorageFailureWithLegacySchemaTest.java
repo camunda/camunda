@@ -14,7 +14,6 @@ import io.camunda.configuration.UnifiedConfigurationException;
 import io.camunda.configuration.UnifiedConfigurationHelper;
 import io.camunda.configuration.beanoverrides.BrokerBasedPropertiesOverride;
 import io.camunda.configuration.beanoverrides.SearchEngineConnectPropertiesOverride;
-import io.camunda.operate.OperatePropertiesOverride;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -37,18 +36,6 @@ public class SecondaryStorageFailureWithLegacySchemaTest {
               "camunda.database.url=http://url-for-exporter:4321",
               "camunda.tasklist.opensearch.url=http://url-for-exporter:4321",
               "camunda.operate.opensearch.url=http://url-for-exporter:4321");
-
-  private final ApplicationContextRunner operateRunner =
-      new ApplicationContextRunner()
-          .withUserConfiguration(
-              UnifiedConfiguration.class,
-              UnifiedConfigurationHelper.class,
-              OperatePropertiesOverride.class)
-          .withPropertyValues(
-              "camunda.database.type=elasticsearch",
-              "camunda.operate.database=elasticsearch",
-              "camunda.tasklist.database=elasticsearch",
-              "camunda.database.url=http://some-legacy-url:/1234");
 
   @AfterEach
   void clearPinnedEnvironment() {
@@ -92,21 +79,5 @@ public class SecondaryStorageFailureWithLegacySchemaTest {
                   .hasMessageContaining(
                       "camunda.data.secondary-storage.elasticsearch.security.enabled=true");
             });
-  }
-
-  @Test
-  void testOperateShouldFailWhenUsingLegacyDatabaseProperties() {
-    operateRunner.run(
-        context -> {
-          assertThat(context).hasFailed();
-          assertThat(context.getStartupFailure())
-              .hasRootCauseInstanceOf(UnifiedConfigurationException.class)
-              .rootCause()
-              .hasMessageContaining("Ambiguous configuration")
-              .hasMessageContaining("conflicts")
-              .hasMessageContaining("conflicts with the default")
-              .hasMessageContaining(
-                  "camunda.data.secondary-storage.elasticsearch.url=http://some-legacy-url:/1234");
-        });
   }
 }

@@ -23,8 +23,8 @@ author: ""
 # -- Date (YYYY-MM-DD) after which this load-test environment can be reclaimed.
 deadlineDate: ""
 
-# -- Optional Kubernetes topology zone to pin workloads to (e.g. `europe-west1-b`).
-# When set, configures the `topology.kubernetes.io/zone` annotation on the namespace resources.
+# -- Required. The Kubernetes topology zone of all workloads, for example `europe-west1-b`.
+# All workloads run in one zone to decrease the cost.
 topologyZone: ""
 
 # -- Internal URL of the Camunda management endpoint. Used by the
@@ -37,7 +37,7 @@ camundaManagementUrl: http://camunda:9600
 # Zeebe partition leadership rebalancing.
 leaderBalancer:
   # -- Deploy the CronJob. Off by default, so the long running tests run without periodic leader
-  # rebalancing. The `max` scenario (regression and performance tests) turns it on, see `common.mk`.
+  # rebalancing. The `stress` scenario (regression and performance tests) turns it on, see `common.mk`.
   enabled: false
 
   # -- Which endpoint the CronJob calls to trigger a rebalance:
@@ -126,7 +126,7 @@ elasticsearch:
 
   # -- Elasticsearch version to deploy. Must be within the range supported by the installed ECK operator (>= 8.x)
   # See https://www.elastic.co/docs/deploy-manage/deploy/cloud-on-k8s#stack-compatibility
-  version: 9.5.6
+  version: 9.6.0
 
   # -- Number of Elasticsearch nodes in the cluster.
   count: 3
@@ -240,7 +240,7 @@ keycloak:
     image:
       registry: europe-west1-docker.pkg.dev/camunda-benchmark
       repository: ghcrio/cloudnative-pg/postgresql
-      tag: "18.4"
+      tag: "18.6"
 
     # -- CPU and memory resource requests and limits for the PostgreSQL cluster.
     resources:
@@ -522,16 +522,34 @@ postgresql:
         max_client_conn: "1000"
 
 k6:
+  # Each test runs as a StatefulSet, which restarts the k6 pods when they stop. A test can set its own
+  # `replicas` (default 1) and `resources`.
   tests:
     default:
       enabled: true
       script: test.default.js
+
     # Reads data from secondary storage. Disabled together with `global.performReadBenchmarks`
-    # (see `common.mk` and `.github/scripts/load-test-install-camunda-platform.sh`), and for
-    # versions without the search endpoints it uses (`k6_data_read_supported` in `common.mk`).
+    # (see `common.mk`), and for versions without the search endpoints it uses
+    # (`k6_data_read_supported` in `common.mk`).
     data-read:
       enabled: true
       script: test.data-read.js
+
+    # Probes (`POST /v2/probes`) against the 2-second target (camunda/camunda#68875): steady probes,
+    # Desktop Modeler bursts and idle pollers; the header of the script lists the phases. Off by
+    # default: it needs a connector runtime that answers probes.
+    probes:
+      enabled: false
+      script: test.probes.js
+      # Up to about 150 VUs: the 100 idle pollers and the probes in flight during a burst.
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: 500m
+          memory: 1Gi
 
   prometheus:
     endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
@@ -585,16 +603,3 @@ k6:
     limits:
       cpu: 200m
       memory: 128Mi
-
-  nodeSelector:
-    # The top-level `topologyZone` value is also applied as `topology.kubernetes.io/zone`.
-    # Keep tests on stable nodes by default to prevent losing them completely
-    # during node preemption.
-    # See: https://github.com/grafana/k6-operator/issues/898
-    component: benchmark-n2-standard-4-stable
-
-  tolerations:
-    - key: nodepool
-      operator: Equal
-      value: n2-standard-4-stable
-      effect: NoSchedule

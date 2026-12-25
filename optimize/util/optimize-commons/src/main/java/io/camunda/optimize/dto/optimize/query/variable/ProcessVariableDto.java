@@ -178,7 +178,7 @@ public class ProcessVariableDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableDto that = (ProcessVariableDto) o;
+    final var that = (ProcessVariableDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(type, that.type)

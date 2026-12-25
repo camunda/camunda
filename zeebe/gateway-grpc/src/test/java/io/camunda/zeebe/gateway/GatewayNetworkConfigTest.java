@@ -22,14 +22,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Verifies that {@link Gateway#applyMaxConnectionAge(NettyServerBuilder, NetworkCfg)} configures
- * grpc-java's server-side {@code maxConnectionAge}/{@code maxConnectionAgeGrace} using {@link
- * NetworkCfg}'s defaults, and only skips doing so when explicitly disabled via {@code null} or a
- * non-positive duration, leaving grpc-java's own defaults untouched in that case.
+ * grpc-java's server-side {@code maxConnectionAge}/{@code maxConnectionAgeGrace} only when
+ * explicitly enabled, leaving grpc-java's own defaults untouched otherwise.
  */
 final class GatewayNetworkConfigTest {
 
   @Test
-  void shouldConfigureMaxConnectionAgeAndGraceByDefault() {
+  void shouldNotConfigureMaxConnectionAgeWhenDisabledByDefault() {
     // given
     final var cfg = new NetworkCfg();
     final var serverBuilder = mock(NettyServerBuilder.class);
@@ -38,10 +37,7 @@ final class GatewayNetworkConfigTest {
     Gateway.applyMaxConnectionAge(serverBuilder, cfg);
 
     // then
-    verify(serverBuilder)
-        .maxConnectionAge(cfg.getMaxConnectionAge().toMillis(), TimeUnit.MILLISECONDS);
-    verify(serverBuilder)
-        .maxConnectionAgeGrace(cfg.getMaxConnectionAgeGrace().toMillis(), TimeUnit.MILLISECONDS);
+    verifyNoInteractions(serverBuilder);
   }
 
   /**

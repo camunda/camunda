@@ -46,7 +46,7 @@ public class RollingDateFilterStartDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RollingDateFilterStartDto that = (RollingDateFilterStartDto) o;
+    final var that = (RollingDateFilterStartDto) o;
     return Objects.equals(value, that.value) && unit == that.unit;
   }
 

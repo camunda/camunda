@@ -64,6 +64,7 @@ import org.testcontainers.containers.output.OutputFrame;
  * <p>The same scenario is parameterized across all supported secondary storage implementations
  * (RDBMS, Elasticsearch, and OpenSearch) to avoid duplicated test logic.
  */
+@Tag("container")
 abstract class SecondaryStorageRollingUpdateIT {
 
   private static final Logger LOGGER =
@@ -146,7 +147,7 @@ abstract class SecondaryStorageRollingUpdateIT {
 
   private void shouldPreserveSecondaryStorageEntitiesDuringRollingUpdate(
       final String from, final String to, final StorageTestCase storage) {
-    final Network network = Network.newNetwork();
+    final var network = Network.newNetwork();
     final GenericContainer<?> storageContainer = storage.newContainer(network);
     final CamundaCluster cluster = storage.newCluster(network);
     final Collection<CamundaVolume> volumes = new LinkedList<>();

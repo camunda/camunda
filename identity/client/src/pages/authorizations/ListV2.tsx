@@ -19,7 +19,7 @@ import {
 } from "@camunda/design-system";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { authorizationQueries } from "src/utility/api/authorizations/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import {
@@ -95,6 +95,7 @@ const List: FC<ListProps> = ({
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...authorizationQueries.search({
       ...pageParams,
@@ -108,6 +109,13 @@ const List: FC<ListProps> = ({
       })),
     }),
   });
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    data?.page?.totalItems,
+    isFetching,
+  );
+
   const paginationProps = {
     page: { ...page, ...data?.page },
     ...paginationCallbacks,

@@ -46,7 +46,7 @@ public abstract class AbstractExporterEntity<T extends AbstractExporterEntity<T>
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AbstractExporterEntity<?> that = (AbstractExporterEntity<?>) o;
+    final var that = (AbstractExporterEntity<?>) o;
     return Objects.equals(id, that.id);
   }
 }

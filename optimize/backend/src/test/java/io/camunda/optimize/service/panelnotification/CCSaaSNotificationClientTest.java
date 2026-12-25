@@ -42,7 +42,7 @@ public class CCSaaSNotificationClientTest {
   @Test
   public void notificationTokenIsRefreshedWhenExpired() {
     // given
-    final TokenResponseDto fastExpiringToken = new TokenResponseDto();
+    final var fastExpiringToken = new TokenResponseDto();
     fastExpiringToken.setAccessToken("expiredAccessToken");
     fastExpiringToken.setExpiresIn(1);
     when(m2mTokenProvider.retrieveM2MToken(any())).thenReturn(fastExpiringToken);
@@ -64,7 +64,7 @@ public class CCSaaSNotificationClientTest {
   @Test
   public void notificationTokenIsNotRefreshedWhenNotExpired() {
     // given
-    final TokenResponseDto notExpiredToken = new TokenResponseDto();
+    final var notExpiredToken = new TokenResponseDto();
     notExpiredToken.setAccessToken("tokenWithLongExpiryTime");
     notExpiredToken.setExpiresIn(999999999);
     when(m2mTokenProvider.retrieveM2MToken(any())).thenReturn(notExpiredToken);

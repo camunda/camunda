@@ -31,7 +31,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldStartActor() {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
 
     // when
     final ActorFuture<Void> startedFuture = schedulerRule.submitActor(actor);
@@ -46,7 +46,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCloseActor() {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
     schedulerRule.workUntilDone();
 
@@ -62,7 +62,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldDoFullLifecycleIfClosedConcurrently() {
     // given
-    final LifecycleRecordingActor actor = new LifecycleRecordingActor();
+    final var actor = new LifecycleRecordingActor();
     schedulerRule.submitActor(actor);
 
     // when
@@ -77,9 +77,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCloseOnFailureWhileActorStarting() {
     // given
-    final RuntimeException failure = new RuntimeException("foo");
+    final var failure = new RuntimeException("foo");
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -102,9 +102,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCloseOnFailureWhileActorClosing() {
     // given
-    final RuntimeException failure = new RuntimeException("foo");
+    final var failure = new RuntimeException("foo");
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -136,9 +136,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldPropagateFailureWhileActorStartingAndRun() {
     // given
-    final RuntimeException failure = new RuntimeException("foo");
+    final var failure = new RuntimeException("foo");
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -164,9 +164,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldPropagateFailureWhileActorClosingAndRun() {
     // given
-    final RuntimeException failure = new RuntimeException("foo");
+    final var failure = new RuntimeException("foo");
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -201,10 +201,10 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldDiscardJobsOnFailureWhileActorStarting() {
     // given
-    final RuntimeException failure = new RuntimeException("foo");
-    final AtomicBoolean isInvoked = new AtomicBoolean();
+    final var failure = new RuntimeException("foo");
+    final var isInvoked = new AtomicBoolean();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -228,9 +228,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldNotCloseOnFailureWhileActorStarted() {
     // given
-    final AtomicInteger invocations = new AtomicInteger();
+    final var invocations = new AtomicInteger();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -266,9 +266,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldActorSpecificHandleException() {
     // given
-    final AtomicInteger invocations = new AtomicInteger();
+    final var invocations = new AtomicInteger();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -296,10 +296,10 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldHandleFailureWhenExceptionOnFutureContinuation() {
     // given
-    final AtomicInteger invocations = new AtomicInteger();
+    final var invocations = new AtomicInteger();
     final ActorFuture<Void> future = new CompletableActorFuture();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -329,9 +329,9 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldNotExecuteNextJobsOnFail() {
     // given
-    final AtomicInteger invocations = new AtomicInteger();
+    final var invocations = new AtomicInteger();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -358,7 +358,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteCloseFutureWhenFailingInStarted() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -385,7 +385,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteCloseFutureOnExceptionOnClosing() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -414,7 +414,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteCloseFutureWhenFailingOnClosing() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -444,7 +444,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteFuturesWhenFailingOnStarting() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -468,7 +468,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteFuturesOnExceptionOnStarting() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -491,7 +491,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteCloseFutureWhenFailingOnCloseRequested() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -520,7 +520,7 @@ public final class ActorLifecyclePhasesTest {
   @Test
   public void shouldCompleteCloseFutureWhenExceptionOnCloseRequested() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {

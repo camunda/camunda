@@ -48,12 +48,17 @@ public final class BrokerStartupProcess {
     final var result = new ArrayList<StartupStep<BrokerStartupContext>>();
 
     result.add(new ClusterServicesStep());
+    result.add(new ClusterBehaviorTrackerStep());
+    result.add(new SystemPartitionStep());
     result.add(new ClusterConfigurationManagerStep());
+    result.add(new TenantCpuAccountingStep());
 
     // must be executed before any disk space usage listeners are registered
     result.add(new DiskSpaceUsageMonitorStep());
 
     result.add(new MonitoringServerStep());
+    // the system partition started before the health check service, which drops earlier calls
+    result.add(new SystemPartitionHealthStep());
 
     result.add(new ApiMessagingServiceStep());
     result.add(new RequestIdGeneratorStep());
@@ -114,6 +119,8 @@ public final class BrokerStartupProcess {
         bsc.getPartitionManagers().get(PartitionManagerImpl.DEFAULT_GROUP_NAME),
         bsc.getPartitionManagers(),
         bsc.getBrokerAdminService(PartitionManagerImpl.DEFAULT_GROUP_NAME),
-        bsc.getApiMessagingService());
+        bsc.getApiMessagingService(),
+        bsc.getSystemPartition(),
+        bsc.getMetaStore());
   }
 }

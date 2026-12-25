@@ -55,9 +55,11 @@ function resolveLoginRedirect({pathname, href}: {pathname: string; href: string}
 		return {to: TASKLIST_LOGIN.login, search: {}};
 	}
 
+	const isLandingPage = href === app.home || isPathWithin(pathname, `${app.home}/forbidden`);
+
 	return {
 		to: app.login,
-		search: href === app.home ? {} : {redirect: href},
+		search: isLandingPage ? {} : {redirect: href},
 	};
 }
 

@@ -46,4 +46,32 @@ public interface CheckpointRecordValue extends RecordValue {
    *     was written, or an empty string if none was reserved
    */
   String getSnapshotId();
+
+  /**
+   * @return the checkpoint position of the previous confirmed backup that this backup's uploaded
+   *     log was verified to continue without a gap, even when {@link #getFirstLogPosition()}
+   *     reflects a newer snapshot boundary; {@code 0} to start a new range when a gap was found or
+   *     overlap could not be established; {@code -1} when no explicit decision was recorded
+   */
+  @Value.Default
+  default long getContiguousWithBackupPosition() {
+    return -1L;
+  }
+
+  /**
+   * @return the number of partitions the partition group had when the checkpoint was created;
+   *     {@code 0} if it was created while scaling, or for legacy records
+   */
+  @Value.Default
+  default int getNumberOfPartitions() {
+    return 0;
+  }
+
+  /**
+   * @return the checkpoint creation time in epoch milliseconds, or {@code -1} if not recorded
+   */
+  @Value.Default
+  default long getCheckpointTimestamp() {
+    return -1L;
+  }
 }

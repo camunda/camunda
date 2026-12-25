@@ -67,7 +67,7 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final Map<String, PluginConfiguration> pluginConfigurations =
+    final var pluginConfigurations =
         Map.of("0", new PluginConfiguration("plg1", TestPlugin.class.getName(), null));
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
@@ -105,7 +105,7 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final Map<String, PluginConfiguration> pluginConfigurations =
+    final var pluginConfigurations =
         Map.of("0", new PluginConfiguration("plg1", TestPlugin.class.getName(), null));
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
@@ -144,7 +144,7 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final var pluginConfigurations = Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
@@ -181,7 +181,7 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final Map<String, PluginConfiguration> pluginConfigurations =
+    final var pluginConfigurations =
         Map.of(
             "0", new PluginConfiguration(null, null, null),
             "1", new PluginConfiguration(null, null, null),
@@ -222,9 +222,8 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final ProxyConfiguration proxyConfig =
-        new ProxyConfiguration(true, "localhost", 8090, false, null, null);
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final var proxyConfig = new ProxyConfiguration(true, "localhost", 8090, false, null, null);
+    final var pluginConfigurations = Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
@@ -263,9 +262,9 @@ class OpenSearchClientBuilderTest {
     final var host = new DatabaseConnectionNodeConfiguration();
     host.setHost("localhost");
     host.setHttpPort(9876);
-    final ProxyConfiguration proxyConfig =
+    final var proxyConfig =
         new ProxyConfiguration(true, "localhost", 8090, false, "proxyUser", "proxyPass");
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final var pluginConfigurations = Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);
@@ -307,9 +306,9 @@ class OpenSearchClientBuilderTest {
     host.setHost("localhost");
     host.setHttpPort(9876);
     // Proxy disabled, even though credentials are set - should not add header
-    final ProxyConfiguration proxyConfig =
+    final var proxyConfig =
         new ProxyConfiguration(false, "localhost", 8090, false, "proxyUser", "proxyPass");
-    final Map<String, PluginConfiguration> pluginConfigurations = Map.of();
+    final var pluginConfigurations = Map.<String, PluginConfiguration>of();
 
     Mockito.when(config.getOpenSearchConfiguration()).thenReturn(osConfig);
     Mockito.when(osConfig.getInterceptorPlugins()).thenReturn(pluginConfigurations);

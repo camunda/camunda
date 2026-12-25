@@ -17,7 +17,7 @@ class JobRegistryEntryDtoTest {
   void shouldInitializeQueuedEntryWithGeneratedIdAndCreationTimestamp() {
     // given
     // when
-    final JobRegistryEntryDto entry =
+    final var entry =
         new JobRegistryEntryDto(JobType.DELETE, EntityType.PROCESS_DEFINITION, "2251799813685251");
 
     // then
@@ -35,10 +35,8 @@ class JobRegistryEntryDtoTest {
   void shouldGenerateDifferentIdsForEachEntry() {
     // given
     // when
-    final JobRegistryEntryDto first =
-        new JobRegistryEntryDto(JobType.DELETE, EntityType.PROCESS_DEFINITION, "1");
-    final JobRegistryEntryDto second =
-        new JobRegistryEntryDto(JobType.DELETE, EntityType.PROCESS_DEFINITION, "2");
+    final var first = new JobRegistryEntryDto(JobType.DELETE, EntityType.PROCESS_DEFINITION, "1");
+    final var second = new JobRegistryEntryDto(JobType.DELETE, EntityType.PROCESS_DEFINITION, "2");
 
     // then
     assertThat(first.getId()).isNotEqualTo(second.getId());

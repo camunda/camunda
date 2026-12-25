@@ -55,7 +55,7 @@ public class TestConfigurationFactoryTest {
     // given
     final Map<String, String> environmentEntries = new HashMap<>();
     environmentEntries.put("config-test.args.foo", "not bar");
-    final Environment environment = new Environment(environmentEntries);
+    final var environment = new Environment(environmentEntries);
 
     // when
     final SampleConfiguration actual =

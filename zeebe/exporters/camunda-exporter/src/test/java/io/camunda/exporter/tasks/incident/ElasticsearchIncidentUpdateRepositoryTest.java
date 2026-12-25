@@ -18,6 +18,7 @@ import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
 import co.elastic.clients.elasticsearch.core.ClearScrollRequest;
 import co.elastic.clients.elasticsearch.core.ClearScrollResponse;
+import co.elastic.clients.elasticsearch.core.ScrollResponse;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
@@ -84,6 +85,30 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
     assertThat(result).succeedsWithin(Duration.ofSeconds(5));
     inOrder.verify(client, Mockito.times(1)).clearScroll(Mockito.any(ClearScrollRequest.class));
     inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  void shouldProcessEveryScrollPageOnTheConfiguredExecutor() {
+    // given - the repository uses a direct executor and all client responses are already complete
+    final var repository = createRepository();
+    final var caller = Thread.currentThread();
+    final var hit = new Hit.Builder<>().id("1").index("index").build();
+    final var firstPage = buildMinimalSearchResponse(b -> b.hits(h -> h.hits(hit)));
+    Mockito.when(client.search(Mockito.any(SearchRequest.class), Mockito.eq(Object.class)))
+        .thenReturn(CompletableFuture.completedFuture(firstPage));
+    Mockito.when(client.scroll(Mockito.any(Function.class), Mockito.eq(Object.class)))
+        .thenReturn(CompletableFuture.completedFuture(scrollPage(List.of(hit))))
+        .thenReturn(CompletableFuture.completedFuture(scrollPage(List.of())));
+    Mockito.when(client.clearScroll(Mockito.any(ClearScrollRequest.class)))
+        .thenReturn(CompletableFuture.completedFuture(buildMinimalClearScrollResponse()));
+
+    // when
+    final var result =
+        repository.fetchUnboundedDocumentCollection(
+            new SearchRequest.Builder(), ignored -> Thread.currentThread());
+
+    // then
+    assertThat(result).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(List.of(caller, caller));
   }
 
   @ParameterizedTest
@@ -281,7 +306,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldExtractOnlyUpdatedIdsFromResponseWhenBulkUpdatingIncidents() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(false)
@@ -305,7 +330,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldThrowPartialUpdateExceptionWhenSomeIncidentsUpdateButOthersFail() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(true)
@@ -334,7 +359,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldExtractOnlyUpdatedIdsFromResponseWhenBulkUpdatingNonIncidents() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(false)
@@ -358,7 +383,7 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
   void shouldThrowExporterExceptionWhenSomeNonIncidentsUpdateButOthersFail() {
     // given
     final var repository = createRepository();
-    final BulkResponse response =
+    final var response =
         new BulkResponse.Builder()
             .took(1)
             .errors(true)
@@ -510,6 +535,16 @@ public final class ElasticsearchIncidentUpdateRepositoryTest {
 
   private ClearScrollResponse buildMinimalClearScrollResponse() {
     return new ClearScrollResponse.Builder().succeeded(true).numFreed(1).build();
+  }
+
+  private ScrollResponse<Object> scrollPage(final List<Hit<Object>> hits) {
+    return new ScrollResponse.Builder<>()
+        .scrollId("foo")
+        .hits(h -> h.hits(hits))
+        .took(1)
+        .timedOut(false)
+        .shards(s -> s.total(0).failed(0).successful(0))
+        .build();
   }
 
   private SearchResponse<Object> buildMinimalSearchResponse() {

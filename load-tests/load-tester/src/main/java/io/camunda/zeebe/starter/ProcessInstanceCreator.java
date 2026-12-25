@@ -101,7 +101,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
   }
 
   private void schedule() {
-    final long intervalNanos = (long) (NANOS_PER_SECOND / starterCfg.getRatePerSecond());
+    final var intervalNanos = (long) (NANOS_PER_SECOND / starterCfg.getRatePerSecond());
     LOG.info(
         "Creating an instance every {}ns (rate: {} per {})",
         intervalNanos,
@@ -112,7 +112,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
     final Map<String, Object> baseVariables =
         Collections.unmodifiableMap(deserializeVariables(variablesString));
 
-    final Semaphore inFlight = new Semaphore(starterCfg.getMaxInFlightRequests());
+    final var inFlight = new Semaphore(starterCfg.getMaxInFlightRequests());
     Gauge.builder(
             StarterMetricsDoc.PROCESS_INSTANCES_IN_FLIGHT.getName(),
             () -> starterCfg.getMaxInFlightRequests() - inFlight.availablePermits())

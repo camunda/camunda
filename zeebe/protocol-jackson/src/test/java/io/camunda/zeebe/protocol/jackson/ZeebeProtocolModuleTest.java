@@ -86,8 +86,8 @@ final class ZeebeProtocolModuleTest {
   }
 
   @Test
-  void shouldDeserializeVariableSourceWithoutCausingElement() throws IOException {
-    // given a source as exported before it had a causing element
+  void shouldDeserializeVariableSourceWithoutCausingElementAndItemIndex() throws IOException {
+    // given a source as exported before it had a causing element and an item index
     final String json = "{\"type\":\"API\"}";
 
     // when
@@ -97,6 +97,7 @@ final class ZeebeProtocolModuleTest {
     assertThat(source.getType()).isEqualTo(VariableOperationType.API);
     assertThat(source.getElementInstanceKey()).isEqualTo(-1L);
     assertThat(source.getElementId()).isEmpty();
+    assertThat(source.getItemIndex()).isEqualTo(-1);
   }
 
   private static Stream<ValueType> provideValueTypes() {

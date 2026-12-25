@@ -15,6 +15,10 @@
  */
 package io.camunda.client.api.command.enums;
 
+import io.camunda.client.api.ExperimentalApi;
+
 public enum ProcessInstanceCreationInstruction {
-  TERMINATE_PROCESS_INSTANCE
+  TERMINATE_PROCESS_INSTANCE,
+  @ExperimentalApi("https://github.com/camunda/camunda/issues/72018")
+  STUB_CALL_ACTIVITIES
 }

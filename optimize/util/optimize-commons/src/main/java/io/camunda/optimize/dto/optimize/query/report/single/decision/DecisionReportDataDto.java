@@ -177,7 +177,7 @@ public class DecisionReportDataDto extends SingleReportDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionReportDataDto that = (DecisionReportDataDto) o;
+    final var that = (DecisionReportDataDto) o;
     return Objects.equals(filter, that.filter)
         && Objects.equals(view, that.view)
         && Objects.equals(groupBy, that.groupBy)

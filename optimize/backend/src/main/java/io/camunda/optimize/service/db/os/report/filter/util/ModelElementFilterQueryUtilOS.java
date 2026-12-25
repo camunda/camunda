@@ -117,20 +117,16 @@ public final class ModelElementFilterQueryUtilOS {
       viewLevelFiltersForInstanceMatch.forEach(
           filter -> {
             if (filter instanceof FlowNodeDurationFilterDto) {
-              final FlowNodeDurationFiltersDataDto filterData =
-                  (FlowNodeDurationFiltersDataDto) filter.getData();
+              final var filterData = (FlowNodeDurationFiltersDataDto) filter.getData();
               createFlowNodeDurationFilterQuery(filterData, viewFilterInstanceQueryBuilder);
             } else if (filter instanceof CandidateGroupFilterDto) {
-              final IdentityLinkFilterDataDto filterData =
-                  (IdentityLinkFilterDataDto) filter.getData();
+              final var filterData = (IdentityLinkFilterDataDto) filter.getData();
               createCandidateGroupFilterQuery(filterData, viewFilterInstanceQueryBuilder);
             } else if (filter instanceof AssigneeFilterDto) {
-              final IdentityLinkFilterDataDto filterData =
-                  (IdentityLinkFilterDataDto) filter.getData();
+              final var filterData = (IdentityLinkFilterDataDto) filter.getData();
               createAssigneeFilterQuery(filterData, viewFilterInstanceQueryBuilder);
             } else if (filter instanceof ExecutedFlowNodeFilterDto) {
-              final ExecutedFlowNodeFilterDataDto filterData =
-                  (ExecutedFlowNodeFilterDataDto) filter.getData();
+              final var filterData = (ExecutedFlowNodeFilterDataDto) filter.getData();
               createExecutedFlowNodeFilterQuery(filterData, viewFilterInstanceQueryBuilder);
             } else if (FLOW_NODE_DATE_VIEW_FILTER_INSTANCE_QUERIES.containsKey(filter.getClass())) {
               FLOW_NODE_DATE_VIEW_FILTER_INSTANCE_QUERIES
@@ -381,7 +377,7 @@ public final class ModelElementFilterQueryUtilOS {
       throw new OptimizeValidationException("Filter values are not allowed to be empty.");
     }
 
-    final AtomicBoolean includeNull = new AtomicBoolean(false);
+    final var includeNull = new AtomicBoolean(false);
     final Set<String> nonNullValues =
         identityFilter.getValues().stream()
             .peek(

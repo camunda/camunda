@@ -8,10 +8,16 @@
 package io.camunda.zeebe.db.impl.rocksdb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.db.ColumnFamily;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.ZeebeDbFactory;
+import io.camunda.zeebe.db.impl.DbBytes;
+import io.camunda.zeebe.db.impl.DbLong;
 import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.db.impl.DefaultColumnFamily;
 import io.camunda.zeebe.db.impl.DefaultZeebeDbFactory;
@@ -30,15 +36,48 @@ import org.junit.jupiter.api.io.TempDir;
 final class ZeebeRocksDbTest {
 
   @Test
+  void shouldUseBytesWrittenWithoutRecomputingLength(@TempDir final File directory)
+      throws Exception {
+    // given
+    final var factory = DefaultZeebeDbFactory.<DefaultColumnFamily>getDefaultFactory();
+    try (final var db = factory.createDb(directory)) {
+      final var key = new DbLong();
+      final var cf =
+          db.createColumnFamily(
+              DefaultColumnFamily.DEFAULT, db.createContext(), key, new DbBytes());
+      final var bytes = new DbBytes();
+      // Count only calls made by the column family, not those inside DbBytes.write().
+      final var value = mock(DbBytes.class, delegatesTo(bytes));
+
+      // when
+      bytes.wrapBytes(new byte[] {1, 2, 3});
+      cf.insert(key, value);
+      bytes.wrapBytes(new byte[] {4});
+      cf.update(key, value);
+
+      // then
+      assertThat(cf.get(key).getBytes()).containsExactly(4);
+
+      // when
+      bytes.wrapBytes(new byte[] {5, 6});
+      cf.upsert(key, value);
+
+      // then
+      assertThat(cf.get(key).getBytes()).containsExactly(5, 6);
+      verify(value, never()).getLength();
+    }
+  }
+
+  @Test
   void shouldCreateSnapshot(final @TempDir Path tempDir) throws Exception {
     // given
     final ZeebeDbFactory<DefaultColumnFamily> dbFactory = DefaultZeebeDbFactory.getDefaultFactory();
     final ZeebeDb<DefaultColumnFamily> db =
         dbFactory.createDb(Files.createDirectory(tempDir.resolve("db")).toFile());
 
-    final DbString key = new DbString();
+    final var key = new DbString();
     key.wrapString("foo");
-    final DbString value = new DbString();
+    final var value = new DbString();
     value.wrapString("bar");
     final ColumnFamily<DbString, DbString> columnFamily =
         db.createColumnFamily(DefaultColumnFamily.DEFAULT, db.createContext(), key, value);
@@ -59,9 +98,9 @@ final class ZeebeRocksDbTest {
     final ZeebeDbFactory<DefaultColumnFamily> dbFactory = DefaultZeebeDbFactory.getDefaultFactory();
     ZeebeDb<DefaultColumnFamily> db = dbFactory.createDb(pathName, false);
 
-    final DbString key = new DbString();
+    final var key = new DbString();
     key.wrapString("foo");
-    final DbString value = new DbString();
+    final var value = new DbString();
     value.wrapString("bar");
     ColumnFamily<DbString, DbString> columnFamily =
         db.createColumnFamily(DefaultColumnFamily.DEFAULT, db.createContext(), key, value);
@@ -86,9 +125,9 @@ final class ZeebeRocksDbTest {
     ZeebeDb<DefaultColumnFamily> db =
         dbFactory.createDb(Files.createDirectory(tempDir.resolve("db")).toFile());
 
-    final DbString key = new DbString();
+    final var key = new DbString();
     key.wrapString("foo");
-    final DbString value = new DbString();
+    final var value = new DbString();
     value.wrapString("bar");
     ColumnFamily<DbString, DbString> columnFamily =
         db.createColumnFamily(DefaultColumnFamily.DEFAULT, db.createContext(), key, value);

@@ -44,11 +44,11 @@ final class PriorityElectionTimerTest {
   @Test
   void shouldLowerPriorityNodeEventuallyStartsAnElection() {
     // given
-    final AtomicInteger triggerCount = new AtomicInteger();
+    final var triggerCount = new AtomicInteger();
 
-    final Duration electionTimeout = Duration.ofMillis(100);
+    final var electionTimeout = Duration.ofMillis(100);
     final int targetPriority = 4;
-    final PriorityElectionTimer timer =
+    final var timer =
         new PriorityElectionTimer(
             electionTimeout, threadContext, triggerCount::getAndIncrement, log, targetPriority, 1);
 
@@ -72,8 +72,8 @@ final class PriorityElectionTimerTest {
     final List<String> electionOrder = new CopyOnWriteArrayList<>();
 
     final int targetPriority = 4;
-    final Duration electionTimeout = Duration.ofMillis(100);
-    final PriorityElectionTimer timerHighPrio =
+    final var electionTimeout = Duration.ofMillis(100);
+    final var timerHighPrio =
         new PriorityElectionTimer(
             electionTimeout,
             threadContext,
@@ -82,7 +82,7 @@ final class PriorityElectionTimerTest {
             targetPriority,
             targetPriority);
 
-    final PriorityElectionTimer timerLowPrio =
+    final var timerLowPrio =
         new PriorityElectionTimer(
             electionTimeout,
             threadContext,
@@ -117,8 +117,8 @@ final class PriorityElectionTimerTest {
     final List<String> electionOrder = new CopyOnWriteArrayList<>();
 
     final int targetPriority = 4;
-    final Duration electionTimeout = Duration.ofMillis(100);
-    final PriorityElectionTimer timerLowPrio =
+    final var electionTimeout = Duration.ofMillis(100);
+    final var timerLowPrio =
         new PriorityElectionTimer(
             electionTimeout,
             threadContext,
@@ -127,7 +127,7 @@ final class PriorityElectionTimerTest {
             targetPriority, // set higher priority first
             2);
 
-    final PriorityElectionTimer timerHighPrio =
+    final var timerHighPrio =
         new PriorityElectionTimer(
             electionTimeout,
             threadContext,

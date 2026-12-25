@@ -134,8 +134,8 @@ public final class JobBatchRecord extends UnifiedRecordValue implements JobBatch
         .map(
             jobRecord -> {
               final byte[] bytes = new byte[jobRecord.getLength()];
-              final UnsafeBuffer copyRecord = new UnsafeBuffer(bytes);
-              final JobRecord copiedRecord = new JobRecord();
+              final var copyRecord = new UnsafeBuffer(bytes);
+              final var copiedRecord = new JobRecord();
 
               jobRecord.write(copyRecord, 0);
               copiedRecord.wrap(copyRecord);

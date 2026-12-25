@@ -39,7 +39,7 @@ public class CommonFixtures {
   }
 
   public static String generateRandomString(final int length) {
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     while (sb.length() < length) {
       sb.append(UUID.randomUUID().toString().replace("-", ""));
     }

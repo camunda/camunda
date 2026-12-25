@@ -125,6 +125,7 @@ function getDataTableOverrides({
 }) {
 	return cn(
 		hasScrollHandlers && 'h-full',
+		'[&_[data-slot=table-row]:has(+[data-slot=data-table-fill-row])]:border-b-0!',
 		// data-table > div, table-container, table: stretch the empty state to the panel height;
 		// table-header tr: keep the header row at 40px while stretched
 		isEmpty &&
@@ -136,6 +137,9 @@ function getDataTableOverrides({
 				// tbody tr: selection lives outside the DS table, so rows with a checked checkbox get the token the DS
 				// uses for `data-state=selected`
 				'[&_tbody_tr:has([aria-checked=true])]:bg-[var(--accent-background-subtle)]',
+				'[&_[data-slot=data-table-select-all][aria-checked=mixed]:empty]:before:h-px',
+				'[&_[data-slot=data-table-select-all][aria-checked=mixed]:empty]:before:w-2',
+				'[&_[data-slot=data-table-select-all][aria-checked=mixed]:empty]:before:bg-current',
 				// skeleton row: the DS selection column renders a checkbox in every row, including loading skeletons
 				'[&_[data-slot=data-table-skeleton-row]_[role=checkbox]]:hidden',
 			),
@@ -156,7 +160,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		rows,
 		rowKey,
 		ariaLabel,
-		size = 'md',
+		size = 'sm',
 		isFetching = false,
 		loadingRowCount,
 		isFetchingPreviousPage = false,
@@ -230,7 +234,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 	// (dropping focus and closing tooltips) on each refetch. Keep it stable and read the latest render from the ref.
 	const dataColumns: DataTableColumn<TRow>[] = useMemo(
 		() =>
-			columnsRef.current.map((column, columnIndex) => ({
+			columns.map((column, columnIndex) => ({
 				id: column.sortKey ?? `col-${column.key}`,
 				header: isCompactLoad ? '' : column.label,
 				enableSorting: column.sortKey !== undefined && !isCompactLoad,
@@ -287,8 +291,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 			// Also what the batch bar's cancel button reports, so it must clear rows that are not loaded too
 			selection.onReset();
 		} else if (!selection.checkIsAllSelected()) {
-			// `onSelectAll` toggles: from a partial selection the first call clears it, the second selects everything
-			if (selection.checkIsIndeterminate()) {
+			if (selection.checkIsIndeterminate() && selection.selectedCount > 0) {
 				selection.onSelectAll();
 			}
 			selection.onSelectAll();
@@ -312,19 +315,18 @@ function SortableTable<TRow>(props: Props<TRow>) {
 
 	const tableRootRef = useRef<HTMLDivElement | null>(null);
 
-	// The DS derives the header checkbox from the loaded rows only, so a window that is fully selected looks like
-	// "all selected" even when matches outside it are not. Show it as partial until the whole result set is selected.
-	useLayoutEffect(() => {
-		if (selection === undefined || loadedRowIds.length === 0) {
+	useLayoutEffect(function syncHeaderCheckboxState() {
+		if (selection === undefined) {
 			return;
 		}
 		const headerCheckbox = tableRootRef.current?.querySelector('[data-slot=table-header] [role=checkbox]');
-		const allLoadedSelected = loadedRowIds.every(selection.checkIsRowSelected);
-		if (headerCheckbox && allLoadedSelected) {
-			// The DS prop does not change between the two states, so React never rewrites what was patched before
-			const isPartial = !selection.checkIsAllSelected();
-			headerCheckbox.setAttribute('aria-checked', isPartial ? 'mixed' : 'true');
-			headerCheckbox.setAttribute('data-state', isPartial ? 'indeterminate' : 'checked');
+		if (headerCheckbox) {
+			const isPartial = selection.checkIsIndeterminate();
+			const isChecked = selection.checkIsAllSelected();
+			const state = isPartial ? 'indeterminate' : isChecked ? 'checked' : 'unchecked';
+			headerCheckbox.setAttribute('aria-checked', isPartial ? 'mixed' : String(isChecked));
+			headerCheckbox.setAttribute('data-state', state);
+			headerCheckbox.querySelector('[data-slot=checkbox-indicator]')?.setAttribute('data-state', state);
 		}
 	});
 

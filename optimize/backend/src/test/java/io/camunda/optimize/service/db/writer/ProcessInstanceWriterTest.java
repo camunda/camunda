@@ -52,7 +52,7 @@ class ProcessInstanceWriterTest {
     importRequestDtoFactory = mock(ImportRequestDtoFactory.class);
     processInstanceRepository = mock(ProcessInstanceRepository.class);
     jobRegistryReader = mock(JobRegistryReader.class);
-    final CacheConfiguration cacheConfig = new CacheConfiguration();
+    final var cacheConfig = new CacheConfiguration();
     cacheConfig.setMaxSize(TEST_MAX_SIZE);
     cacheConfig.setDefaultTtlMillis(300_000);
     final GlobalCacheConfiguration globalCacheConfiguration = mock(GlobalCacheConfiguration.class);
@@ -182,7 +182,7 @@ class ProcessInstanceWriterTest {
       final String processDefinitionKey,
       final String processDefinitionId,
       final String instanceId) {
-    final ProcessInstanceDto dto = new ProcessInstanceDto();
+    final var dto = new ProcessInstanceDto();
     dto.setProcessDefinitionKey(processDefinitionKey);
     dto.setProcessDefinitionId(processDefinitionId);
     dto.setProcessInstanceId(instanceId);

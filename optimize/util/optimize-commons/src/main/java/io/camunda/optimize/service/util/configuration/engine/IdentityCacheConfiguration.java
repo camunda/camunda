@@ -83,7 +83,7 @@ public abstract class IdentityCacheConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IdentityCacheConfiguration that = (IdentityCacheConfiguration) o;
+    final var that = (IdentityCacheConfiguration) o;
     return includeUserMetaData == that.includeUserMetaData
         && collectionRoleCleanupEnabled == that.collectionRoleCleanupEnabled
         && maxPageSize == that.maxPageSize

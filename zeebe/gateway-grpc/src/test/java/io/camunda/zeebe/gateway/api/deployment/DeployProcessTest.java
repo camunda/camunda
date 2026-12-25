@@ -25,7 +25,7 @@ public final class DeployProcessTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final DeployProcessStub stub = new DeployProcessStub();
+    final var stub = new DeployProcessStub();
     stub.registerWith(brokerClient);
 
     final String bpmnName = "testProcess.bpmn";

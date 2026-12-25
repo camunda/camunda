@@ -111,7 +111,7 @@ public class DatabaseConnection {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseConnection that = (DatabaseConnection) o;
+    final var that = (DatabaseConnection) o;
     return Objects.equals(timeout, that.timeout)
         && Objects.equals(responseConsumerBufferLimitInMb, that.responseConsumerBufferLimitInMb)
         && Objects.equals(skipHostnameVerification, that.skipHostnameVerification)

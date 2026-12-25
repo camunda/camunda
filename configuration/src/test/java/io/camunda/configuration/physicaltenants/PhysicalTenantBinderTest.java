@@ -22,12 +22,12 @@ class PhysicalTenantBinderTest {
   @Test
   void bindingIntoExistingStubInstancePreservesUntouchedNestedFields() {
     // given a stub graph with non-default values, mirroring "root resolved"
-    final Holder holder = new Holder();
+    final var holder = new Holder();
     holder.getNested().setA(10);
     holder.getNested().setB(20);
 
     // and properties that override only one nested field under a tenant prefix
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     env.getPropertySources().addFirst(new MapPropertySource("test", Map.of("prefix.nested.a", 99)));
 
     // when binding the tenant prefix into the existing instance
@@ -41,13 +41,13 @@ class PhysicalTenantBinderTest {
   @Test
   void bindingTenantPrefixIntoCamundaPreservesUntouchedNestedFields() {
     // given a Camunda instance with non-default cluster fields (root resolved)
-    final Camunda root = new Camunda();
+    final var root = new Camunda();
     root.getCluster().setSize(5);
     root.getCluster().setReplicationFactor(3);
     root.getCluster().setPartitionCount(7);
 
     // and properties that override only one nested field for tenant tenanta
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     env.getPropertySources()
         .addFirst(
             new MapPropertySource(

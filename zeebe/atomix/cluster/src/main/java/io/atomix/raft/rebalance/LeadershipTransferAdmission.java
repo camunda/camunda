@@ -18,6 +18,7 @@ package io.atomix.raft.rebalance;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.RebalanceConfiguration;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -90,7 +91,9 @@ final class LeadershipTransferAdmission {
       return Optional.of(LeadershipTransferResult.CONFIGURATION_CHANGE_IN_PROGRESS);
     }
     final var desiredContext = raft.getCluster().getMemberContext(desiredLeader);
-    if (desiredContext == null || !raft.getCluster().isMember(desiredLeader)) {
+    if (desiredContext == null
+        || !raft.getCluster().isMember(desiredLeader)
+        || desiredContext.getMember().getType() != RaftMember.Type.ACTIVE) {
       return Optional.of(LeadershipTransferResult.NOT_MEMBER);
     }
     if (!desiredContext.hasAckedAppend()) {

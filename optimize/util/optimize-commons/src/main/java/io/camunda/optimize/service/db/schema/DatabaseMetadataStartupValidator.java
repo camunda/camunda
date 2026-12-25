@@ -92,7 +92,7 @@ public final class DatabaseMetadataStartupValidator {
       sleeper.sleep(millis);
     } catch (final InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      final OptimizeRuntimeException exception =
+      final var exception =
           new OptimizeRuntimeException(
               "Interrupted while waiting to retry reading the Optimize metadata document.",
               lastFailure);

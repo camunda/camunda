@@ -57,7 +57,7 @@ class MinMaxStatsServiceESTest {
                 indexNameService));
 
     // ES returns stats aggregations without min/max (null in the ES9 client) when nothing matched
-    final Aggregate emptyStats = Aggregate.of(a -> a.stats(s -> s.count(0).sum(0.0)));
+    final var emptyStats = Aggregate.of(a -> a.stats(s -> s.count(0).sum(0.0)));
     final SearchResponse<Object> response = mock(SearchResponse.class);
     when(response.aggregations())
         .thenReturn(Map.of("statsAggField1", emptyStats, "statsAggField2", emptyStats));
@@ -68,7 +68,7 @@ class MinMaxStatsServiceESTest {
   @Test
   void shouldReturnEmptyStatsForScriptedFieldWhenNoDocumentMatches() {
     // given
-    final Script script = Script.of(s -> s.source(src -> src.scriptString("1")));
+    final var script = Script.of(s -> s.source(src -> src.scriptString("1")));
 
     // when
     final MinMaxStatDto result =
@@ -93,8 +93,8 @@ class MinMaxStatsServiceESTest {
   @SuppressWarnings("unchecked")
   void shouldUseNonEmptyFieldStatsWhenOnlyOneOfTwoFieldsHasData() throws IOException {
     // given
-    final Aggregate emptyStats = Aggregate.of(a -> a.stats(s -> s.count(0).sum(0.0)));
-    final Aggregate stats =
+    final var emptyStats = Aggregate.of(a -> a.stats(s -> s.count(0).sum(0.0)));
+    final var stats =
         Aggregate.of(a -> a.stats(s -> s.count(2).min(5.0).max(10.0).avg(7.5).sum(15.0)));
     final SearchResponse<Object> response = mock(SearchResponse.class);
     when(response.aggregations())

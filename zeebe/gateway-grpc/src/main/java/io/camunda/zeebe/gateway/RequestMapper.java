@@ -62,7 +62,7 @@ import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.ThrowErrorRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobPriorityRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobRetriesRequest;
 import io.camunda.zeebe.gateway.protocol.GatewayOuterClass.UpdateJobTimeoutRequest;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.msgpack.value.StringValue;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobResult;
@@ -89,8 +89,7 @@ public final class RequestMapper extends RequestUtil {
   private static final Pattern TENANT_ID_MASK = Pattern.compile("^[\\w\\.-]{1,31}$");
   private static final int MAX_BUSINESS_ID_LENGTH = 256;
   private static boolean isMultiTenancyEnabled = false;
-  private static int maxVariableNameLength =
-      VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH;
+  private static VariableNameLimits variableNameLimits = VariableNameLimits.DEFAULT;
 
   /**
    * Sets whether multi-tenancy is enabled or not. This typically does not change at runtime. We
@@ -104,14 +103,14 @@ public final class RequestMapper extends RequestUtil {
     isMultiTenancyEnabled = isEnabled;
   }
 
-  public static void setMaxVariableNameLength(final int maxVariableNameLength) {
-    RequestMapper.maxVariableNameLength = maxVariableNameLength;
+  public static void setVariableNameLimits(final VariableNameLimits variableNameLimits) {
+    RequestMapper.variableNameLimits = variableNameLimits;
   }
 
   public static BrokerDeployResourceRequest toDeployProcessRequest(
       final DeployProcessRequest grpcRequest) {
     ensureTenantIdSet("DeployProcess", TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-    final BrokerDeployResourceRequest brokerRequest = new BrokerDeployResourceRequest();
+    final var brokerRequest = new BrokerDeployResourceRequest();
 
     for (final ProcessRequestObject process : grpcRequest.getProcessesList()) {
       brokerRequest.addResource(process.getName(), process.getDefinition().toByteArray());
@@ -123,7 +122,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerDeployResourceRequest toDeployResourceRequest(
       final DeployResourceRequest grpcRequest) {
-    final BrokerDeployResourceRequest brokerRequest = new BrokerDeployResourceRequest();
+    final var brokerRequest = new BrokerDeployResourceRequest();
 
     final String tenantId = grpcRequest.getTenantId();
     brokerRequest.setTenantId(ensureTenantIdSet("DeployResource", tenantId));
@@ -141,7 +140,7 @@ public final class RequestMapper extends RequestUtil {
       throw new IllegalArgumentException(
           "Expected to publish message with a non-empty name, but no name was provided");
     }
-    final BrokerPublishMessageRequest brokerRequest =
+    final var brokerRequest =
         new BrokerPublishMessageRequest(grpcRequest.getName(), grpcRequest.getCorrelationKey());
 
     brokerRequest
@@ -228,7 +227,7 @@ public final class RequestMapper extends RequestUtil {
             grpcRequest.getJobKey(),
             ensureJsonSet(grpcRequest.getVariables()),
             getJobResultOrDefault(grpcRequest),
-            maxVariableNameLength);
+            variableNameLimits);
     if (grpcRequest.hasJobLeaseToken()) {
       brokerRequest.setJobLeaseToken(grpcRequest.getJobLeaseToken());
     }
@@ -258,7 +257,7 @@ public final class RequestMapper extends RequestUtil {
           .setDeniedReason(result.getDeniedReason());
     }
 
-    final JobResultCorrections corrections = new JobResultCorrections();
+    final var corrections = new JobResultCorrections();
     final List<String> correctedAttributes = new ArrayList<>();
 
     final GatewayOuterClass.JobResultCorrections requestCorrections = result.getCorrections();
@@ -297,7 +296,7 @@ public final class RequestMapper extends RequestUtil {
   }
 
   private static JobResult getAdHocSubProcessJobResult(final GatewayOuterClass.JobResult result) {
-    final JobResult jobResult = new JobResult();
+    final var jobResult = new JobResult();
     jobResult
         .setType(JobResultType.from(result.getType()))
         .setCompletionConditionFulfilled(result.getIsCompletionConditionFulfilled())
@@ -319,7 +318,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerCreateProcessInstanceRequest toCreateProcessInstanceRequest(
       final CreateProcessInstanceRequest grpcRequest) {
-    final var brokerRequest = new BrokerCreateProcessInstanceRequest(maxVariableNameLength);
+    final var brokerRequest = new BrokerCreateProcessInstanceRequest(variableNameLimits);
 
     brokerRequest
         .setBpmnProcessId(grpcRequest.getBpmnProcessId())
@@ -347,8 +346,7 @@ public final class RequestMapper extends RequestUtil {
   public static BrokerCreateProcessInstanceWithResultRequest
       toCreateProcessInstanceWithResultRequest(
           final CreateProcessInstanceWithResultRequest grpcRequest) {
-    final var brokerRequest =
-        new BrokerCreateProcessInstanceWithResultRequest(maxVariableNameLength);
+    final var brokerRequest = new BrokerCreateProcessInstanceWithResultRequest(variableNameLimits);
 
     final var request = grpcRequest.getRequest();
 
@@ -377,7 +375,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerEvaluateDecisionRequest toEvaluateDecisionRequest(
       final EvaluateDecisionRequest grpcRequest) {
-    final BrokerEvaluateDecisionRequest brokerRequest = new BrokerEvaluateDecisionRequest();
+    final var brokerRequest = new BrokerEvaluateDecisionRequest();
 
     brokerRequest
         .setDecisionId(grpcRequest.getDecisionId())
@@ -599,7 +597,7 @@ public final class RequestMapper extends RequestUtil {
 
   public static BrokerEvaluateConditionalRequest toEvaluateConditionalRequest(
       final EvaluateConditionalRequest grpcRequest) {
-    final BrokerEvaluateConditionalRequest brokerRequest = new BrokerEvaluateConditionalRequest();
+    final var brokerRequest = new BrokerEvaluateConditionalRequest();
 
     if (grpcRequest.hasProcessDefinitionKey()) {
       brokerRequest.setProcessDefinitionKey(grpcRequest.getProcessDefinitionKey());
@@ -626,7 +624,7 @@ public final class RequestMapper extends RequestUtil {
           }
         };
 
-    final JobActivationPropertiesImpl jobActivationProperties = new JobActivationPropertiesImpl();
+    final var jobActivationProperties = new JobActivationPropertiesImpl();
     final DirectBuffer worker = wrapString(request.getWorker());
     jobActivationProperties
         .setWorker(worker, 0, worker.capacity())

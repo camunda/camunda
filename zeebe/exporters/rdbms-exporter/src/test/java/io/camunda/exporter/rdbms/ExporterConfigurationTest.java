@@ -26,7 +26,7 @@ class ExporterConfigurationTest {
   @Test
   public void shouldBeOkWithDefaults() {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
 
     // when
     configuration.validate();
@@ -37,8 +37,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithAllErrors() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
     historyConfiguration.setDefaultHistoryTTL(Duration.ofMillis(-1000));
     historyConfiguration.setDefaultBatchOperationHistoryTTL(Duration.ofMillis(-1000));
     historyConfiguration.setMinHistoryCleanupInterval(Duration.ofMillis(-1000));
@@ -55,7 +54,7 @@ class ExporterConfigurationTest {
     historyConfiguration.setBatchOperationResolveIncidentHistoryTTL(Duration.ofMillis(-1000));
     historyConfiguration.setMaxHistoryCleanupUsage(0);
 
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setFlushInterval(Duration.ofMillis(-1000));
     configuration.setQueueSize(-1000);
     configuration.setBatchOperationItemInsertBlockSize(-1000);
@@ -94,7 +93,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeFlushInterval() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setFlushInterval(Duration.ofMillis(-1000));
 
     // when
@@ -103,7 +102,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeQueueSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setQueueSize(-1000);
 
     assertThatThrownBy(configuration::validate).hasMessageContaining("queueSize must be");
@@ -111,9 +110,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeDefaultHistoryTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setDefaultHistoryTTL(Duration.ofMillis(-1000));
@@ -123,9 +121,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithDefaultHistoryTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setDefaultHistoryTTL(Duration.ZERO);
@@ -135,9 +132,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithBatchOperationCancelProcessInstanceHistoryTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setBatchOperationCancelProcessInstanceHistoryTTL(Duration.ZERO);
@@ -148,9 +144,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithBatchOperationMigrateProcessInstanceHistoryTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setBatchOperationMigrateProcessInstanceHistoryTTL(Duration.ZERO);
@@ -161,9 +156,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithBatchOperationModifyProcessInstanceHistoryTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setBatchOperationModifyProcessInstanceHistoryTTL(Duration.ZERO);
@@ -174,9 +168,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithBatchOperationResolveIncidentHistoryTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setBatchOperationResolveIncidentHistoryTTL(Duration.ZERO);
@@ -187,9 +180,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeMinHistoryCleanupInterval() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMinHistoryCleanupInterval(Duration.ofMillis(-1000));
@@ -200,9 +192,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroMinHistoryCleanupInterval() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMinHistoryCleanupInterval(Duration.ZERO);
@@ -213,9 +204,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeMaxHistoryCleanupInterval() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMaxHistoryCleanupInterval(Duration.ofMillis(-1000));
@@ -226,9 +216,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeUsageMetricsCleanup() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setUsageMetricsCleanup(Duration.ofMillis(-1000));
@@ -239,9 +228,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeUsageMetricsTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setUsageMetricsTTL(Duration.ofMillis(-1000));
@@ -252,9 +240,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroMaxHistoryCleanupInterval() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMaxHistoryCleanupInterval(Duration.ZERO);
@@ -265,9 +252,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroUsageMetricsCleanup() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setUsageMetricsCleanup(Duration.ZERO);
@@ -278,9 +264,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroUsageMetricsTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setUsageMetricsTTL(Duration.ZERO);
@@ -291,9 +276,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithMaxHistoryCleanupIntervalLesserThanMin() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMaxHistoryCleanupInterval(Duration.ofSeconds(1));
@@ -306,9 +290,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeHistoryCleanupBatchSize() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setHistoryCleanupBatchSize(-1);
@@ -319,9 +302,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroHistoryCleanupBatchSize() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setHistoryCleanupBatchSize(0);
@@ -332,7 +314,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeBatchOperationItemInsertBlockSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setBatchOperationItemInsertBlockSize(-1);
 
     assertThatThrownBy(configuration::validate)
@@ -341,7 +323,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroBatchOperationItemInsertBlockSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setBatchOperationItemInsertBlockSize(0);
 
     assertThatThrownBy(configuration::validate)
@@ -350,7 +332,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeBatchOperationCacheSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getBatchOperationCache().setMaxSize(-1);
 
     assertThatThrownBy(configuration::validate)
@@ -359,7 +341,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroBatchOperationCacheSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getBatchOperationCache().setMaxSize(0);
 
     assertThatThrownBy(configuration::validate)
@@ -368,7 +350,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeProcessCacheSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getProcessCache().setMaxSize(-1);
 
     assertThatThrownBy(configuration::validate)
@@ -377,7 +359,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroProcessCacheSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getProcessCache().setMaxSize(0);
 
     assertThatThrownBy(configuration::validate)
@@ -386,7 +368,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroVariableInsertBatchSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getInsertBatching().setMaxVariableInsertBatchSize(0);
 
     assertThatThrownBy(configuration::validate)
@@ -395,7 +377,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeVariableInsertBatchSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getInsertBatching().setMaxVariableInsertBatchSize(-1);
 
     assertThatThrownBy(configuration::validate)
@@ -404,7 +386,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithZeroAuditLogInsertBatchSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getInsertBatching().setMaxAuditLogInsertBatchSize(0);
 
     assertThatThrownBy(configuration::validate)
@@ -413,7 +395,7 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeAuditLogInsertBatchSize() {
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getInsertBatching().setMaxAuditLogInsertBatchSize(-1);
 
     assertThatThrownBy(configuration::validate)
@@ -423,7 +405,7 @@ class ExporterConfigurationTest {
   @Test
   public void shouldUseBatchSizesFromConfig() {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getInsertBatching().setMaxVariableInsertBatchSize(25);
     configuration.getInsertBatching().setMaxAuditLogInsertBatchSize(50);
     configuration.getInsertBatching().setMaxJobInsertBatchSize(30);
@@ -443,7 +425,7 @@ class ExporterConfigurationTest {
   @Test
   public void shouldUseDefaultBatchOperationHistoryTTLFromConfig() {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.getHistory().setDefaultBatchOperationHistoryTTL(Duration.ofDays(2));
 
     // when
@@ -457,9 +439,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeJobMetricsBatchCleanup() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setJobBatchMetricsCleanup(Duration.ofMillis(-1000));
@@ -470,9 +451,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNegativeJobMetricsBatchTTL() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setJobBatchMetricsTTL(Duration.ofMillis(-1000));
@@ -483,9 +463,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithNaNMaxHistoryCleanupUsage() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMaxHistoryCleanupUsage(Double.NaN);
@@ -496,9 +475,8 @@ class ExporterConfigurationTest {
 
   @Test
   public void shouldFailWithInfiniteMaxHistoryCleanupUsage() {
-    final ExporterConfiguration.HistoryConfiguration historyConfiguration =
-        new ExporterConfiguration.HistoryConfiguration();
-    final ExporterConfiguration configuration = new ExporterConfiguration();
+    final var historyConfiguration = new ExporterConfiguration.HistoryConfiguration();
+    final var configuration = new ExporterConfiguration();
     configuration.setHistory(historyConfiguration);
 
     historyConfiguration.setMaxHistoryCleanupUsage(Double.POSITIVE_INFINITY);
@@ -512,8 +490,8 @@ class ExporterConfigurationTest {
   @Test
   public void shouldBeOkWithLogSeqReplicationAndValidConfig() {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
-    final ReplicationConfiguration replication = new ReplicationConfiguration();
+    final var configuration = new ExporterConfiguration();
+    final var replication = new ReplicationConfiguration();
     replication.setEnabled(true);
     replication.setType(ReplicationType.LOG_SEQ);
     replication.setPollingInterval(Duration.ofSeconds(10));
@@ -530,8 +508,8 @@ class ExporterConfigurationTest {
   @Test
   public void shouldBeOkWithTimeLagReplicationAndValidConfig() {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
-    final ReplicationConfiguration replication = new ReplicationConfiguration();
+    final var configuration = new ExporterConfiguration();
+    final var replication = new ReplicationConfiguration();
     replication.setEnabled(true);
     replication.setType(ReplicationType.TIME_LAG);
     replication.setPollingInterval(Duration.ofSeconds(10));
@@ -548,8 +526,8 @@ class ExporterConfigurationTest {
   @Test
   public void shouldBeOkWithDelayReplicationAndValidConfig() {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
-    final ReplicationConfiguration replication = new ReplicationConfiguration();
+    final var configuration = new ExporterConfiguration();
+    final var replication = new ReplicationConfiguration();
     replication.setEnabled(true);
     replication.setType(ReplicationType.DELAY);
     replication.setDelay(Duration.ofMinutes(10));
@@ -566,8 +544,8 @@ class ExporterConfigurationTest {
   @Test
   public void shouldNotFailWhenReplicationDisabledWithCompletelyWrongConfig() {
     // given - completely invalid configuration, but replication is disabled
-    final ExporterConfiguration configuration = new ExporterConfiguration();
-    final ReplicationConfiguration replication = new ReplicationConfiguration();
+    final var configuration = new ExporterConfiguration();
+    final var replication = new ReplicationConfiguration();
     replication.setEnabled(false);
     replication.setPollingInterval(Duration.ofMillis(-1000));
     replication.setMaxLag(Duration.ofMillis(-1000));
@@ -584,8 +562,8 @@ class ExporterConfigurationTest {
   public void shouldFailValidationForReplicationConfiguration(
       final Consumer<ReplicationConfiguration> configurer, final String expectedMessage) {
     // given
-    final ExporterConfiguration configuration = new ExporterConfiguration();
-    final ReplicationConfiguration replication = new ReplicationConfiguration();
+    final var configuration = new ExporterConfiguration();
+    final var replication = new ReplicationConfiguration();
     configurer.accept(replication);
     configuration.setAsyncReplication(replication);
 

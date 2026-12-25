@@ -29,7 +29,7 @@ public final class DbEnumValueTest {
   @Test
   public void shouldWrapAndWrite() {
     // given
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final DbEnumValue<TestEnum> dbEnumValue = new DbEnumValue<>(TestEnum.class);
     dbEnumValue.setValue(TestEnum.THIRD);
     dbEnumValue.write(buffer, 0);

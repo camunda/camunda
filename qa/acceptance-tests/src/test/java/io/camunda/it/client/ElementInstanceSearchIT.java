@@ -52,7 +52,7 @@ public class ElementInstanceSearchIT {
   @BeforeAll
   public static void beforeAll() {
     Objects.requireNonNull(camundaClient);
-    final List<String> processes =
+    final var processes =
         List.of(
             "service_tasks_v1.bpmn",
             "service_tasks_v2.bpmn",

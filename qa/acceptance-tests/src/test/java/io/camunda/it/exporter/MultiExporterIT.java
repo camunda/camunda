@@ -200,7 +200,7 @@ public class MultiExporterIT {
             .withAuthenticationMethod(AuthenticationMethod.BASIC)
             .withUnauthenticatedAccess();
 
-    final MultiDbConfigurator configurator = new MultiDbConfigurator(testStandaloneApplication);
+    final var configurator = new MultiDbConfigurator(testStandaloneApplication);
 
     // configure the app to use RDBMS as secondary storage, with an in-memory H2 database
     configurator.configureRDBMSSupport(false, "jdbc:h2:mem:camunda", "sa", "");

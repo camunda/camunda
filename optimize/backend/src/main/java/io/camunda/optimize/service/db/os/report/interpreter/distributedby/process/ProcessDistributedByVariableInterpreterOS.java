@@ -104,13 +104,13 @@ public class ProcessDistributedByVariableInterpreterOS
   public Map<String, Aggregation> createAggregations(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context,
       final Query baseQuery) {
-    final Map<String, Aggregation> subAggregations =
+    final var subAggregations =
         Map.of(
             VariableAggregationServiceOS.VARIABLES_INSTANCE_COUNT_AGGREGATION,
             withSubaggregations(
                 new ReverseNestedAggregation.Builder().build(),
                 viewInterpreter.createAggregations(context)));
-    final VariableAggregationContextOS varAggContext =
+    final var varAggContext =
         VariableAggregationContextOS.builder()
             .variableName(getVariableName(context))
             .variableType(getVariableType(context))

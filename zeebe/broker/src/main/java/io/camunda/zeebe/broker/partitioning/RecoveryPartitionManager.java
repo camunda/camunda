@@ -38,6 +38,7 @@ import io.camunda.zeebe.dynamic.config.state.RoutingState;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.restore.PartitionRestoreService;
 import io.camunda.zeebe.restore.PartitionRestoreService.BackupValidator;
+import io.camunda.zeebe.restore.RaftMembersSource;
 import io.camunda.zeebe.restore.validation.RestoreValidator;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
@@ -557,7 +558,8 @@ public final class RecoveryPartitionManager
               factory.createRaftPartition(metadata, registry),
               brokerInfo.getNodeId(),
               new RocksDBSnapshotFileInfoProvider(),
-              registry);
+              registry,
+              RaftMembersSource.TARGET_TOPOLOGY);
       restoreService.restore(restore, BackupValidator.none());
     } catch (final Exception e) {
       throw new CompletionException("Failed to restore partition %s".formatted(metadata.id()), e);
@@ -812,6 +814,13 @@ public final class RecoveryPartitionManager
   public ActorFuture<Void> setExportingState(final ExportingState exportingState) {
     return CompletableActorFuture.completedExceptionally(
         new IllegalStateException("Cannot perform setExportingState on a recovering partition"));
+  }
+
+  @Override
+  public ActorFuture<Void> restartExporter(
+      final String exporterId, final Map<String, Object> args) {
+    return CompletableActorFuture.completedExceptionally(
+        new IllegalStateException("Cannot perform restartExporter on a recovering partition"));
   }
 
   @Override

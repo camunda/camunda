@@ -49,4 +49,4 @@ configurations.named("testRuntimeClasspath") {
   exclude(group = "org.apache.logging.log4j", module = "log4j-to-slf4j")
 }
 
-tasks.withType<Test>().configureEach { maxHeapSize = "8g" }
+testJvmHeap.set("8g")

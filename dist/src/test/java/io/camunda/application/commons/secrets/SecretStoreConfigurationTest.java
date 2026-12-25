@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -44,10 +45,14 @@ import io.camunda.secretstore.azure.AzureKeyVaultSecretStore;
 import io.camunda.secretstore.azure.AzureKeyVaultStoreConfig;
 import io.camunda.secretstore.env.EnvVarSecretStore;
 import io.camunda.secretstore.file.FileBasedSecretStore;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultSecretStore;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import io.camunda.zeebe.scheduler.clock.ControlledActorClock;
 import io.camunda.zeebe.shared.management.ActorClockEndpoint;
 import io.camunda.zeebe.shared.management.ActorClockService;
 import io.camunda.zeebe.shared.management.ControlledActorClockService;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -57,12 +62,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.apache.logging.log4j.Level;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -151,7 +160,7 @@ class SecretStoreConfigurationTest {
     // when / then
     assertThatIllegalStateException()
         .isThrownBy(() -> registries(resolver))
-        .withMessageContaining("no path configured")
+        .withMessageContaining("no camunda.secrets.stores.file.default.path configured")
         .withMessageContaining(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
   }
 
@@ -455,6 +464,502 @@ class SecretStoreConfigurationTest {
 
     // then the cache meters belong to the new cache
     assertThat(cacheMisses(backend, "tenanta")).isOne();
+  }
+
+  @Test
+  void shouldBuildHashiCorpVaultStoreForTheCluster() {
+    // given a Vault store configured at the root
+    final var resolver = resolverFor(hashicorpVaultStore("camunda.secrets"));
+
+    // when
+    final var registries = registries(resolver);
+
+    // then the default tenant reads from it, without calling Vault at startup
+    assertThat(
+            defaultStoreOf(registries, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
+                .is(HashiCorpVaultSecretStore.class))
+        .isTrue();
+    registries.close();
+  }
+
+  @Test
+  void shouldBuildEachTenantsHashiCorpVaultStoreFromItsOwnSettings() {
+    // given every setting at the root, and pt1 overriding namespace, sign-in and timeout
+    final var properties = new HashMap<String, Object>();
+    final var store = "camunda.secrets.stores.hashicorp-vault.default.";
+    properties.put(store + "address", "https://vault.example.com:8200");
+    properties.put(store + "namespace", "root");
+    properties.put(store + "kv-version", "1");
+    properties.put(store + "mount", "kv/camunda");
+    properties.put(store + "path-prefix", "jobs/");
+    properties.put(store + "container-path", "all-secrets");
+    properties.put(store + "field", "secret");
+    properties.put(store + "auth-method", "approle");
+    properties.put(store + "auth-mount", "approle-eu");
+    properties.put(store + "role", "root-role-id");
+    properties.put(store + "secret-id-env", "ROOT_SECRET_ID");
+    properties.put(store + "call-timeout", "4s");
+    properties.putAll(physicalTenant("pt1"));
+    final var pt1 = "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.";
+    properties.put(pt1 + "namespace", "pt1");
+    properties.put(pt1 + "role", "pt1-role-id");
+    properties.put(pt1 + "call-timeout", "2s");
+    final var resolver = resolverFor(properties);
+    final var built = ArgumentCaptor.forClass(HashiCorpVaultStoreConfig.class);
+
+    try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
+      // when
+      registries(resolver).close();
+      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()), times(2));
+    }
+
+    // then the default tenant's store gets every setting, with the store module's defaults for
+    // the rest, unchanged by pt1's overrides
+    assertThat(built.getAllValues())
+        .contains(
+            new HashiCorpVaultStoreConfig(
+                "https://vault.example.com:8200",
+                false,
+                "root",
+                1,
+                "kv/camunda",
+                "jobs/",
+                "all-secrets",
+                "secret",
+                AuthMethod.APPROLE,
+                "approle-eu",
+                "root-role-id",
+                null,
+                "ROOT_SECRET_ID",
+                HashiCorpVaultStoreConfig.DEFAULT_JWT_PATH,
+                null,
+                null,
+                null,
+                Duration.ofSeconds(4)));
+    // and pt1's store keeps its own namespace, role and timeout on top of the inherited rest
+    assertThat(built.getAllValues())
+        .extracting(
+            HashiCorpVaultStoreConfig::namespace,
+            HashiCorpVaultStoreConfig::role,
+            HashiCorpVaultStoreConfig::callTimeout,
+            HashiCorpVaultStoreConfig::mount)
+        .containsExactlyInAnyOrder(
+            tuple("root", "root-role-id", Duration.ofSeconds(4), "kv/camunda"),
+            tuple("pt1", "pt1-role-id", Duration.ofSeconds(2), "kv/camunda"));
+  }
+
+  @Test
+  void shouldDefaultTheAuthMountToTheSignInMethodsConventionalPath() {
+    // given a Kubernetes store that sets neither auth-mount nor jwt-path
+    final var properties = new HashMap<String, Object>();
+    final var store = "camunda.secrets.stores.hashicorp-vault.default.";
+    properties.put(store + "address", "https://vault.example.com:8200");
+    properties.put(store + "auth-method", "kubernetes");
+    properties.put(store + "role", "camunda");
+    final var built = ArgumentCaptor.forClass(HashiCorpVaultStoreConfig.class);
+
+    try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
+      // when
+      registries(resolverFor(properties)).close();
+      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()));
+    }
+
+    // then
+    assertThat(built.getValue().authMount()).isEqualTo("kubernetes");
+    assertThat(built.getValue().jwtPath()).isEqualTo(HashiCorpVaultStoreConfig.DEFAULT_JWT_PATH);
+  }
+
+  @Test
+  void shouldStartWhenTwoTenantsShareAHashiCorpVaultLocation() {
+    // given two tenants inheriting one Vault store, so the same address, namespace and path
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put("camunda.secrets.stores.hashicorp-vault.default.namespace", "shared");
+    properties.putAll(physicalTenant("tenanta"));
+    properties.putAll(physicalTenant("tenantb"));
+    final var resolver = resolverFor(properties);
+
+    // when
+    final var registries = registries(resolver);
+
+    // then both start, each with its own store: sharing a location is a documented risk
+    assertThat(defaultStoreOf(registries, "tenanta").is(HashiCorpVaultSecretStore.class)).isTrue();
+    assertThat(defaultStoreOf(registries, "tenantb").is(HashiCorpVaultSecretStore.class)).isTrue();
+    assertThat(defaultStoreOf(registries, "tenanta"))
+        .isNotSameAs(defaultStoreOf(registries, "tenantb"));
+    registries.close();
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootHashiCorpVaultSettingIsInvalid() {
+    // given an invalid root kv-version, inherited by a declared physical tenant
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put("camunda.secrets.stores.hashicorp-vault.default.kv-version", "3");
+    properties.putAll(physicalTenant("tenanta"));
+    final var resolver = resolverFor(properties);
+
+    // when / then — the operator is pointed at the root property they wrote
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageEndingWith(
+            "camunda.secrets.stores.hashicorp-vault.default.kv-version must be 1 or 2, but was 3");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsHashiCorpVaultStoreIsInvalid() {
+    // given a valid root store and pt1 overriding its mount with an absolute path
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.putAll(tenantWithStore("pt1", "hashicorp-vault", "mount", "/secret"));
+    final var resolver = resolverFor(properties);
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "HashiCorp Vault store 'default' for physical tenant 'pt1' is misconfigured:"
+                + " camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.mount must"
+                + " not start with '/'");
+  }
+
+  @Test
+  void shouldNameThePropertyWhenAHashiCorpVaultSignInNeedsExactlyOneCredentialSource() {
+    // given a token sign-in with both token sources
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put("camunda.secrets.stores.hashicorp-vault.default.token-env", "VAULT_TOKEN");
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "HashiCorp Vault store 'default' for physical tenant 'default' is misconfigured:"
+                + " camunda.secrets.stores.hashicorp-vault.default.token-file or token-env: exactly"
+                + " one must be set for auth-method token");
+  }
+
+  @Test
+  void shouldNameThePropertyWhenAHashiCorpVaultCaBundleCannotBeRead(@TempDir final Path dir)
+      throws Exception {
+    // given
+    final var caBundle = Files.writeString(dir.resolve("ca.pem"), "not a certificate");
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put(
+        "camunda.secrets.stores.hashicorp-vault.default.ca-bundle-path", caBundle.toString());
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "HashiCorp Vault store 'default' for physical tenant 'default' is misconfigured:"
+                + " camunda.secrets.stores.hashicorp-vault.default.ca-bundle-path cannot be read as"
+                + " PEM certificates");
+  }
+
+  @Test
+  void shouldRefuseHashiCorpVaultStoreOverPlainHttpWithoutAllowInsecure() {
+    // given
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put(
+        "camunda.secrets.stores.hashicorp-vault.default.address", "http://vault.example.com");
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageEndingWith(
+            "camunda.secrets.stores.hashicorp-vault.default.address must use https; plain http is"
+                + " only accepted with allow-insecure");
+  }
+
+  @Test
+  void shouldWarnOnceWhenAHashiCorpVaultStoreAllowsPlainHttp() {
+    // given
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put(
+        "camunda.secrets.stores.hashicorp-vault.default.address", "http://localhost:8200");
+    properties.put("camunda.secrets.stores.hashicorp-vault.default.allow-insecure", "true");
+    final var resolver = resolverFor(properties);
+
+    try (var logs = LogCapturer.capturing(SecretStoreConfiguration.class, Level.WARN)) {
+      // when
+      registries(resolver).close();
+
+      // then
+      assertThat(logs.messagesAt(Level.WARN))
+          .singleElement()
+          .satisfies(
+              message ->
+                  assertThat(message)
+                      .contains(
+                          "camunda.secrets.stores.hashicorp-vault.default.allow-insecure",
+                          "unencrypted",
+                          "local development only"));
+    }
+  }
+
+  @Test
+  void shouldNotWarnWhenAllowInsecureIsSetButTheAddressIsHttps() {
+    // given
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put("camunda.secrets.stores.hashicorp-vault.default.allow-insecure", "true");
+    final var resolver = resolverFor(properties);
+
+    try (var logs = LogCapturer.capturing(SecretStoreConfiguration.class, Level.WARN)) {
+      // when
+      registries(resolver).close();
+
+      // then nothing crosses the network unencrypted, so there is nothing to warn about
+      assertThat(logs.messagesAt(Level.WARN)).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldRefuseATenantThatSwitchesSignInMethodButInheritsTheRootsCredentialSource() {
+    // given an AppRole root store, and pt1 switching to token sign-in without overriding
+    // secret-id-env, which it inherits
+    final var properties = new HashMap<String, Object>();
+    final var store = "camunda.secrets.stores.hashicorp-vault.default.";
+    properties.put(store + "address", "https://vault.example.com:8200");
+    properties.put(store + "auth-method", "approle");
+    properties.put(store + "role", "root-role-id");
+    properties.put(store + "secret-id-env", "ROOT_SECRET_ID");
+    properties.putAll(physicalTenant("pt1"));
+    final var pt1 = "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.";
+    properties.put(pt1 + "auth-method", "token");
+    properties.put(pt1 + "token-env", "PT1_VAULT_TOKEN");
+    final var resolver = resolverFor(properties);
+
+    // when / then — the operator learns pt1 still carries the root's AppRole credential source
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageEndingWith(
+            "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.secret-id-env is"
+                + " not used by auth-method token; remove it");
+  }
+
+  @Test
+  void shouldDefaultEveryHashiCorpVaultSettingAsTheStoreModuleDoes() {
+    // given the configuration module's copies of the store module's defaults, which it restates
+    // because it cannot depend on that module
+    final var configured = new Secrets.HashiCorpVaultStore();
+
+    // when / then the two have not drifted apart
+    assertThat(configured.getKvVersion()).isEqualTo(HashiCorpVaultStoreConfig.DEFAULT_KV_VERSION);
+    assertThat(configured.getMount()).isEqualTo(HashiCorpVaultStoreConfig.DEFAULT_MOUNT);
+    assertThat(configured.getField()).isEqualTo(HashiCorpVaultStoreConfig.DEFAULT_FIELD);
+    assertThat(configured.getCallTimeout())
+        .isEqualTo(HashiCorpVaultStoreConfig.DEFAULT_CALL_TIMEOUT);
+    assertThat(Arrays.stream(Secrets.HashiCorpVaultStore.AuthMethod.values()).map(Enum::name))
+        .containsExactlyElementsOf(Arrays.stream(AuthMethod.values()).map(Enum::name).toList());
+  }
+
+  @Test
+  void shouldLetATenantUseAnotherSignInMethodWhenTheRootSetsNoCredentialSource() {
+    // given a Kubernetes root store, which has no credential source to inherit, and pt1 signing
+    // in with AppRole instead: a tenant cannot unset an inherited value, so this is the setup that
+    // lets tenants use different methods
+    final var properties = new HashMap<String, Object>();
+    final var store = "camunda.secrets.stores.hashicorp-vault.default.";
+    properties.put(store + "address", "https://vault.example.com:8200");
+    properties.put(store + "auth-method", "kubernetes");
+    properties.put(store + "role", "camunda");
+    properties.putAll(physicalTenant("pt1"));
+    final var pt1 = "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.";
+    properties.put(pt1 + "auth-method", "approle");
+    properties.put(pt1 + "role", "pt1-role-id");
+    properties.put(pt1 + "secret-id-env", "PT1_SECRET_ID");
+    final var built = ArgumentCaptor.forClass(HashiCorpVaultStoreConfig.class);
+
+    try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
+      // when
+      registries(resolverFor(properties)).close();
+      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()), times(2));
+    }
+
+    // then
+    assertThat(built.getAllValues())
+        .extracting(HashiCorpVaultStoreConfig::authMethod, HashiCorpVaultStoreConfig::role)
+        .containsExactlyInAnyOrder(
+            tuple(AuthMethod.KUBERNETES, "camunda"), tuple(AuthMethod.APPROLE, "pt1-role-id"));
+  }
+
+  @Test
+  void shouldThrowWhenHashiCorpVaultStoreHasNoAddress() {
+    // given
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.secrets.stores.hashicorp-vault.default.auth-method",
+                "token",
+                "camunda.secrets.stores.hashicorp-vault.default.token-env",
+                "VAULT_STORE_TOKEN"));
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageContaining(
+            "has no camunda.secrets.stores.hashicorp-vault.default.address configured");
+  }
+
+  @Test
+  void shouldThrowWhenHashiCorpVaultStoreHasNoAuthMethod() {
+    // given
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.secrets.stores.hashicorp-vault.default.address",
+                "https://vault.example.com"));
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageContaining(
+            "has no camunda.secrets.stores.hashicorp-vault.default.auth-method configured; set it"
+                + " to kubernetes, approle or token");
+  }
+
+  @Test
+  void shouldThrowWhenHashiCorpVaultStoreIsNotNamedDefault() {
+    // given
+    final var properties = new HashMap<String, Object>();
+    hashicorpVaultStore("camunda.secrets")
+        .forEach((key, value) -> properties.put(key.replace(".default.", ".vault."), value));
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageContaining(
+            "rename camunda.secrets.stores.hashicorp-vault.vault to"
+                + " camunda.secrets.stores.hashicorp-vault.default");
+  }
+
+  @Test
+  void shouldThrowWhenFileAndHashiCorpVaultStoresCombinedExceedOne(@TempDir final Path dir) {
+    // given
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.put("camunda.secrets.stores.file.default.path", dir.toString());
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessageContaining("has 2 secret stores configured, but only one is supported");
+  }
+
+  @Test
+  void shouldCloseTheHashiCorpVaultStoreWhenItIsReplacedAndOnShutdown() {
+    // given a built Vault store, as each store owns an HTTP client
+    final var resolver = resolverFor(hashicorpVaultStore("camunda.secrets"));
+    final var built = new ArrayList<HashiCorpVaultSecretStore>();
+    try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class)) {
+      vaultStores
+          .when(() -> HashiCorpVaultSecretStore.fromConfig(any()))
+          .thenAnswer(
+              invocation -> {
+                final var store = vaultStore();
+                built.add(store);
+                return store;
+              });
+      final var registries = registries(resolver);
+
+      // when its tenant's stores are replaced, as on a configuration reload
+      registries.put(
+          PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID,
+          resolver.forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID).getSecrets());
+
+      // then the replaced store is closed
+      assertThat(built).hasSize(2);
+      verify(built.get(0)).close();
+
+      // and when the application shuts down, so is its replacement
+      registries.close();
+      verify(built.get(1)).close();
+    }
+  }
+
+  @Test
+  void shouldBuildAHashiCorpVaultConfigurationSecretsStore() {
+    // given
+    final var resolver = resolverFor(hashicorpVaultStore("camunda.secrets.internal-config"));
+    final var secrets =
+        resolver.forPhysicalTenant(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID).getSecrets();
+
+    // when
+    try (var store =
+        SecretStoreConfiguration.buildConfigurationStore(
+            PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, secrets)) {
+
+      // then
+      assertThat(store).isInstanceOf(HashiCorpVaultSecretStore.class);
+    }
+  }
+
+  @Test
+  void shouldRefuseAHashiCorpVaultJobStoreThatCanReadConfigurationSecrets() {
+    // given a job store and a configuration secrets store on the same Vault location
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.putAll(hashicorpVaultStore("camunda.secrets.internal-config"));
+    properties.put("camunda.secrets.internal-config.hashicorp-vault.path-prefix", "jobs/config/");
+    properties.put("camunda.secrets.stores.hashicorp-vault.default.path-prefix", "jobs/");
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(
+            () ->
+                SecretStoreConfiguration.requireConfigurationStoresApart(
+                    SecretStoreConfiguration.secretsDefaultFirst(resolver)))
+        .withMessageContaining("shares secrets with the job secret store");
+  }
+
+  @Test
+  void shouldRefuseATenantsHashiCorpVaultJobStoreThatCanReadItsConfigurationSecrets() {
+    // given pt1's KV version 2 job store reads kv/data/jobs/..., and its configuration secrets
+    // store, a KV version 1 store on the same mount, asks for the same path
+    final var properties = new HashMap<String, Object>(hashicorpVaultStore("camunda.secrets"));
+    properties.putAll(physicalTenant("pt1"));
+    properties.putAll(hashicorpVaultStore("camunda.physical-tenants.pt1.secrets.internal-config"));
+    final var job = "camunda.physical-tenants.pt1.secrets.stores.hashicorp-vault.default.";
+    properties.put(job + "mount", "kv");
+    properties.put(job + "path-prefix", "jobs/");
+    final var configuration =
+        "camunda.physical-tenants.pt1.secrets.internal-config.hashicorp-vault.";
+    properties.put(configuration + "mount", "kv");
+    properties.put(configuration + "kv-version", "1");
+    properties.put(configuration + "path-prefix", "data/jobs/config/");
+    final var resolver = resolverFor(properties);
+
+    // when / then
+    assertThatIllegalStateException()
+        .isThrownBy(
+            () ->
+                SecretStoreConfiguration.requireConfigurationStoresApart(
+                    SecretStoreConfiguration.secretsDefaultFirst(resolver)))
+        .withMessageContaining("Physical tenant 'pt1'")
+        .withMessageContaining(
+            "camunda.physical-tenants.pt1.secrets.internal-config.hashicorp-vault")
+        .withMessageContaining("shares secrets with the job secret store");
+  }
+
+  /** A valid token sign-in Vault store under the given {@code camunda.secrets} property. */
+  private static Map<String, Object> hashicorpVaultStore(final String secretsProperty) {
+    final var store =
+        secretsProperty
+            + (secretsProperty.endsWith("internal-config")
+                ? ".hashicorp-vault."
+                : ".stores.hashicorp-vault.default.");
+    return Map.of(
+        store + "address", "https://vault.example.com:8200",
+        store + "auth-method", "token",
+        store + "token-file", "/etc/camunda/vault/token");
+  }
+
+  private static HashiCorpVaultSecretStore vaultStore() {
+    final var store = mock(HashiCorpVaultSecretStore.class);
+    when(store.is(any())).thenCallRealMethod();
+    when(store.namesPerCall()).thenReturn(Integer.MAX_VALUE);
+    return store;
   }
 
   private static double cacheMisses(
@@ -850,6 +1355,86 @@ class SecretStoreConfigurationTest {
     assertThat(signInFailureTenants(backend)).containsExactly("pt1");
   }
 
+  @Test
+  void shouldCountASignInFailureOfAStoreThatFailsWhileItIsBuilt() {
+    // given an azure store that counts a failed sign-in during startup, before its meters are
+    // published, and a second series that was registered but never counted
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    final var storeCounter = new AtomicReference<Counter>();
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              final var registry = invocation.<MeterRegistry>getArgument(3);
+              final var failures =
+                  Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                      .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                      .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                      .register(registry);
+              failures.increment();
+              Counter.builder("camunda.secret.test.never.counted").register(registry);
+              storeCounter.set(failures);
+              return azureStore();
+            });
+
+    // when the stores are built and published
+    try (final var registries =
+        CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry)) {
+
+      // then the backend shows the failure counted before publish, and nothing for the series that
+      // was never counted
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(1.0);
+      assertThat(backend.get("camunda.secret.test.never.counted").counter().count()).isZero();
+
+      // and later failures keep adding to it, without counting the first one again
+      storeCounter.get().increment();
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(2.0);
+    }
+  }
+
+  @Test
+  void shouldCountASignInFailureOfAReplacementStoreThatFailsWhileItIsBuilt() {
+    // given a tenant whose store counts one failed sign-in every time it is built
+    final var resolver =
+        resolverFor(tenantWithAzureStore("pt1", "vault-url", "https://pt1.vault.azure.net"));
+    final var backend = new SimpleMeterRegistry();
+    final var clusterRegistry = new CompositeMeterRegistry();
+    clusterRegistry.add(backend);
+    azureStores
+        .when(() -> AzureKeyVaultSecretStore.fromConfig(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Counter.builder(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+                  .tag(SecretStoreKeyNames.STORE.asString(), invocation.<String>getArgument(1))
+                  .tag(SecretStoreKeyNames.STORE_TYPE.asString(), "azure")
+                  .register(invocation.<MeterRegistry>getArgument(3))
+                  .increment();
+              return azureStore();
+            });
+    try (final var registries =
+        CONFIG.secretStoreRegistries(resolver, CLOCK_SERVICE, clusterRegistry)) {
+
+      // when its stores are replaced
+      registries.put("pt1", resolver.forPhysicalTenant("pt1").getSecrets());
+
+      // then the backend shows the replacement's failure, not the replaced store's nor a sum
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(1.0);
+    }
+  }
+
+  private static double signInFailures(
+      final MeterRegistry meterRegistry, final String physicalTenantId) {
+    return meterRegistry
+        .get(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
+        .tag(PartitionKeyNames.PHYSICAL_TENANT.asString(), physicalTenantId)
+        .counter()
+        .count();
+  }
+
   private static List<String> signInFailureTenants(final MeterRegistry meterRegistry) {
     return meterRegistry
         .find(SecretStoreMetricsDoc.SIGNIN_FAILURES.getName())
@@ -1090,6 +1675,47 @@ class SecretStoreConfigurationTest {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> registries(resolver))
         .withMessageStartingWith("camunda.secrets.stores.azure.default.vault-url must be");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsAwsStoreIsInvalid() {
+    // given pt1 overriding its aws store's batch-size with a value above AWS's cap
+    final var resolver = resolverFor(tenantWithStore("pt1", "aws", "batch-size", "50"));
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.physical-tenants.pt1.secrets.stores.aws.default.batch-size must be between"
+                + " 1 and 20, but was 50");
+  }
+
+  @Test
+  void shouldNameTheTenantPropertyWhenATenantsGcpStoreIsInvalid() {
+    // given pt1 overriding its gcp store's path-prefix with a slash, invalid in a GCP secret id
+    final var resolver = resolverFor(tenantWithStore("pt1", "gcp", "path-prefix", "bad/prefix"));
+
+    // when / then — the operator is pointed at pt1's override, not the root property
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.physical-tenants.pt1.secrets.stores.gcp.default.path-prefix must contain"
+                + " only [a-zA-Z0-9_-] to form valid GCP secret ids, but was 'bad/prefix'");
+  }
+
+  @Test
+  void shouldNameTheRootPropertyWhenAnInheritedRootAwsSettingIsInvalid() {
+    // given an invalid root aws batch-size, inherited by a declared physical tenant
+    final var properties = new HashMap<String, Object>();
+    properties.put("camunda.secrets.stores.aws.default.batch-size", "50");
+    properties.putAll(physicalTenant("tenanta"));
+    final var resolver = resolverFor(properties);
+
+    // when / then — the default tenant is built first, so the root property is named
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> registries(resolver))
+        .withMessage(
+            "camunda.secrets.stores.aws.default.batch-size must be between 1 and 20, but was 50");
   }
 
   @Test

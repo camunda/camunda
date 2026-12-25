@@ -63,7 +63,7 @@ public class HyperMapCommandResult extends CommandEvaluationResult<List<HyperMap
   }
 
   private void addHeaderLine(final List<String[]> mergedCsvReports) {
-    final ProcessReportDataDto data = (ProcessReportDataDto) reportData;
+    final var data = (ProcessReportDataDto) reportData;
     final String[] reportNameHeader =
         new String[] {
           data.getDistributedBy().createCommandKey(), data.getGroupBy().createCommandKey()

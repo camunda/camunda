@@ -266,7 +266,7 @@ public class IncidentEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IncidentEntity incident = (IncidentEntity) o;
+    final var incident = (IncidentEntity) o;
     return Objects.equals(id, incident.id)
         && key == incident.key
         && partitionId == incident.partitionId

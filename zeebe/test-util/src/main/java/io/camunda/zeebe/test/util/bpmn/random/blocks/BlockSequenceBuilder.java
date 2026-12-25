@@ -88,7 +88,7 @@ public class BlockSequenceBuilder extends AbstractBlockBuilder {
 
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
 
     for (final BlockBuilder blockBuilder : blockBuilders) {
       final var segment = blockBuilder.findRandomExecutionPath(context);

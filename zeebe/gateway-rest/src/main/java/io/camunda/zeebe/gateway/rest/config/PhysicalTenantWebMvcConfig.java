@@ -10,7 +10,7 @@ package io.camunda.zeebe.gateway.rest.config;
 import io.camunda.authentication.config.spi.WebAppProviderAdapter;
 import io.camunda.spring.utils.PhysicalTenantContext;
 import io.camunda.spring.utils.SegmentStrippingResolver;
-import io.camunda.zeebe.gateway.rest.mapper.PhysicalTenantRequestMappingHandlerMapping;
+import io.camunda.zeebe.gateway.rest.mapper.OptimizedPhysicalTenantRequestMappingHandlerMapping;
 import io.camunda.zeebe.gateway.rest.resolver.PhysicalTenantIdArgumentResolver;
 import java.util.List;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
@@ -47,7 +47,7 @@ public class PhysicalTenantWebMvcConfig implements WebMvcConfigurer {
     return new WebMvcRegistrations() {
       @Override
       public RequestMappingHandlerMapping getRequestMappingHandlerMapping() {
-        return new PhysicalTenantRequestMappingHandlerMapping();
+        return new OptimizedPhysicalTenantRequestMappingHandlerMapping();
       }
     };
   }

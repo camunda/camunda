@@ -26,8 +26,7 @@ public class ResultFunctionResultProcessorTest {
   @Test
   void shouldReturnUserTaskResultFunction() {
     final UserTaskResultFunction resultFunction = r -> r.correctAssignee("demo");
-    final ResultFunctionResultProcessor resultFunctionResultProcessor =
-        new ResultFunctionResultProcessor();
+    final var resultFunctionResultProcessor = new ResultFunctionResultProcessor();
     final Object processedResult =
         resultFunctionResultProcessor.process(
             new ResultProcessorContext(resultFunction, mock(ActivatedJob.class)));
@@ -37,8 +36,7 @@ public class ResultFunctionResultProcessorTest {
   @Test
   void shouldReturnAdHocSubprocessResultFunction() {
     final AdHocSubProcessResultFunction resultFunction = r -> r.activateElement("example");
-    final ResultFunctionResultProcessor resultFunctionResultProcessor =
-        new ResultFunctionResultProcessor();
+    final var resultFunctionResultProcessor = new ResultFunctionResultProcessor();
     final Object processedResult =
         resultFunctionResultProcessor.process(
             new ResultProcessorContext(resultFunction, mock(ActivatedJob.class)));

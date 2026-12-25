@@ -102,13 +102,14 @@ test('should have no accessibility violations with the details modal open', asyn
 });
 
 test('should have no accessibility violations when the audit log request fails', async ({
+	page,
 	network,
 	operatePreviewOperationsLogPage,
 	makeAxeBuilder,
 }) => {
 	network.use(mockQueryAuditLogsEndpoint({successResponse: new HttpResponse(null, {status: 500})}));
 	await operatePreviewOperationsLogPage.goto();
-	await expect(operatePreviewOperationsLogPage.table.getByText("Couldn't fetch audit logs")).toBeVisible({
+	await expect(page.getByRole('alert').getByText("Couldn't fetch audit logs")).toBeVisible({
 		timeout: 20_000,
 	});
 

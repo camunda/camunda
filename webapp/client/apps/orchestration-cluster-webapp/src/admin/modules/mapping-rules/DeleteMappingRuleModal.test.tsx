@@ -65,9 +65,9 @@ describe('<DeleteMappingRuleModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Delete mapping rule'}));
 
-		await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalledOnce());
+		await expect.poll(() => mockOnClose).toHaveBeenCalledOnce();
 	});
 
 	it('should keep the dialog open when the delete fails', async ({worker}) => {
@@ -92,7 +92,7 @@ describe('<DeleteMappingRuleModal />', () => {
 			wrapper: getWrapper(),
 		});
 
-		await userEvent.click(screen.getByRole('button', {name: 'Delete'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Delete mapping rule'}));
 
 		await expect.element(screen.getByText('Failed to delete mapping rule')).toBeVisible();
 		await expect.element(screen.getByText('Invalid request to delete mapping rules')).toBeVisible();

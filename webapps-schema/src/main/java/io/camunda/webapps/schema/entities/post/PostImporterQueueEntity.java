@@ -140,7 +140,7 @@ public class PostImporterQueueEntity implements ExporterEntity<PostImporterQueue
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PostImporterQueueEntity that = (PostImporterQueueEntity) o;
+    final var that = (PostImporterQueueEntity) o;
     return Objects.equals(id, that.id)
         && Objects.equals(key, that.key)
         && actionType == that.actionType

@@ -16,8 +16,11 @@
 package io.atomix.raft.roles;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -48,6 +51,7 @@ import io.camunda.zeebe.journal.JournalException.InvalidChecksum;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.snapshots.ReceivedSnapshot;
+import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -102,7 +106,7 @@ final class PassiveRoleTest {
   void shouldFailAppendWithIncorrectChecksum() {
     // given
     final var entries = List.of(new ReplicatableJournalRecord(1, 1, 12345, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(2)
             .withLeader(MemberId.anonymous())
@@ -130,7 +134,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -160,7 +164,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -187,7 +191,7 @@ final class PassiveRoleTest {
   void shouldNotFlushIfNoEntryIsAppended() throws CheckedJournalException {
     // given
     final var entries = List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -217,7 +221,7 @@ final class PassiveRoleTest {
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 3, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -277,7 +281,7 @@ final class PassiveRoleTest {
     setPendingSnapshot(receivedSnapshot);
 
     // an empty append request (heartbeat)
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -303,7 +307,7 @@ final class PassiveRoleTest {
 
     // an append request with entries
     final var entries = List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -550,6 +554,58 @@ final class PassiveRoleTest {
   }
 
   @Test
+  void shouldRollBackConfigurationWhenResettingTheLogFails() throws CheckedJournalException {
+    // given - a reset that fails after deleting the newest entries
+    doThrow(new JournalException("Injected: failed to delete a segment")).when(log).reset(1);
+    when(log.getLastIndex()).thenReturn(0L);
+    final var request =
+        VersionedAppendRequest.builder()
+            .withTerm(1)
+            .withLeader(MemberId.anonymous())
+            .withPrevLogTerm(0)
+            .withPrevLogIndex(0)
+            .withEntries(List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1])))
+            .withCommitIndex(1)
+            .build();
+
+    // when
+    catchThrowable(() -> role.handleAppend(ProtocolVersionHandler.transform(request)).join());
+
+    // then - a configuration from the deleted entries must not survive
+    verify(ctx.getCluster()).dropConfigurationsWithoutLogEntry(0);
+  }
+
+  @Test
+  void shouldReloadStoredConfigurationWhenOnlyFinishingTheResetFails()
+      throws CheckedJournalException {
+    // given - a reset that fails after every old entry is gone, so the log is reset anyway
+    doAnswer(
+            reset -> {
+              doReturn(true).when(log).isEmpty();
+              doReturn(1L).when(log).getFirstIndex();
+              throw new JournalException("Injected: failed to flush the directory");
+            })
+        .when(log)
+        .reset(1);
+    when(log.getLastIndex()).thenReturn(0L);
+    final var request =
+        VersionedAppendRequest.builder()
+            .withTerm(1)
+            .withLeader(MemberId.anonymous())
+            .withPrevLogTerm(0)
+            .withPrevLogIndex(0)
+            .withEntries(List.of(new ReplicatableJournalRecord(1, 1, 1, new byte[1])))
+            .withCommitIndex(1)
+            .build();
+
+    // when
+    catchThrowable(() -> role.handleAppend(ProtocolVersionHandler.transform(request)).join());
+
+    // then - as after a successful reset, no configuration from the deleted entries survives
+    verify(ctx.getCluster()).reloadStoredConfiguration();
+  }
+
+  @Test
   void shouldCheckForDataLossWithTheIndexTheLeaderAgreesOn() throws CheckedJournalException {
     // given - a promotable member whose log ends far beyond what this append covers
     final var promotableRole = new PromotableRole(ctx);
@@ -558,7 +614,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -588,7 +644,7 @@ final class PassiveRoleTest {
         List.of(
             new ReplicatableJournalRecord(1, 1, 1, new byte[1]),
             new ReplicatableJournalRecord(1, 2, 1, new byte[1]));
-    final VersionedAppendRequest request =
+    final var request =
         VersionedAppendRequest.builder()
             .withTerm(1)
             .withLeader(MemberId.anonymous())
@@ -656,5 +712,61 @@ final class PassiveRoleTest {
         .describedAs("the term of the configuration entry, not of its dissemination")
         .isEqualTo(2);
     assertThat(configuration.getValue().index()).isEqualTo(7);
+  }
+
+  /** A leader on a version without the configurationTerm field sends 0. */
+  @Test
+  void shouldStoreTheLeaderTermWhenNoConfigurationTermIsSent() {
+    // given
+    final var cluster = mock(RaftClusterContext.class);
+    when(ctx.getCluster()).thenReturn(cluster);
+    when(cluster.getConfiguration()).thenReturn(new Configuration(1, 1, 1, List.of(), List.of()));
+
+    // when
+    role.onConfigure(
+            ConfigureRequest.builder()
+                .withTerm(5)
+                .withConfigurationTerm(0)
+                .withLeader(MemberId.from("1"))
+                .withIndex(7)
+                .withTime(1)
+                .withNewMembers(List.of())
+                .build())
+        .join();
+
+    // then
+    final var configuration = ArgumentCaptor.forClass(Configuration.class);
+    verify(cluster).configure(configuration.capture());
+    assertThat(configuration.getValue().term()).isEqualTo(5);
+    assertThat(configuration.getValue().index()).isEqualTo(7);
+  }
+
+  /**
+   * The initial configuration has term 0, also when a leader on an older version sends another one.
+   * A server takes no request before its bootstrap, so this is covered at the role.
+   */
+  @RegressionTest("https://github.com/camunda/camunda/issues/71321")
+  void shouldStoreTermZeroForTheInitialConfiguration() {
+    assertThat(termStoredForTheInitialConfiguration(0)).isZero();
+    assertThat(termStoredForTheInitialConfiguration(3)).isZero();
+  }
+
+  private long termStoredForTheInitialConfiguration(final long configurationTerm) {
+    final var cluster = mock(RaftClusterContext.class);
+    when(ctx.getCluster()).thenReturn(cluster);
+    when(cluster.getConfiguration()).thenReturn(new Configuration(0, 0, 1, List.of(), List.of()));
+    role.onConfigure(
+            ConfigureRequest.builder()
+                .withTerm(5)
+                .withConfigurationTerm(configurationTerm)
+                .withLeader(MemberId.from("1"))
+                .withIndex(0)
+                .withTime(1)
+                .withNewMembers(List.of())
+                .build())
+        .join();
+    final var configuration = ArgumentCaptor.forClass(Configuration.class);
+    verify(cluster).configure(configuration.capture());
+    return configuration.getValue().term();
   }
 }

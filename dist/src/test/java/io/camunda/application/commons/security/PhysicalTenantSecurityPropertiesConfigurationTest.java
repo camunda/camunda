@@ -134,9 +134,9 @@ class PhysicalTenantSecurityPropertiesConfigurationTest {
   }
 
   private PhysicalTenantSecurityProperties resolve() {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(camunda));
-    final PhysicalTenantResolver resolver = PhysicalTenantResolver.of(environment, camunda);
+    final var resolver = PhysicalTenantResolver.of(environment, camunda);
     return configuration.physicalTenantSecurityProperties(resolver);
   }
 

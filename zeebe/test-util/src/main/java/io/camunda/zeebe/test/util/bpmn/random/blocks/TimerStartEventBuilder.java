@@ -50,7 +50,7 @@ public class TimerStartEventBuilder implements StartEventBlockBuilder {
   @Override
   public ExecutionPathSegment findRandomExecutionPath(
       final String processId, final Map<String, Object> variables) {
-    final ExecutionPathSegment pathSegment = new ExecutionPathSegment();
+    final var pathSegment = new ExecutionPathSegment();
     pathSegment.appendDirectSuccessor(new StepTriggerTimerStartEvent(timeToAdd));
     pathSegment.appendDirectSuccessor(
         new StepActivateAndCompleteJob(

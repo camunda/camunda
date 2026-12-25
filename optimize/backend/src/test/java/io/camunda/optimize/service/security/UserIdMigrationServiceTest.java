@@ -9,6 +9,7 @@ package io.camunda.optimize.service.security;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.given;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -26,7 +27,7 @@ class UserIdMigrationServiceTest {
   void successfulMigrationIsNeverRepeatedOnSubsequentCalls() {
     final UserIdMigrationRepository repository = mock(UserIdMigrationRepository.class);
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true, false);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
 
@@ -54,7 +55,7 @@ class UserIdMigrationServiceTest {
     final UserIdMigrationRepository repository = mock(UserIdMigrationRepository.class);
     // old ID never disappears: every attempt exhausts and the migration is considered failed
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
 
@@ -63,13 +64,14 @@ class UserIdMigrationServiceTest {
         .untilAsserted(() -> verify(repository, times(3)).migrateUserId(OLD_USER_ID, NEW_USER_ID));
 
     // the failed migration is only removed from the handled set once whenComplete runs, which
-    // races with this thread; retry the trigger call on every poll until it takes effect
+    // races with this thread; retry the trigger call on every poll until it takes effect. Polling
+    // may start a further round once the second one has failed, so assert a lower bound only
     given()
         .timeout(10, SECONDS)
         .untilAsserted(
             () -> {
               service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
-              verify(repository, times(6)).migrateUserId(OLD_USER_ID, NEW_USER_ID);
+              verify(repository, atLeast(6)).migrateUserId(OLD_USER_ID, NEW_USER_ID);
             });
   }
 
@@ -77,7 +79,7 @@ class UserIdMigrationServiceTest {
   void concurrentCallsForSameOldUserIdMigrateOnlyOnce() {
     final UserIdMigrationRepository repository = mock(UserIdMigrationRepository.class);
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true, false);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
@@ -93,7 +95,7 @@ class UserIdMigrationServiceTest {
     final String otherOldUserId = "other-old-user-id";
     when(repository.hasDocumentsWithUserId(OLD_USER_ID)).thenReturn(true, false);
     when(repository.hasDocumentsWithUserId(otherOldUserId)).thenReturn(true, false);
-    final UserIdMigrationService service = new UserIdMigrationService(repository);
+    final var service = new UserIdMigrationService(repository);
 
     service.migrateUserIdIfNeeded(NEW_USER_ID, OLD_USER_ID);
     service.migrateUserIdIfNeeded(NEW_USER_ID, otherOldUserId);

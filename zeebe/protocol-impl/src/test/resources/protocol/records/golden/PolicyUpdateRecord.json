@@ -1,0 +1,70 @@
+{
+  "authorizationDeletes" : {
+    "type" : "list<object<PolicyAuthorizationDeleteEntry>>",
+    "hasDefault" : true
+  },
+  "authorizations" : {
+    "type" : "list<object<AuthorizationRecord>>",
+    "hasDefault" : true
+  },
+  "basePolicyVersion" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "chunkCount" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "chunkIndex" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "deletes" : {
+    "type" : "list<object<PolicyDeleteEntry>>",
+    "hasDefault" : true
+  },
+  "errorMessage" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "groups" : {
+    "type" : "list<object<GroupRecord>>",
+    "hasDefault" : true
+  },
+  "mappingRules" : {
+    "type" : "list<object<MappingRuleRecord>>",
+    "hasDefault" : true
+  },
+  "membershipDeletes" : {
+    "type" : "list<object<PolicyMembershipEntry>>",
+    "hasDefault" : true
+  },
+  "memberships" : {
+    "type" : "list<object<PolicyMembershipEntry>>",
+    "hasDefault" : true
+  },
+  "policyId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "policyVersion" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "roles" : {
+    "type" : "list<object<RoleRecord>>",
+    "hasDefault" : true
+  },
+  "seqNo" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "tenants" : {
+    "type" : "list<object<TenantRecord>>",
+    "hasDefault" : true
+  },
+  "updateId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

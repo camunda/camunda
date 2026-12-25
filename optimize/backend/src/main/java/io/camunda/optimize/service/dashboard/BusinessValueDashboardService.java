@@ -274,7 +274,7 @@ public class BusinessValueDashboardService {
 
   // Average cycle time as a single NUMBER, shown next to volume in the L1 overview.
   private DashboardReportTileDto buildDurationAvgTotalTile() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
@@ -308,7 +308,7 @@ public class BusinessValueDashboardService {
   // Top-N processes by completed-instance volume, sorted DESC. Hub reads TILE_CONFIG_TOP_N and
   // slices client-side (see camunda-hub#26997 for the follow-up moving the slice server-side).
   private DashboardReportTileDto buildCountByProcessTile() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.FREQUENCY))
@@ -374,7 +374,7 @@ public class BusinessValueDashboardService {
   }
 
   private ProcessReportDataDto completedInstanceCountByDateData() {
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    final var groupBy = new EndDateGroupByDto();
     groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.AUTOMATIC));
     return ProcessReportDataDto.builder()
         .definitions(Collections.emptyList())
@@ -389,7 +389,7 @@ public class BusinessValueDashboardService {
 
   // Top-N processes by average cycle time, sorted DESC. Horizontal BAR.
   private DashboardReportTileDto buildDurationByProcessTile() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
@@ -425,7 +425,7 @@ public class BusinessValueDashboardService {
 
   // Cycle time distribution: AVG, P50 and P95 in one report.
   private DashboardReportTileDto buildDurationPercentilesTile() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
@@ -461,9 +461,9 @@ public class BusinessValueDashboardService {
 
   // Cycle-time history. AUTOMATIC bucket unit — see buildCountByDateTile.
   private DashboardReportTileDto buildDurationByDateTile() {
-    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    final var groupBy = new EndDateGroupByDto();
     groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.AUTOMATIC));
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
@@ -497,7 +497,7 @@ public class BusinessValueDashboardService {
   // Processes running at least one agent, using total tokens as the presence indicator. Rendered
   // as a donut.
   private DashboardReportTileDto buildAgentPresenceByProcessTile() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.AGENT_INSTANCE, ViewProperty.TOTAL_TOKENS))
@@ -583,7 +583,7 @@ public class BusinessValueDashboardService {
   // Top-N processes by automation rate, sorted descending. Maps to
   // PROCESS_INSTANCE_AUTOMATION_RATE_GROUP_BY_PROCESS_DEFINITION_KEY (MAP). Horizontal BAR.
   private DashboardReportTileDto buildAutomationRateByProcessTile() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(
@@ -617,7 +617,7 @@ public class BusinessValueDashboardService {
   }
 
   private DashboardDefinitionRestDto buildDashboard(final List<DashboardReportTileDto> tiles) {
-    final DashboardDefinitionRestDto dashboard = new DashboardDefinitionRestDto();
+    final var dashboard = new DashboardDefinitionRestDto();
     dashboard.setId(BUSINESS_VALUE_DASHBOARD_ID);
     dashboard.setName(BUSINESS_VALUE_DASHBOARD_NAME);
     dashboard.setBusinessValueDashboard(true);
@@ -664,7 +664,7 @@ public class BusinessValueDashboardService {
   }
 
   private DashboardDefinitionUpdateDto toUpdateDto(final DashboardDefinitionRestDto source) {
-    final DashboardDefinitionUpdateDto updateDto = new DashboardDefinitionUpdateDto();
+    final var updateDto = new DashboardDefinitionUpdateDto();
     updateDto.setName(source.getName());
     updateDto.setTiles(source.getTiles());
     return updateDto;

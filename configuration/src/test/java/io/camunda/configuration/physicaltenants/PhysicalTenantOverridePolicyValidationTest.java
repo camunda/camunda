@@ -22,7 +22,7 @@ import org.springframework.mock.env.MockEnvironment;
 class PhysicalTenantOverridePolicyValidationTest {
 
   private static MockEnvironment environmentWith(final Map<String, Object> properties) {
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
     return environment;
   }
@@ -99,6 +99,33 @@ class PhysicalTenantOverridePolicyValidationTest {
   }
 
   @Test
+  void shouldAllowTenantOverridingCpuAllocationShare() {
+    // given a tenant overriding its own CPU allocation share
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of("camunda.physical-tenants.tenanta.system.cpu-allocation.share", 0.5));
+
+    // when / then per-tenant CPU share is permitted
+    assertThatCode(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"mode", "minimum-share", "reserved-fraction", "sample-period"})
+  void shouldRejectTenantOverridingClusterWideCpuAllocationProperty(final String property) {
+    // given a tenant attempting to override a cluster-wide cpu-allocation property
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of("camunda.physical-tenants.tenanta.system.cpu-allocation." + property, "fixed"));
+
+    // when / then cluster-wide cpu-allocation properties remain non-overridable
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
+        .withMessageContaining("tenanta")
+        .withMessageContaining("system.cpu-allocation." + property);
+  }
+
+  @Test
   void shouldRejectTenantOverridingLicenseProperty() {
     // given a tenant overriding the cluster-wide license
     final MockEnvironment environment =
@@ -135,6 +162,20 @@ class PhysicalTenantOverridePolicyValidationTest {
         .isThrownBy(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
         .withMessageContaining("tenanta")
         .withMessageContaining("cluster.replication-factor");
+  }
+
+  @Test
+  void shouldRejectTenantOverridingSystemPartition() {
+    // given
+    final MockEnvironment environment =
+        environmentWith(
+            Map.of("camunda.physical-tenants.tenanta.cluster.system-partition.enabled", true));
+
+    // when / then
+    assertThatExceptionOfType(UnifiedConfigurationException.class)
+        .isThrownBy(() -> PhysicalTenantOverridePolicyValidation.validate(environment))
+        .withMessageContaining("tenanta")
+        .withMessageContaining("cluster.system-partition");
   }
 
   @Test

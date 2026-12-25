@@ -65,7 +65,7 @@ public class DecisionInstanceRepositoryES implements DecisionInstanceRepository 
   @Override
   public void deleteDecisionInstancesByDefinitionKeyAndEvaluationDateOlderThan(
       final String decisionDefinitionKey, final OffsetDateTime evaluationDate) {
-    final Query query =
+    final var query =
         Query.of(
             q ->
                 q.bool(

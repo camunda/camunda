@@ -48,6 +48,9 @@
                 },
                 "afterElementId": {
                   "type": "keyword"
+                },
+                "bpmnProcessIds": {
+                  "type": "keyword"
                 }
               }
             },
@@ -64,6 +67,9 @@
               "type": "keyword"
             },
             "versionTag": {
+              "type": "keyword"
+            },
+            "processName": {
               "type": "keyword"
             },
             "elementInstanceKey": {

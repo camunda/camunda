@@ -20,8 +20,11 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.cluster.FencedMember;
 import io.atomix.raft.cluster.RaftMember;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,6 +35,10 @@ import java.util.Objects;
  * passive and reserve members of the cluster. Prior to the start of replication from an active
  * member to a passive or reserve member, the active member must update the passive/reserve member's
  * configuration to ensure it is in the expected state.
+ *
+ * <p>A request with {@link #committed()} set is not a configuration to apply but a notice: the
+ * leader tells a member that its committed configuration fences that member. Only fencing in the
+ * system partition sends it for now.
  */
 public class ConfigureRequest extends AbstractRaftRequest {
 
@@ -52,6 +59,15 @@ public class ConfigureRequest extends AbstractRaftRequest {
   private final Collection<RaftMember> members;
   private final Collection<RaftMember> oldMembers;
 
+  // Absent (null and 0) from requests built by members that predate them, which read as no fenced
+  // members and membership version 0, as in a version 4 configuration.
+  private final Collection<FencedMember> fenced;
+  private final long membershipVersion;
+
+  // The fenced notice: the committed configuration, sent to a member that it fences. A receiver
+  // does not apply it as a configuration. Absent (false) from requests of members that predate it.
+  private final boolean committed;
+
   public ConfigureRequest(
       final long term,
       final String leader,
@@ -60,6 +76,56 @@ public class ConfigureRequest extends AbstractRaftRequest {
       final Collection<RaftMember> newMembers,
       final Collection<RaftMember> oldMembers,
       final long configurationTerm) {
+    this(
+        term,
+        leader,
+        index,
+        timestamp,
+        newMembers,
+        oldMembers,
+        configurationTerm,
+        Collections.emptyList(),
+        0L);
+  }
+
+  public ConfigureRequest(
+      final long term,
+      final String leader,
+      final long index,
+      final long timestamp,
+      final Collection<RaftMember> newMembers,
+      final Collection<RaftMember> oldMembers,
+      final long configurationTerm,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion) {
+    this(
+        term,
+        leader,
+        index,
+        timestamp,
+        newMembers,
+        oldMembers,
+        configurationTerm,
+        fenced,
+        membershipVersion,
+        false);
+  }
+
+  public ConfigureRequest(
+      final long term,
+      final String leader,
+      final long index,
+      final long timestamp,
+      final Collection<RaftMember> newMembers,
+      final Collection<RaftMember> oldMembers,
+      final long configurationTerm,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion,
+      final boolean committed) {
+    this.committed = committed;
+    // Kryo knows ArrayList, not the collections of List.of
+    this.fenced = fenced == null ? null : new ArrayList<>(fenced);
+    this.membershipVersion = membershipVersion;
     this.term = term;
     this.leader = leader;
     this.index = index;
@@ -71,7 +137,17 @@ public class ConfigureRequest extends AbstractRaftRequest {
 
   @Override
   public int hashCode() {
-    return Objects.hash(term, leader, index, timestamp, members, oldMembers, configurationTerm);
+    return Objects.hash(
+        term,
+        leader,
+        index,
+        timestamp,
+        members,
+        oldMembers,
+        configurationTerm,
+        fenced(),
+        membershipVersion,
+        committed);
   }
 
   @Override
@@ -82,11 +158,14 @@ public class ConfigureRequest extends AbstractRaftRequest {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ConfigureRequest that = (ConfigureRequest) o;
+    final var that = (ConfigureRequest) o;
     return term == that.term
         && index == that.index
         && timestamp == that.timestamp
         && configurationTerm == that.configurationTerm
+        && membershipVersion == that.membershipVersion
+        && committed == that.committed
+        && Objects.equals(fenced(), that.fenced())
         && Objects.equals(leader, that.leader)
         && Objects.equals(members, that.members)
         && Objects.equals(oldMembers, that.oldMembers);
@@ -110,6 +189,12 @@ public class ConfigureRequest extends AbstractRaftRequest {
         + oldMembers
         + ", configurationTerm="
         + configurationTerm
+        + ", fenced="
+        + fenced()
+        + ", membershipVersion="
+        + membershipVersion
+        + ", committed="
+        + committed
         + '}';
   }
 
@@ -186,9 +271,35 @@ public class ConfigureRequest extends AbstractRaftRequest {
     return oldMembers;
   }
 
+  /**
+   * Returns the members that the configuration fences.
+   *
+   * @return The fenced members, empty if the sender did not send any.
+   */
+  public Collection<FencedMember> fenced() {
+    return fenced == null ? List.of() : fenced;
+  }
+
+  /**
+   * Returns the membership version of the configuration.
+   *
+   * @return The membership version, 0 if the sender did not send one.
+   */
+  public long membershipVersion() {
+    return membershipVersion;
+  }
+
   @Override
   public MemberId from() {
     return leader();
+  }
+
+  /**
+   * Returns true if this is a fenced notice: the committed configuration, sent to a member that it
+   * fences, which does not apply it as a configuration.
+   */
+  public boolean committed() {
+    return committed;
   }
 
   /** Heartbeat request builder. */
@@ -201,6 +312,45 @@ public class ConfigureRequest extends AbstractRaftRequest {
     private long timestamp;
     private Collection<RaftMember> newMembers;
     private Collection<RaftMember> oldMembers = List.of();
+    private Collection<FencedMember> fenced = Collections.emptyList();
+    private long membershipVersion;
+    private boolean committed = false;
+
+    /**
+     * Marks the request as a fenced notice: a notice that the configuration is committed and fences
+     * the receiver, which does not apply it as a configuration. Used only by fencing for now.
+     *
+     * @param committed true if the configuration is committed and the request only tells a fenced
+     *     member that it is fenced.
+     * @return The request builder.
+     */
+    public Builder withCommitted(final boolean committed) {
+      this.committed = committed;
+      return this;
+    }
+
+    /**
+     * Sets the members that the configuration fences.
+     *
+     * @param fenced The fenced members.
+     * @return The request builder.
+     */
+    public Builder withFenced(final Collection<FencedMember> fenced) {
+      // Kryo knows ArrayList, not the collections of List.of
+      this.fenced = new ArrayList<>(checkNotNull(fenced, "fenced cannot be null"));
+      return this;
+    }
+
+    /**
+     * Sets the membership version of the configuration.
+     *
+     * @param membershipVersion The membership version.
+     * @return The request builder.
+     */
+    public Builder withMembershipVersion(final long membershipVersion) {
+      this.membershipVersion = membershipVersion;
+      return this;
+    }
 
     /**
      * Sets the request term.
@@ -294,7 +444,16 @@ public class ConfigureRequest extends AbstractRaftRequest {
     public ConfigureRequest build() {
       validate();
       return new ConfigureRequest(
-          term, leader, index, timestamp, newMembers, oldMembers, configurationTerm);
+          term,
+          leader,
+          index,
+          timestamp,
+          newMembers,
+          oldMembers,
+          configurationTerm,
+          fenced,
+          membershipVersion,
+          committed);
     }
 
     @Override

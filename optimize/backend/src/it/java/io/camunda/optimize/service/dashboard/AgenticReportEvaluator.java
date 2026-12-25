@@ -39,8 +39,7 @@ final class AgenticReportEvaluator {
 
   Double evaluateNumber(
       final String reportId, final AdditionalProcessReportEvaluationFilterDto filterDto) {
-    final NumberCommandResult commandResult =
-        (NumberCommandResult) firstCommandResult(reportId, filterDto);
+    final var commandResult = (NumberCommandResult) firstCommandResult(reportId, filterDto);
     final List<MeasureDto<Double>> measures = commandResult.getMeasures();
     return measures.isEmpty() ? null : measures.getFirst().getData();
   }
@@ -60,7 +59,7 @@ final class AgenticReportEvaluator {
   }
 
   List<MapResultEntryDto> evaluateMapMeasure(final String reportId, final int commandIndex) {
-    final MapCommandResult commandResult =
+    final var commandResult =
         (MapCommandResult)
             evaluate(reportId, AgenticReportFilters.noExtraFilters(), null)
                 .getCommandEvaluationResults()

@@ -202,7 +202,7 @@ final class PendingSubscriptionRecoveryTest {
     @Test
     void shouldRecoverAllPendingSubscriptionsWithPartitionEncodedKeys() {
       // given
-      final List<Long> elementInstanceKeys =
+      final var elementInstanceKeys =
           List.of(
               Protocol.encodePartitionId(1, 1),
               Protocol.encodePartitionId(1, 2),

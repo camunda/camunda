@@ -142,7 +142,7 @@ public class DecisionReportDataBuilder {
 
   public static DecisionReportDataDto createDecisionReportDataViewRawAsTable(
       final List<ReportDataDefinitionDto> definitions) {
-    final DecisionReportDataDto decisionReportDataDto = new DecisionReportDataDto();
+    final var decisionReportDataDto = new DecisionReportDataDto();
     decisionReportDataDto.setDefinitions(definitions);
     decisionReportDataDto.setVisualization(DecisionVisualization.TABLE);
     decisionReportDataDto.setView(createDecisionRawDataView());
@@ -152,7 +152,7 @@ public class DecisionReportDataBuilder {
 
   private static DecisionReportDataDto createCountFrequencyReportGroupByNone(
       final List<ReportDataDefinitionDto> definitions) {
-    final DecisionReportDataDto decisionReportDataDto = new DecisionReportDataDto();
+    final var decisionReportDataDto = new DecisionReportDataDto();
     decisionReportDataDto.setDefinitions(definitions);
     decisionReportDataDto.setVisualization(DecisionVisualization.NUMBER);
     decisionReportDataDto.setView(createCountFrequencyView());
@@ -162,7 +162,7 @@ public class DecisionReportDataBuilder {
 
   private static DecisionReportDataDto createCountFrequencyReportGroupByEvaluationDate(
       final List<ReportDataDefinitionDto> definitions, final AggregateByDateUnit groupByDateUnit) {
-    final DecisionReportDataDto decisionReportDataDto = new DecisionReportDataDto();
+    final var decisionReportDataDto = new DecisionReportDataDto();
     decisionReportDataDto.setDefinitions(definitions);
     decisionReportDataDto.setVisualization(DecisionVisualization.TABLE);
     decisionReportDataDto.setView(createCountFrequencyView());
@@ -175,7 +175,7 @@ public class DecisionReportDataBuilder {
       final String variableId,
       final String variableName,
       final VariableType variableType) {
-    final DecisionReportDataDto decisionReportDataDto = new DecisionReportDataDto();
+    final var decisionReportDataDto = new DecisionReportDataDto();
     decisionReportDataDto.setDefinitions(definitions);
     decisionReportDataDto.setVisualization(DecisionVisualization.TABLE);
     decisionReportDataDto.setView(createCountFrequencyView());
@@ -189,7 +189,7 @@ public class DecisionReportDataBuilder {
       final String variableId,
       final String variableName,
       final VariableType variableType) {
-    final DecisionReportDataDto decisionReportDataDto = new DecisionReportDataDto();
+    final var decisionReportDataDto = new DecisionReportDataDto();
     decisionReportDataDto.setDefinitions(definitions);
     decisionReportDataDto.setVisualization(DecisionVisualization.TABLE);
     decisionReportDataDto.setView(createCountFrequencyView());
@@ -200,7 +200,7 @@ public class DecisionReportDataBuilder {
 
   private static DecisionReportDataDto createCountFrequencyReportGroupByMatchedRule(
       final List<ReportDataDefinitionDto> definitions) {
-    final DecisionReportDataDto decisionReportDataDto = new DecisionReportDataDto();
+    final var decisionReportDataDto = new DecisionReportDataDto();
     decisionReportDataDto.setDefinitions(definitions);
     decisionReportDataDto.setVisualization(DecisionVisualization.TABLE);
     decisionReportDataDto.setView(createCountFrequencyView());

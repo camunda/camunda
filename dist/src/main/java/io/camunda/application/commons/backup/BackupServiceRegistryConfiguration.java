@@ -53,6 +53,7 @@ import io.camunda.webapps.schema.descriptors.template.AgentHistoryTemplate;
 import io.camunda.webapps.schema.descriptors.template.AgentInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.AuditLogTemplate;
 import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
+import io.camunda.webapps.schema.descriptors.template.CaseTemplate;
 import io.camunda.webapps.schema.descriptors.template.CorrelatedMessageSubscriptionTemplate;
 import io.camunda.webapps.schema.descriptors.template.DecisionInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.DraftTaskVariableTemplate;
@@ -225,6 +226,7 @@ public class BackupServiceRegistryConfiguration {
         List.of(
             // CAMUNDA
             new AgentInstanceTemplate(indexPrefix, isElasticsearch),
+            new CaseTemplate(indexPrefix, isElasticsearch),
             new CorrelatedMessageSubscriptionTemplate(indexPrefix, isElasticsearch),
             // OPERATE
             new BatchOperationTemplate(indexPrefix, isElasticsearch),

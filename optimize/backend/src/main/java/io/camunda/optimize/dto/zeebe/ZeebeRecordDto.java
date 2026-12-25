@@ -245,7 +245,7 @@ public abstract class ZeebeRecordDto<VALUE extends RecordValue, INTENT extends I
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeRecordDto<?, ?> that = (ZeebeRecordDto<?, ?>) o;
+    final var that = (ZeebeRecordDto<?, ?>) o;
     return position == that.position
         && sourceRecordPosition == that.sourceRecordPosition
         && key == that.key

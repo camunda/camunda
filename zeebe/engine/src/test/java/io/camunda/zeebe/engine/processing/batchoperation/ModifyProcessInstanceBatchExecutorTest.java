@@ -29,8 +29,7 @@ public final class ModifyProcessInstanceBatchExecutorTest extends AbstractBatchO
   @Test
   public void shouldModifyProcessInstance() {
     // given
-    final Map<String, Object> claims =
-        Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
+    final var claims = Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
 
     // create a process with two user tasks
     final long processDefinitionKey =
@@ -84,8 +83,7 @@ public final class ModifyProcessInstanceBatchExecutorTest extends AbstractBatchO
   @Test
   public void shouldModifyProcessInstanceFail() {
     // given
-    final Map<String, Object> claims =
-        Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
+    final var claims = Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
 
     // create a process with two user tasks
     final long processDefinitionKey =
@@ -147,8 +145,7 @@ public final class ModifyProcessInstanceBatchExecutorTest extends AbstractBatchO
   @Test
   public void shouldModifyProcessInstanceFailNoProcessInstance() {
     // given
-    final Map<String, Object> claims =
-        Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
+    final var claims = Map.of(AUTHORIZED_USERNAME, "user", USER_GROUPS_CLAIMS, List.of("group"));
 
     // then start the batch where we modify the non-existing process instance
     final var batchOperationKey =

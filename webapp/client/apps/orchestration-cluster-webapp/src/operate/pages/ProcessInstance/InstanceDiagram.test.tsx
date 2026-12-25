@@ -56,7 +56,7 @@ import {useInstanceDiagramData} from './instanceDiagram.queries';
 const INSTANCE_ID = 'instance-1';
 const PROCESS_XML = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn">
 <bpmn:process id="Process_1" isExecutable="false"><bpmn:startEvent id="start_1" />
-<bpmn:userTask id="task_1" /><bpmn:callActivity id="call_1" />
+<bpmn:userTask id="task_1" /><bpmn:callActivity id="call_1" name="Call child" />
 <bpmn:businessRuleTask id="rule_1" /><bpmn:endEvent id="end_1" /></bpmn:process>
 <bpmndi:BPMNDiagram id="Diagram_1"><bpmndi:BPMNPlane id="Plane_1" bpmnElement="Process_1">
 <bpmndi:BPMNShape id="start_di" bpmnElement="start_1"><dc:Bounds x="100" y="100" width="36" height="36" /></bpmndi:BPMNShape><bpmndi:BPMNShape id="task_di" bpmnElement="task_1"><dc:Bounds x="200" y="100" width="100" height="80" /></bpmndi:BPMNShape>
@@ -102,11 +102,12 @@ function DiagramDataProbe({instance}: {instance: ProcessInstanceData}) {
 
 function Page({nextInstanceState, modificationState, ...props}: PageProps) {
 	const location = useRouterState({select: (state) => state.location});
+	const committedSearch = useRouterState({select: (state) => state.matches.at(-1)?.search});
 	const processInstanceId = useParams({strict: false}).processInstanceId ?? INSTANCE_ID;
 	if (!location.pathname.startsWith('/operate/processes/')) {
 		return null;
 	}
-	const search = processInstanceSearchSchema.parse(location.search);
+	const search = processInstanceSearchSchema.parse(committedSearch ?? location.search);
 	const processInstance =
 		processInstanceId === INSTANCE_ID
 			? INSTANCE
@@ -150,21 +151,55 @@ async function renderLoadedPage(props: PageProps = {}, search = '') {
 
 type LoadedPage = Awaited<ReturnType<typeof renderLoadedPage>>;
 
-async function renderPageWithPendingInstance(loader: Promise<void>, basepath: string) {
+function CommittedSelection() {
+	const search = useRouterState({select: (state) => state.matches.at(-1)?.search});
+	return <p>Selected: {processInstanceSearchSchema.parse(search).elementId ?? 'none'}</p>;
+}
+
+function holdJsonResponse() {
+	const {readable, writable} = new TransformStream<Uint8Array>();
+	const writer = writable.getWriter();
+	onTestFinished(() => writer.abort());
+	return {
+		response: new HttpResponse(readable, {headers: {'Content-Type': 'application/json'}}),
+		release: async (body: unknown) => {
+			await writer.write(new TextEncoder().encode(JSON.stringify(body)));
+			await writer.close();
+		},
+	};
+}
+
+async function renderPageWithPendingInstance(
+	loader: Promise<void>,
+	basepath: string,
+	selectionLoader: (elementId?: string) => Promise<void> | void = () => {},
+) {
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}});
 	const rootRoute = createRootRouteWithContext<{queryClient: QueryClient}>()({component: () => <Outlet />});
 	const instanceRoute = createRoute({
 		getParentRoute: () => rootRoute,
 		path: '/operate/processes/$processInstanceId/details',
-		loader: async ({params}) => {
+		loaderDeps: ({search}) => ({elementId: processInstanceSearchSchema.parse(search).elementId}),
+		loader: async ({params, deps}) => {
 			if (params.processInstanceId === 'instance-2') {
 				await loader;
 			}
+			await selectionLoader(deps.elementId);
 		},
-		component: () => <Page />,
+		component: () => (
+			<>
+				<Page />
+				<CommittedSelection />
+			</>
+		),
+	});
+	const calledInstanceRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: '/operate/processes/$processInstanceId',
+		component: () => <div>Called instance page</div>,
 	});
 	const router = createRouter({
-		routeTree: rootRoute.addChildren([instanceRoute]),
+		routeTree: rootRoute.addChildren([instanceRoute, calledInstanceRoute]),
 		history: createMemoryHistory({
 			initialEntries: [`${basepath}/operate/processes/${INSTANCE_ID}/details?elementId=task_1`],
 		}),
@@ -686,8 +721,35 @@ describe('<InstanceDiagram />', () => {
 
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
+	});
+
+	it('should drill into a called process when the clicked selection lands while it resolves', async ({worker}) => {
+		let releaseSelection: () => void = () => {};
+		const pendingSelection = new Promise<void>((resolve) => {
+			releaseSelection = resolve;
+		});
+		onTestFinished(releaseSelection);
+		const element = holdJsonResponse();
+		worker.use(
+			mockQueryElementInstancesEndpoint({successResponse: element.response}),
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(singleResult(createProcessInstance({processInstanceKey: 'child-1'}))),
+			}),
+			...handlers(),
+		);
+		const screen = await renderPageWithPendingInstance(Promise.resolve(), '', (elementId) =>
+			elementId === 'call_1' ? pendingSelection : undefined,
+		);
+
+		await userEvent.dblClick(screen.getByText('Call child'));
+		releaseSelection();
+		await expect.element(screen.getByText('Selected: call_1')).toBeVisible();
+		await element.release(singleResult({elementInstanceKey: 'element-1'}));
+
+		await expect.element(screen.getByText('Called instance page')).toBeVisible();
+		expect(screen.router.state.location.pathname).toBe('/operate/processes/child-1');
 	});
 
 	it('should drill into a called process when deployed under a basepath', async ({worker}) => {
@@ -704,13 +766,10 @@ describe('<InstanceDiagram />', () => {
 		const screen = await renderPageWithPendingInstance(Promise.resolve(), '/camunda');
 		await userEvent.dblClick(document.querySelector<SVGElement>('[data-element-id="call_1"]')!);
 
-		await expect
-			.poll(() => screen.queryClient.getQueryState(['instanceDiagramDrilldownElement', INSTANCE_ID, 'call_1'])?.status)
-			.toBe('success');
-		await expect.poll(() => screen.router.history.location.pathname).toBe('/camunda/operate/processes/child-1/details');
-		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1/details');
+		await expect.element(screen.getByText('Called instance page')).toBeVisible();
+		await expect.poll(() => screen.router.history.location.pathname).toBe('/camunda/operate/processes/child-1');
+		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate/processes/child-1');
 		expect(processInstanceSearchSchema.parse(screen.router.state.location.search).elementId).toBeUndefined();
-		await expect.poll(() => screen.queryClient.isFetching()).toBe(0);
 	});
 
 	it('should drill into a called decision and skip ambiguous matches', async ({worker}) => {

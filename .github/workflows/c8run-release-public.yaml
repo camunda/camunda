@@ -69,12 +69,23 @@ jobs:
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
+          role: smx-gha-c8run
+          path: ${{ secrets.VAULT_JWT_PATH }}
+          jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          secrets: |
+            secret/data/products/smx/ci/harbor HARBOR_REGISTRY_USER;
+            secret/data/products/smx/ci/harbor HARBOR_REGISTRY_PASSWORD;
+
+      - name: Import Download Center Secrets
+        id: download-center-secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: ${{ secrets.VAULT_ADDR }}
+          method: jwt
           role: ${{ secrets.VAULT_JWT_ROLE }}
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/products/distribution/ci HARBOR_REGISTRY_USER;
-            secret/data/products/distribution/ci HARBOR_REGISTRY_PASSWORD;
             secret/data/common/jenkins/downloads-camunda-cloud_google_sa_key DOWNLOAD_CENTER_GCLOUD_KEY_BYTES | GCP_CREDENTIALS_NAME;
 
       - name: Install regctl CLI
@@ -148,18 +159,18 @@ jobs:
 
       - name: Camunda Download Center - Upload artifacts in own (minor) release
         if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/download-center-upload@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/download-center-upload@aef3af41691099a4578ee503384d003eb1a1fa46 # main
         with:
-          gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
+          gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ steps.vars.outputs.minor }}
           artifact_subpath: c8run
           artifact_file: artifacts/camunda8-run-${{ steps.vars.outputs.minor }}-*
 
       - name: Camunda Download Center - Upload artifacts in Camunda apps version
         if: ${{ !inputs.dryRun }}
-        uses: camunda/infra-global-github-actions/download-center-upload@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/download-center-upload@aef3af41691099a4578ee503384d003eb1a1fa46 # main
         with:
-          gcp_credentials: ${{ steps.secrets.outputs.GCP_CREDENTIALS_NAME }}
+          gcp_credentials: ${{ steps.download-center-secrets.outputs.GCP_CREDENTIALS_NAME }}
           version: ${{ inputs.camundaVersion }}
           artifact_subpath: c8run
           artifact_file: artifacts/camunda8-run-${{ inputs.camundaVersion }}-*
@@ -230,12 +241,12 @@ jobs:
     steps:
       - name: Generate GitHub token
         id: github-token
-        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@aef3af41691099a4578ee503384d003eb1a1fa46 # main
         with:
           github-app-id-vault-key: MONOREPO_DEVOPS_AUTOMATION_APP_ID
-          github-app-id-vault-path: secret/data/products/camunda/ci/camunda
+          github-app-id-vault-path: secret/data/products/camunda/ci/monorepo-devops-automation
           github-app-private-key-vault-key: MONOREPO_DEVOPS_AUTOMATION_APP_PRIVATE_KEY
-          github-app-private-key-vault-path: secret/data/products/camunda/ci/camunda
+          github-app-private-key-vault-path: secret/data/products/camunda/ci/monorepo-devops-automation
           vault-auth-method: jwt
           vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
@@ -268,7 +279,7 @@ jobs:
         id: merge-queue
         if: ${{ steps.find-pr.outputs.pr_number != '' }}
         continue-on-error: true
-        uses: camunda/infra-global-github-actions/ensure-pr-passes-merge-queue@08f6922ee1aeb45b5270ff62ce582fa7d85428a1 # main
+        uses: camunda/infra-global-github-actions/ensure-pr-passes-merge-queue@aef3af41691099a4578ee503384d003eb1a1fa46 # main
         with:
           pr-number: ${{ steps.find-pr.outputs.pr_number }}
           app-token: ${{ steps.github-token.outputs.token }}

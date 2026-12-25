@@ -76,7 +76,7 @@ public final class IntegerValue extends BaseValue {
       return false;
     }
 
-    final IntegerValue that = (IntegerValue) o;
+    final var that = (IntegerValue) o;
     return getValue() == that.getValue();
   }
 }

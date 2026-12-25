@@ -92,7 +92,7 @@ public final class EventTrigger extends UnpackedObject implements DbValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EventTrigger that = (EventTrigger) o;
+    final var that = (EventTrigger) o;
     return BufferUtil.equals(getElementId(), that.getElementId())
         && BufferUtil.equals(getVariables(), that.getVariables());
   }

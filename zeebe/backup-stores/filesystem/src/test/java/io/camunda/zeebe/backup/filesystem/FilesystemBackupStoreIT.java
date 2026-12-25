@@ -142,7 +142,11 @@ public class FilesystemBackupStoreIT implements BackupStoreTestKit {
         backupDir.resolve("contents").resolve(String.valueOf(backup.id().partitionId()));
     final var partitionManifestsDir =
         backupDir.resolve("manifests").resolve(String.valueOf(backup.id().partitionId()));
-    assertThat(partitionContentsDir).isEmptyDirectory();
+    if (backup.snapshot().files().isEmpty() && backup.segments().files().isEmpty()) {
+      assertThat(partitionContentsDir).doesNotExist();
+    } else {
+      assertThat(partitionContentsDir).isEmptyDirectory();
+    }
     assertThat(partitionManifestsDir).isEmptyDirectory();
   }
 
@@ -219,11 +223,29 @@ public class FilesystemBackupStoreIT implements BackupStoreTestKit {
         .withMessageContaining("does not exist");
   }
 
+  @Test
+  void shouldNotCreateContentsEntriesForManifestOnlyBackup() throws IOException {
+    // given
+    final var backup = TestBackupProvider.manifestOnlyBackup();
+
+    // when
+    getStore().save(backup).join();
+
+    // then
+    final Path contentsDir = backupDir.resolve("contents");
+    try (final var entries = Files.list(contentsDir)) {
+      assertThat(entries).isEmpty();
+    }
+    final var status = getStore().getStatus(backup.id()).join();
+    assertThat(status.statusCode()).isEqualTo(BackupStatusCode.COMPLETED);
+    assertThat(status.descriptor()).contains(backup.descriptor());
+  }
+
   void uploadInProgressManifest(final Backup backup) {
     final var manifest = Manifest.createInProgress(backup);
     final byte[] serializedManifest;
 
-    final ManifestManager manifestManager = new ManifestManager(backupDir.resolve("manifests"));
+    final var manifestManager = new ManifestManager(backupDir.resolve("manifests"));
     try {
       final var path = manifestManager.manifestPath(manifest);
       Files.createDirectories(path.getParent());

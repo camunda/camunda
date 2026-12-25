@@ -129,7 +129,7 @@ public class ZeebeVariableDataDto implements VariableRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeVariableDataDto that = (ZeebeVariableDataDto) o;
+    final var that = (ZeebeVariableDataDto) o;
     return scopeKey == that.scopeKey
         && processInstanceKey == that.processInstanceKey
         && processDefinitionKey == that.processDefinitionKey

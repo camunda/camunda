@@ -58,7 +58,7 @@ public class BusinessValueOverviewRepositoryES implements BusinessValueOverviewR
     if (rows == null || rows.isEmpty()) {
       return;
     }
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b -> {
               if (refreshImmediately) {
@@ -90,7 +90,7 @@ public class BusinessValueOverviewRepositoryES implements BusinessValueOverviewR
       return;
     }
     final String index = esClient.addPrefixesToIndices(BUSINESS_VALUE_OVERVIEW_INDEX_NAME).get(0);
-    final BulkRequest bulkRequest =
+    final var bulkRequest =
         BulkRequest.of(
             b ->
                 b.operations(

@@ -210,10 +210,10 @@ public final class BanInstanceTest {
   @Test
   public void shouldBanInstance() {
     // given
-    final RecordMetadata metadata = new RecordMetadata();
+    final var metadata = new RecordMetadata();
     metadata.intent(recordIntent);
     metadata.valueType(recordValueType);
-    final TypedRecordImpl typedEvent = new TypedRecordImpl(1);
+    final var typedEvent = new TypedRecordImpl(1);
     final LoggedEvent loggedEvent = mock(LoggedEvent.class);
     when(loggedEvent.getPosition()).thenReturn(1024L);
 

@@ -492,7 +492,7 @@ public class ClusterVariablesAnnotationProcessorTest {
       final Map<String, Object> metadata,
       final ClusterVariableKind kind,
       final String tenantId) {
-    final ClusterVariableEntry entry = new ClusterVariableEntry();
+    final var entry = new ClusterVariableEntry();
     entry.setName(name);
     entry.setValue(value);
     entry.setMetadata(metadata);

@@ -29,7 +29,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
   @Test
   public void shouldWaitForFutureInStarting() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -52,7 +52,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -79,7 +79,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
     // given
     final BiConsumer<Void, Throwable> callback = mock(BiConsumer.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -110,7 +110,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
     // given
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -135,7 +135,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
   @Test
   public void shouldNotWaitOnFutureInClosed() {
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {
@@ -159,7 +159,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
     // given
     final CompletableActorFuture<Void> trigger = new CompletableActorFuture<>();
 
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -192,7 +192,7 @@ public final class ActorLifecyclePhasesAndBlockPhaseTest {
     final CompletableActorFuture<Void> future3 = new CompletableActorFuture<>();
 
     // given
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {

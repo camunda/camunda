@@ -17,6 +17,7 @@ package io.atomix.raft.rebalance;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.utils.concurrent.Scheduled;
@@ -71,7 +72,9 @@ final class CatchUpWait implements TransferPhase {
       failWith(LeadershipTransferResult.LEADER_CHANGED);
       return result;
     }
-    if (raft.getCluster().getMemberContext(desiredLeader) == null) {
+    final var desiredContext = raft.getCluster().getMemberContext(desiredLeader);
+    // the pre-check passed before the pause, so the desired leader may have been demoted since
+    if (desiredContext == null || desiredContext.getMember().getType() != RaftMember.Type.ACTIVE) {
       failWith(LeadershipTransferResult.NOT_MEMBER);
       return result;
     }

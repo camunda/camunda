@@ -25,6 +25,7 @@ public class ZeebeConstants {
   public static final String ATTRIBUTE_NAME = "name";
   public static final String ATTRIBUTE_VALUE = "value";
   public static final String ATTRIBUTE_TITLE = "title";
+  public static final String ATTRIBUTE_ALTERNATIVE = "alternative";
 
   public static final String ATTRIBUTE_SOURCE = "source";
   public static final String ATTRIBUTE_TARGET = "target";
@@ -65,6 +66,7 @@ public class ZeebeConstants {
   public static final String ATTRIBUTE_VERSION_TAG = "versionTag";
 
   public static final String ATTRIBUTE_PRIORITY = "priority";
+  public static final String ATTRIBUTE_DISPLAY_NAME = "displayName";
 
   public static final String ATTRIBUTE_ACTIVE_ELEMENTS_COLLECTION = "activeElementsCollection";
 
@@ -127,6 +129,7 @@ public class ZeebeConstants {
   public static final String USER_TASK_FORM_KEY_BPMN_LOCATION = "bpmn";
 
   public static final String ELEMENT_PRIORITY_DEFINITION = "priorityDefinition";
+  public static final String ELEMENT_DISPLAY_NAME_DEFINITION = "displayNameDefinition";
   public static final String ELEMENT_JOB_PRIORITY_DEFINITION = "jobPriorityDefinition";
 
   public static final String ELEMENT_AD_HOC = "adHoc";

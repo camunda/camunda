@@ -17,6 +17,7 @@ import io.camunda.zeebe.db.impl.DbString;
 import io.camunda.zeebe.db.impl.DefaultColumnFamily;
 import io.camunda.zeebe.db.impl.DefaultZeebeDbFactory;
 import java.io.File;
+import java.util.ArrayList;
 import org.agrona.collections.MutableBoolean;
 import org.agrona.collections.MutableInteger;
 import org.agrona.collections.MutableReference;
@@ -176,6 +177,23 @@ final class ZeebeTransactionIsolationTest {
   }
 
   @Test
+  void shouldCountCommittedKeysOfDifferentLengthsDuringIteration() {
+    // given - the reader has never serialized the long key into its own key buffer
+    final var longKey = new DbString();
+    longKey.wrapString("x".repeat(512));
+    writeCf.upsert(longKey, value);
+    writeCf.upsert(key, value);
+
+    // when
+    final var counts = new ArrayList<Long>();
+    readCf.forEach((k, v) -> counts.add(readCf.countEqualPrefix(k)));
+
+    // then
+    assertThat(counts).containsExactly(1L, 1L);
+    assertThat(readCf.countEqualPrefix(key)).isOne();
+  }
+
+  @Test
   void shouldNotSeeDeletedKeyWithinTransaction() {
     // given - write and commit a key, then delete it inside a new transaction
     writeCtx.runInTransaction(() -> writeCf.upsert(key, value));
@@ -230,9 +248,9 @@ final class ZeebeTransactionIsolationTest {
   @Test
   void shouldHandleMultipleWritesAndCommit() {
     // given - multiple writes in one transaction
-    final DbString key2 = new DbString();
+    final var key2 = new DbString();
     key2.wrapString("key2");
-    final DbString value2 = new DbString();
+    final var value2 = new DbString();
     value2.wrapString("value2");
 
     // when
@@ -253,9 +271,9 @@ final class ZeebeTransactionIsolationTest {
   @Test
   void shouldHandleMultipleWritesAndRollback() {
     // given - multiple writes with a forced rollback
-    final DbString key2 = new DbString();
+    final var key2 = new DbString();
     key2.wrapString("key2");
-    final DbString value2 = new DbString();
+    final var value2 = new DbString();
     value2.wrapString("value2");
 
     try {

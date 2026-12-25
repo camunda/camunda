@@ -1,12 +1,12 @@
 # description: Creates a load test when a PR gets a benchmark label (benchmark-<storage>-<protocol>). Deploys with
-#              scenario 'max', then runs two independent post-deploy paths:
+#              scenario 'stress', then runs two independent post-deploy paths:
 #                - profile path: wait 45 min (15 min warmup + 30 min window), run async-profiler, post flamegraph comment
 #                - metrics path: wait 45 min (15 min warmup + 30 min window), scrape PR + daily metrics over a 30 min window,
 #                                post the comparison comment, then tear the namespace down
 #              On unlabel or PR close, fires an explicit cleanup. New commits on the PR
 #              cancel the in-flight run (via dispatch-level concurrency) and redeploy fresh.
 # called by: pr-load-test-dispatch.yml
-# calls: camunda-load-test.yml (scenario: max), profile-load-test.yml,
+# calls: camunda-load-test.yml (scenario: stress), profile-load-test.yml,
 #        camunda-load-test-metrics.yaml, camunda-delete-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       ref:
-        description: 'Branch ref to sanitize, deploy, and profile'
+        description: 'Git ref (branch or SHA) to build, deploy, and profile'
         required: true
         type: string
       secondary-storage-type:
@@ -72,14 +72,14 @@ jobs:
 
       - id: sanitize-author
         name: Sanitize author name
-        uses: camunda/infra-global-github-actions/sanitize-branch-name@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # sanitize-branch-name-1.0.0
+        uses: camunda/infra-global-github-actions/sanitize-branch-name@9547751e1748d096c559639f012fd6c20315e8ab # sanitize-branch-name-1.0.1
         with:
           branch: ${{ github.event.pull_request.user.login }}
           max_length: 10
 
       - id: sanitize-db-type
         name: Sanitize db type
-        uses: camunda/infra-global-github-actions/sanitize-branch-name@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # sanitize-branch-name-1.0.0
+        uses: camunda/infra-global-github-actions/sanitize-branch-name@9547751e1748d096c559639f012fd6c20315e8ab # sanitize-branch-name-1.0.1
         with:
           branch: ${{ inputs.secondary-storage-type }}
           max_length: 15
@@ -123,7 +123,7 @@ jobs:
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}
       ref: ${{ inputs.ref }}
-      scenario: 'max'
+      scenario: 'stress'
       # Do not rely on the load-tester default. The comparison selects the daily variant from
       # this protocol, so a different default makes the comparison incorrect.
       load-test-load: "--set global.preferRest.enabled=${{ inputs.protocol != 'grpc' }}"
@@ -202,7 +202,7 @@ jobs:
           persist-credentials: false
       - id: find
         name: Resolve daily-on-main namespace + post-warmup anchor
-        run: python3 .github/scripts/resolve-daily.py
+        run: python3 .github/scripts/resolve_daily.py
       - name: Observe build status
         if: always()
         continue-on-error: true

@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import io.camunda.client.api.search.response.UserTask;
+import io.camunda.client.impl.CamundaObjectMapper;
 import io.camunda.client.impl.search.response.UserTaskImpl;
 import io.camunda.client.protocol.rest.UserTaskResult;
 import io.camunda.client.protocol.rest.UserTaskStateEnum;
@@ -41,7 +42,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith({CamundaAssertExtension.class, MockitoExtension.class})
 public class UserTaskAssertTest {
+  private static final CamundaObjectMapper JSON_MAPPER = new CamundaObjectMapper();
+
   @Mock private CamundaDataSource camundaDataSource;
+
+  private static UserTask toUserTask(final UserTaskResult result) {
+    return new UserTaskImpl(result, JSON_MAPPER);
+  }
 
   @BeforeEach
   void configureAssertions() {
@@ -54,7 +61,7 @@ public class UserTaskAssertTest {
     when(camundaDataSource.findUserTasks(any()))
         .thenReturn(
             Collections.singletonList(
-                new UserTaskImpl(
+                toUserTask(
                     new UserTaskResult()
                         .name("a")
                         .elementInstanceKey("1")
@@ -79,7 +86,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -106,7 +113,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -131,7 +138,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -160,7 +167,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -176,7 +183,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -192,7 +199,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -208,7 +215,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -224,12 +231,12 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.FAILED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("mult")
                           .elementInstanceKey("2")
@@ -243,7 +250,7 @@ public class UserTaskAssertTest {
     public void waitsForCorrectStatus() {
       // when
       final UserTask activeTask =
-          new UserTaskImpl(
+          toUserTask(
               new UserTaskResult()
                   .name("a")
                   .elementInstanceKey("1")
@@ -275,7 +282,7 @@ public class UserTaskAssertTest {
     public void failsWithConciseErrorMessageWhenTaskHasWrongState() {
       // when
       final UserTask completedTask =
-          new UserTaskImpl(
+          toUserTask(
               new UserTaskResult()
                   .name("a")
                   .elementInstanceKey("1")
@@ -301,7 +308,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -318,18 +325,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .priority(40)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -347,7 +354,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -371,7 +378,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -388,18 +395,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .elementId("other")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -417,7 +424,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -442,7 +449,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
@@ -458,18 +465,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .name("other")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
@@ -486,7 +493,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name(NAME)
                           .elementInstanceKey("1")
@@ -509,7 +516,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -526,18 +533,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .assignee("other")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -555,7 +562,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -579,7 +586,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -596,18 +603,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .dueDate("2025-04-30T10:00:00.100Z")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -625,7 +632,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -650,7 +657,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -667,18 +674,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .completionDate("2025-04-30T10:00:00.100Z")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -696,7 +703,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -723,7 +730,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -740,18 +747,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .followUpDate("2025-04-30T10:00:00.100Z")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -769,7 +776,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -796,7 +803,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -813,18 +820,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .creationDate("2025-04-30T10:00:00.100Z")),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -842,7 +849,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -870,7 +877,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -887,7 +894,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -904,7 +911,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -922,18 +929,18 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Arrays.asList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("b")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("c")
                           .elementInstanceKey("1")
                           .state(UserTaskStateEnum.CREATED)
                           .candidateGroups(Collections.singletonList("marketing"))),
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -951,7 +958,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")
@@ -972,7 +979,7 @@ public class UserTaskAssertTest {
       when(camundaDataSource.findUserTasks(any()))
           .thenReturn(
               Collections.singletonList(
-                  new UserTaskImpl(
+                  toUserTask(
                       new UserTaskResult()
                           .name("a")
                           .elementInstanceKey("1")

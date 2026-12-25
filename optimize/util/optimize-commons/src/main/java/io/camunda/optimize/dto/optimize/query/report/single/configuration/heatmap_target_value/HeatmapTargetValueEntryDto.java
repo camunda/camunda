@@ -47,7 +47,7 @@ public class HeatmapTargetValueEntryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final HeatmapTargetValueEntryDto that = (HeatmapTargetValueEntryDto) o;
+    final var that = (HeatmapTargetValueEntryDto) o;
     return unit == that.unit && Objects.equals(value, that.value);
   }
 

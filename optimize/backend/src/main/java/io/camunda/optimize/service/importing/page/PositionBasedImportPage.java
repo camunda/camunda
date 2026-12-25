@@ -50,7 +50,7 @@ public class PositionBasedImportPage implements ImportPage {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PositionBasedImportPage that = (PositionBasedImportPage) o;
+    final var that = (PositionBasedImportPage) o;
     return hasSeenSequenceField == that.hasSeenSequenceField
         && Objects.equals(position, that.position)
         && Objects.equals(sequence, that.sequence);

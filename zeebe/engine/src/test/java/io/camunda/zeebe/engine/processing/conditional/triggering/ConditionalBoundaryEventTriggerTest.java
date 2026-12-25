@@ -1582,7 +1582,7 @@ public final class ConditionalBoundaryEventTriggerTest {
             .limit(3);
 
     // when - each child completion writes x > 0 while MI still running
-    final AtomicInteger i = new AtomicInteger(1);
+    final var i = new AtomicInteger(1);
     innerJobs.forEach(
         job -> {
           engine.job().withKey(job.getKey()).withVariables(Map.of("x", i)).complete();

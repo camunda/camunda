@@ -67,27 +67,27 @@ spec:
     {{- toYaml .Values.keycloak.resources | nindent 4 }}
 
   scheduling:
-    {{- with .Values.keycloak.nodeSelector }}
     affinity:
       nodeAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:
           nodeSelectorTerms:
             - matchExpressions:
-                {{- range $key, $value := . }}
-                - key: {{ $key }}
-                  operator: In
-                  values:
-                    - {{ $value | quote }}
-                {{- end }}
-                {{- if $.Values.topologyZone }}
                 - key: topology.kubernetes.io/zone
                   operator: In
                   values:
-                    - {{ $.Values.topologyZone | quote }}
-                {{- end }}
-    {{- end }}
+                    - {{ .Values.topologyZone | quote }}
     {{- with .Values.keycloak.tolerations }}
     tolerations:
       {{- toYaml . | nindent 6 }}
     {{- end }}
+  {{- with .Values.keycloak.nodeSelector }}
+
+  # `scheduling` has no `nodeSelector` field.
+  # TODO: remove this block to migrate to node pool generation=v3
+  unsupported:
+    podTemplate:
+      spec:
+        nodeSelector:
+          {{- toYaml . | nindent 10 }}
+  {{- end }}
 {{- end }}

@@ -98,7 +98,7 @@ public class RawProcessDataResultDtoMapper {
       final Map<String, Long> instanceIdsToUserTaskCount,
       final Map<String, FlowNodeTotalDurationDataDto> flowNodeIdsToDurations,
       final Map<String, String> flowNodeIdsToFlowNodeNames) {
-    final RawDataCountDto rawDataCountDto = new RawDataCountDto();
+    final var rawDataCountDto = new RawDataCountDto();
     rawDataCountDto.setIncidents(processInstanceDto.getIncidents().size());
     rawDataCountDto.setOpenIncidents(
         processInstanceDto.getIncidents().stream()

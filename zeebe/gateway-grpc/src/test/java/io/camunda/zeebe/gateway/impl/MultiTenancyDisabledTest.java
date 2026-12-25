@@ -254,14 +254,14 @@ public class MultiTenancyDisabledTest extends GatewayTest {
     // given
     final String jobType = "testType";
     final String jobWorker = "testWorker";
-    final StreamActivatedJobsRequest request =
+    final var request =
         StreamActivatedJobsRequest.newBuilder()
             .setType(jobType)
             .setWorker(jobWorker)
             .setTimeout(Duration.ofMinutes(1).toMillis())
             .addTenantIds("tenant-a")
             .build();
-    final TestStreamObserver streamObserver = new TestStreamObserver();
+    final var streamObserver = new TestStreamObserver();
 
     // when
     asyncClient.streamActivatedJobs(request, streamObserver);

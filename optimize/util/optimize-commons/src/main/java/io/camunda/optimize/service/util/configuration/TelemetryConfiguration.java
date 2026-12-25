@@ -59,7 +59,7 @@ public class TelemetryConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TelemetryConfiguration that = (TelemetryConfiguration) o;
+    final var that = (TelemetryConfiguration) o;
     return initializeTelemetry == that.initializeTelemetry
         && reportingIntervalInHours == that.reportingIntervalInHours;
   }

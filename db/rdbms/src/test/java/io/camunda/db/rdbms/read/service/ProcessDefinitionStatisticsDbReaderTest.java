@@ -34,10 +34,10 @@ class ProcessDefinitionStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final ProcessDefinitionFlowNodeStatisticsQuery query =
+    final var query =
         new ProcessDefinitionFlowNodeStatisticsQuery(
             new ProcessDefinitionStatisticsFilter.Builder(123L).build());
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessDefinition())),
@@ -51,10 +51,10 @@ class ProcessDefinitionStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsListIsEmpty() {
-    final ProcessDefinitionFlowNodeStatisticsQuery query =
+    final var query =
         new ProcessDefinitionFlowNodeStatisticsQuery(
             new ProcessDefinitionStatisticsFilter.Builder(123L).build());
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var result = reader.aggregate(query, resourceAccessChecks);
@@ -65,7 +65,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
 
   @Test
   void shouldPassAuthorizationFiltersToMapper() {
-    final ProcessDefinitionFlowNodeStatisticsQuery query =
+    final var query =
         new ProcessDefinitionFlowNodeStatisticsQuery(
             new ProcessDefinitionStatisticsFilter.Builder(123L).build());
     final var authorizedResourceIds = List.of("process-definition-1", "process-definition-2");
@@ -78,7 +78,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
             new ProcessFlowNodeStatisticsEntity("node1", 10L, 5L, 2L, 3L),
             new ProcessFlowNodeStatisticsEntity("node2", 8L, 3L, 1L, 4L));
     when(processDefinitionMapper.flowNodeStatistics(dbQuery)).thenReturn(expected);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -96,7 +96,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenNotAuthorizedForResource() {
-    final ProcessDefinitionFlowNodeStatisticsQuery query =
+    final var query =
         new ProcessDefinitionFlowNodeStatisticsQuery(
             new ProcessDefinitionStatisticsFilter.Builder(123L).build());
     final var authorizedResourceIds = List.of("unauthorized-process-definition");
@@ -105,7 +105,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
         new ProcessDefinitionStatisticsDbQuery(
             query.filter(), authorizedResourceIds, authorizedTenantIds);
     when(processDefinitionMapper.flowNodeStatistics(dbQuery)).thenReturn(List.of());
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -123,7 +123,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenNotAuthorizedForTenant() {
-    final ProcessDefinitionFlowNodeStatisticsQuery query =
+    final var query =
         new ProcessDefinitionFlowNodeStatisticsQuery(
             new ProcessDefinitionStatisticsFilter.Builder(123L).build());
     final var authorizedResourceIds = List.of("process-definition-1");
@@ -132,7 +132,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
         new ProcessDefinitionStatisticsDbQuery(
             query.filter(), authorizedResourceIds, authorizedTenantIds);
     when(processDefinitionMapper.flowNodeStatistics(dbQuery)).thenReturn(List.of());
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(
@@ -150,7 +150,7 @@ class ProcessDefinitionStatisticsDbReaderTest {
 
   @Test
   void shouldReturnStatistics() {
-    final ProcessDefinitionFlowNodeStatisticsQuery query =
+    final var query =
         new ProcessDefinitionFlowNodeStatisticsQuery(
             new ProcessDefinitionStatisticsFilter.Builder(123L).build());
     final var dbQuery =

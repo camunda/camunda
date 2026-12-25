@@ -351,8 +351,7 @@ public final class VariableBehavior {
           stateWriter.appendFollowUpEvent(
               variableInstance.getKey(), VariableIntent.UPDATED, variableRecord);
           variableEvents.add(
-              new VariableEvent(
-                  currentScope, VariableIntent.UPDATED, getVariableRecordCopy(variableRecord)));
+              new VariableEvent(currentScope, VariableIntent.UPDATED, variableRecord.getName()));
         }
 
         // The propagation stops at the first scope where the variable exists. But we have
@@ -412,6 +411,41 @@ public final class VariableBehavior {
       final DirectBuffer value,
       final int valueOffset,
       final int valueLength) {
+    setLocalVariable(
+        scopeKey,
+        processDefinitionKey,
+        processInstanceKey,
+        rootProcessInstanceKey,
+        storageOrdinal,
+        bpmnProcessId,
+        tenantId,
+        name,
+        value,
+        valueOffset,
+        valueLength,
+        variableSourceRecord);
+  }
+
+  /**
+   * Sets the variable as in {@link #setLocalVariable(long, long, long, long, int, DirectBuffer,
+   * String, DirectBuffer, DirectBuffer, int, int)}, but records the given source instead of the
+   * source of this behavior.
+   *
+   * @param source the source of the written variable, read before this method returns
+   */
+  public void setLocalVariable(
+      final long scopeKey,
+      final long processDefinitionKey,
+      final long processInstanceKey,
+      final long rootProcessInstanceKey,
+      final int storageOrdinal,
+      final DirectBuffer bpmnProcessId,
+      final String tenantId,
+      final DirectBuffer name,
+      final DirectBuffer value,
+      final int valueOffset,
+      final int valueLength,
+      final VariableSourceRecord source) {
 
     variableRecord
         .setScopeKey(scopeKey)
@@ -421,7 +455,7 @@ public final class VariableBehavior {
         .setStorageOrdinal(storageOrdinal)
         .setBpmnProcessId(bpmnProcessId)
         .setTenantId(tenantId)
-        .setSource(variableSourceRecord)
+        .setSource(source)
         .setName(name)
         .setValue(value, valueOffset, valueLength);
 
@@ -440,14 +474,12 @@ public final class VariableBehavior {
       stateWriter.appendFollowUpEvent(key, VariableIntent.CREATED, record);
       event =
           Optional.of(
-              new VariableEvent(
-                  record.getScopeKey(), VariableIntent.CREATED, getVariableRecordCopy(record)));
+              new VariableEvent(record.getScopeKey(), VariableIntent.CREATED, record.getName()));
     } else if (!variableInstance.getValue().equals(record.getValueBuffer())) {
       stateWriter.appendFollowUpEvent(variableInstance.getKey(), VariableIntent.UPDATED, record);
       event =
           Optional.of(
-              new VariableEvent(
-                  record.getScopeKey(), VariableIntent.UPDATED, getVariableRecordCopy(record)));
+              new VariableEvent(record.getScopeKey(), VariableIntent.UPDATED, record.getName()));
     }
 
     return event;
@@ -455,13 +487,6 @@ public final class VariableBehavior {
 
   private void applyEntryToRecord(final DocumentEntry entry) {
     variableRecord.setName(entry.getName()).setValue(entry.getValue());
-  }
-
-  private VariableRecord getVariableRecordCopy(final VariableRecord variableRecord) {
-    final VariableRecord variableRecordCopy = new VariableRecord();
-    variableRecordCopy.copyFrom(variableRecord);
-
-    return variableRecordCopy;
   }
 
   /**

@@ -49,4 +49,31 @@ public interface CommandDistributionRecordValue extends RecordValue {
    * @return the wrapped record value
    */
   RecordValue getCommandValue();
+
+  /**
+   * Whether the acknowledging partition completes the distributed command's work later, reported by
+   * a {@code COMPLETE_PARTITION} command. Only set on {@code ACKNOWLEDGE} and {@code ACKNOWLEDGED}.
+   *
+   * @return true if the partition's completion is deferred, false otherwise (default)
+   */
+  boolean isCompletionDeferred();
+
+  /**
+   * The key of the distribution that a partition reports as completed. Only set on {@code
+   * COMPLETE_PARTITION}, whose record key is the key of the COMPLETE_PARTITION's own distribution.
+   * The resulting {@code PARTITION_COMPLETED} has the completed distribution's key as its record
+   * key instead.
+   *
+   * @return the key of the completed distribution, or -1 if not set (default)
+   */
+  long getDistributionKey();
+
+  /**
+   * The feature's identifier of the work a partition deferred completing; the same reference key
+   * for the same command means the same work. Only set on {@code COMPLETION_DEFERRED} and {@code
+   * DEFERRAL_COMPLETED}.
+   *
+   * @return the reference key, or an empty string if not set (default)
+   */
+  String getReferenceKey();
 }

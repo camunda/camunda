@@ -10,12 +10,18 @@ package io.camunda.zeebe.broker.partitioning.startup;
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.raft.partition.RaftPartition;
 import io.camunda.cluster.PartitionId;
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
+import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.upload.FileUploadProgress;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
+import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.clustering.ClusterServices;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
@@ -45,6 +51,7 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.ExporterDirectorPart
 import io.camunda.zeebe.broker.system.partitions.impl.steps.InterPartitionCommandServiceStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.LogStoragePartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.LogStreamPartitionTransitionStep;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.LogUploadPartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.MetricsStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.MigrationTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.QueryServicePartitionTransitionStep;
@@ -52,9 +59,12 @@ import io.camunda.zeebe.broker.system.partitions.impl.steps.SnapshotAfterMigrati
 import io.camunda.zeebe.broker.system.partitions.impl.steps.SnapshotApiHandlerTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.SnapshotDirectorPartitionTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.StreamProcessorTransitionStep;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.UploadProgressTransitionStep;
 import io.camunda.zeebe.broker.system.partitions.impl.steps.ZeebeDbPartitionTransitionStep;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiService;
 import io.camunda.zeebe.broker.transport.commandapi.CommandApiServiceTransitionStep;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.AccessMetricsConfiguration;
 import io.camunda.zeebe.db.ZeebeDbFactory;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDBSnapshotCopy;
@@ -65,6 +75,7 @@ import io.camunda.zeebe.engine.api.EngineDependencies;
 import io.camunda.zeebe.engine.api.EngineFactory;
 import io.camunda.zeebe.engine.processing.streamprocessor.JobStreamer;
 import io.camunda.zeebe.engine.processing.streamprocessor.ProbeNotifier;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -79,6 +90,7 @@ import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -111,11 +123,20 @@ public final class ZeebePartitionFactory {
   private final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter;
   private final ClusterConfigurationService clusterConfigurationService;
   private final RocksDbResources rocksDbResources;
+  private final TenantBackupStore tenantBackupStore;
+  private final BackupCompressor backupCompressor;
+  private final BackupReadRateLimiter backupReadRateLimiter;
   private final EngineFactory engineFactory;
+  private final FanoutFactory hubFanoutFactory;
+  private final OpenTelemetry openTelemetry;
+  private final ScheduledExecutorFactory scheduledExecutorFactory;
 
   // The tenant's secret store registry, shared across its partitions: the caches are read on job
   // activation to inject resolved secrets and populated by the background secret-resolution flow.
   private final SecretStoreRegistry secretStoreRegistry;
+
+  // One per broker, shared by the partitions of every physical tenant.
+  private final ClusterBehaviorTracker clusterBehaviorTracker;
 
   public ZeebePartitionFactory(
       final ActorSchedulingService actorSchedulingService,
@@ -136,8 +157,17 @@ public final class ZeebePartitionFactory {
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
       final ClusterConfigurationService clusterConfigurationService,
       final RocksDbResources rocksDbResources,
+      final TenantBackupStore tenantBackupStore,
+      final BackupCompressor backupCompressor,
+      final BackupReadRateLimiter backupReadRateLimiter,
       final SecretStoreRegistry secretStoreRegistry,
-      final EngineFactory engineFactory) {
+      final ClusterBehaviorTracker clusterBehaviorTracker,
+      final EngineFactory engineFactory,
+      final FanoutFactory hubFanoutFactory,
+      final OpenTelemetry openTelemetry,
+      final ScheduledExecutorFactory scheduledExecutorFactory) {
+    this.openTelemetry = openTelemetry;
+    this.scheduledExecutorFactory = scheduledExecutorFactory;
     this.actorSchedulingService = actorSchedulingService;
     this.brokerCfg = brokerCfg;
     this.localBroker = localBroker;
@@ -156,8 +186,13 @@ public final class ZeebePartitionFactory {
     this.brokerRequestAuthorizationConverter = brokerRequestAuthorizationConverter;
     this.clusterConfigurationService = clusterConfigurationService;
     this.rocksDbResources = rocksDbResources;
+    this.tenantBackupStore = tenantBackupStore;
+    this.backupCompressor = backupCompressor;
+    this.backupReadRateLimiter = backupReadRateLimiter;
     this.secretStoreRegistry = secretStoreRegistry;
+    this.clusterBehaviorTracker = clusterBehaviorTracker;
     this.engineFactory = engineFactory;
+    this.hubFanoutFactory = hubFanoutFactory;
   }
 
   public ZeebePartition constructPartition(
@@ -186,8 +221,10 @@ public final class ZeebePartitionFactory {
             new AccessMetricsConfiguration(databaseCfg.getAccessMetrics()),
             () -> MicrometerUtil.wrap(partitionMeterRegistry, PartitionKeyNames.tags(partitionId)),
             rocksDbResources);
+    final UploadProgress uploadProgress = openOrCleanUploadProgress(raftPartition);
     final StateController stateController =
-        createStateController(raftPartition, zeebeFactory, snapshotStore, snapshotStore);
+        createStateController(
+            raftPartition, zeebeFactory, snapshotStore, snapshotStore, uploadProgress);
 
     final var snapshotCopy = new RocksDBSnapshotCopy(zeebeFactory);
     final var context =
@@ -216,9 +253,15 @@ public final class ZeebePartitionFactory {
             topologyManager,
             brokerHealthCheckService,
             securityConfig,
-            partitionMeterRegistry);
+            partitionMeterRegistry,
+            openTelemetry,
+            scheduledExecutorFactory);
+    context.setUploadProgress(uploadProgress);
     context.setDynamicPartitionConfig(initialPartitionConfig);
     context.setClusterConfigurationService(clusterConfigurationService);
+    context.setBackupCompressor(backupCompressor);
+    context.setBackupFormatGate(BackupServiceTransitionStep.streamingBackupFormatGate(context));
+    context.setMembershipService(membershipService);
 
     final PartitionTransition newTransitionBehavior =
         new PartitionTransitionImpl(generateTransitionSteps());
@@ -234,7 +277,9 @@ public final class ZeebePartitionFactory {
         new ZeebeDbPartitionTransitionStep(),
         new MigrationTransitionStep(),
         new QueryServicePartitionTransitionStep(),
-        new BackupStoreTransitionStep(),
+        new BackupStoreTransitionStep(tenantBackupStore),
+        new UploadProgressTransitionStep(),
+        new LogUploadPartitionTransitionStep(backupReadRateLimiter),
         new BackupServiceTransitionStep(),
         new InterPartitionCommandServiceStep(),
         new StreamProcessorTransitionStep(),
@@ -247,21 +292,37 @@ public final class ZeebePartitionFactory {
         new AdminApiRequestHandlerStep());
   }
 
+  private UploadProgress openOrCleanUploadProgress(final RaftPartition raftPartition) {
+    final var partitionDirectory = raftPartition.dataDirectory().toPath();
+    if (brokerCfg.getData().getBackup().getLogUploadInterval() != null) {
+      return FileUploadProgress.open(partitionDirectory);
+    }
+    FileUploadProgress.deleteFiles(partitionDirectory);
+    return UploadProgress.empty();
+  }
+
   private StateController createStateController(
       final RaftPartition raftPartition,
       final ZeebeDbFactory<ZbColumnFamilies> zeebeRocksDbFactory,
       final ConstructableSnapshotStore snapshotStore,
-      final ConcurrencyControl concurrencyControl) {
+      final ConcurrencyControl concurrencyControl,
+      final UploadProgress uploadProgress) {
     final Path runtimeDirectory =
         resolveRuntimeDirectory(brokerCfg, raftPartition.id(), raftPartition.dataDirectory());
 
-    final var continuousBackup = brokerCfg.getData().getBackup().isContinuous();
+    final var backupCfg = brokerCfg.getData().getBackup();
     return new StateControllerImpl(
         zeebeRocksDbFactory,
         snapshotStore,
         runtimeDirectory,
         new AtomixRecordEntrySupplierImpl(raftPartition.getServer()),
-        zeebeDb -> new DbPositionSupplier(zeebeDb, continuousBackup),
+        zeebeDb ->
+            new DbPositionSupplier(
+                zeebeDb,
+                backupCfg,
+                uploadProgress,
+                ClusterHistorySupplier.of(
+                    () -> clusterConfigurationService, raftPartition.id().group())),
         concurrencyControl);
   }
 
@@ -299,6 +360,8 @@ public final class ZeebePartitionFactory {
         probeNotifier,
         searchClientsProxy,
         brokerRequestAuthorizationConverter,
-        secretStoreRegistry);
+        secretStoreRegistry,
+        clusterBehaviorTracker,
+        hubFanoutFactory);
   }
 }

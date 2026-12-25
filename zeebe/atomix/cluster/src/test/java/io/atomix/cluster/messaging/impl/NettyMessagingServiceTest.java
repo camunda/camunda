@@ -30,14 +30,20 @@ import io.atomix.cluster.messaging.MessagingException;
 import io.atomix.utils.net.Address;
 import io.camunda.zeebe.test.util.junit.RegressionTest;
 import io.camunda.zeebe.test.util.socket.SocketUtil;
+import io.camunda.zeebe.util.concurrency.ThreadGroups;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.util.ReferenceCountUtil;
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -73,6 +79,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Netty messaging service test. */
 // shouldNotLeakUdpSockets counts the UDP sockets of the whole process, so no other test class may
@@ -95,8 +102,12 @@ final class NettyMessagingServiceTest {
   }
 
   private NettyMessagingService newMessagingService() {
+    return newMessagingService(newAddress());
+  }
+
+  private NettyMessagingService newMessagingService(final Address address) {
     return new NettyMessagingService(
-        CLUSTER_NAME, newAddress(), defaultConfig(), "testingPrefix", registry);
+        CLUSTER_NAME, address, defaultConfig(), "testingPrefix", registry);
   }
 
   private Address newAddress() {
@@ -134,6 +145,104 @@ final class NettyMessagingServiceTest {
               return Long.parseLong(columns[UID_COLUMN]) == uid;
             })
         .count();
+  }
+
+  @Test
+  void shouldKeepSharedEventLoopInRootGroupWhenTenantOpensConnection() throws Exception {
+    // given
+    final var tenantGroup = new ThreadGroup(UUID.randomUUID().toString());
+    final var loopback = InetAddress.getLoopbackAddress().getHostAddress();
+    try (final var clientPort = SocketUtil.reserveNextPort();
+        final var serverPort = SocketUtil.reserveNextPort();
+        final var client = newMessagingService(Address.from(loopback, clientPort.port()));
+        final var server = newMessagingService(Address.from(loopback, serverPort.port()));
+        final var tenant =
+            Executors.newSingleThreadExecutor(Thread.ofPlatform().group(tenantGroup).factory())) {
+      startMessagingServices(client, server);
+
+      // when
+      final var connection =
+          tenant
+              .submit(() -> client.getChannelPool().getChannel(server.address(), nextSubject()))
+              .get(5, TimeUnit.SECONDS);
+      final var channel = connection.get(5, TimeUnit.SECONDS);
+
+      // then
+      final var workerGroup =
+          channel
+              .eventLoop()
+              .submit(() -> Thread.currentThread().getThreadGroup())
+              .get(5, TimeUnit.SECONDS);
+      assertThat(workerGroup).isSameAs(ThreadGroups.rootGroup());
+    }
+  }
+
+  @ParameterizedTest(name = "keepAlive={0}")
+  @ValueSource(booleans = {true, false})
+  void shouldNotWriteRequestThatExpiredDuringHandshake(final boolean keepAlive) throws Exception {
+    // given
+    final var subject = nextSubject();
+    final var loopback = InetAddress.getLoopbackAddress();
+    try (final var clientPort = SocketUtil.reserveNextPort();
+        final var client =
+            newMessagingService(Address.from(loopback.getHostAddress(), clientPort.port()));
+        final var server = new ServerSocket(0, 1, loopback)) {
+      client.disableHeartbeats();
+      startMessagingServices(client);
+      server.setSoTimeout(5000);
+      final var address = Address.from(loopback.getHostAddress(), server.getLocalPort());
+      final var response =
+          client.sendAndReceive(address, subject, new byte[] {1}, keepAlive, Duration.ZERO);
+      try (final var socket = server.accept()) {
+        // when
+        completeHandshakeAfterTimeout(socket, response);
+
+        // then
+        if (keepAlive) {
+          assertThat(client.getChannelPool().getChannel(address, subject))
+              .succeedsWithin(Duration.ofSeconds(5));
+          final byte[] freshPayload = {2};
+          assertThat(client.sendAsync(address, subject, freshPayload))
+              .succeedsWithin(Duration.ofSeconds(5));
+          assertThat(readFirstRequest(socket, address).payload()).containsExactly(freshPayload);
+        } else {
+          assertThat(socket.getInputStream().read())
+              .as("EOF without a request frame")
+              .isEqualTo(-1);
+        }
+      }
+    }
+  }
+
+  private static ProtocolRequest readFirstRequest(final Socket socket, final Address address)
+      throws IOException {
+    final var codec =
+        new EmbeddedChannel(ProtocolVersion.latest().createProtocol(address).newDecoder());
+    try {
+      final var input = socket.getInputStream();
+      final var bytes = new byte[256];
+      while (true) {
+        final int length = input.read(bytes);
+        assertThat(length).as("request bytes before EOF").isPositive();
+        if (codec.writeInbound(Unpooled.copiedBuffer(bytes, 0, length))) {
+          return codec.readInbound();
+        }
+      }
+    } finally {
+      codec.finishAndReleaseAll();
+    }
+  }
+
+  private static void completeHandshakeAfterTimeout(
+      final Socket socket, final CompletableFuture<byte[]> response) throws IOException {
+    socket.setSoTimeout(5000);
+    final var handshake = socket.getInputStream().readNBytes(Integer.BYTES + Short.BYTES);
+    assertThat(handshake).hasSize(Integer.BYTES + Short.BYTES);
+    assertThat(response)
+        .failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(TimeoutException.class);
+    socket.getOutputStream().write(handshake);
   }
 
   @Nested
@@ -360,7 +469,7 @@ final class NettyMessagingServiceTest {
     @Test
     void testSendAndReceive() {
       final String subject = nextSubject();
-      final AtomicBoolean handlerInvoked = new AtomicBoolean(false);
+      final var handlerInvoked = new AtomicBoolean(false);
       final AtomicReference<byte[]> request = new AtomicReference<>();
       final AtomicReference<Address> sender = new AtomicReference<>();
 
@@ -396,7 +505,7 @@ final class NettyMessagingServiceTest {
           });
       Uninterruptibles.awaitUninterruptibly(latch1);
 
-      final CountDownLatch latch2 = new CountDownLatch(1);
+      final var latch2 = new CountDownLatch(1);
       response = netty1.sendAsync(invalidAddress, subject, "hello world".getBytes());
       response.whenComplete(
           (r, e) -> {
@@ -498,7 +607,7 @@ final class NettyMessagingServiceTest {
     @Test
     void testTransientSendAndReceive() {
       final String subject = nextSubject();
-      final AtomicBoolean handlerInvoked = new AtomicBoolean(false);
+      final var handlerInvoked = new AtomicBoolean(false);
       final AtomicReference<byte[]> request = new AtomicReference<>();
       final AtomicReference<Address> sender = new AtomicReference<>();
 
@@ -548,7 +657,7 @@ final class NettyMessagingServiceTest {
       final AtomicReference<String> handlerThreadName = new AtomicReference<>();
       final AtomicReference<String> completionThreadName = new AtomicReference<>();
 
-      final CountDownLatch latch = new CountDownLatch(1);
+      final var latch = new CountDownLatch(1);
 
       final BiFunction<Address, byte[], byte[]> handler =
           (ep, data) -> {

@@ -273,25 +273,35 @@ public final class ProcessInstanceStateTransitionGuard {
 
   /**
    * A delete or suspend can be processed between an accepted creation and the activation of its
-   * process, so the creation check alone doesn't keep new instances off such a version. Resolving
-   * an incident raised while the process was activating retries the activation of an existing
-   * instance, which must still be possible.
+   * process. Resolving an incident raised while the process was activating retries the activation
+   * of an existing instance, which must still be possible.
    *
-   * <p>Rejecting the activation sends no response: the caller of a plain creation already got the
-   * new instance's key, and the caller of a creation with result waits until its request times out.
+   * <p>A draining version is accepted: every creation path rejects new instances of a draining
+   * version, so only an instance accepted before the drain started gets here. Its caller already
+   * got the instance's key, and the drain ends once the instance ends. See
+   * https://github.com/camunda/camunda/issues/70761
+   *
+   * <p>A suspended version is still rejected. Rejecting the activation sends no response: the
+   * caller of a plain creation already got the new instance's key, and the caller of a creation
+   * with result waits until its request times out.
    */
   private Either<String, ?> canActivateDefinition(final BpmnElementContext context) {
     if (context.getBpmnElementType() != BpmnElementType.PROCESS || isElementActivating(context)) {
       return Either.right(null);
     }
     final long processDefinitionKey = context.getProcessDefinitionKey();
+    if (!stateBehavior.isSuspended(processDefinitionKey)) {
+      return Either.right(null);
+    }
     return stateBehavior
         .getProcess(processDefinitionKey, context.getTenantId())
-        .flatMap(
+        .<Either<String, ?>>map(
             process ->
-                ProcessInstanceCreationHelper.cannotCreateNewInstancesReason(
-                    process, stateBehavior.isSuspended(processDefinitionKey)))
-        .<Either<String, ?>>map(Either::left)
+                Either.left(
+                    ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_SUSPENDED.formatted(
+                        BufferUtil.bufferAsString(process.getBpmnProcessId()),
+                        process.getVersion(),
+                        process.getKey())))
         .orElseGet(() -> Either.right(null));
   }
 

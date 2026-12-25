@@ -58,7 +58,7 @@ public class DefaultResultProcessor implements ResultProcessor {
       return result;
     }
     if (result instanceof Map) {
-      final Map<String, Object> resultMap = (Map<String, Object>) result;
+      final var resultMap = (Map<String, Object>) result;
       handleDocumentsForResultMap(resultMap, activatedJob);
       return result;
     }

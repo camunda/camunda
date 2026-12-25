@@ -60,7 +60,7 @@ public final class NdJsonSizeUtil {
    */
   private static long measureSingleNdJsonSerializable(
       final NdJsonpSerializable value, final JsonpMapper mapper) {
-    final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    final var baos = new ByteArrayOutputStream();
     writeNdJson(value, baos, mapper);
     return baos.size();
   }

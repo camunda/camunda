@@ -21,6 +21,8 @@ import io.camunda.exporter.rdbms.handlers.AgentDefinitionExportHandler;
 import io.camunda.exporter.rdbms.handlers.AgentHistoryExportHandler;
 import io.camunda.exporter.rdbms.handlers.AgentInstanceExportHandler;
 import io.camunda.exporter.rdbms.handlers.AuditLogExportHandler;
+import io.camunda.exporter.rdbms.handlers.CaseExportHandler;
+import io.camunda.exporter.rdbms.handlers.CaseStageExportHandler;
 import io.camunda.exporter.rdbms.handlers.ClusterVariableExportHandler;
 import io.camunda.exporter.rdbms.handlers.CorrelatedMessageSubscriptionFromMessageStartEventSubscriptionExportHandler;
 import io.camunda.exporter.rdbms.handlers.CorrelatedMessageSubscriptionFromProcessMessageSubscriptionExportHandler;
@@ -52,6 +54,7 @@ import io.camunda.exporter.rdbms.handlers.UsageMetricExportHandler;
 import io.camunda.exporter.rdbms.handlers.UserExportHandler;
 import io.camunda.exporter.rdbms.handlers.UserTaskExportHandler;
 import io.camunda.exporter.rdbms.handlers.VariableExportHandler;
+import io.camunda.exporter.rdbms.handlers.VariableHistoryExportHandler;
 import io.camunda.exporter.rdbms.handlers.batchoperation.BatchOperationChunkExportHandler;
 import io.camunda.exporter.rdbms.handlers.batchoperation.BatchOperationCreatedExportHandler;
 import io.camunda.exporter.rdbms.handlers.batchoperation.BatchOperationInitializedExportHandler;
@@ -135,6 +138,7 @@ public class RdbmsExporterWrapper implements Exporter {
 
     final var builder =
         new RdbmsExporter.Builder()
+            .context(context)
             .partitionId(partitionId)
             .physicalTenantId(physicalTenantId)
             .flushInterval(config.getFlushInterval())
@@ -324,6 +328,9 @@ public class RdbmsExporterWrapper implements Exporter {
     builder.withHandler(
         ValueType.USER_TASK,
         new UserTaskExportHandler(rdbmsWriters.getUserTaskWriter(), cacheRegistry.processCache()));
+    builder.withHandler(ValueType.CASE, new CaseExportHandler(rdbmsWriters.getCaseWriter()));
+    builder.withHandler(
+        ValueType.CASE_STAGE, new CaseStageExportHandler(rdbmsWriters.getCaseWriter()));
     builder.withHandler(ValueType.JOB, new JobExportHandler(rdbmsWriters.getJobWriter()));
     builder.withHandler(
         ValueType.AGENT_INSTANCE,
@@ -367,6 +374,13 @@ public class RdbmsExporterWrapper implements Exporter {
 
     if (config.getAuditLog().isEnabled()) {
       registerAuditLogHandlers(rdbmsWriters, builder, config, partitionId);
+      // the history follows the audit log check, so it is registered only with the audit log
+      if (config.getAuditLog().isVariableHistoryEnabled()) {
+        builder.withHandler(
+            ValueType.VARIABLE,
+            new VariableHistoryExportHandler(
+                rdbmsWriters.getVariableHistoryWriter(), config.getAuditLog()));
+      }
     }
 
     if (config.getWaitState().isEnabled()) {

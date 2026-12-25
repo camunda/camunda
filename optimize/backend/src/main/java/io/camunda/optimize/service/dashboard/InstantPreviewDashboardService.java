@@ -132,7 +132,7 @@ public class InstantPreviewDashboardService {
         StringUtils.isEmpty(dashboardJsonTemplate)
             ? INSTANT_DASHBOARD_DEFAULT_TEMPLATE
             : dashboardJsonTemplate;
-    final InstantDashboardDataDto instantDashboardDataDto = new InstantDashboardDataDto();
+    final var instantDashboardDataDto = new InstantDashboardDataDto();
     instantDashboardDataDto.setTemplateName(emptySafeDashboardTemplate);
     instantDashboardDataDto.setProcessDefinitionKey(processDefinitionKey);
     return setupInstantPreviewDashboard(
@@ -168,7 +168,7 @@ public class InstantPreviewDashboardService {
       final BiConsumerWithParameters<Map<String, Object>, String> transformFunction,
       final String additionalParameterValue) {
     if (node instanceof HashMap) {
-      final HashMap<String, Object> tileConfigurationElement = (HashMap<String, Object>) node;
+      final var tileConfigurationElement = (HashMap<String, Object>) node;
       if (fieldType.equals(tileConfigurationElement.getOrDefault(TYPE_FIELD, ""))) {
         // Found the leaf of the specified field type, so perform the transformation
         transformFunction.accept(tileConfigurationElement, additionalParameterValue);
@@ -183,7 +183,7 @@ public class InstantPreviewDashboardService {
       // A list typically happens when the "children" node is found. In this case, we want to
       // perform the transformation in each
       // of the children nodes as well
-      final ArrayList<Object> list = (ArrayList<Object>) node;
+      final var list = (ArrayList<Object>) node;
       list.forEach(
           item ->
               findAndConvertTileContent(
@@ -248,8 +248,7 @@ public class InstantPreviewDashboardService {
     tiles.forEach(
         tile -> {
           if (tile.getType() == DashboardTileType.TEXT) {
-            final Map<String, Object> textTileConfiguration =
-                (Map<String, Object>) tile.getConfiguration();
+            final var textTileConfiguration = (Map<String, Object>) tile.getConfiguration();
             // The cluster ID is necessary to calculate the appropriate relative URL
             String clusterId =
                 configurationService
@@ -273,8 +272,8 @@ public class InstantPreviewDashboardService {
       final Map<String, Object> textTileConfigElement, final String clusterId) {
     // If working in cloud mode, the relative URL needs to include the cluster ID for it to work
     // properly
-    final String srcValue = (String) textTileConfigElement.get(SRC_FIELD);
-    final String altTextValue = (String) textTileConfigElement.get(ALTTEXT_FIELD);
+    final var srcValue = (String) textTileConfigElement.get(SRC_FIELD);
+    final var altTextValue = (String) textTileConfigElement.get(ALTTEXT_FIELD);
     // Extract the file name from the absolute path and put it at the end of the relative path. If
     // working in
     // cloud mode, the relative URL needs to include the cluster ID for it to work properly, since
@@ -306,7 +305,7 @@ public class InstantPreviewDashboardService {
     try (final InputStream dashboardTemplate =
         getClass().getClassLoader().getResourceAsStream(fullyQualifiedPath)) {
       if (dashboardTemplate != null) {
-        final String exportedDtoJson =
+        final var exportedDtoJson =
             new String(dashboardTemplate.readAllBytes(), StandardCharsets.UTF_8);
         final Long checksum = getChecksumCRC32(exportedDtoJson);
         final Set<OptimizeEntityExportDto> valueToBeReturned =
@@ -377,7 +376,7 @@ public class InstantPreviewDashboardService {
 
   public static long getChecksumCRC32(final InputStream stream, final int bufferSize)
       throws IOException {
-    final CheckedInputStream checkedInputStream = new CheckedInputStream(stream, new CRC32());
+    final var checkedInputStream = new CheckedInputStream(stream, new CRC32());
     final byte[] buffer = new byte[bufferSize];
     while (checkedInputStream.read(buffer, 0, buffer.length) >= 0) {}
     return checkedInputStream.getChecksum().getValue();

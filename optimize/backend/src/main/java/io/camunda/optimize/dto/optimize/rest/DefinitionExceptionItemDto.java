@@ -57,7 +57,7 @@ public class DefinitionExceptionItemDto implements Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DefinitionExceptionItemDto that = (DefinitionExceptionItemDto) o;
+    final var that = (DefinitionExceptionItemDto) o;
     return type == that.type
         && Objects.equals(key, that.key)
         && Objects.equals(versions, that.versions)

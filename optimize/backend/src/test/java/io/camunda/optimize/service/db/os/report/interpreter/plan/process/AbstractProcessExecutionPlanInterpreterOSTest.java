@@ -54,7 +54,7 @@ class AbstractProcessExecutionPlanInterpreterOSTest {
   void shouldMatchNothingWhenDefinitionListIsEmpty(
       final String flavor, final Consumer<ProcessReportDataDto> flagSetter) {
     // given
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     flagSetter.accept(reportData);
     reportData.setDefinitions(List.of());
     when(context.getReportData()).thenReturn(reportData);
@@ -72,7 +72,7 @@ class AbstractProcessExecutionPlanInterpreterOSTest {
   void shouldScopeQueryToDefinitionTenantsWhenDefinitionsArePresent() {
     // given
     when(underTest.getProcessDefinitionReader()).thenReturn(mock(ProcessDefinitionReader.class));
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setBusinessValueReport(true);
     reportData.setDefinitions(
         List.of(new ReportDataDefinitionDto("invoice-process", List.of("tenant-a"))));
@@ -93,7 +93,7 @@ class AbstractProcessExecutionPlanInterpreterOSTest {
 
   private static String toJson(final Query query) {
     final JsonpMapper mapper = new JacksonJsonpMapper();
-    final StringWriter writer = new StringWriter();
+    final var writer = new StringWriter();
     try (final JsonGenerator generator = mapper.jsonProvider().createGenerator(writer)) {
       query.serialize(generator, mapper);
     }

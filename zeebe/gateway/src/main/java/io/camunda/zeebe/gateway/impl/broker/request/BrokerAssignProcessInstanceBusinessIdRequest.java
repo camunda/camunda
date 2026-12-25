@@ -41,7 +41,7 @@ public final class BrokerAssignProcessInstanceBusinessIdRequest
 
   @Override
   protected ProcessInstanceBusinessIdRecord toResponseDto(final DirectBuffer buffer) {
-    final ProcessInstanceBusinessIdRecord responseDto = new ProcessInstanceBusinessIdRecord();
+    final var responseDto = new ProcessInstanceBusinessIdRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

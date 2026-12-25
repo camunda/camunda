@@ -37,7 +37,7 @@
     <dependency>
       <groupId>org.codehaus.janino</groupId>
       <artifactId>janino</artifactId>
-      <version>3.1.12</version>
+      <version>${version.janino}</version>
     </dependency>
 
     <!-- Optimize dependencies -->
@@ -64,30 +64,8 @@
     <!-- Camunda dependencies -->
     <dependency>
       <groupId>org.camunda.bpm.model</groupId>
-      <artifactId>camunda-bpmn-model</artifactId>
-      <version>${version.camunda}</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.camunda.bpm.model</groupId>
       <artifactId>camunda-dmn-model</artifactId>
       <version>${version.camunda}</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.camunda.bpm</groupId>
-      <artifactId>camunda-engine</artifactId>
-      <version>${version.camunda}</version>
-      <exclusions>
-        <exclusion>
-          <groupId>org.camunda.feel</groupId>
-          <artifactId>feel-engine</artifactId>
-        </exclusion>
-        <exclusion>
-          <groupId>commons-logging</groupId>
-          <artifactId>commons-logging</artifactId>
-        </exclusion>
-      </exclusions>
     </dependency>
 
     <dependency>
@@ -142,6 +120,10 @@
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>camunda-security-library-spring-boot-starter</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>camunda-security-library-validation</artifactId>
     </dependency>
 
     <!-- Spring -->
@@ -976,6 +958,16 @@
           <artifactId>zeebe-broker</artifactId>
           <scope>test</scope>
         </dependency>
+        <dependency>
+          <groupId>io.camunda</groupId>
+          <artifactId>zeebe-test-util</artifactId>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>com.github.dasniko</groupId>
+          <artifactId>testcontainers-keycloak</artifactId>
+          <scope>test</scope>
+        </dependency>
       </dependencies>
       <build>
         <plugins>
@@ -1125,6 +1117,16 @@
         <dependency>
           <groupId>io.camunda</groupId>
           <artifactId>zeebe-broker</artifactId>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>io.camunda</groupId>
+          <artifactId>zeebe-test-util</artifactId>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>com.github.dasniko</groupId>
+          <artifactId>testcontainers-keycloak</artifactId>
           <scope>test</scope>
         </dependency>
       </dependencies>

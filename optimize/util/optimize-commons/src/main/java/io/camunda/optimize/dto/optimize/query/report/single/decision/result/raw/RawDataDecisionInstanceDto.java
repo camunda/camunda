@@ -128,7 +128,7 @@ public class RawDataDecisionInstanceDto implements RawDataInstanceDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RawDataDecisionInstanceDto that = (RawDataDecisionInstanceDto) o;
+    final var that = (RawDataDecisionInstanceDto) o;
     return Objects.equals(decisionDefinitionKey, that.decisionDefinitionKey)
         && Objects.equals(decisionDefinitionId, that.decisionDefinitionId)
         && Objects.equals(decisionInstanceId, that.decisionInstanceId)

@@ -342,7 +342,7 @@ prerequisites:
       mapping in each case's notes is inferred from the suite name rather than
       from a statement anybody made. If the gate is ever asked to report per
       milestone, that inference has to be replaced by something checkable.
-    status: not started
+    status: open
 
 lifecycle:
   isolation: >

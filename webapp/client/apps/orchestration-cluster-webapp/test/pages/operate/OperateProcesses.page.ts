@@ -8,6 +8,7 @@
 
 import {type Page} from '@playwright/test';
 import {BasePage} from '#/pages/BasePage';
+import {OperateMigrationDiagram} from '#/pages/operate/OperateMigrationDiagram';
 import {Header} from '#/pages/Header';
 
 class OperateProcessesPage extends BasePage {
@@ -94,6 +95,113 @@ class OperateProcessesPage extends BasePage {
 
 	targetElement(id: string) {
 		return this.page.locator(`[data-element-id="${id}"]`);
+	}
+
+	instanceRow(processInstanceKey: string) {
+		return this.page.getByRole('row', {name: new RegExp(processInstanceKey)});
+	}
+
+	instanceSelectionCell(processInstanceKey: string) {
+		return this.instanceRow(processInstanceKey).getByRole('cell', {name: `Select instance ${processInstanceKey}`});
+	}
+
+	instanceDeleteButton(processInstanceKey: string) {
+		return this.instanceRow(processInstanceKey).getByRole('button', {name: /Delete/});
+	}
+
+	get batchRetryButton() {
+		return this.page.getByRole('button', {name: 'Retry', exact: true});
+	}
+
+	get deleteDefinitionButton() {
+		return this.page.getByRole('button', {name: /Delete Process Definition/});
+	}
+
+	get deleteDefinitionDialog() {
+		return this.page.getByRole('dialog', {name: 'Delete Process Definition', exact: true});
+	}
+
+	get deleteDefinitionConfirmation() {
+		return this.deleteDefinitionDialog.getByText('Yes, I confirm I want to delete this process definition.');
+	}
+
+	get confirmDeleteDefinitionButton() {
+		return this.deleteDefinitionDialog.getByRole('button', {name: 'Delete', exact: true});
+	}
+
+	get diagramPanel() {
+		return this.page.getByRole('region', {name: 'Diagram Panel'});
+	}
+
+	get diagramHeader() {
+		return this.diagramPanel.locator('header');
+	}
+
+	suspendDefinitionButton(definitionLabel: string) {
+		return this.page.getByRole('button', {name: `Suspend Process Definition "${definitionLabel}"`});
+	}
+
+	resumeDefinitionButton(definitionLabel: string) {
+		return this.page.getByRole('button', {name: `Resume Process Definition "${definitionLabel}"`});
+	}
+
+	get suspendedDefinitionIndicator() {
+		return this.page.getByRole('button', {
+			name: 'This process definition is suspended. No new process instances can be started from it until it is resumed.',
+		});
+	}
+
+	get suspensionDialog() {
+		return this.page.getByRole('dialog', {name: 'Suspend Process Definition', exact: true});
+	}
+
+	get suspendInstancesCheckbox() {
+		return this.suspensionDialog.getByRole('checkbox', {
+			name: 'Also suspend the running process instances of this version',
+		});
+	}
+
+	get confirmSuspensionButton() {
+		return this.suspensionDialog.getByRole('button', {name: 'Suspend', exact: true});
+	}
+
+	async includeRunningInstancesInSuspension() {
+		await this.suspensionDialog.getByText('Also suspend the running process instances of this version').click();
+	}
+
+	versionOption(name: string) {
+		return this.page.getByRole('option', {name, exact: true});
+	}
+
+	get migrationContinueButton() {
+		return this.page.getByRole('dialog').getByRole('button', {name: 'Continue'});
+	}
+
+	get migrationTargetProcessCombobox() {
+		return this.page.getByRole('combobox', {name: 'Target', exact: true});
+	}
+
+	migrationTargetElement(sourceElementName: string) {
+		return this.page.getByRole('combobox', {name: `Target element for ${sourceElementName}`, exact: true});
+	}
+
+	stateOverlay(label: string) {
+		return this.page.getByRole('img', {name: label});
+	}
+
+	get migrationSourceDiagram() {
+		return new OperateMigrationDiagram(
+			this.page,
+			this.page.getByRole('region', {name: 'Diagram', exact: true}).first(),
+		);
+	}
+
+	get migrationTargetDiagram() {
+		return new OperateMigrationDiagram(this.page, this.page.getByRole('region', {name: 'Diagram', exact: true}).last());
+	}
+
+	migrationMappingCell(name: string) {
+		return this.page.getByRole('cell', {name, exact: true});
 	}
 }
 

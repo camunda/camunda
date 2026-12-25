@@ -11,6 +11,8 @@ import static io.camunda.spring.utils.PhysicalTenantConfigUtil.MAX_TENANT_ID_LEN
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import io.camunda.cluster.PartitionId;
+import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,7 +35,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldReturnEmptySetWhenPrefixAbsent() {
     // given
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
 
     // when
     final Set<String> tenantIds = PhysicalTenantConfigUtil.discover(environment);
@@ -45,7 +47,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldDiscoverTenantIdsAcrossMultiplePropertySources() {
     // given two separate property sources, each declaring a different tenant
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -101,6 +103,22 @@ class PhysicalTenantConfigUtilTest {
   }
 
   @Test
+  void shouldRejectTenantIdReservedForTheSystemPartition() {
+    // when / then
+    assertThatExceptionOfType(InvalidPhysicalTenantIdException.class)
+        .isThrownBy(
+            () -> PhysicalTenantConfigUtil.validateTenantId(PartitionId.SYSTEM_PARTITION_GROUP))
+        .withMessageContaining("Invalid physical tenant id '_system'")
+        .withMessageContaining("reserved");
+  }
+
+  @Test
+  void shouldAcceptTenantIdSystemWithoutTheUnderscore() {
+    // when / then no exception
+    PhysicalTenantConfigUtil.validateTenantId("system");
+  }
+
+  @Test
   void shouldAcceptTenantIdOfExactly64Characters() {
     // given a tenant id at exactly the maximum allowed length — must not throw
     final String maxLength = "a".repeat(MAX_TENANT_ID_LENGTH);
@@ -112,7 +130,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldRejectDiscoveredTenantIdThatFailsValidation() {
     // given a property source declaring a tenant id over the 64-character limit
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -197,7 +215,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldDiscoverTenantIdFromEnvironmentVariable() {
     // given a tenant declared only through an environment variable
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -215,7 +233,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldInvokeConsumerPerTenantPropertyWithRelativeName() {
     // given a tenant declaring two properties
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -245,7 +263,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldPassEmptyRelativeNameWhenKeyIsOnlyTheTenantIdSegment() {
     // given a value bound directly to the tenant-id segment, with no property beneath it
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(new MapPropertySource("test", Map.of("camunda.physical-tenants.tenanta", "v")));
@@ -265,7 +283,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldValidateIdsDuringForEachTenantProperty() {
     // given a tenant id over the length limit
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(
@@ -285,10 +303,37 @@ class PhysicalTenantConfigUtilTest {
   }
 
   @Test
+  void shouldBindProviderNamesInOrderSoThatALaterNameWins() {
+    // given a cluster-level provider and a tenant overlay that changes one of its values
+    final MockEnvironment environment =
+        new MockEnvironment()
+            .withProperty("camunda.security.authentication.oidc.issuer-uri", "https://root")
+            .withProperty("camunda.security.authentication.oidc.client-id", "root-client")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.authentication.oidc.issuer-uri",
+                "https://tenant");
+    final Binder binder = Binder.get(environment);
+
+    // when the cluster-level name binds first and the overlay name second
+    final OidcConfiguration merged =
+        PhysicalTenantConfigUtil.bindProvider(
+            binder,
+            List.of(
+                ConfigurationPropertyName.of("camunda.security.authentication.oidc"),
+                ConfigurationPropertyName.of(
+                    "camunda.physical-tenants.tenanta.security.authentication.oidc")),
+            new OidcConfiguration());
+
+    // then the overlay value wins, and a value the overlay does not set is kept
+    assertThat(merged.getIssuerUri()).isEqualTo("https://tenant");
+    assertThat(merged.getClientId()).isEqualTo("root-client");
+  }
+
+  @Test
   void shouldNameMapEntriesInTheFormTheyAreDeclared() {
     // given entries declared dotted with an underscore and in brackets with capital letters or a
     // dot; Spring keys the map by these spellings as written
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.providers.azure_ad.client-id", "underscore");
     environment.setProperty("camunda.providers[AzureAd].client-id", "camel-bracket");
     environment.setProperty("camunda.providers[azure-ad].client-id", "dashed-bracket");
@@ -305,7 +350,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldNameMapEntryInTheFormsDeclaredUnderRelatedMap() {
     // given an entry the cluster declares in brackets and a tenant overrides in the dotted form
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.providers[AzureAd].client-id", "cluster");
     environment.setProperty("camunda.tenant.providers.AzureAd.client-secret", "tenant");
 
@@ -333,7 +378,7 @@ class PhysicalTenantConfigUtilTest {
   @Test
   void shouldReturnNoNameForUndeclaredMapEntry() {
     // given
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment.setProperty("camunda.providers.other.client-id", "c");
 
     // when / then
@@ -349,7 +394,7 @@ class PhysicalTenantConfigUtilTest {
   }
 
   private static MockEnvironment environmentWithTenantProperty(final String relativeName) {
-    final MockEnvironment environment = new MockEnvironment();
+    final var environment = new MockEnvironment();
     environment
         .getPropertySources()
         .addFirst(

@@ -27,31 +27,27 @@ import org.springframework.core.env.ConfigurableEnvironment;
  */
 @Configuration
 @Profile("!restore")
-@EnableConfigurationProperties({WebappProperties.class, LegacyOperateProperties.class})
+@EnableConfigurationProperties(WebappProperties.class)
 @DependsOn("unifiedConfigurationHelper")
 public class WebappPropertiesOverride {
 
   private static final List<String> KNOWN_COMPONENTS = List.of("admin", "operate", "tasklist");
 
   private final WebappProperties webappProperties;
-  private final LegacyOperateProperties legacyOperateProperties;
   private final ConfigurableEnvironment environment;
 
   public WebappPropertiesOverride(
-      final WebappProperties webappProperties,
-      final LegacyOperateProperties legacyOperateProperties,
-      final ConfigurableEnvironment environment) {
+      final WebappProperties webappProperties, final ConfigurableEnvironment environment) {
     this.webappProperties = webappProperties;
-    this.legacyOperateProperties = legacyOperateProperties;
     this.environment = environment;
   }
 
   @Bean
   @Primary
   public WebappProperties webappProperties() {
-    final WebappProperties resolved = new WebappProperties();
+    final var resolved = new WebappProperties();
     BeanUtils.copyProperties(webappProperties, resolved);
-    final Cloud resolvedCloud = new Cloud();
+    final var resolvedCloud = new Cloud();
     BeanUtils.copyProperties(webappProperties.getCloud(), resolvedCloud);
     resolved.setCloud(resolvedCloud);
 
@@ -64,7 +60,14 @@ public class WebappPropertiesOverride {
   }
 
   private List<String> computeActiveComponents() {
-    return KNOWN_COMPONENTS.stream().filter(this::isComponentUiEnabled).toList();
+    return KNOWN_COMPONENTS.stream().filter(this::isComponentAvailable).toList();
+  }
+
+  private boolean isComponentAvailable(final String name) {
+    // Admin's UI needs both the identity and admin switches, as in
+    // WebappsHelper#isIdentityUiEnabled
+    return isComponentUiEnabled(name)
+        && (!"admin".equals(name) || isComponentUiEnabled("identity"));
   }
 
   private boolean isComponentUiEnabled(final String name) {
@@ -75,7 +78,7 @@ public class WebappPropertiesOverride {
 
   private void applyEnterpriseFallback(final WebappProperties target) {
     if (environment.getProperty("camunda.webapp.enterprise") == null
-        && (legacyOperateProperties.isEnterprise()
+        && (Binder.get(environment).bind("camunda.operate.enterprise", Boolean.class).orElse(false)
             || Binder.get(environment)
                 .bind("camunda.tasklist.enterprise", Boolean.class)
                 .orElse(false))) {

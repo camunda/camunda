@@ -1,0 +1,58 @@
+{
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "callingElementPath" : {
+    "type" : "list<int>",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "elementInstancePath" : {
+    "type" : "list<list<long>>",
+    "hasDefault" : true
+  },
+  "errorMessage" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "errorType" : {
+    "type" : "enum<ErrorType>",
+    "hasDefault" : true
+  },
+  "jobKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionPath" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "variableScopeKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  }
+}

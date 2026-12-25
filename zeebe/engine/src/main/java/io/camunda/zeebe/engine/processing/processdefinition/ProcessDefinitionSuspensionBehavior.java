@@ -10,8 +10,12 @@ package io.camunda.zeebe.engine.processing.processdefinition;
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 
+import io.camunda.search.filter.Operation;
+import io.camunda.search.filter.ProcessInstanceFilter;
+import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.processing.Rejection;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.AuthorizationRejectionMapper;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -25,21 +29,34 @@ import io.camunda.zeebe.engine.state.distribution.DistributionQueue;
 import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.engine.state.immutable.TenantState;
+import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
+import io.camunda.zeebe.protocol.impl.record.value.batchoperation.BatchOperationCreationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionResolvedVersion;
 import io.camunda.zeebe.protocol.record.RejectionType;
+import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
+import io.camunda.zeebe.protocol.record.value.AuthorizationScope;
+import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
+import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionResolvedVersionValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.stream.api.records.ExceededBatchRecordSizeException;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
+import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import io.camunda.zeebe.util.Either;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -49,11 +66,25 @@ import org.jspecify.annotations.Nullable;
  * ProcessDefinitionSuspensionSuspendProcessor} and {@link
  * ProcessDefinitionSuspensionResumeProcessor}. Each processor gives its own instance the verb
  * ("suspend", "resume") that names the action in rejection reasons, like the job processors do.
+ *
+ * <p>With {@code includeProcessInstances}, a batch operation suspends or resumes the instances of
+ * the resolved versions once every partition applied the request (see ADR 0015).
  */
 @NullMarked
 public final class ProcessDefinitionSuspensionBehavior {
 
   static final PermissionType PERMISSION = PermissionType.SUSPEND_PROCESS_DEFINITION;
+
+  private static final Set<ProcessDefinitionSuspensionOutcome> SUSPENDED_OUTCOMES =
+      EnumSet.of(
+          ProcessDefinitionSuspensionOutcome.SUSPENDED,
+          ProcessDefinitionSuspensionOutcome.ALREADY_SUSPENDED,
+          ProcessDefinitionSuspensionOutcome.DRAINING);
+  private static final Set<ProcessDefinitionSuspensionOutcome> RESUMED_OUTCOMES =
+      EnumSet.of(
+          ProcessDefinitionSuspensionOutcome.RESUMED,
+          ProcessDefinitionSuspensionOutcome.ALREADY_RESUMED,
+          ProcessDefinitionSuspensionOutcome.DRAINING);
 
   /** The record's version when none is set: all versions of the BPMN process ID. */
   private static final int ALL_VERSIONS = -1;
@@ -86,14 +117,18 @@ public final class ProcessDefinitionSuspensionBehavior {
   private final CslAuthorizationCheck cslCheck;
   private final CslTenantCheck tenantCheck;
   private final CommandDistributionBehavior commandDistributionBehavior;
+  private final StartEventHandover startEventHandover;
+  private final KeyGenerator keyGenerator;
   private final String verb;
 
   ProcessDefinitionSuspensionBehavior(
       final ProcessingState processingState,
+      final KeyGenerator keyGenerator,
       final Writers writers,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final CommandDistributionBehavior commandDistributionBehavior,
+      final StartEventHandover startEventHandover,
       final String verb) {
     processState = processingState.getProcessState();
     tenantState = processingState.getTenantState();
@@ -102,6 +137,8 @@ public final class ProcessDefinitionSuspensionBehavior {
     this.cslCheck = cslCheck;
     this.tenantCheck = tenantCheck;
     this.commandDistributionBehavior = commandDistributionBehavior;
+    this.startEventHandover = startEventHandover;
+    this.keyGenerator = keyGenerator;
     this.verb = verb;
   }
 
@@ -148,10 +185,6 @@ public final class ProcessDefinitionSuspensionBehavior {
     return value.getProcessDefinitionKey() > 0;
   }
 
-  /**
-   * A caller without access to a definition looked up by key gets this same rejection, so they
-   * can't tell an unauthorized key from an unknown one.
-   */
   private Rejection notFoundByKey(final ProcessDefinitionSuspensionRecord value) {
     return new Rejection(
         RejectionType.NOT_FOUND,
@@ -188,8 +221,9 @@ public final class ProcessDefinitionSuspensionBehavior {
    * authorized for, like resource deletion does. The definition's tenant then goes on the record,
    * so the events and the response carry it.
    *
-   * <p>The BPMN process ID to authorize against is only known after the lookup, so every failure is
-   * a {@code NOT_FOUND}.
+   * <p>The BPMN process ID to authorize against is only known after the lookup, so a caller without
+   * the permission gets {@code FORBIDDEN} for an existing key and {@code NOT_FOUND} for an unknown
+   * one, like resource deletion does.
    */
   private Either<Rejection, Iterator<DeployedProcess>> findByKey(
       final TypedRecord<ProcessDefinitionSuspensionRecord> command) {
@@ -210,8 +244,7 @@ public final class ProcessDefinitionSuspensionBehavior {
             command,
             requiredAuthorization(bufferAsString(process.getBpmnProcessId())),
             process,
-            notFound,
-            rejection -> notFound,
+            forbidden(),
             process.getTenantId(),
             notFound)
         .flatMap(authorized -> rejectIfDraining(authorized))
@@ -263,8 +296,9 @@ public final class ProcessDefinitionSuspensionBehavior {
   /**
    * One version by BPMN process ID and version, or all versions by BPMN process ID only.
    *
-   * <p>All versions are looked up one at a time as the caller iterates, so the full models of
-   * earlier versions can be released while later ones are processed.
+   * <p>All versions are looked up one at a time as the caller iterates, and only by their metadata:
+   * suspending and resuming needs no model, and parsing each one would cost about a millisecond per
+   * version that is not cached.
    */
   private Either<Rejection, Iterator<DeployedProcess>> findVersionsById(
       final ProcessDefinitionSuspensionRecord value) {
@@ -290,7 +324,7 @@ public final class ProcessDefinitionSuspensionBehavior {
         processState.getKnownProcessVersions(value.getBpmnProcessId(), tenantId).stream()
             .map(
                 version ->
-                    processState.getProcessByProcessIdAndVersion(
+                    processState.getProcessMetadataByProcessIdAndVersion(
                         bpmnProcessId, version.intValue(), tenantId))
             .filter(Objects::nonNull)
             .iterator();
@@ -315,8 +349,83 @@ public final class ProcessDefinitionSuspensionBehavior {
     return Either.right(process);
   }
 
+  /**
+   * Checks that the caller may suspend and resume the instances of the process definition, and
+   * create the batch operation that does it, with the same permissions creating such a batch
+   * operation directly takes. The batch operation itself runs with anonymous authentication.
+   */
+  Either<Rejection, ProcessDefinitionSuspensionRecord> checkInstancePermissions(
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command) {
+    final var bpmnProcessId =
+        bufferAsString(Objects.requireNonNull(bpmnProcessIdOf(command.getValue())));
+    return cslCheck
+        .check(
+            command,
+            RequiredAuthorization.of(
+                b ->
+                    b.resourceType(
+                            AuthzModelMapper.fromProtocol(
+                                AuthorizationResourceType.PROCESS_DEFINITION))
+                        .permissionType(
+                            AuthzModelMapper.fromProtocol(PermissionType.SUSPEND_PROCESS_INSTANCE))
+                        .resourceId(bpmnProcessId)),
+            command.getValue(),
+            AuthorizationRejectionMapper.forbidden(
+                PermissionType.SUSPEND_PROCESS_INSTANCE,
+                AuthorizationResourceType.PROCESS_DEFINITION))
+        .flatMap(permitted -> checkBatchPermission(command));
+  }
+
+  /** The general permission to create batch operations, or else the one for this type. */
+  private Either<Rejection, ProcessDefinitionSuspensionRecord> checkBatchPermission(
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command) {
+    final var general = checkBatchPermission(command, PermissionType.CREATE);
+    return general.isRight()
+        ? general
+        : checkBatchPermission(
+            command, PermissionType.CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE);
+  }
+
+  private Either<Rejection, ProcessDefinitionSuspensionRecord> checkBatchPermission(
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command,
+      final PermissionType permission) {
+    return cslCheck.check(
+        command,
+        RequiredAuthorization.of(
+            b ->
+                b.resourceType(AuthzModelMapper.fromProtocol(AuthorizationResourceType.BATCH))
+                    .permissionType(AuthzModelMapper.fromProtocol(permission))
+                    .resourceId(AuthorizationScope.WILDCARD_CHAR)),
+        command.getValue(),
+        AuthorizationRejectionMapper.forbidden(permission, AuthorizationResourceType.BATCH));
+  }
+
   boolean isSuspended(final DeployedProcess process) {
     return processState.isSuspended(process.getKey());
+  }
+
+  /**
+   * Runs the state change of a command, then hands the start events of its BPMN process ID over
+   * from the version that owned them before to the version that owns them after.
+   */
+  <T> T withStartEventHandover(
+      final ProcessDefinitionSuspensionRecord value, final Supplier<T> stateChange) {
+    final @Nullable DirectBuffer bpmnProcessId = bpmnProcessIdOf(value);
+    if (bpmnProcessId == null) {
+      // A command by key whose definition is gone on this partition: nothing to change or hand over
+      return stateChange.get();
+    }
+    return startEventHandover.applyAndHandOver(bpmnProcessId, value.getTenantId(), stateChange);
+  }
+
+  /** A command by key names no BPMN process ID, so it is read from the definition with that key. */
+  private @Nullable DirectBuffer bpmnProcessIdOf(final ProcessDefinitionSuspensionRecord value) {
+    if (!isByKey(value)) {
+      return wrapString(value.getBpmnProcessId());
+    }
+    final @Nullable DeployedProcess process =
+        processState.getProcessByKeyAndTenant(value.getProcessDefinitionKey(), value.getTenantId());
+    return process == null ? null : process.getBpmnProcessId();
   }
 
   /**
@@ -330,7 +439,76 @@ public final class ProcessDefinitionSuspensionBehavior {
         .distribute(command);
   }
 
-  /** The versions of the command with the given outcome, looked up on this partition. */
+  /** Mints the batch operation key, if any, before the request key, so replay moves past it. */
+  long nextRequestKey(final ProcessDefinitionSuspensionRecord value) {
+    if (value.isIncludeProcessInstances()) {
+      value.setBatchOperationKey(keyGenerator.nextKey());
+    }
+    return keyGenerator.nextKey();
+  }
+
+  /**
+   * Returns the command that creates the batch operation of the given type for the instances of the
+   * resolved versions now in its target state or draining. Empty without {@code
+   * includeProcessInstances}.
+   */
+  Optional<BatchOperationCreationRecord> createInstanceSuspensionBatchOperation(
+      final ProcessDefinitionSuspensionRecord value, final BatchOperationType type) {
+    if (!value.isIncludeProcessInstances()) {
+      return Optional.empty();
+    }
+    final var targetOutcomes =
+        switch (type) {
+          case SUSPEND_PROCESS_INSTANCE -> SUSPENDED_OUTCOMES;
+          case RESUME_PROCESS_INSTANCE -> RESUMED_OUTCOMES;
+          default ->
+              throw new IllegalArgumentException(
+                  "Expected a suspend or resume batch operation type, but got " + type);
+        };
+    final var versionKeys = versionKeysWithOutcome(value, targetOutcomes);
+    final var filter =
+        new ProcessInstanceFilter.Builder()
+            .processDefinitionKeyOperations(List.of(Operation.in(versionKeys)))
+            .tenantIds(value.getTenantId())
+            .build();
+    return Optional.of(
+        new BatchOperationCreationRecord()
+            .setBatchOperationKey(value.getBatchOperationKey())
+            .setBatchOperationType(type)
+            .setEntityFilter(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(filter)))
+            .setAuthentication(
+                new UnsafeBuffer(
+                    MsgPackConverter.convertToMsgPack(CamundaAuthentication.anonymous()))));
+  }
+
+  private static List<Long> versionKeysWithOutcome(
+      final ProcessDefinitionSuspensionRecord value,
+      final Set<ProcessDefinitionSuspensionOutcome> outcomes) {
+    return value.getResolvedVersions().stream()
+        .filter(version -> outcomes.contains(version.getOutcome()))
+        .map(ProcessDefinitionSuspensionResolvedVersionValue::getProcessDefinitionKey)
+        .toList();
+  }
+
+  /**
+   * Distributes the command like {@link #distribute(long, TypedRecord)} and creates the given batch
+   * operation once every partition acknowledged the command, i.e. applied it.
+   */
+  void distribute(
+      final long key,
+      final TypedRecord<ProcessDefinitionSuspensionRecord> command,
+      final BatchOperationCreationRecord batchOperation) {
+    commandDistributionBehavior
+        .withKey(key)
+        .inQueue(DistributionQueue.DEPLOYMENT)
+        .onAllAcknowledged(BatchOperationIntent.CREATE, batchOperation)
+        .distribute(command);
+  }
+
+  /**
+   * The versions of the command with the given outcome, looked up on this partition by their
+   * metadata only, like {@link #findVersionsById}.
+   */
   Iterator<DeployedProcess> findVersionsWithOutcome(
       final ProcessDefinitionSuspensionRecord value,
       final ProcessDefinitionSuspensionOutcome outcome) {
@@ -339,7 +517,8 @@ public final class ProcessDefinitionSuspensionBehavior {
         .filter(version -> version.getOutcome() == outcome)
         .map(
             version ->
-                processState.getProcessByKeyAndTenant(version.getProcessDefinitionKey(), tenantId))
+                processState.getProcessMetadataByKeyAndTenant(
+                    version.getProcessDefinitionKey(), tenantId))
         .filter(Objects::nonNull)
         .iterator();
   }

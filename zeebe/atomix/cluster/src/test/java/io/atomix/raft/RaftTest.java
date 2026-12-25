@@ -135,7 +135,7 @@ public class RaftTest extends ConcurrentTestCase {
       members.add(nextMember(RaftMember.Type.ACTIVE));
     }
 
-    final CountDownLatch latch = new CountDownLatch(nodes);
+    final var latch = new CountDownLatch(nodes);
 
     for (int i = 0; i < nodes; i++) {
       final RaftServer server = createServer(members.get(i).memberId());
@@ -353,7 +353,7 @@ public class RaftTest extends ConcurrentTestCase {
     final RaftServer previousLeader = getLeader(servers).get();
     final long previousLeaderTerm = previousLeader.getTerm();
 
-    final CountDownLatch transitionCompleted = new CountDownLatch(1);
+    final var transitionCompleted = new CountDownLatch(1);
 
     servers.forEach(
         server ->
@@ -401,8 +401,8 @@ public class RaftTest extends ConcurrentTestCase {
     // given
     final List<RaftServer> servers = createServers(1);
     final RaftServer server = servers.get(0);
-    final CountDownLatch firstLatch = new CountDownLatch(1);
-    final CountDownLatch secondLatch = new CountDownLatch(1);
+    final var firstLatch = new CountDownLatch(1);
+    final var secondLatch = new CountDownLatch(1);
 
     server.addFailureListener(new LatchFailureListener(firstLatch));
     server.addFailureListener(new LatchFailureListener(secondLatch));
@@ -521,7 +521,7 @@ public class RaftTest extends ConcurrentTestCase {
     // given
     final var listenerLatch = new CountDownLatch(1);
     final AtomicReference<Role> roleWithinListener = new AtomicReference<>(null);
-    final AtomicLong termWithinListener = new AtomicLong(-1L);
+    final var termWithinListener = new AtomicLong(-1L);
 
     final var server = createServers(1).get(0);
 

@@ -70,7 +70,7 @@ final class GrpcErrorMapperTest {
   void shouldLogResourceExhaustedErrorOnTrace() {
     // given
     final var brokerError = new BrokerError(ErrorCode.RESOURCE_EXHAUSTED, "Resources exhausted");
-    final BrokerErrorException exception = new BrokerErrorException(brokerError);
+    final var exception = new BrokerErrorException(brokerError);
 
     // when
     log.setLevel(Level.TRACE);
@@ -101,12 +101,33 @@ final class GrpcErrorMapperTest {
   }
 
   @Test
+  void shouldAddDetailsForPartitionInRecoveryException() throws InvalidProtocolBufferException {
+    // given - the request was rejected by other partitions before a recovering one was found
+    final var exception = new PartitionInRecoveryException(3);
+    final var detailException =
+        new BrokerErrorException(new BrokerError(ErrorCode.RESOURCE_EXHAUSTED, "backpressure"));
+    final Status expectedDetail =
+        StatusProto.fromThrowable(
+            new GrpcErrorMapper(NOPLogger.NOP_LOGGER).mapError(detailException));
+    exception.addSuppressed(detailException);
+
+    // when
+    final Status status = StatusProto.fromThrowable(errorMapper.mapError(exception));
+
+    // then
+    assertThat(status.getCode()).isEqualTo(Code.UNAVAILABLE.value());
+    assertThat(status.getDetailsCount()).isEqualTo(1);
+    final Status statusDetail = status.getDetails(0).unpack(Status.class);
+    assertThat(statusDetail.getCode()).isEqualTo(expectedDetail.getCode());
+    assertThat(statusDetail.getMessage()).isEqualTo(expectedDetail.getMessage());
+  }
+
+  @Test
   void shouldAddDetailsForRequestRetriesExhaustedException() throws InvalidProtocolBufferException {
     // given
     final var exception = new RequestRetriesExhaustedException();
-    final BrokerError brokerError =
-        new BrokerError(ErrorCode.PARTITION_LEADER_MISMATCH, "Wrong partition");
-    final BrokerErrorException detailException = new BrokerErrorException(brokerError);
+    final var brokerError = new BrokerError(ErrorCode.PARTITION_LEADER_MISMATCH, "Wrong partition");
+    final var detailException = new BrokerErrorException(brokerError);
     final Status expectedDetail =
         StatusProto.fromThrowable(
             new GrpcErrorMapper(NOPLogger.NOP_LOGGER).mapError(detailException));
@@ -132,7 +153,7 @@ final class GrpcErrorMapperTest {
   @Test
   void shouldLogTimeoutExceptionOnDebugWithoutStacktrace() {
     // given
-    final ExecutionException executionException =
+    final var executionException =
         new ExecutionException(new TimeoutException("Timed out after 1s"));
 
     // when
@@ -196,7 +217,7 @@ final class GrpcErrorMapperTest {
       fail("Expected to throw exception");
     } catch (final RuntimeException runtimeException) {
       assertThat(runtimeException.getCause()).isInstanceOf(JsonParseException.class);
-      final JsonParseException exception = (JsonParseException) runtimeException.getCause();
+      final var exception = (JsonParseException) runtimeException.getCause();
 
       // when
       log.setLevel(Level.DEBUG);
@@ -218,8 +239,7 @@ final class GrpcErrorMapperTest {
       fail("Expected to throw exception");
     } catch (final RuntimeException runtimeException) {
       assertThat(runtimeException.getCause()).isInstanceOf(IllegalArgumentException.class);
-      final IllegalArgumentException exception =
-          (IllegalArgumentException) runtimeException.getCause();
+      final var exception = (IllegalArgumentException) runtimeException.getCause();
 
       // when
       log.setLevel(Level.DEBUG);
@@ -251,7 +271,7 @@ final class GrpcErrorMapperTest {
     // given
     final var brokerError =
         new BrokerError(ErrorCode.PARTITION_UNAVAILABLE, "Partition unavailable");
-    final BrokerErrorException exception = new BrokerErrorException(brokerError);
+    final var exception = new BrokerErrorException(brokerError);
 
     // when
     log.setLevel(Level.DEBUG);
@@ -269,7 +289,7 @@ final class GrpcErrorMapperTest {
     // given
     final var brokerError =
         new BrokerError(ErrorCode.MALFORMED_REQUEST, "Max message size exceeded");
-    final BrokerErrorException exception = new BrokerErrorException(brokerError);
+    final var exception = new BrokerErrorException(brokerError);
 
     // when
     log.setLevel(Level.DEBUG);

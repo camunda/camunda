@@ -23,14 +23,14 @@ import org.agrona.concurrent.UnsafeBuffer;
 public final class MsgPackUtil {
 
   public static MutableDirectBuffer encodeMsgPack(final Consumer<MsgPackWriter> arg) {
-    final UnsafeBuffer buffer = new UnsafeBuffer(new byte[1024 * 4]);
+    final var buffer = new UnsafeBuffer(new byte[1024 * 4]);
     encodeMsgPack(buffer, arg);
     return buffer;
   }
 
   private static void encodeMsgPack(
       final MutableDirectBuffer buffer, final Consumer<MsgPackWriter> arg) {
-    final MsgPackWriter writer = new MsgPackWriter();
+    final var writer = new MsgPackWriter();
     writer.wrap(buffer, 0);
     arg.accept(writer);
     buffer.wrap(buffer, 0, writer.getOffset());
@@ -47,7 +47,7 @@ public final class MsgPackUtil {
   @SuppressWarnings("unchecked")
   public static Map<String, Object> asMap(
       final DirectBuffer buffer, final int offset, final int length) {
-    final MsgPackReader reader = new MsgPackReader();
+    final var reader = new MsgPackReader();
     reader.wrap(buffer, offset, length);
     return (Map<String, Object>) deserializeElement(reader);
   }
@@ -73,7 +73,7 @@ public final class MsgPackUtil {
         final Map<String, Object> valueMap = new HashMap<>();
         final int mapSize = token.getSize();
         for (int i = 0; i < mapSize; i++) {
-          final String key = (String) deserializeElement(reader);
+          final var key = (String) deserializeElement(reader);
           final Object value = deserializeElement(reader);
           valueMap.put(key, value);
         }
@@ -91,7 +91,7 @@ public final class MsgPackUtil {
   }
 
   private static String toString(final Object[] arr) {
-    final StringBuilder buf = new StringBuilder("[");
+    final var buf = new StringBuilder("[");
 
     if (arr.length > 0) {
       buf.append(arr[0].toString());

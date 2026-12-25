@@ -36,7 +36,7 @@ public class UsageMetricsTUEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UsageMetricsTUEntity that = (UsageMetricsTUEntity) o;
+    final var that = (UsageMetricsTUEntity) o;
     return Objects.equals(id, that.id)
         && Objects.equals(tenantId, that.tenantId)
         && Objects.equals(partitionId, that.partitionId)

@@ -128,6 +128,31 @@ test('count incidents', async ({api, collection, reportPage, uniqueName}) => {
   await expect(reportPage.number).toHaveText(String(INCIDENT_PROCESS.instances.length));
 });
 
+test.describe('on a small screen', () => {
+  test.use({viewport: {width: 1024, height: 768}});
+
+  // Near the bottom of the control panel, the aggregation tab tip used to open past the viewport
+  // edges, hiding the last percentiles (#73979).
+  test('keep the aggregation options on screen', async ({
+    api,
+    collection,
+    reportPage,
+    uniqueName,
+  }) => {
+    const reportId = await api.createReport(uniqueName('Task duration'), collection.id, {
+      view: {entity: 'userTask', properties: ['duration']},
+      groupBy: {type: 'userTasks', value: null},
+      visualization: 'table',
+    });
+    await reportPage.gotoEdit(collection, reportId);
+
+    const aggregationTypes = await reportPage.openAggregationTypes();
+    await expect(aggregationTypes).toBeInViewport({ratio: 1});
+
+    await reportPage.setAggregation(aggregationTypes, 'P25', true);
+  });
+});
+
 test.describe('in German', () => {
   test.use({locale: 'de-DE'});
 

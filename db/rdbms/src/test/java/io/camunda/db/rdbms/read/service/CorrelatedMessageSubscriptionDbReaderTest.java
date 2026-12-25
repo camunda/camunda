@@ -32,11 +32,11 @@ class CorrelatedMessageSubscriptionDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final CorrelatedMessageSubscriptionQuery query = CorrelatedMessageSubscriptionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = CorrelatedMessageSubscriptionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
-                RequiredAuthorization.of(a -> a.readProcessInstance().read())),
+                RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
             TenantCheck.disabled());
 
     final var items =
@@ -46,8 +46,8 @@ class CorrelatedMessageSubscriptionDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final CorrelatedMessageSubscriptionQuery query = CorrelatedMessageSubscriptionQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = CorrelatedMessageSubscriptionQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items =
@@ -59,9 +59,8 @@ class CorrelatedMessageSubscriptionDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(correlatedMessageSubscriptionMapper.count(any())).thenReturn(21L);
 
-    final CorrelatedMessageSubscriptionQuery query =
-        CorrelatedMessageSubscriptionQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = CorrelatedMessageSubscriptionQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = correlatedMessageSubscriptionDbReader.search(query, resourceAccessChecks);

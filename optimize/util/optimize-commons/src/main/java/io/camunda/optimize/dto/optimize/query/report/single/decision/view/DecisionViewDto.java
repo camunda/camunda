@@ -56,7 +56,7 @@ public class DecisionViewDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionViewDto that = (DecisionViewDto) o;
+    final var that = (DecisionViewDto) o;
     return Objects.equals(properties, that.properties);
   }
 

@@ -13,6 +13,7 @@ import {Button, type ButtonBaseProps} from '@carbon/react';
 
 type Props = {
 	value: string;
+	label?: string;
 	transformValue?: (value: string) => string;
 	hasIconOnly?: ButtonBaseProps['hasIconOnly'];
 	tooltipAlignment?: ButtonBaseProps['tooltipAlignment'];
@@ -20,7 +21,7 @@ type Props = {
 
 const COPY_FEEDBACK_TIMEOUT_MS = 5000;
 
-const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, tooltipAlignment}) => {
+const CopyButton: React.FC<Props> = ({value, label, transformValue, hasIconOnly, tooltipAlignment}) => {
 	const {t} = useTranslation();
 	const [isCopied, setIsCopied] = useState(false);
 	const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,7 +81,9 @@ const CopyButton: React.FC<Props> = ({value, transformValue, hasIconOnly, toolti
 			size="sm"
 			renderIcon={isCopied ? Checkmark : Copy}
 			iconDescription={
-				isCopied ? t('operate.shared.copyButton.copiedToClipboard') : t('operate.shared.copyButton.copyToClipboard')
+				isCopied
+					? t('operate.shared.copyButton.copiedToClipboard')
+					: (label ?? t('operate.shared.copyButton.copyToClipboard'))
 			}
 			hasIconOnly={hasIconOnly}
 			tooltipAlignment={tooltipAlignment}

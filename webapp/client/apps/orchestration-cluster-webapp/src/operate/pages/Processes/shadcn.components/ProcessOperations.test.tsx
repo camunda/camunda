@@ -16,6 +16,7 @@ import type {ProcessDefinition} from '@camunda/camunda-api-zod-schemas/8.11';
 import {z} from 'zod';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
+import {createRouterContextWrapper} from '#/vitest-modules/render-router-context';
 import {
 	mockDeleteResourceEndpoint,
 	mockQueryProcessDefinitionsEndpoint,
@@ -55,7 +56,9 @@ function mockRunningInstancesCount(totalItems: number) {
 			filter: z.strictObject({
 				processDefinitionKey: z.strictObject({$eq: z.literal(DEFINITION.processDefinitionKey)}),
 				$or: z.tuple([
-					z.strictObject({state: z.strictObject({$eq: z.literal('ACTIVE')})}),
+					z.strictObject({
+						state: z.strictObject({$in: z.tuple([z.literal('ACTIVE'), z.literal('SUSPENDED')])}),
+					}),
 					z.strictObject({hasIncident: z.literal(true)}),
 				]),
 			}),
@@ -100,8 +103,8 @@ describe('<ProcessOperations /> (design system)', () => {
 		await expect.element(screen.getByText('Deleted', {exact: true})).not.toBeInTheDocument();
 	});
 
-	it('should disable deletion while the definition has running instances', async ({worker}) => {
-		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(3));
+	it('should disable deletion when an instance is active, suspended, or has an incident', async ({worker}) => {
+		worker.use(mockDrainingDefinitions(), mockRunningInstancesCount(1));
 
 		const screen = await renderOperations();
 
@@ -210,7 +213,7 @@ describe('<ProcessOperations /> (design system)', () => {
 					</QueryClientProvider>
 				</TooltipProvider>
 			);
-			const screen = await render(renderTree(DEFINITION));
+			const screen = await render(renderTree(DEFINITION), {wrapper: createRouterContextWrapper()});
 
 			await userEvent.click(screen.getByRole('button', {name: ACTION_NAME}));
 			await userEvent.click(screen.getByText(CONFIRMATION));

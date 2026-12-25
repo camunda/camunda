@@ -86,7 +86,7 @@ function SortableTable<TRow>(props: Props<TRow>) {
 		columns,
 		rows,
 		rowKey,
-		size = 'md',
+		size = 'sm',
 		isFetching = false,
 		emptyState,
 		hideHeaderWhenEmpty = false,

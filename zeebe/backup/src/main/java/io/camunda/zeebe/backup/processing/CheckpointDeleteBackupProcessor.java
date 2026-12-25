@@ -31,8 +31,7 @@ public final class CheckpointDeleteBackupProcessor {
 
   private static final Logger LOG = LoggerFactory.getLogger(CheckpointDeleteBackupProcessor.class);
 
-  private final DbCheckpointMetadataState checkpointMetadataState;
-  private final DbBackupRangeState backupRangeState;
+  private final BackupMetadataMirror metadataMirror;
   private final CheckpointBackupDeletedApplier backupDeletedApplier;
   private final BackupManager backupManager;
 
@@ -40,14 +39,15 @@ public final class CheckpointDeleteBackupProcessor {
    * @param checkpointMetadataState the checkpoint metadata CF state
    * @param backupRangeState the backup ranges CF state
    * @param backupManager the backup manager for async deletion (nullable)
+   * @param metadataMirror the committed backup metadata published after the deletion
    */
-  public CheckpointDeleteBackupProcessor(
+  CheckpointDeleteBackupProcessor(
       final DbCheckpointMetadataState checkpointMetadataState,
       final DbBackupRangeState backupRangeState,
       final CheckpointState checkpointState,
-      final BackupManager backupManager) {
-    this.checkpointMetadataState = checkpointMetadataState;
-    this.backupRangeState = backupRangeState;
+      final BackupManager backupManager,
+      final BackupMetadataMirror metadataMirror) {
+    this.metadataMirror = metadataMirror;
     this.backupManager = backupManager;
     backupDeletedApplier =
         new CheckpointBackupDeletedApplier(
@@ -72,9 +72,8 @@ public final class CheckpointDeleteBackupProcessor {
             .recordType(RecordType.EVENT)
             .valueType(ValueType.CHECKPOINT)
             .intent(CheckpointIntent.DELETED_BACKUP));
-    final var checkpoints = checkpointMetadataState.getAllCheckpoints();
-    final var ranges = backupRangeState.getAllRanges();
-    resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(checkpoints, ranges));
+    final var metadata = metadataMirror.reload();
+    resultBuilder.appendPostCommitTask(() -> backupManager.syncMetadata(metadata));
     resultBuilder.appendPostCommitTask(() -> backupManager.deleteBackup(checkpointId));
 
     return resultBuilder.build();

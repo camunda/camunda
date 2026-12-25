@@ -12,7 +12,9 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.SnapshotReplicationListener;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.Loggers;
+import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
 import io.camunda.zeebe.broker.exporter.stream.ExporterDirector;
 import io.camunda.zeebe.broker.partitioning.PartitionAdminAccess;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageListener;
@@ -141,6 +143,12 @@ public final class ZeebePartition extends Actor
 
   public PartitionAdminAccess getAdminAccess() {
     return adminAccess;
+  }
+
+  @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // reports partition health and Raft role changes, which must stay current while exhausted
+    return false;
   }
 
   @Override
@@ -706,6 +714,14 @@ public final class ZeebePartition extends Actor
     return context.getRaftPartition().getServer().getPersistedSnapshotStore();
   }
 
+  public UploadProgress getUploadProgress() {
+    return context.getUploadProgress();
+  }
+
+  public ActorFuture<UploadProgressBroadcaster> getUploadProgressBroadcaster() {
+    return actor.call(context::getUploadProgressBroadcaster);
+  }
+
   public ActorFuture<Optional<StreamProcessor>> getStreamProcessor() {
     return actor.call(() -> Optional.ofNullable(context.getStreamProcessor()));
   }
@@ -772,6 +788,24 @@ public final class ZeebePartition extends Actor
             partitionConfigurationManager
                 .enableExporter(exporterId, metadataVersion, initializeFrom)
                 .onComplete(future));
+    return future;
+  }
+
+  public ActorFuture<Void> restartExporter(final String exporterId) {
+    final var future = new CompletableActorFuture<Void>();
+    actor
+        .call(
+            () -> {
+              partitionConfigurationManager.restartExporter(exporterId).onComplete(future);
+              return null;
+            })
+        .onComplete(
+            (ignored, error) -> {
+              // e.g. the partition closed before it could restart the exporter
+              if (error != null) {
+                future.completeExceptionally(error);
+              }
+            });
     return future;
   }
 

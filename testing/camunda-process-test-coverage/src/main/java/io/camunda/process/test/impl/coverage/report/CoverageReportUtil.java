@@ -78,7 +78,17 @@ public class CoverageReportUtil {
         new BufferedReader(new InputStreamReader(template, StandardCharsets.UTF_8))
             .lines()
             .collect(Collectors.joining("\n"));
-    return html.replace("{{ COVERAGE_DATA }}", toJson(coverageReport));
+    return html.replace("{{ COVERAGE_DATA }}", toScriptSafeJson(coverageReport));
+  }
+
+  /**
+   * The JSON is embedded in a {@code <script>} element. Names of suites and test runs are free-form
+   * strings, so a value like {@code </script>} would end the element early and break the report.
+   * Escaping every {@code <} as {@code \u003c} is still valid JSON and JavaScript, and yields the
+   * same strings.
+   */
+  private static String toScriptSafeJson(final Object report) {
+    return toJson(report).replace("<", "\\u003c");
   }
 
   static void installReportDependencies(final File reportDirectory) {

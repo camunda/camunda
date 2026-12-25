@@ -20,6 +20,8 @@ import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
@@ -29,17 +31,23 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.jobstream.JobStreamService;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
 import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
+import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
@@ -56,6 +64,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import org.agrona.concurrent.SnowflakeIdGenerator;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
@@ -88,6 +97,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private BrokerClient brokerClient = mock(BrokerClient.class);
   private Duration shutdownTimeout = Duration.ofSeconds(30);
   private SnowflakeIdGenerator requestIdGenerator = mock(SnowflakeIdGenerator.class);
+  private ClusterBehaviorTracker clusterBehaviorTracker = mock(ClusterBehaviorTracker.class);
   private MeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final EngineSecurityConfig securityConfiguration =
       EngineSecurityConfigurations.defaultConfig();
@@ -102,6 +112,8 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private CheckpointSchedulingService checkpointSchedulingService =
       mock(CheckpointSchedulingService.class);
   private NodeIdProvider nodeIdProvider = mock(NodeIdProvider.class);
+  private @Nullable SystemPartition systemPartition;
+  private @Nullable SystemPartitionMetaStore metaStore;
   private PhysicalTenantIds physicalTenantIds = PhysicalTenantIds.DEFAULT;
 
   @Override
@@ -293,6 +305,16 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   }
 
   @Override
+  public BackupReadRateLimiter getBackupReadRateLimiter() {
+    return BackupReadRateLimiter.unlimited();
+  }
+
+  @Override
+  public BackupCompressionBudget getBackupCompressionBudget() {
+    return BackupCompressionBudget.withConcurrency(1);
+  }
+
+  @Override
   public BrokerAdminServiceImpl getBrokerAdminService(final String physicalTenantId) {
     return brokerAdminServices.get(physicalTenantId);
   }
@@ -363,6 +385,16 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   }
 
   @Override
+  public ClusterBehaviorTracker getClusterBehaviorTracker() {
+    return clusterBehaviorTracker;
+  }
+
+  @Override
+  public void setClusterBehaviorTracker(final ClusterBehaviorTracker clusterBehaviorTracker) {
+    this.clusterBehaviorTracker = clusterBehaviorTracker;
+  }
+
+  @Override
   public MeterRegistry getMeterRegistry() {
     return meterRegistry;
   }
@@ -383,7 +415,9 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
                 brokerConfiguration,
                 exporterRepository,
                 new SecretStoreRegistry(Map.of()),
-                TestEngineFactory.create()));
+                TestEngineFactory.create(),
+                null,
+                FanoutFactories.NOT_CONNECTED));
   }
 
   @Override
@@ -431,6 +465,21 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   }
 
   @Override
+  public CpuAllocationConfiguration getCpuAllocationConfiguration() {
+    return CpuAllocationConfiguration.disabled();
+  }
+
+  @Override
+  public PhysicalTenantCpuAccounting getPhysicalTenantCpuAccounting() {
+    return null;
+  }
+
+  @Override
+  public void setPhysicalTenantCpuAccounting(final PhysicalTenantCpuAccounting accounting) {
+    throw new UnsupportedOperationException("CPU accounting is disabled");
+  }
+
+  @Override
   public PhysicalTenantIds getPhysicalTenantIds() {
     return physicalTenantIds;
   }
@@ -463,5 +512,25 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
 
   public void setFeatureFlags(final FeatureFlags featureFlags) {
     this.featureFlags = featureFlags;
+  }
+
+  @Override
+  public @Nullable SystemPartition getSystemPartition() {
+    return systemPartition;
+  }
+
+  @Override
+  public void setSystemPartition(final @Nullable SystemPartition systemPartition) {
+    this.systemPartition = systemPartition;
+  }
+
+  @Override
+  public @Nullable SystemPartitionMetaStore getMetaStore() {
+    return metaStore;
+  }
+
+  @Override
+  public void setMetaStore(final @Nullable SystemPartitionMetaStore metaStore) {
+    this.metaStore = metaStore;
   }
 }

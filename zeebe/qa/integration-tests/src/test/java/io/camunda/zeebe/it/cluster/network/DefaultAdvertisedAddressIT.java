@@ -22,6 +22,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.Assertions;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.testcontainers.junit.jupiter.Container;
@@ -32,6 +33,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * advertised host such that the nodes can form a cluster and a client can connect to it, all
  * without special configuration.
  */
+@Tag("container")
 @Testcontainers
 final class DefaultAdvertisedAddressIT {
   @Container

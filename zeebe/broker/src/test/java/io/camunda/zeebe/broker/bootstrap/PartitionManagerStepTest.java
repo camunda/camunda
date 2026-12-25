@@ -29,6 +29,7 @@ import io.camunda.zeebe.broker.jobstream.RemoteJobStreamErrorHandlerService;
 import io.camunda.zeebe.broker.jobstream.YieldingJobStreamErrorHandler;
 import io.camunda.zeebe.broker.partitioning.PartitionManagerImpl;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers.TenantScheduler;
 import io.camunda.zeebe.broker.partitioning.RecoveryPartitionManager;
 import io.camunda.zeebe.broker.partitioning.startup.ZeebePartitionFactory;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
@@ -42,6 +43,7 @@ import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupConfiguration;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -269,7 +271,9 @@ class PartitionManagerStepTest {
               testBrokerStartupContext.getBrokerConfiguration(),
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
-              TestEngineFactory.create()));
+              TestEngineFactory.create(),
+              null,
+              FanoutFactories.NOT_CONNECTED));
       testBrokerStartupContext.setPhysicalTenantContext(
           secondTenantId,
           new PhysicalTenantContext(
@@ -279,7 +283,9 @@ class PartitionManagerStepTest {
               testBrokerStartupContext.getBrokerConfiguration(),
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
-              TestEngineFactory.create()));
+              TestEngineFactory.create(),
+              null,
+              FanoutFactories.NOT_CONNECTED));
 
       final var secondFuture = CONCURRENCY_CONTROL.<BrokerStartupContext>createFuture();
       final var secondStep = new PartitionManagerStep(secondTenantId);
@@ -344,7 +350,9 @@ class PartitionManagerStepTest {
               testBrokerStartupContext.getBrokerConfiguration(),
               new ExporterRepository(),
               new SecretStoreRegistry(Map.of()),
-              TestEngineFactory.create()));
+              TestEngineFactory.create(),
+              null,
+              FanoutFactories.NOT_CONNECTED));
       testBrokerStartupContext.addJobStreamService(PHYSICAL_TENANT_ID, jobStreamService);
 
       // when
@@ -441,7 +449,9 @@ class PartitionManagerStepTest {
       // given
       final var tenantScheduler = mock(ActorScheduler.class);
       when(tenantScheduler.stop()).thenReturn(CompletableFuture.completedFuture(null));
-      final var schedulers = PhysicalTenantActorSchedulers.dedicated(id -> tenantScheduler);
+      final var schedulers =
+          PhysicalTenantActorSchedulers.dedicated(
+              id -> new TenantScheduler(tenantScheduler, new ThreadGroup(id), 2));
       schedulers.schedulingService(PHYSICAL_TENANT_ID).submitActor(mock(Actor.class));
       testBrokerStartupContext.setPhysicalTenantActorSchedulers(schedulers);
       when(mockPartitionManager.stop())

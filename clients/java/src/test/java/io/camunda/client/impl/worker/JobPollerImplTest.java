@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
@@ -116,6 +117,69 @@ public final class JobPollerImplTest extends ClientTest {
   }
 
   @Test
+  public void shouldReportTheResponseBeforeConsumingTheJobs() {
+    // given a job consumer that runs the job on the calling thread, as an executor may, and takes
+    // as long as the job handler does
+    gatewayService.onActivateJobsRequest(TestData.job(), TestData.job());
+    final List<String> events = new CopyOnWriteArrayList<>();
+
+    // when
+    getJobPoller()
+        .poll(
+            123,
+            job -> events.add("job"),
+            () -> events.add("response"),
+            activated -> events.add("done"),
+            error -> events.add("error"),
+            () -> true);
+
+    // then the poll is reported as answered before the first job is consumed, not after the last
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(events).containsExactly("response", "job", "job", "done"));
+  }
+
+  @Test
+  public void shouldNotReportAResponseWhenPollFailed() {
+    // given
+    gatewayService.onActivateJobsRequest(new StatusRuntimeException(Status.UNAVAILABLE));
+    final Runnable responseCallback = Mockito.mock(Runnable.class);
+
+    // when
+    getJobPoller()
+        .poll(123, jobConsumer, responseCallback, doneCallback, errorCallback, () -> true);
+
+    // then
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> verify(errorCallback).accept(any(StatusRuntimeException.class)));
+    verify(responseCallback, never()).run();
+  }
+
+  @Test
+  public void shouldDispatchTheJobsWhenReportingTheResponseFails() {
+    // given a response callback that throws
+    gatewayService.onActivateJobsRequest(TestData.job());
+    final Runnable responseCallback =
+        () -> {
+          throw new IllegalStateException("The metrics are broken");
+        };
+
+    // when
+    getJobPoller()
+        .poll(123, jobConsumer, responseCallback, doneCallback, errorCallback, () -> true);
+
+    // then the jobs are not lost and the poller is released through the done callback
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              verify(jobConsumer).accept(any(ActivatedJob.class));
+              verify(doneCallback).accept(eq(1));
+            });
+  }
+
+  @Test
   public void shouldCallbackWhenPollFailedWithResourceExhausted() {
     shouldCallbackWhenPollFailedWithStatus(Status.RESOURCE_EXHAUSTED);
   }
@@ -153,6 +217,64 @@ public final class JobPollerImplTest extends ClientTest {
                         assertThat(e.getThrown()).isInstanceOf(StatusRuntimeException.class);
                       });
             });
+  }
+
+  @Test
+  public void shouldCallbackWithoutLoggingWhenPollFailedAfterWorkerClosed() {
+    shouldCallbackWithoutLoggingWhenPollFailedAfterWorkerClosed(Status.UNAVAILABLE);
+  }
+
+  @Test
+  public void shouldCallbackWithoutLoggingWhenPollTimedOutAfterWorkerClosed() {
+    shouldCallbackWithoutLoggingWhenPollFailedAfterWorkerClosed(Status.DEADLINE_EXCEEDED);
+  }
+
+  private void shouldCallbackWithoutLoggingWhenPollFailedAfterWorkerClosed(final Status status) {
+    // given
+    gatewayService.onActivateJobsRequest(new StatusRuntimeException(status));
+
+    // when
+    getJobPoller().poll(123, jobConsumer, doneCallback, errorCallback, () -> false);
+
+    // then
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              verify(errorCallback).accept(any(StatusRuntimeException.class));
+              verify(doneCallback, never()).accept(any(Integer.class));
+              assertThat(logCapture.getEvents())
+                  .as("%s after close should not be logged", status.getCode())
+                  .noneSatisfy(
+                      e ->
+                          assertThat(e.getMessage().getFormattedMessage())
+                              .contains("Failed to activate jobs"));
+            });
+  }
+
+  @Test
+  public void shouldLogWhenHandlingPollFailureThrows() {
+    // given
+    gatewayService.onActivateJobsRequest(new StatusRuntimeException(Status.UNAVAILABLE));
+    Mockito.doThrow(new IllegalStateException("handling failed"))
+        .when(errorCallback)
+        .accept(any(Throwable.class));
+
+    // when
+    getJobPoller().poll(123, jobConsumer, doneCallback, errorCallback, () -> true);
+
+    // then
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () ->
+                assertThat(eventsAt(Level.WARN))
+                    .anySatisfy(
+                        e -> {
+                          assertThat(e.getMessage().getFormattedMessage())
+                              .contains("Failed to handle the result of activating jobs");
+                          assertThat(e.getThrown()).isInstanceOf(IllegalStateException.class);
+                        }));
   }
 
   private List<LogEvent> eventsAt(final Level level) {

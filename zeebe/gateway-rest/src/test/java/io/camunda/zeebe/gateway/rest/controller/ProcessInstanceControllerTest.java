@@ -96,7 +96,8 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
              "tenantId":"tenantId",
              "variables":{},
              "tags":[],
-             "businessId": null
+             "businessId": null,
+             "processName": ""
           }""";
   static final String PROCESS_INSTANCES_START_URL = "/v2/process-instances";
   static final String CANCEL_PROCESS_URL = PROCESS_INSTANCES_START_URL + "/%s/cancellation";
@@ -206,7 +207,8 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
               "tenantId":"<default>",
               "variables":{},
               "tags":[],
-              "businessId": null
+              "businessId": null,
+              "processName": ""
             }""";
 
     // when / then
@@ -360,7 +362,8 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
               "tenantId":"<default>",
               "variables":{},
               "tags":[],
-              "businessId":"order-12345"
+              "businessId":"order-12345",
+              "processName": ""
             }""";
 
     // when / then
@@ -576,6 +579,300 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
         .isEqualTo(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
     assertThat(capturedRequest.runtimeInstructions().get(1).getAfterElementId())
         .isEqualTo("Activity_2");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("creationTargets")
+  void shouldCreateProcessInstanceWithStubCallActivitiesInstruction(
+      final String ignoredName, final String creationTarget) {
+    // given
+    givenProcessInstanceCreationSucceeds();
+    final var request =
+        """
+            {
+                %s,
+                "runtimeInstructions": [
+                    {
+                        "type": "STUB_CALL_ACTIVITIES",
+                        "processDefinitionIds": ["child-a", "child-b"]
+                    }
+                ]
+            }"""
+            .formatted(creationTarget);
+
+    // when
+    postCreateProcessInstance(request).expectStatus().isOk();
+
+    // then
+    verify(processInstanceServices).createProcessInstance(createRequestCaptor.capture(), any());
+    final var runtimeInstructions = createRequestCaptor.getValue().runtimeInstructions();
+    assertThat(runtimeInstructions).hasSize(1);
+    assertThat(runtimeInstructions.getFirst().getType())
+        .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
+    assertThat(runtimeInstructions.getFirst().getBpmnProcessIds())
+        .containsExactly("child-a", "child-b");
+  }
+
+  @Test
+  void shouldKeepTerminateAndStubCallActivitiesInstructionsTogether() {
+    // given
+    givenProcessInstanceCreationSucceeds();
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [
+                    { "type": "TERMINATE_PROCESS_INSTANCE", "afterElementId": "Activity_1" },
+                    { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["child-a"] }
+                ]
+            }""";
+
+    // when
+    postCreateProcessInstance(request).expectStatus().isOk();
+
+    // then
+    verify(processInstanceServices).createProcessInstance(createRequestCaptor.capture(), any());
+    final var runtimeInstructions = createRequestCaptor.getValue().runtimeInstructions();
+    assertThat(runtimeInstructions).hasSize(2);
+    assertThat(runtimeInstructions.get(0).getType())
+        .isEqualTo(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+    assertThat(runtimeInstructions.get(0).getAfterElementId()).isEqualTo("Activity_1");
+    assertThat(runtimeInstructions.get(1).getType())
+        .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
+    assertThat(runtimeInstructions.get(1).getBpmnProcessIds()).containsExactly("child-a");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidStubCallActivitiesInstructions")
+  void shouldRejectInvalidStubCallActivitiesInstruction(
+      final String ignoredName, final String runtimeInstructions, final String expectedDetail) {
+    // given
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": %s
+            }"""
+            .formatted(runtimeInstructions);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(expectedDetail);
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("creationTargets")
+  void shouldRejectStubCallActivitiesInstructionWithoutIdsForEveryCreationVariant(
+      final String ignoredName, final String creationTarget) {
+    // given
+    final var request =
+        """
+            {
+                %s,
+                "runtimeInstructions": [ { "type": "STUB_CALL_ACTIVITIES" } ]
+            }"""
+            .formatted(creationTarget);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("No processDefinitionIds provided.");
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("creationTargets")
+  void shouldRejectStubCallActivitiesInstructionWithAwaitCompletion(
+      final String ignoredName, final String creationTarget) {
+    // given
+    final var request =
+        """
+            {
+                %s,
+                "awaitCompletion": true,
+                "runtimeInstructions": [
+                    { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["child-a"] }
+                ]
+            }"""
+            .formatted(creationTarget);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "Runtime instruction of type STUB_CALL_ACTIVITIES is not supported when"
+                + " awaitCompletion is true.");
+    verify(processInstanceServices, never()).createProcessInstanceWithResult(any(), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        """
+        { "afterElementId": "Activity_1" }""",
+        """
+        { "type": null, "afterElementId": "Activity_1" }"""
+      })
+  void shouldTreatRuntimeInstructionWithoutTypeAsTerminate(final String runtimeInstruction) {
+    // given
+    givenProcessInstanceCreationSucceeds();
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [ %s ]
+            }"""
+            .formatted(runtimeInstruction);
+
+    // when
+    postCreateProcessInstance(request).expectStatus().isOk();
+
+    // then
+    verify(processInstanceServices).createProcessInstance(createRequestCaptor.capture(), any());
+    final var runtimeInstructions = createRequestCaptor.getValue().runtimeInstructions();
+    assertThat(runtimeInstructions).hasSize(1);
+    assertThat(runtimeInstructions.getFirst().getType())
+        .isEqualTo(RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
+    assertThat(runtimeInstructions.getFirst().getAfterElementId()).isEqualTo("Activity_1");
+  }
+
+  @Test
+  void shouldRejectRuntimeInstructionWithUnknownType() {
+    // given
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [ { "type": "UNKNOWN_INSTRUCTION", "afterElementId": "a" } ]
+            }""";
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "Unsupported runtime instruction type 'UNKNOWN_INSTRUCTION'. Expected one of"
+                + " [TERMINATE_PROCESS_INSTANCE, STUB_CALL_ACTIVITIES].");
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("runtimeInstructionsWithPropertyOfTheOtherVariant")
+  void shouldRejectRuntimeInstructionWithPropertyOfTheOtherVariant(
+      final String ignoredName, final String runtimeInstruction, final String offendingProperty) {
+    // given
+    final var request =
+        """
+            {
+                "processDefinitionId": "bpmnProcessId",
+                "runtimeInstructions": [ %s ]
+            }"""
+            .formatted(runtimeInstruction);
+
+    // when / then
+    postCreateProcessInstance(request)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .value(String.class, detail -> assertThat(detail).contains(offendingProperty));
+    verify(processInstanceServices, never()).createProcessInstance(any(), any());
+  }
+
+  static Stream<Arguments> creationTargets() {
+    return Stream.of(
+        Arguments.of("by id", "\"processDefinitionId\": \"bpmnProcessId\""),
+        Arguments.of("by key", "\"processDefinitionKey\": \"123\""),
+        Arguments.of(
+            "by version tag",
+            "\"processDefinitionId\": \"bpmnProcessId\","
+                + " \"processDefinitionVersionTag\": \"release-1\""));
+  }
+
+  static Stream<Arguments> invalidStubCallActivitiesInstructions() {
+    final var illegalIdDetail =
+        "The provided processDefinitionIds contains illegal characters. It must match the pattern"
+            + " '^[\\p{L}_][\\p{L}\\p{N}_\\-.]*$'.";
+    return Stream.of(
+        Arguments.of(
+            "missing processDefinitionIds",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES" } ]""",
+            "No processDefinitionIds provided."),
+        Arguments.of(
+            "empty processDefinitionIds",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": [] } ]""",
+            "No processDefinitionIds provided."),
+        Arguments.of(
+            "blank id",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["a", " "] } ]""",
+            illegalIdDetail),
+        Arguments.of(
+            "id that breaks the process definition id pattern",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["1abc"] } ]""",
+            illegalIdDetail),
+        Arguments.of(
+            "two stub instructions",
+            """
+            [ { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["a"] },
+              { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["b"] } ]""",
+            "Only one runtime instruction of type STUB_CALL_ACTIVITIES is allowed, but got 2."));
+  }
+
+  static Stream<Arguments> runtimeInstructionsWithPropertyOfTheOtherVariant() {
+    return Stream.of(
+        Arguments.of(
+            "stub carrying afterElementId",
+            """
+            { "type": "STUB_CALL_ACTIVITIES", "processDefinitionIds": ["child-a"],
+              "afterElementId": "Activity_1" }""",
+            "afterElementId"),
+        Arguments.of(
+            "terminate carrying processDefinitionIds",
+            """
+            { "type": "TERMINATE_PROCESS_INSTANCE", "afterElementId": "Activity_1",
+              "processDefinitionIds": ["child-a"] }""",
+            "processDefinitionIds"));
+  }
+
+  private void givenProcessInstanceCreationSucceeds() {
+    final var mockResponse =
+        new ProcessInstanceCreationRecord()
+            .setProcessDefinitionKey(123L)
+            .setBpmnProcessId("bpmnProcessId")
+            .setProcessInstanceKey(456L)
+            .setTenantId("<default>");
+    when(processInstanceServices.createProcessInstance(
+            any(ProcessInstanceCreateRequest.class), any()))
+        .thenReturn(CompletableFuture.completedFuture(mockResponse));
+  }
+
+  private ResponseSpec postCreateProcessInstance(final String request) {
+    return webClient
+        .post()
+        .uri(PROCESS_INSTANCES_START_URL)
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange();
   }
 
   @Test
@@ -826,7 +1123,8 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
                 "tenantId":"<default>",
                 "variables":{},
                 "tags":[],
-                "businessId":"order-12345"
+                "businessId":"order-12345",
+                "processName": ""
             }""",
             JsonCompareMode.STRICT);
 
@@ -3865,7 +4163,7 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"{\"$in\": []}", "{\"$in\": [], \"$notIn\": []}"})
+  @MethodSource("keyFiltersWithoutUsableOperator")
   void shouldRejectProcessInstanceBatchOperationWhenAKeyFilterHasNoUsableValue(
       final String keyFilter) {
     // given - the mapping drops an empty list, which would widen the batch
@@ -4031,6 +4329,346 @@ public class ProcessInstanceControllerTest extends RestControllerTest {
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .expectBody()
         .json(expectedBody, JsonCompareMode.STRICT);
+  }
+
+  @ParameterizedTest
+  @MethodSource("keyFiltersHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAKeyListHoldsNull(final String keyFilter) {
+    // given - a null drops the whole list on mapping, so the sibling operator alone would select
+    // every instance (an $exists: true matches all, a $neq all but one)
+    final var request =
+        """
+        {
+          "filter": {
+            "processInstanceKey": %s
+          }
+        }"""
+            .formatted(keyFilter);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .json(
+            """
+            {
+                "type":"about:blank",
+                "title":"INVALID_ARGUMENT",
+                "status":400,
+                "detail":"The filter property 'processInstanceKey' must not contain null values.",
+                "instance":"/v2/process-instances/cancellation"
+             }""",
+            JsonCompareMode.STRICT);
+  }
+
+  @ParameterizedTest
+  @MethodSource("keyFiltersWithoutUsableOperator")
+  void shouldRejectProcessInstanceBatchOperationWhenAnOrBranchKeyFilterHasNoUsableValue(
+      final String keyFilter) {
+    // given - the empty list is dropped in a branch too, which would widen the batch
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": [
+              { "processInstanceKey": %s }
+            ]
+          }
+        }"""
+            .formatted(keyFilter);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("The filter property 'processInstanceKey' must contain at least one value.");
+  }
+
+  @ParameterizedTest
+  @MethodSource("keyFiltersHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAnOrBranchKeyListHoldsNull(
+      final String keyFilter) {
+    // given - the null drops the list in a branch too, which would widen the batch
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": [
+              { "processInstanceKey": %s }
+            ]
+          }
+        }"""
+            .formatted(keyFilter);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("The filter property 'processInstanceKey' must not contain null values.");
+  }
+
+  private static Stream<String> keyFiltersWithoutUsableOperator() {
+    return Stream.of("{\"$in\": []}", "{\"$notIn\": []}", "{\"$in\": [], \"$notIn\": []}");
+  }
+
+  private static Stream<String> keyFiltersHoldingNull() {
+    return Stream.of(
+        "{\"$in\": [null]}",
+        "{\"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": []}",
+        "{\"$in\": [null, \"123\"], \"$notIn\": []}",
+        "{\"$in\": [], \"$notIn\": [null]}",
+        "{\"$in\": [], \"$notIn\": [null, \"123\"]}",
+        "{\"$in\": [null, \"1\"], \"$eq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$neq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$exists\": true}",
+        "{\"$notIn\": [\"1\", null], \"$eq\": \"2\"}",
+        "{\"$notIn\": [\"1\", null], \"$exists\": true}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAVariableValueHoldsNull(
+      final String variableValue) {
+    // given - the mapping drops a list with null, so the variable would not narrow the selection
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": [
+              { "name": "selected", "value": %s }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .json(
+            """
+            {
+                "type":"about:blank",
+                "title":"INVALID_ARGUMENT",
+                "status":400,
+                "detail":"The filter property 'variables[0].value' must not contain null values.",
+                "instance":"/v2/process-instances/cancellation"
+             }""",
+            JsonCompareMode.STRICT);
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesHoldingNull")
+  void shouldRejectProcessInstanceBatchOperationWhenAnOrBranchVariableValueHoldsNull(
+      final String variableValue) {
+    // given - the null drops the list in a branch too, which would widen the batch
+    final var request =
+        """
+        {
+          "filter": {
+            "$or": [
+              { "variables": [
+                { "name": "other", "value": "x" },
+                { "name": "selected", "value": %s }
+              ] }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("The filter property 'variables[1].value' must not contain null values.");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesWithoutUsableOperator")
+  void shouldRejectProcessInstanceBatchOperationWhenAVariableValueHasNoUsableValue(
+      final String variableValue) {
+    // given
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": [
+              { "name": "selected", "value": %s }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("Variable value must not be null.");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variableValuesWithUsableCondition")
+  void shouldAcceptProcessInstanceBatchOperationWhenAVariableValueHasAUsableCondition(
+      final String variableValue) {
+    // given
+    final var record = new BatchOperationCreationRecord();
+    record.setBatchOperationKey(123L);
+    record.setBatchOperationType(BatchOperationType.CANCEL_PROCESS_INSTANCE);
+    when(processInstanceServices.cancelProcessInstanceBatchOperationWithResult(
+            any(ProcessInstanceFilter.class), any()))
+        .thenReturn(CompletableFuture.completedFuture(record));
+
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": [
+              { "name": "selected", "value": %s }
+            ]
+          }
+        }"""
+            .formatted(variableValue);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+  }
+
+  private static Stream<String> variableValuesWithUsableCondition() {
+    return Stream.of(
+        "\"1\"",
+        "{\"$eq\": \"1\"}",
+        "{\"$in\": [\"1\", \"2\"]}",
+        "{\"$notIn\": [\"1\"]}",
+        "{\"$in\": [\"1\"], \"$notIn\": [\"2\"]}",
+        "{\"$exists\": false}",
+        // an empty list next to another operator cannot be told from an absent one and is dropped
+        "{\"$eq\": \"1\", \"$in\": []}",
+        "{\"$neq\": \"1\", \"$notIn\": []}",
+        "{\"$notIn\": [\"1\"], \"$in\": []}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("variablesWithoutNameOrValue")
+  void shouldRejectProcessInstanceBatchOperationWhenAVariableEntryIsIncomplete(
+      final String variables, final String expectedDetail) {
+    // given - the variable value check leaves a missing name or value to the existing validation
+    final var request =
+        """
+        {
+          "filter": {
+            "state": "ACTIVE",
+            "variables": %s
+          }
+        }"""
+            .formatted(variables);
+
+    // when / then
+    webClient
+        .post()
+        .uri("/v2/process-instances/cancellation")
+        .accept(MediaType.APPLICATION_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo(expectedDetail);
+  }
+
+  private static Stream<Arguments> variablesWithoutNameOrValue() {
+    return Stream.of(
+        Arguments.of("[{ \"name\": \"selected\" }]", "Variable value must not be null."),
+        Arguments.of("[{ \"value\": \"1\" }]", "Variable name must not be null."),
+        Arguments.of("[{}]", "Variable name must not be null. Variable value must not be null."));
+  }
+
+  private static Stream<String> variableValuesHoldingNull() {
+    return Stream.of(
+        "{\"$in\": [null]}",
+        "{\"$notIn\": [null]}",
+        "{\"$in\": [null], \"$notIn\": []}",
+        "{\"$in\": [null, \"1\"], \"$exists\": true}",
+        "{\"$in\": [null], \"$notIn\": [null]}",
+        "{\"$in\": [], \"$notIn\": [null, \"1\"]}",
+        "{\"$notIn\": [\"1\", null], \"$eq\": \"2\"}",
+        "{\"$notIn\": [null], \"$eq\": \"2\"}",
+        "{\"$in\": [null, \"1\"], \"$neq\": \"2\"}");
+  }
+
+  private static Stream<String> variableValuesWithoutUsableOperator() {
+    return Stream.of(
+        "{}",
+        "{\"$in\": []}",
+        "{\"$notIn\": []}",
+        "{\"$eq\": null}",
+        "{\"$in\": [], \"$notIn\": []}");
   }
 
   @Test

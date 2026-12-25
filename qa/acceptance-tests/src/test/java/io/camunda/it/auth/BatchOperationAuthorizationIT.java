@@ -126,7 +126,7 @@ class BatchOperationAuthorizationIT {
 
   @BeforeAll
   static void setUp(@Authenticated(ADMIN) final CamundaClient camundaClient) {
-    final List<String> processes =
+    final var processes =
         List.of("service_tasks_v1.bpmn", "service_tasks_v2.bpmn", "incident_process_v1.bpmn");
     processes.forEach(
         process -> deployResource(camundaClient, String.format("process/%s", process)));

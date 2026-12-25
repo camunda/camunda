@@ -91,6 +91,12 @@ class OperateProcessesPage {
   ) => Locator;
   readonly processCouldNotBeFoundMessage: Locator;
   readonly goToOperationDetailsButton: Locator;
+  readonly diagramPanel: Locator;
+  readonly suspendDefinitionButton: Locator;
+  readonly resumeDefinitionButton: Locator;
+  readonly definitionSuspendedTag: Locator;
+  readonly suspensionDialog: Locator;
+  readonly notification: (title: string) => Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -144,7 +150,7 @@ class OperateProcessesPage {
       .getByRole('dialog')
       .getByRole('button', {name: 'Continue'});
     this.cancelProcessInstanceButton = page
-      .getByRole('button', {name: 'Cancel Instance'})
+      .getByRole('button', {name: /^Cancel instance( \d+)?$/i})
       .first();
     this.cancelProcessInstanceDialogButton = page
       .getByRole('dialog')
@@ -234,6 +240,75 @@ class OperateProcessesPage {
     this.goToOperationDetailsButton = this.page.getByText(
       'Go to operation details',
     );
+    this.diagramPanel = page.getByRole('region', {name: 'Diagram Panel'});
+    this.suspendDefinitionButton = this.diagramPanel.getByRole('button', {
+      name: /^Suspend Process Definition "/,
+    });
+    this.resumeDefinitionButton = this.diagramPanel.getByRole('button', {
+      name: /^Resume Process Definition "/,
+    });
+    this.definitionSuspendedTag = this.diagramPanel.getByText('Suspended', {
+      exact: true,
+    });
+    this.suspensionDialog = page.getByRole('dialog', {
+      name: /^(Suspend|Resume) Process Definition$/,
+    });
+    // A toast with an action button renders as an alert dialog, a plain one
+    // as a status.
+    this.notification = (title: string) =>
+      page
+        .getByRole('status')
+        .or(page.getByRole('alertdialog'))
+        .filter({hasText: title});
+  }
+
+  /**
+   * Opens the processes page with definition suspension enabled. The flag is
+   * read from the URL once, when the app boots, so it has to be on the first
+   * page load rather than added by a later client-side navigation.
+   */
+  async gotoWithDefinitionSuspension(
+    searchParams: Record<string, string>,
+  ): Promise<void> {
+    const params = new URLSearchParams({
+      ...searchParams,
+      enableProcessDefinitionSuspension: 'true',
+    });
+    await this.page.goto(`/operate/processes?${params.toString()}`);
+  }
+
+  async suspendDefinition(options: {
+    includeProcessInstances: boolean;
+  }): Promise<void> {
+    await this.suspendDefinitionButton.click();
+    await this.confirmSuspensionDialog('Suspend', options);
+  }
+
+  async resumeDefinition(options: {
+    includeProcessInstances: boolean;
+  }): Promise<void> {
+    await this.resumeDefinitionButton.click();
+    await this.confirmSuspensionDialog('Resume', options);
+  }
+
+  private async confirmSuspensionDialog(
+    confirmLabel: 'Suspend' | 'Resume',
+    {includeProcessInstances}: {includeProcessInstances: boolean},
+  ): Promise<void> {
+    await expect(this.suspensionDialog).toBeVisible();
+    const checkbox = this.suspensionDialog.getByRole('checkbox');
+    if (includeProcessInstances) {
+      // Carbon hides the native input behind its label, so the label takes
+      // the click.
+      await this.suspensionDialog
+        .getByText(/^Also (suspend|resume) the /)
+        .click();
+    }
+    await expect(checkbox).toBeChecked({checked: includeProcessInstances});
+    await this.suspensionDialog
+      .getByRole('button', {name: confirmLabel, exact: true})
+      .click();
+    await expect(this.suspensionDialog).toBeHidden();
   }
 
   async filterByProcessName(name: string): Promise<void> {

@@ -182,7 +182,7 @@ public class RawDataProcessInstanceDto implements RawDataInstanceDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RawDataProcessInstanceDto that = (RawDataProcessInstanceDto) o;
+    final var that = (RawDataProcessInstanceDto) o;
     return Objects.equals(processDefinitionKey, that.processDefinitionKey)
         && Objects.equals(processDefinitionId, that.processDefinitionId)
         && Objects.equals(processInstanceId, that.processInstanceId)

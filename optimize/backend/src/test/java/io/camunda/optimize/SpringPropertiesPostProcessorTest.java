@@ -21,7 +21,7 @@ class SpringPropertiesPostProcessorTest {
 
   @Test
   void shouldBridgeServerHttp2EnabledForOptimizesOwnApplication() {
-    final StandardEnvironment env = new StandardEnvironment();
+    final var env = new StandardEnvironment();
 
     processor.postProcessEnvironment(env, OPTIMIZE_APPLICATION);
 
@@ -34,8 +34,8 @@ class SpringPropertiesPostProcessorTest {
     // given a different SpringApplication booted in the same JVM/classpath (e.g. the embedded
     // TestStandaloneBroker Optimize's own CCSM ITs start), which never asked for Optimize's
     // server.http2.enabled default (camunda/camunda#60184)
-    final StandardEnvironment env = new StandardEnvironment();
-    final SpringApplication notOptimize = new SpringApplication(StandardEnvironment.class);
+    final var env = new StandardEnvironment();
+    final var notOptimize = new SpringApplication(StandardEnvironment.class);
 
     processor.postProcessEnvironment(env, notOptimize);
 
@@ -45,7 +45,7 @@ class SpringPropertiesPostProcessorTest {
 
   @Test
   void shouldSkipEntirelyWhenApplicationIsNull() {
-    final StandardEnvironment env = new StandardEnvironment();
+    final var env = new StandardEnvironment();
 
     processor.postProcessEnvironment(env, null);
 

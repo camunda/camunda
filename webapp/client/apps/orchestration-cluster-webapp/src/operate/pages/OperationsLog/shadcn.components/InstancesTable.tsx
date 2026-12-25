@@ -287,7 +287,6 @@ const InstancesTable: React.FC<Props> = ({search, selectedTenantId, selectedDefi
 					fetchNextPage,
 				}}
 				borderless
-				data-testid="operations-log-table"
 			/>
 			{detailsModal.auditLog && (
 				<OperationsLogDetailsModal

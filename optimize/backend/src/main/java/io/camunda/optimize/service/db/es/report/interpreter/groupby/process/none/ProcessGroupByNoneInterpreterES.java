@@ -63,8 +63,7 @@ public class ProcessGroupByNoneInterpreterES extends AbstractProcessGroupByInter
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
     final List<CompositeCommandResult.DistributedByResult> distributions =
         distributedByInterpreter.retrieveResult(response, response.aggregations(), context);
-    final CompositeCommandResult.GroupByResult groupByResult =
-        CompositeCommandResult.GroupByResult.createGroupByNone(distributions);
+    final var groupByResult = CompositeCommandResult.GroupByResult.createGroupByNone(distributions);
     compositeCommandResult.setGroup(groupByResult);
   }
 

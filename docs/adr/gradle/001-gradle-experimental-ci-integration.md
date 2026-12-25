@@ -200,17 +200,14 @@ notification is an implementation detail and can change without changing this de
 
 ## Temporary soft integration
 
-D4 describes the target state. The PR that introduces the Gradle build can be merged before that
-state is reached. For the first weeks after the Gradle build lands, the D4 checks are not enforced
-and run as a separate, non-blocking workflow (`gradle-ci.yml`, job `Gradle / Compile Check`) outside
-Unified CI. Unified CI is not designed for non-blocking jobs, and workflows that are not yet
-inclusion-worthy live in separate workflows until they are. The workflow is not part of
-`check-results`, so it never blocks a pull request or merge group. A failure on a push to `main`
-sends a Slack notification to the Gradle build notifications channel.
-
-This is temporary. The soft period ends when the team agrees the build is stable enough to enforce
-it. The checks then move into Unified CI and `check-results`, and the D4 behavior applies in full.
-Gradle stays opt-in for contributors until then.
+The temporary soft-integration period has ended. Focused Gradle compilation and distribution-parity
+checks now run in Unified CI and are included in `check-results`. `gradle-compile-check` also
+compiles with `--isolated-projects` as a strict, blocking compile check. Isolated projects works
+for building only, not for running tests, so that run never executes test tasks. The separate
+`gradle-ci.yml` workflow runs the Gradle unit-test suite as a non-blocking check; failures on a
+push to `main` send a Slack notification. The `gradle-build-logic-tests` job runs the
+convention-plugin and POM-resolver tests under `gradle/build-logic`; those are build tests, not
+application tests, and Unified CI is the only place they run.
 
 ## Deferred work
 

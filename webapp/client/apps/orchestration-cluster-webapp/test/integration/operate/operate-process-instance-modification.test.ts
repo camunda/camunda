@@ -227,6 +227,10 @@ test('should apply staged token and local/root variable changes from the collaps
 	await expect(operateProcessInstancePage.variableRow('amount').getByRole('button', {name: 'Copy amount'})).toHaveText(
 		'1001',
 	);
+	await operateProcessInstancePage.notifications
+		.getByNotificationTitle('Modifications applied')
+		.getByRole('button', {name: 'close notification'})
+		.click();
 	await page.setViewportSize({width: 1024, height: 768});
 	await operateProcessInstancePage.actionsMenu.click();
 	await expect(page.getByRole('menuitem', {name: 'Modify', exact: true})).toBeEnabled();

@@ -195,7 +195,7 @@ public class ReportDefinitionDto<D extends ReportDataDto> implements CollectionE
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportDefinitionDto<?> that = (ReportDefinitionDto<?>) o;
+    final var that = (ReportDefinitionDto<?>) o;
     return combined == that.combined
         && Objects.equals(id, that.id)
         && Objects.equals(name, that.name)

@@ -54,7 +54,7 @@ public final class StepTriggerTimerBoundaryEvent extends AbstractExecutionStep {
     if (!super.equals(o)) {
       return false;
     }
-    final StepTriggerTimerBoundaryEvent that = (StepTriggerTimerBoundaryEvent) o;
+    final var that = (StepTriggerTimerBoundaryEvent) o;
     return boundaryTimerEventId.equals(that.boundaryTimerEventId);
   }
 

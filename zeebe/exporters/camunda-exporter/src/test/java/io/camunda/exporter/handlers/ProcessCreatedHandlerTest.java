@@ -131,7 +131,7 @@ public class ProcessCreatedHandlerTest {
     final long expectedId = 123;
     final var resource = getClass().getClassLoader().getResource("process/test-process.bpmn");
     assertThat(resource).isNotNull();
-    final ImmutableProcess processRecordValue =
+    final var processRecordValue =
         ImmutableProcess.builder()
             .from(factory.generateObject(ImmutableProcess.class))
             .withProcessDefinitionKey(expectedId)
@@ -146,7 +146,7 @@ public class ProcessCreatedHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(processRecordValue));
 
     // when
-    final ProcessEntity processEntity = new ProcessEntity();
+    final var processEntity = new ProcessEntity();
     underTest.updateEntity(processRecord, processEntity);
 
     // then
@@ -177,7 +177,7 @@ public class ProcessCreatedHandlerTest {
     final long expectedId = 123;
     final var resource = getClass().getClassLoader().getResource("process/form-link-process.bpmn");
     assertThat(resource).isNotNull();
-    final ImmutableProcess processRecordValue =
+    final var processRecordValue =
         ImmutableProcess.builder()
             .from(factory.generateObject(ImmutableProcess.class))
             .withProcessDefinitionKey(expectedId)
@@ -192,7 +192,7 @@ public class ProcessCreatedHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(processRecordValue));
 
     // when
-    final ProcessEntity processEntity = new ProcessEntity();
+    final var processEntity = new ProcessEntity();
     underTest.updateEntity(processRecord, processEntity);
 
     // then
@@ -220,7 +220,7 @@ public class ProcessCreatedHandlerTest {
     final var resource =
         getClass().getClassLoader().getResource("process/form-embedded-process.bpmn");
     assertThat(resource).isNotNull();
-    final ImmutableProcess processRecordValue =
+    final var processRecordValue =
         ImmutableProcess.builder()
             .from(factory.generateObject(ImmutableProcess.class))
             .withProcessDefinitionKey(expectedId)
@@ -235,7 +235,7 @@ public class ProcessCreatedHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(processRecordValue));
 
     // when
-    final ProcessEntity processEntity = new ProcessEntity();
+    final var processEntity = new ProcessEntity();
     underTest.updateEntity(processRecord, processEntity);
 
     // then
@@ -263,7 +263,7 @@ public class ProcessCreatedHandlerTest {
     final var resource =
         getClass().getClassLoader().getResource("process/two-process-with-embedded-form.bpmn");
     assertThat(resource).isNotNull();
-    final ImmutableProcess processRecordValue =
+    final var processRecordValue =
         ImmutableProcess.builder()
             .from(factory.generateObject(ImmutableProcess.class))
             .withProcessDefinitionKey(expectedId)
@@ -278,7 +278,7 @@ public class ProcessCreatedHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(processRecordValue));
 
     // when
-    final ProcessEntity processEntity = new ProcessEntity();
+    final var processEntity = new ProcessEntity();
     underTest.updateEntity(processRecord, processEntity);
 
     // then
@@ -304,7 +304,7 @@ public class ProcessCreatedHandlerTest {
     final long expectedId = 123;
     final var resource = getClass().getClassLoader().getResource("process/test-process.bpmn");
     assertThat(resource).isNotNull();
-    final ImmutableProcess processRecordValue =
+    final var processRecordValue =
         ImmutableProcess.builder()
             .from(factory.generateObject(ImmutableProcess.class))
             .withProcessDefinitionKey(expectedId)
@@ -319,7 +319,7 @@ public class ProcessCreatedHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(processRecordValue));
 
     // when
-    final ProcessEntity processEntity = new ProcessEntity();
+    final var processEntity = new ProcessEntity();
     underTest.updateEntity(processRecord, processEntity);
 
     // then
@@ -340,7 +340,7 @@ public class ProcessCreatedHandlerTest {
     final var resource =
         getClass().getClassLoader().getResource("process/two-process-with-embedded-form.bpmn");
     assertThat(resource).isNotNull();
-    final ImmutableProcess processRecordValue =
+    final var processRecordValue =
         ImmutableProcess.builder()
             .from(factory.generateObject(ImmutableProcess.class))
             .withProcessDefinitionKey(expectedId)
@@ -354,7 +354,7 @@ public class ProcessCreatedHandlerTest {
             r -> r.withIntent(ProcessIntent.CREATED).withValue(processRecordValue));
 
     // when
-    final ProcessEntity processEntity = new ProcessEntity();
+    final var processEntity = new ProcessEntity();
     underTest.updateEntity(processRecord, processEntity);
 
     // then

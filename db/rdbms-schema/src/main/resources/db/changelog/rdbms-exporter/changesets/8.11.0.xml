@@ -67,4 +67,281 @@
     </addColumn>
   </changeSet>
 
+  <changeSet id="create_variable_history_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}VARIABLE_HISTORY"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}VARIABLE_HISTORY">
+      <column name="VARIABLE_HISTORY_ITEM_KEY" type="BIGINT">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="VAR_KEY" type="BIGINT"/>
+      <column name="VAR_NAME" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="VAR_VALUE" type="VARCHAR(8192)"/>
+      <column name="VAR_FULL_VALUE" type="CLOB"/>
+      <column name="IS_PREVIEW" type="BOOLEAN"/>
+      <column name="SCOPE_KEY" type="BIGINT"/>
+      <column name="PROCESS_INSTANCE_KEY" type="BIGINT"/>
+      <column name="ROOT_PROCESS_INSTANCE_KEY" type="BIGINT"/>
+      <column name="STORAGE_ORDINAL" type="INTEGER"/>
+      <column name="PROCESS_DEFINITION_KEY" type="BIGINT"/>
+      <column name="PROCESS_DEFINITION_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="TENANT_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="TIMESTAMP" type="TIMESTAMP WITH TIME ZONE(3)"/>
+      <column name="OPERATION_TYPE" type="VARCHAR(50)"/>
+      <column name="VARIABLE_OPERATION_TYPE" type="VARCHAR(50)"/>
+      <column name="ELEMENT_INSTANCE_KEY" type="BIGINT"/>
+      <column name="ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="ACTOR_TYPE" type="VARCHAR(50)"/>
+      <column name="ACTOR_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="AGENT_ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="ITEM_INDEX" type="INTEGER"/>
+    </createTable>
+
+    <modifySql dbms="oracle">
+      <!-- Oracle only supports a size 4000 characters in varchar2 -->
+      <replace replace="VARCHAR2(8192)" with="VARCHAR2(4000)"/>
+    </modifySql>
+    <modifySql dbms="mariadb,mysql">
+      <replace replace="TIMESTAMP WITH TIME ZONE" with="TIMESTAMP"/>
+    </modifySql>
+    <modifySql dbms="mssql">
+      <replace replace="datetime2" with="DATETIMEOFFSET"/>
+    </modifySql>
+  </changeSet>
+
+  <changeSet id="create_variable_history_var_key_item_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_VARIABLE_HISTORY_VAR_KEY_ITEM_KEY"
+          tableName="${prefix}VARIABLE_HISTORY"/>
+      </not>
+    </preConditions>
+    <!-- The Operate history view filters by VAR_KEY and sorts by VARIABLE_HISTORY_ITEM_KEY in both
+         directions. On PostgreSQL the orderBy overrides in Commons.xml emit ASC NULLS FIRST and
+         DESC NULLS LAST, which a forward and a backward scan of an index with NULLS FIRST on the
+         item key match, so no sort is needed. The other vendors use a plain composite, see
+         create_wait_state_keyset_index in 8.10.0.xml. -->
+    <sql dbms="postgresql">
+      CREATE INDEX ${prefix}IDX_VARIABLE_HISTORY_VAR_KEY_ITEM_KEY
+      ON ${prefix}VARIABLE_HISTORY (VAR_KEY, VARIABLE_HISTORY_ITEM_KEY NULLS FIRST)
+    </sql>
+    <sql dbms="mysql,mariadb,h2,oracle,mssql">
+      CREATE INDEX ${prefix}IDX_VARIABLE_HISTORY_VAR_KEY_ITEM_KEY
+      ON ${prefix}VARIABLE_HISTORY (VAR_KEY, VARIABLE_HISTORY_ITEM_KEY)
+    </sql>
+  </changeSet>
+
+  <changeSet id="create_variable_history_pi_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_VARIABLE_HISTORY_PI_KEY"
+          tableName="${prefix}VARIABLE_HISTORY"/>
+      </not>
+    </preConditions>
+    <!-- The history search sorts by VARIABLE_HISTORY_ITEM_KEY, so this composite serves a page of
+         one process instance without a sort. It still serves the history deletion by
+         PROCESS_INSTANCE_KEY. Same NULLS FIRST handling as
+         IDX_VARIABLE_HISTORY_VAR_KEY_ITEM_KEY above. -->
+    <sql dbms="postgresql">
+      CREATE INDEX ${prefix}IDX_VARIABLE_HISTORY_PI_KEY
+      ON ${prefix}VARIABLE_HISTORY (PROCESS_INSTANCE_KEY, VARIABLE_HISTORY_ITEM_KEY NULLS FIRST)
+    </sql>
+    <sql dbms="mysql,mariadb,h2,oracle,mssql">
+      CREATE INDEX ${prefix}IDX_VARIABLE_HISTORY_PI_KEY
+      ON ${prefix}VARIABLE_HISTORY (PROCESS_INSTANCE_KEY, VARIABLE_HISTORY_ITEM_KEY)
+    </sql>
+  </changeSet>
+
+  <changeSet id="create_variable_history_rpi_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_VARIABLE_HISTORY_RPI_KEY"
+          tableName="${prefix}VARIABLE_HISTORY"/>
+      </not>
+    </preConditions>
+    <createIndex tableName="${prefix}VARIABLE_HISTORY"
+      indexName="${prefix}IDX_VARIABLE_HISTORY_RPI_KEY">
+      <column name="ROOT_PROCESS_INSTANCE_KEY"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create_case_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}CASE_"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}CASE_">
+      <column name="CASE_KEY" type="BIGINT">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="PROCESS_INSTANCE_KEY" type="BIGINT"/>
+      <column name="ROOT_PROCESS_INSTANCE_KEY" type="BIGINT"/>
+      <column name="PROCESS_DEFINITION_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="TENANT_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="BUSINESS_ID" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="TITLE" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="STATE" type="VARCHAR(20)"/>
+      <column name="PARTITION_ID" type="NUMBER"/>
+    </createTable>
+  </changeSet>
+
+  <changeSet id="create_case_process_instance_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_CASE_PROCESS_INSTANCE_KEY"
+          tableName="${prefix}CASE_"/>
+      </not>
+    </preConditions>
+    <createIndex tableName="${prefix}CASE_"
+      indexName="${prefix}IDX_CASE_PROCESS_INSTANCE_KEY">
+      <column name="PROCESS_INSTANCE_KEY"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create_case_root_process_instance_key_index" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="${prefix}IDX_CASE_ROOT_PROCESS_INSTANCE_KEY"
+          tableName="${prefix}CASE_"/>
+      </not>
+    </preConditions>
+    <createIndex tableName="${prefix}CASE_"
+      indexName="${prefix}IDX_CASE_ROOT_PROCESS_INSTANCE_KEY">
+      <column name="ROOT_PROCESS_INSTANCE_KEY"/>
+    </createIndex>
+  </changeSet>
+
+  <changeSet id="create_case_stage_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}CASE_STAGE"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}CASE_STAGE">
+      <column name="CASE_KEY" type="BIGINT">
+        <constraints primaryKey="true"
+          foreignKeyName="${prefix}FK_CASE_STAGE_CASE"
+          referencedTableName="${prefix}CASE_"
+          referencedColumnNames="CASE_KEY" deleteCascade="true"/>
+      </column>
+      <column name="ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})">
+        <constraints primaryKey="true"/>
+      </column>
+      <column name="NAME" type="NVARCHAR(${userCharColumnSize})"/>
+      <column name="ALTERNATIVE" type="BOOLEAN"/>
+      <column name="START_STAGE" type="BOOLEAN"/>
+      <column name="STATE" type="VARCHAR(20)"/>
+    </createTable>
+  </changeSet>
+
+  <changeSet id="create_case_stage_next_table" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="${prefix}CASE_STAGE_NEXT"/>
+      </not>
+    </preConditions>
+    <createTable tableName="${prefix}CASE_STAGE_NEXT">
+      <column name="CASE_KEY" type="BIGINT">
+        <constraints nullable="false"
+          foreignKeyName="${prefix}FK_CASE_STAGE_NEXT_CASE"
+          referencedTableName="${prefix}CASE_"
+          referencedColumnNames="CASE_KEY" deleteCascade="true"/>
+      </column>
+      <column name="ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})">
+        <constraints nullable="false"/>
+      </column>
+      <column name="NEXT_ELEMENT_ID" type="NVARCHAR(${userCharColumnSize})">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+  <!-- The primary key is a raw SQL change: the rolling-upgrade validator rejects AddPrimaryKeyChange.
+       On mssql it is non-clustered: the key is 1032 bytes, above the 900-byte clustered index limit. -->
+  <changeSet id="add_case_stage_next_primary_key" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <primaryKeyExists tableName="${prefix}CASE_STAGE_NEXT"
+          primaryKeyName="${prefix}PK_CASE_STAGE_NEXT"/>
+      </not>
+    </preConditions>
+    <sql dbms="mssql">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      ADD CONSTRAINT ${prefix}PK_CASE_STAGE_NEXT
+      PRIMARY KEY NONCLUSTERED (CASE_KEY, ELEMENT_ID, NEXT_ELEMENT_ID)
+    </sql>
+    <sql dbms="postgresql,mysql,mariadb,h2,oracle">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      ADD CONSTRAINT ${prefix}PK_CASE_STAGE_NEXT
+      PRIMARY KEY (CASE_KEY, ELEMENT_ID, NEXT_ELEMENT_ID)
+    </sql>
+  </changeSet>
+
+  <!-- The next stage rows reference their stage, so deleting a stage removes them; the case
+       cascade reaches them through the stage. The case foreign key goes first: mssql rejects
+       two cascade paths to one table. Raw SQL: the rolling-upgrade validator rejects foreign
+       key changes, and no older version writes to these unreleased tables. -->
+  <changeSet id="drop_case_stage_next_case_foreign_key" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <foreignKeyConstraintExists foreignKeyTableName="${prefix}CASE_STAGE_NEXT"
+        foreignKeyName="${prefix}FK_CASE_STAGE_NEXT_CASE"/>
+    </preConditions>
+    <sql dbms="mysql,mariadb">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      DROP FOREIGN KEY ${prefix}FK_CASE_STAGE_NEXT_CASE
+    </sql>
+    <sql dbms="postgresql,h2,oracle,mssql">
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      DROP CONSTRAINT ${prefix}FK_CASE_STAGE_NEXT_CASE
+    </sql>
+  </changeSet>
+
+  <changeSet id="add_case_stage_next_stage_foreign_key" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <foreignKeyConstraintExists foreignKeyTableName="${prefix}CASE_STAGE_NEXT"
+          foreignKeyName="${prefix}FK_CASE_STAGE_NEXT_STAGE"/>
+      </not>
+    </preConditions>
+    <sql>
+      ALTER TABLE ${prefix}CASE_STAGE_NEXT
+      ADD CONSTRAINT ${prefix}FK_CASE_STAGE_NEXT_STAGE
+      FOREIGN KEY (CASE_KEY, ELEMENT_ID)
+      REFERENCES ${prefix}CASE_STAGE (CASE_KEY, ELEMENT_ID)
+      ON DELETE CASCADE
+    </sql>
+  </changeSet>
+
+  <changeSet id="add_display_name_to_user_task" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <columnExists tableName="${prefix}USER_TASK" columnName="DISPLAY_NAME"/>
+      </not>
+    </preConditions>
+    <addColumn tableName="${prefix}USER_TASK">
+      <column name="DISPLAY_NAME" type="NVARCHAR(${userCharColumnSize})"/>
+    </addColumn>
+  </changeSet>
+
+  <changeSet id="add_start_date_column_to_wait_state" author="camunda">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <columnExists tableName="${prefix}WAIT_STATE" columnName="START_DATE"/>
+      </not>
+    </preConditions>
+    <addColumn tableName="${prefix}WAIT_STATE">
+      <column name="START_DATE" type="TIMESTAMP WITH TIME ZONE(3)"/>
+    </addColumn>
+    <modifySql dbms="mariadb,mysql">
+      <replace replace="TIMESTAMP WITH TIME ZONE" with="TIMESTAMP"/>
+    </modifySql>
+    <modifySql dbms="mssql">
+      <replace replace="datetime2" with="DATETIMEOFFSET"/>
+    </modifySql>
+  </changeSet>
+
 </databaseChangeLog>

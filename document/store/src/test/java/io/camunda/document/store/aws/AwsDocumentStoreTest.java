@@ -287,6 +287,76 @@ class AwsDocumentStoreTest {
   }
 
   @Test
+  void shouldDeleteExistingDocument() {
+    // given
+    final var documentId = "test-document-id";
+
+    when(s3Client.headObject(any(HeadObjectRequest.class)))
+        .thenReturn(HeadObjectResponse.builder().build());
+
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    final var deleteRequestCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+    verify(s3Client).deleteObject(deleteRequestCaptor.capture());
+    assertThat(deleteRequestCaptor.getValue().bucket()).isEqualTo(BUCKET_NAME);
+    assertThat(deleteRequestCaptor.getValue().key()).isEqualTo(BUCKET_PATH + documentId);
+  }
+
+  @Test
+  void shouldReturnNotFoundWhenDeletingUnknownDocument() {
+    // given
+    final var documentId = "unknown-document-id";
+
+    when(s3Client.headObject(any(HeadObjectRequest.class)))
+        .thenThrow(S3Exception.builder().statusCode(HttpStatusCode.NOT_FOUND).build());
+
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft()).isInstanceOf(DocumentNotFound.class);
+    verify(s3Client, never()).deleteObject(any(DeleteObjectRequest.class));
+  }
+
+  @Test
+  void shouldDeleteExpiredDocumentThatIsStillStored() {
+    // given
+    final var documentId = "expired-document-id";
+    final String expiresAt = OffsetDateTime.now().minus(Duration.ofDays(10)).toString();
+
+    when(s3Client.headObject(any(HeadObjectRequest.class)))
+        .thenReturn(HeadObjectResponse.builder().metadata(Map.of("expires-at", expiresAt)).build());
+
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.isRight()).isTrue();
+    verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
+  }
+
+  @Test
+  void shouldNotReportNotFoundWhenStorageAccessIsDenied() {
+    // given
+    final var documentId = "test-document-id";
+
+    when(s3Client.headObject(any(HeadObjectRequest.class)))
+        .thenThrow(S3Exception.builder().statusCode(HttpStatusCode.FORBIDDEN).build());
+
+    // when
+    final var result = documentStore.deleteDocument(documentId).join();
+
+    // then
+    assertThat(result.isLeft()).isTrue();
+    assertThat(result.getLeft()).isInstanceOf(UnknownDocumentError.class);
+    verify(s3Client, never()).deleteObject(any(DeleteObjectRequest.class));
+  }
+
+  @Test
   void verifyContentHashShouldSucceed() {
     // given
     final var documentId = "existing-document-id";
@@ -428,7 +498,7 @@ class AwsDocumentStoreTest {
     final var metadata =
         Map.of("expires-at", OffsetDateTime.now().minusDays(1).toString()); // yesterday
 
-    final HeadObjectResponse documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
+    final var documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
     when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(documentInfo);
 
     // when
@@ -446,7 +516,7 @@ class AwsDocumentStoreTest {
     final var durationInMillis = 10000L; // Valid duration
     final var metadata = Map.of("expires-at", OffsetDateTime.now().plusDays(1).toString());
 
-    final HeadObjectResponse documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
+    final var documentInfo = HeadObjectResponse.builder().metadata(metadata).build();
     when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(documentInfo);
 
     final PresignedGetObjectRequest preSignedRequest = mock(PresignedGetObjectRequest.class);
@@ -465,8 +535,7 @@ class AwsDocumentStoreTest {
     assertThat(documentLink.link()).isEqualTo("https://example.com");
 
     // Assert expiration time is within 1 second of the expected expiration time
-    final OffsetDateTime expectedExpiration =
-        OffsetDateTime.ofInstant(expiration, ZoneId.systemDefault());
+    final var expectedExpiration = OffsetDateTime.ofInstant(expiration, ZoneId.systemDefault());
     final OffsetDateTime actualExpiration = documentLink.expiresAt();
     final Duration durationBetween = Duration.between(expectedExpiration, actualExpiration);
 

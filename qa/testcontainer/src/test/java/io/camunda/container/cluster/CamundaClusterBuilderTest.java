@@ -27,7 +27,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowIllegalArgumentIfBrokersCountIsNegative() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // then
     assertThatCode(() -> builder.withBrokersCount(-1))
@@ -38,7 +38,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowIllegalArgumentWhenPartitionsIsNotStrictlyPositive() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // then
     assertThatCode(() -> builder.withPartitionsCount(0))
@@ -52,7 +52,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowIllegalArgumentIfReplicationFactorIsNotStrictlyPositive() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // then
     assertThatCode(() -> builder.withReplicationFactor(0))
@@ -66,7 +66,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowNullExceptionIfNetworkIsNull() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // then
     assertThatCode(() -> builder.withNetwork(null))
@@ -77,7 +77,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowIllegalArgumentExceptionWhenNameIsNull() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // then
     assertThatCode(() -> builder.withName(null))
@@ -88,7 +88,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowIllegalArgumentExceptionWhenNameIsTooShort() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // then
     assertThatCode(() -> builder.withName(""))
@@ -105,7 +105,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldThrowIllegalStateExceptionWhenReplicationFactorIsGreaterThanBrokersCount() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withBrokersCount(1).withReplicationFactor(2);
@@ -121,7 +121,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldRespectBrokersCount() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withBrokersCount(2);
@@ -151,7 +151,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldZeroPartitionsAndReplicationFactorIfBrokersCountIsZero() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withBrokersCount(0);
@@ -169,7 +169,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldResetPartitionsAndReplicationFactorToOneIfBrokersCountGoesFromZeroToPositive() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withBrokersCount(0).withBrokersCount(3);
@@ -187,7 +187,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldNotModifyPartitionsCountOrReplicationFactoryWhenSettingBrokersCount() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withPartitionsCount(4).withReplicationFactor(1).withBrokersCount(3);
@@ -205,7 +205,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldRespectPartitionsCount() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withPartitionsCount(2);
@@ -224,7 +224,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldRespectReplicationFactor() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withBrokersCount(2).withReplicationFactor(2);
@@ -246,7 +246,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldAssignDifferentInternalHostNamesToEveryNode() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withBrokersCount(2).withGatewaysCount(2);
@@ -270,7 +270,7 @@ final class CamundaClusterBuilderTest {
   @SuppressWarnings("unchecked")
   void shouldAssignDifferentClusterHostsToAllNodes() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withBrokersCount(2).withGatewaysCount(2);
@@ -298,7 +298,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldRespectClusterName() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder
@@ -331,8 +331,8 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldRespectNetwork() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
-    final Network network = Network.newNetwork();
+    final var builder = new CamundaClusterBuilder();
+    final var network = Network.newNetwork();
 
     // when
     builder
@@ -368,7 +368,7 @@ final class CamundaClusterBuilderTest {
   @SuppressWarnings("unchecked")
   void shouldAssignUniqueMemberIdToEachGateway() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withGatewaysCount(2);
@@ -380,10 +380,9 @@ final class CamundaClusterBuilderTest {
     for (final String memberId : memberIds) {
       final GatewayNode<? extends GenericContainer<?>> gateway =
           cluster.getGateways().get(memberId);
-      final Map<String, Object> zeebe =
-          (Map<String, Object>) gateway.getAdditionalConfigs().get("zeebe");
-      final Map<String, Object> broker = (Map<String, Object>) zeebe.get("gateway");
-      final Map<String, Object> gatewayCfg = (Map<String, Object>) broker.get("cluster");
+      final var zeebe = (Map<String, Object>) gateway.getAdditionalConfigs().get("zeebe");
+      final var broker = (Map<String, Object>) zeebe.get("gateway");
+      final var gatewayCfg = (Map<String, Object>) broker.get("cluster");
       assertThat(gatewayCfg)
           .as("every gateway has a unique member configured via environment variable")
           .containsEntry("member-id", memberId);
@@ -393,7 +392,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldAssignUniqueNodeIdToEachBroker() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withBrokersCount(2);
@@ -413,7 +412,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldAssignAllBrokersAsInitialContactPoints() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withBrokersCount(2);
@@ -438,7 +437,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldAssignABrokerAsContactPointForStandaloneGateway() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withGatewaysCount(1).withBrokersCount(1);
@@ -457,7 +456,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldNotAssignContactPointToStandaloneGatewayIfNoBrokersAvailable() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withGatewaysCount(1).withBrokersCount(0);
@@ -476,7 +475,7 @@ final class CamundaClusterBuilderTest {
   @SuppressWarnings("unchecked")
   void shouldConfigureEmbeddedGateway() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(true).withBrokersCount(1);
@@ -490,10 +489,10 @@ final class CamundaClusterBuilderTest {
         .as("the gateway is actual a broker as it is an embedded gateway")
         .isInstanceOf(BrokerNode.class);
 
-    final Map<String, Object> zeebe =
+    final var zeebe =
         (Map<String, Object>) cluster.getGateways().get("0").getAdditionalConfigs().get("zeebe");
-    final Map<String, Object> broker = (Map<String, Object>) zeebe.get("broker");
-    final Map<String, Object> gateway = (Map<String, Object>) broker.get("gateway");
+    final var broker = (Map<String, Object>) zeebe.get("broker");
+    final var gateway = (Map<String, Object>) broker.get("gateway");
     assertThat(gateway)
         .as("the broker is configured to enable the embedded gateway")
         .containsEntry("enable", true);
@@ -502,7 +501,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldNotConfigureEmbeddedGateway() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
 
     // when
     builder.withEmbeddedGateway(false).withBrokersCount(1);
@@ -755,7 +754,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldSetImageNameForGateways() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
     final String zeebeDockerImage = "camunda/camunda:latest";
 
     // when
@@ -773,7 +772,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldSetImageNameForBrokers() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
     final String zeebeDockerImage = "camunda/camunda:latest";
 
     // when
@@ -791,7 +790,7 @@ final class CamundaClusterBuilderTest {
   @Test
   void shouldSetImageNameForGatewaysAndBrokers() {
     // given
-    final CamundaClusterBuilder builder = new CamundaClusterBuilder();
+    final var builder = new CamundaClusterBuilder();
     final String zeebeDockerImage = "camunda/camunda:latest";
 
     // when

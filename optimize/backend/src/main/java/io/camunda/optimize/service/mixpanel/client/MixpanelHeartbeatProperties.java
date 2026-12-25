@@ -124,7 +124,7 @@ public class MixpanelHeartbeatProperties extends MixpanelEventProperties {
     if (!super.equals(o)) {
       return false;
     }
-    final MixpanelHeartbeatProperties that = (MixpanelHeartbeatProperties) o;
+    final var that = (MixpanelHeartbeatProperties) o;
     return processReportCount == that.processReportCount
         && decisionReportCount == that.decisionReportCount
         && dashboardCount == that.dashboardCount

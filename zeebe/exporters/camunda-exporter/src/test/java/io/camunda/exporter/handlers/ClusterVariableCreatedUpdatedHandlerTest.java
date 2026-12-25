@@ -186,7 +186,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(intent).withValue(clusterVariableRecordValue));
 
     // when
-    final ClusterVariableEntity clusterVariableEntity = new ClusterVariableEntity();
+    final var clusterVariableEntity = new ClusterVariableEntity();
     underTest.updateEntity(variableRecord, clusterVariableEntity);
 
     // then
@@ -222,7 +222,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(intent).withValue(clusterVariableRecordValue));
 
     // when
-    final ClusterVariableEntity clusterVariableEntity = new ClusterVariableEntity();
+    final var clusterVariableEntity = new ClusterVariableEntity();
     underTest.updateEntity(variableRecord, clusterVariableEntity);
 
     // then
@@ -261,7 +261,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(intent).withValue(clusterVariableRecordValue));
 
     // when
-    final ClusterVariableEntity clusterVariableEntity = new ClusterVariableEntity();
+    final var clusterVariableEntity = new ClusterVariableEntity();
     underTest.updateEntity(variableRecord, clusterVariableEntity);
 
     // then
@@ -289,7 +289,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(ClusterVariableIntent.CREATED).withValue(recordValue));
 
     // when
-    final ClusterVariableEntity entity = new ClusterVariableEntity();
+    final var entity = new ClusterVariableEntity();
     underTest.updateEntity(record, entity);
 
     // then
@@ -315,7 +315,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(ClusterVariableIntent.UPDATED).withValue(recordValue));
 
     // when
-    final ClusterVariableEntity entity = new ClusterVariableEntity();
+    final var entity = new ClusterVariableEntity();
     underTest.updateEntity(record, entity);
 
     // then — kind is always set from the record, engine enforces immutability upstream
@@ -341,7 +341,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(ClusterVariableIntent.CREATED).withValue(recordValue));
 
     // when
-    final ClusterVariableEntity entity = new ClusterVariableEntity();
+    final var entity = new ClusterVariableEntity();
     underTest.updateEntity(record, entity);
 
     // then
@@ -375,7 +375,7 @@ public class ClusterVariableCreatedUpdatedHandlerTest {
             r -> r.withIntent(intent).withValue(clusterVariableRecordValue));
 
     // when
-    final ClusterVariableEntity entity = new ClusterVariableEntity();
+    final var entity = new ClusterVariableEntity();
     underTest.updateEntity(variableRecord, entity);
 
     // then

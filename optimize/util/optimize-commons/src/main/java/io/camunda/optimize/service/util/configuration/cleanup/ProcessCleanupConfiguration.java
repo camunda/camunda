@@ -132,7 +132,7 @@ public class ProcessCleanupConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessCleanupConfiguration that = (ProcessCleanupConfiguration) o;
+    final var that = (ProcessCleanupConfiguration) o;
     return enabled == that.enabled
         && Objects.equals(cleanupMode, that.cleanupMode)
         && Objects.equals(batchSize, that.batchSize)

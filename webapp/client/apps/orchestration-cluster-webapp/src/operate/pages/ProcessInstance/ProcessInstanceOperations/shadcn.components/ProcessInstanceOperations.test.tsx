@@ -243,7 +243,12 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 		const instance = createInstance('ACTIVE');
 		worker.use(
 			mockSuspendProcessInstanceEndpoint({
-				successResponse: HttpResponse.json(createProblemDetails({status: 500}), {status: 500}),
+				successResponse: HttpResponse.json(
+					createProblemDetails({status: 409, detail: 'Instance is in an invalid state for this command'}),
+					{
+						status: 409,
+					},
+				),
 			}),
 		);
 		const screen = await renderOperations(instance);
@@ -253,6 +258,7 @@ describe('<ProcessInstanceOperations /> (DS)', () => {
 
 		await expect.element(screen.getByText('Failed', {exact: true})).toBeVisible();
 		await expect.element(screen.getByText('Failed to suspend process instance')).toBeVisible();
+		await expect.element(screen.getByText('Instance is in an invalid state for this command')).toBeVisible();
 	});
 
 	it('should keep the delete button visible for finished instances when collapsed', async () => {

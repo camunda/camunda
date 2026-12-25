@@ -6,6 +6,7 @@ plugins {
 }
 
 dependencies {
+  implementation(project(":zeebe-log-format"))
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":zeebe-util"))
   implementation(project(":zeebe-micrometer"))

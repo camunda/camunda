@@ -49,7 +49,7 @@ public class VariableLabelWriter {
                }
             }""";
 
-    final ScriptData scriptData = new ScriptData(params, query);
+    final var scriptData = new ScriptData(params, query);
 
     final List<LabelDto> labelsForIndexCreation =
         definitionVariableLabelsDto.getLabels().stream()

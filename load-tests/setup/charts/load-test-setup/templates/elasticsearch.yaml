@@ -60,6 +60,14 @@ spec:
           {{- toYaml .Values.elasticsearch.resources | nindent 12 }}
           {{- end }}
 
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  elasticsearch.k8s.elastic.co/cluster-name: {{ .Values.elasticsearch.name }}
+
         nodeSelector:
           topology.kubernetes.io/zone: "{{ .Values.topologyZone }}"
           {{- toYaml .Values.elasticsearch.nodeSelector | nindent 10 }}

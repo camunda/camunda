@@ -126,7 +126,8 @@ export default function Popover({
 
     const contentHeightWithPadding = contentHeight + padding;
 
-    if (bottomSpace < contentHeightWithPadding && topSpace > bottomSpace) {
+    // Carbon only renders tab tips below their trigger, even when there is more room above.
+    if (!props.isTabTip && bottomSpace < contentHeightWithPadding && topSpace > bottomSpace) {
       const scrollable = contentHeightWithPadding > topSpace;
       setScrollable(scrollable);
       dialogStyles.height = (scrollable ? topSpace : contentHeightWithPadding) + 'px';
@@ -299,12 +300,7 @@ Popover.ListBox = function ListBoxTrigger({label, children, disabled}: ListBoxTr
 };
 
 type PopoverButtonFixedProps =
-  | 'id'
-  | 'ref'
-  | 'onClick'
-  | 'aria-haspopup'
-  | 'aria-expanded'
-  | 'aria-controls';
+  'id' | 'ref' | 'onClick' | 'aria-haspopup' | 'aria-expanded' | 'aria-controls';
 
 Popover.Button = function ButtonTrigger(
   props: Omit<ComponentProps<typeof Button>, PopoverButtonFixedProps>

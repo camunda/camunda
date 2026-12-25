@@ -62,7 +62,7 @@ public class ZeebePositionBasedImportIndexIT extends AbstractCCSMIT {
 
     // then
     assertThat(positionBasedHandlers)
-        .hasSize(12)
+        .hasSize(16)
         .allSatisfy(
             handler -> {
               assertThat(handler.getPersistedPositionOfLastEntity()).isZero();
@@ -450,7 +450,7 @@ public class ZeebePositionBasedImportIndexIT extends AbstractCCSMIT {
   }
 
   private void removeSequenceFieldOfProcessRecords() {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put("sequenceFieldName", ZeebeRecordDto.Fields.sequence)
@@ -463,7 +463,7 @@ public class ZeebePositionBasedImportIndexIT extends AbstractCCSMIT {
   }
 
   private void updatePositionOfStartEventCompletedRecords() {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put("positionField", ZeebeRecordDto.Fields.position)
@@ -493,7 +493,7 @@ public class ZeebePositionBasedImportIndexIT extends AbstractCCSMIT {
   }
 
   private String getUpdateScript(final long sequence) {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put("fieldName", ZeebeRecordDto.Fields.sequence)

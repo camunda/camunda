@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.CCSMTokenService;
+import io.camunda.optimize.service.security.access.StoreTenantResolver;
 import io.camunda.optimize.service.security.util.tenant.CamundaCCSMTenantAuthorizationService;
 import io.camunda.optimize.service.util.configuration.CacheConfiguration;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
@@ -33,6 +34,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.ObjectProvider;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -43,21 +45,68 @@ public class CCSMTenantAuthorizationServiceTest {
 
   @Mock private CCSMTokenService ccsmTokenService;
   @Mock private ConfigurationService configurationService;
+  @Mock private ObjectProvider<StoreTenantResolver> storeTenantResolver;
 
   private CamundaCCSMTenantAuthorizationService underTest;
 
   @BeforeEach
   public void beforeEach() {
     when(configurationService.isMultiTenancyEnabled()).thenReturn(true);
-    final CacheConfiguration tenantCacheConfig = new CacheConfiguration();
+    final var tenantCacheConfig = new CacheConfiguration();
     tenantCacheConfig.setMaxSize(10);
     tenantCacheConfig.setDefaultTtlMillis(10000);
-    final GlobalCacheConfiguration cacheConfig = new GlobalCacheConfiguration();
+    final var cacheConfig = new GlobalCacheConfiguration();
     cacheConfig.setCloudTenantAuthorizations(tenantCacheConfig);
     when(configurationService.getCaches()).thenReturn(cacheConfig);
     when(ccsmTokenService.getCurrentUserIdFromAuthToken()).thenReturn(Optional.of(TEST_USER_ID));
     when(ccsmTokenService.getCurrentUserAuthToken()).thenReturn(Optional.of(TEST_TOKEN));
-    underTest = new CamundaCCSMTenantAuthorizationService(ccsmTokenService, configurationService);
+    underTest =
+        new CamundaCCSMTenantAuthorizationService(
+            ccsmTokenService, configurationService, storeTenantResolver);
+  }
+
+  @Test
+  public void shouldTakeTheTenantsFromTheStoreAndNotFromTheTokenWhenTheStoreDecidesAccess() {
+    // given
+    final var storeTenants = Mockito.mock(StoreTenantResolver.class);
+    final var tenant = new TenantDto("tenantA", "Tenant A", "zeebe");
+    when(storeTenants.currentUserTenants()).thenReturn(List.of(tenant));
+    when(storeTenants.currentUserTenantIds()).thenReturn(List.of("tenantA"));
+    when(storeTenantResolver.getIfAvailable()).thenReturn(storeTenants);
+    underTest =
+        new CamundaCCSMTenantAuthorizationService(
+            ccsmTokenService, configurationService, storeTenantResolver);
+
+    // when
+    final List<TenantDto> tenants = underTest.getCurrentUserAuthorizedTenants();
+
+    // then
+    assertThat(tenants).containsExactly(tenant);
+    Mockito.verify(ccsmTokenService, never()).getAuthorizedTenantsFromToken(any());
+    assertTenantAuthorization("tenantA");
+    assertNoTenantAuthorization("tenantB");
+    // the checks read the ids and do not load the tenants again
+    Mockito.verify(storeTenants, times(1)).currentUserTenants();
+  }
+
+  @Test
+  public void shouldGiveOnlyTheDefaultTenantWhenTheStoreDecidesAccessAndMultiTenancyIsOff() {
+    // given
+    final var storeTenants = Mockito.mock(StoreTenantResolver.class);
+    when(storeTenantResolver.getIfAvailable()).thenReturn(storeTenants);
+    when(configurationService.isMultiTenancyEnabled()).thenReturn(false);
+    underTest =
+        new CamundaCCSMTenantAuthorizationService(
+            ccsmTokenService, configurationService, storeTenantResolver);
+
+    // when
+    final List<TenantDto> tenants = underTest.getCurrentUserAuthorizedTenants();
+
+    // then
+    assertThat(tenants).containsExactly(ZEEBE_DEFAULT_TENANT);
+    assertTenantAuthorization(ZEEBE_DEFAULT_TENANT_ID);
+    assertNoTenantAuthorization("tenantA");
+    Mockito.verifyNoInteractions(storeTenants);
   }
 
   @Test
@@ -81,7 +130,7 @@ public class CCSMTenantAuthorizationServiceTest {
   @Test
   public void usersAuthorizedToTenantsRetrievedFromIdentity() {
     // given
-    final List<TenantDto> authorizedTenants =
+    final var authorizedTenants =
         List.of(
             new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE),
             new TenantDto("tenant2Id", "tenant2", ZEEBE_DATA_SOURCE));
@@ -103,7 +152,7 @@ public class CCSMTenantAuthorizationServiceTest {
   @Test
   public void tenantAuthorizationCacheIsUsed() {
     // given
-    final List<TenantDto> authorizedTenants =
+    final var authorizedTenants =
         List.of(
             new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE),
             new TenantDto("tenant2Id", "tenant2", ZEEBE_DATA_SOURCE));
@@ -129,8 +178,7 @@ public class CCSMTenantAuthorizationServiceTest {
   public void shouldNotCacheFailedTenantLookupAndRetry() {
     // given — Identity fails on the first attempt (e.g. a transient outage), then resolves the real
     // tenants once it recovers
-    final List<TenantDto> authorizedTenants =
-        List.of(new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE));
+    final var authorizedTenants = List.of(new TenantDto("tenant1Id", "tenant1", ZEEBE_DATA_SOURCE));
     when(ccsmTokenService.getAuthorizedTenantsFromToken(TEST_TOKEN))
         .thenThrow(new RuntimeException("identity unavailable"))
         .thenReturn(authorizedTenants);

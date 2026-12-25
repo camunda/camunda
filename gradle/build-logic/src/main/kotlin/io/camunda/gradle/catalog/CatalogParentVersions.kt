@@ -32,6 +32,7 @@ internal fun VersionCatalogBuilder.catalogParentVersions(
   version("parent-json-smart", pomVersion("version.json-smart"))
   version("parent-jsr305", pomVersion("version.jsr305"))
   version("parent-keycloak-container", pomVersion("version.keycloak.container"))
+  version("parent-lowkey-vault-container", pomVersion("version.lowkey-vault.container"))
   version("parent-lz4", pomVersion("version.lz4"))
   version("parent-model", pomVersion("version.model"))
   version(
@@ -52,6 +53,9 @@ internal fun VersionCatalogBuilder.catalogParentVersions(
   )
   version("parent-revapi", pomVersion("version.revapi"))
   version("parent-servlet-api", pomVersion("version.servlet-api"))
+  // The one Maven plugin version kept: spotbugs-maven-plugin x.y.z.w bundles SpotBugs x.y.z, which
+  // is the engine Maven's checks actually run (not version.spotbugs).
+  version("parent-spotbugs-maven-plugin", pomVersion("plugin.version.spotbugs"))
   version(
     "parent-spring-boot-oldest-managing-protobuf",
     pomVersion("version.spring-boot-oldest-managing-protobuf"),

@@ -52,7 +52,7 @@ public class CombinedReportItemDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedReportItemDto that = (CombinedReportItemDto) o;
+    final var that = (CombinedReportItemDto) o;
     return Objects.equals(id, that.id) && Objects.equals(color, that.color);
   }
 

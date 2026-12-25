@@ -42,7 +42,7 @@ class UpdateUserTaskTest {
   @BeforeEach
   void initClientAndInstances() {
     client = ZEEBE.newClientBuilder().defaultRequestTimeout(Duration.ofSeconds(15)).build();
-    final ZeebeResourcesHelper resourcesHelper = new ZeebeResourcesHelper(client);
+    final var resourcesHelper = new ZeebeResourcesHelper(client);
     userTaskKey = resourcesHelper.createSingleUserTask();
   }
 

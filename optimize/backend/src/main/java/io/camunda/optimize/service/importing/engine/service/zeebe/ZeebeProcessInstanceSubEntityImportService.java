@@ -104,7 +104,7 @@ public abstract class ZeebeProcessInstanceSubEntityImportService<T extends Zeebe
           "Expected Zeebe record for process instance [%s], process definition [%s], tenant [%s] to contain a bpmnProcessId, but it was missing."
               .formatted(processInstanceId, processDefinitionId, tenantId));
     }
-    final ProcessInstanceDto processInstanceDto = new ProcessInstanceDto();
+    final var processInstanceDto = new ProcessInstanceDto();
     processInstanceDto.setProcessDefinitionKey(processDefinitionKey);
     processInstanceDto.setProcessInstanceId(String.valueOf(processInstanceId));
     processInstanceDto.setProcessDefinitionId(String.valueOf(processDefinitionId));
@@ -123,7 +123,7 @@ public abstract class ZeebeProcessInstanceSubEntityImportService<T extends Zeebe
       final List<ProcessInstanceDto> processInstanceDtos,
       final Runnable importCompleteCallback,
       final String recordType) {
-    final ProcessInstanceDatabaseImportJob processInstanceImportJob =
+    final var processInstanceImportJob =
         new ProcessInstanceDatabaseImportJob(
             processInstanceWriter,
             configurationService,

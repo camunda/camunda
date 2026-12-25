@@ -85,7 +85,7 @@ final class ExporterConfigurationListDeserializer<E> extends JsonDeserializer<Li
     final List<E> result = new ArrayList<>();
     while (p.nextToken() != JsonToken.END_ARRAY) {
       @SuppressWarnings("unchecked")
-      final E value = (E) ctxt.readValue(p, contentType);
+      final var value = (E) ctxt.readValue(p, contentType);
       result.add(value);
     }
     return result;
@@ -98,7 +98,7 @@ final class ExporterConfigurationListDeserializer<E> extends JsonDeserializer<Li
   @SuppressWarnings("unchecked")
   private List<E> deserializeSingletonList(final JsonParser p, final DeserializationContext ctxt)
       throws IOException {
-    final E value = (E) ctxt.readValue(p, contentType);
+    final var value = (E) ctxt.readValue(p, contentType);
     final List<E> result = new ArrayList<>(1);
     result.add(value);
     return result;
@@ -112,7 +112,7 @@ final class ExporterConfigurationListDeserializer<E> extends JsonDeserializer<Li
       final JsonParser p, final DeserializationContext ctxt) throws IOException {
     // Delegate Map deserialization to Jackson
     @SuppressWarnings("unchecked")
-    final Map<String, E> map =
+    final var map =
         (Map<String, E>)
             ctxt.readValue(
                 p,

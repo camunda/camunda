@@ -175,8 +175,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    // Skipped due to bug #52021: https://github.com/camunda/camunda/issues/52021
-    test.skip(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -203,9 +201,12 @@ test.describe('Batch Operations', () => {
     });
 
     await test.step('Verify state indicator shows Suspended', async () => {
+      // The detail page polls the engine for the batch to converge after the
+      // action before seeding the state tile, which can take up to ~65s for a
+      // large batch under load; wait beyond that convergence budget.
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Suspended',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.resumeButton).toBeVisible();
       await expect(operateOperationsDetailsPage.suspendButton).toBeHidden();
@@ -249,8 +250,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    // Skipped due to bug #52021: https://github.com/camunda/camunda/issues/52021
-    test.skip(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -259,7 +258,7 @@ test.describe('Batch Operations', () => {
     );
     await operateOperationsDetailsPage.goto(batchKey);
 
-    await test.step('Click Options > Cancel and wait for state change', async () => {
+    await test.step('Re-issue Options > Cancel until the engine accepts it', async () => {
       await waitForAssertion({
         assertion: async () => {
           await expect(operateOperationsDetailsPage.suspendButton).toBeVisible({
@@ -270,13 +269,20 @@ test.describe('Batch Operations', () => {
           await page.reload();
         },
       });
-      await operateOperationsDetailsPage.clickCancelFromOptionsMenu();
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted(
+        request,
+        batchKey,
+      );
     });
 
-    await test.step('Verify state indicator shows Canceled', async () => {
+    await test.step('Verify the state indicator reaches Canceled on its own', async () => {
+      // No reload since the command was accepted: this is the #52021 guard.
+      // The budget matches the view's own: after the 204, useBatchOperation
+      // Actions polls the batch until it converges, and its MAX_ACTION_
+      // LIFECYCLE_MS works out to 75s (1 + 6 requests at 10s, 5 gaps at 1s).
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.suspendButton).toBeHidden();
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
@@ -288,8 +294,6 @@ test.describe('Batch Operations', () => {
     request,
     operateOperationsDetailsPage,
   }) => {
-    // Skipped due to bug #52021: https://github.com/camunda/camunda/issues/52021
-    test.skip(true, 'FE polling bug: useBatchOperation has no refetchInterval');
     test.slow();
     const batchKey = await createCancellationBatch(
       request,
@@ -313,13 +317,20 @@ test.describe('Batch Operations', () => {
           await page.reload();
         },
       });
-      await operateOperationsDetailsPage.clickCancelFromOptionsMenu();
+      await operateOperationsDetailsPage.cancelUntilCommandAccepted(
+        request,
+        batchKey,
+      );
     });
 
-    await test.step('Verify state indicator shows Canceled', async () => {
+    await test.step('Verify the state indicator reaches Canceled on its own', async () => {
+      // No reload since the command was accepted: this is the #52021 guard.
+      // The budget matches the view's own: after the 204, useBatchOperation
+      // Actions polls the batch until it converges, and its MAX_ACTION_
+      // LIFECYCLE_MS works out to 75s (1 + 6 requests at 10s, 5 gaps at 1s).
       await expect(operateOperationsDetailsPage.state).toContainText(
         'Canceled',
-        {timeout: 20000},
+        {timeout: 90000},
       );
       await expect(operateOperationsDetailsPage.resumeButton).toBeHidden();
       await expect(operateOperationsDetailsPage.optionsMenuButton).toBeHidden();

@@ -53,8 +53,8 @@ public class SearchGetRequestTransformerTest {
   public void shouldCreateGetResponse() {
     // given
     final var doc = new TestDocument("bar");
-    final GetResponse<TestDocument> getResponse =
-        GetResponse.of(b -> b.id("foo").index("bar").found(true).source(doc));
+    final var getResponse =
+        GetResponse.<TestDocument>of(b -> b.id("foo").index("bar").found(true).source(doc));
 
     // when
     final var result = responseTransformer.apply(getResponse);

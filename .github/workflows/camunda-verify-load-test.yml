@@ -1,6 +1,6 @@
 # description: Verifies a load test deployment is healthy: pods are ready and the client is connected
-#              to the gateway, and the k6 TestRuns (if any) are healthy.
-# called-by: camunda-scheduled-release-load-tests.yml, camunda-verify-and-cleanup-load-test.yml
+#              to the gateway, and the k6 tests (if any) are healthy.
+# called-by: camunda-scheduled-release-load-tests.yml, camunda-verify-and-cleanup-load-test.yml, stress-load-test.yml
 # type: CI
 # owner: @camunda/reliability-testing
 name: Verify load test
@@ -24,7 +24,7 @@ jobs:
   verify:
     name: Verify
     runs-on: ubuntu-latest
-    # Worst case of `loadtestctl verify` (~115 min with 2 k6 TestRuns), plus setup and final steps.
+    # Worst case of `loadtestctl verify` (~115 min with 2 k6 tests), plus setup and final steps.
     timeout-minutes: 130
     permissions:
       contents: read
@@ -57,7 +57,7 @@ jobs:
             secret/data/products/qa/ci/common LDAP_QA_USER | LOADTESTCTL_PROMETHEUS_USER;
             secret/data/products/qa/ci/common LDAP_QA_PASSWORD | LOADTESTCTL_PROMETHEUS_PASSWORD;
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Verify Load test
         env:

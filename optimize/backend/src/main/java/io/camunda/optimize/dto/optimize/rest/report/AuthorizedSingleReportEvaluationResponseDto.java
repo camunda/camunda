@@ -55,8 +55,7 @@ public class AuthorizedSingleReportEvaluationResponseDto<T, D extends ReportDefi
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedSingleReportEvaluationResponseDto<?, ?> that =
-        (AuthorizedSingleReportEvaluationResponseDto<?, ?>) o;
+    final var that = (AuthorizedSingleReportEvaluationResponseDto<?, ?>) o;
     return Objects.equals(result, that.result);
   }
 

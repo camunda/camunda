@@ -322,6 +322,7 @@ components:
             - processInstanceKey
             - rootProcessInstanceKey
             - elementId
+            - startDate
         order:
           $ref: 'search-models.yaml#/components/schemas/SortOrderEnum'
       required:
@@ -395,7 +396,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/ElementInstanceStateFilterProperty"
         type:
-          description: Type of element as defined set of values.
+          description: >-
+            Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated
+            and is never returned, because sequence flows are not element instances.
+            Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to
+            get sequence flows.
           type: string
           enum:
             - UNSPECIFIED
@@ -425,6 +430,9 @@ components:
             - SCRIPT_TASK
             - SEND_TASK
             - UNKNOWN
+          x-deprecated-enum-members:
+            - name: SEQUENCE_FLOW
+              deprecatedInVersion: "8.11.0"
         elementId:
           description: The element ID for this element instance.
           allOf:
@@ -564,7 +572,11 @@ components:
           description: The element name for this element instance.
           type: string
         type:
-          description: Type of element as defined set of values.
+          description: >-
+            Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated
+            and is never returned, because sequence flows are not element instances.
+            Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to
+            get sequence flows.
           type: string
           enum:
             - UNSPECIFIED
@@ -594,6 +606,9 @@ components:
             - SCRIPT_TASK
             - SEND_TASK
             - UNKNOWN
+          x-deprecated-enum-members:
+            - name: SEQUENCE_FLOW
+              deprecatedInVersion: "8.11.0"
         state:
           description: State of element instance as defined set of values.
           allOf:
@@ -831,6 +846,7 @@ components:
         - rootProcessInstanceKey
         - bpmnProcessId
         - details
+        - startDate
       properties:
         rootProcessInstanceKey:
           description: Key of the root process instance.
@@ -864,6 +880,16 @@ components:
           description: Wait-state-specific details, resolved by waitStateType.
           allOf:
             - $ref: '#/components/schemas/WaitStateDetails'
+        startDate:
+          description: |
+            The date when the element instance entered this wait state. Can be null for wait
+            states that were created before this property was introduced.
+          nullable: true
+          type: string
+          format: date-time
+      x-properties-added-in-version:
+        - propertyName: startDate
+          addedInVersion: "8.11"
 
     WaitStateDetails:
       x-polymorphic-schema: true

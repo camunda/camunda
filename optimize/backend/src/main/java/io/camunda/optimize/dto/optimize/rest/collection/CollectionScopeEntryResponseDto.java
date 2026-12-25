@@ -35,8 +35,7 @@ public class CollectionScopeEntryResponseDto {
 
   public static CollectionScopeEntryResponseDto from(
       final CollectionScopeEntryDto scope, final List<TenantDto> authorizedTenantDtos) {
-    final CollectionScopeEntryResponseDto collectionScopeEntryResponseDto =
-        new CollectionScopeEntryResponseDto();
+    final var collectionScopeEntryResponseDto = new CollectionScopeEntryResponseDto();
     collectionScopeEntryResponseDto.setId(scope.getId());
     collectionScopeEntryResponseDto.setDefinitionKey(scope.getDefinitionKey());
     collectionScopeEntryResponseDto.setDefinitionType(scope.getDefinitionType());
@@ -87,7 +86,7 @@ public class CollectionScopeEntryResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionScopeEntryResponseDto that = (CollectionScopeEntryResponseDto) o;
+    final var that = (CollectionScopeEntryResponseDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(definitionType, that.definitionType)
         && Objects.equals(definitionKey, that.definitionKey)

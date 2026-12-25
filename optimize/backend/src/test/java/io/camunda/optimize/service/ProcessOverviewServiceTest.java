@@ -81,7 +81,7 @@ public class ProcessOverviewServiceTest {
             USER_ID, PROCESS, PROCESS_KEY, DEFINITION_DTO.getTenantIds()))
         .thenReturn(true);
 
-    final Map<String, ProcessOverviewDto> overviewMap =
+    final var overviewMap =
         Map.of(
             PROCESS_KEY,
             new ProcessOverviewDto(
@@ -155,8 +155,7 @@ public class ProcessOverviewServiceTest {
   @Test
   void shouldUpdateProcessWhenAuthorizedAndValid() {
     // given
-    final ProcessUpdateDto updateDto =
-        new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
+    final var updateDto = new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
@@ -178,8 +177,7 @@ public class ProcessOverviewServiceTest {
   @Test
   void shouldThrowExceptionWhenUnauthorizedForProcessUpdate() {
     // given
-    final ProcessUpdateDto updateDto =
-        new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
+    final var updateDto = new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
@@ -201,8 +199,7 @@ public class ProcessOverviewServiceTest {
   @Test
   void shouldThrowExceptionWhenUserAuthorizationFails() {
     // given
-    final ProcessUpdateDto updateDto =
-        new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
+    final var updateDto = new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
@@ -227,8 +224,7 @@ public class ProcessOverviewServiceTest {
   @Test
   void shouldThrowExceptionWhenOwnerIdIsNullAndDigestEnabled() {
     // given
-    final ProcessUpdateDto updateDto =
-        new ProcessUpdateDto(null, new ProcessDigestRequestDto(true));
+    final var updateDto = new ProcessUpdateDto(null, new ProcessDigestRequestDto(true));
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(Optional.of(DEFINITION_DTO));
@@ -252,8 +248,7 @@ public class ProcessOverviewServiceTest {
   @Test
   void shouldSuccessfullyUpdateProcess() {
     // given
-    final ProcessUpdateDto updateDto =
-        new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
+    final var updateDto = new ProcessUpdateDto(OWNER_ID, new ProcessDigestRequestDto(true));
 
     when(definitionService.getProcessDefinitionWithTenants(PROCESS_KEY))
         .thenReturn(

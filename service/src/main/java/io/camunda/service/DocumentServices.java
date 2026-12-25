@@ -75,7 +75,7 @@ public class DocumentServices extends PhysicalTenantScopedApiServices<DocumentSe
               RequiredAuthorization.of(a -> a.document().permissionType(PermissionType.CREATE))));
     }
 
-    final DocumentCreationRequest storeRequest =
+    final var storeRequest =
         new DocumentCreationRequest(
             request.documentId, request.contentInputStream, request.metadata);
 

@@ -62,7 +62,7 @@ public abstract class FlowNodeDateFilterDataDto<START> extends DateFilterDataDto
     if (!super.equals(o)) {
       return false;
     }
-    final FlowNodeDateFilterDataDto<?> that = (FlowNodeDateFilterDataDto<?>) o;
+    final var that = (FlowNodeDateFilterDataDto<?>) o;
     return Objects.equals(flowNodeIds, that.flowNodeIds);
   }
 

@@ -9,6 +9,9 @@ package io.camunda.zeebe.it.cluster.backup;
 
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.azure.AzureBackupConfig;
+import io.camunda.zeebe.backup.azure.AzureBackupStore;
 import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.testcontainers.junit.jupiter.Container;
@@ -17,7 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 final class AzureRestoreAcceptanceIT implements RestoreAcceptance {
   @Container private static final AzuriteContainer AZURITE_CONTAINER = new AzuriteContainer();
-  private static final String CONTAINER_NAME = RandomStringUtils.randomAlphabetic(10).toLowerCase();
+  private final String containerName = RandomStringUtils.randomAlphabetic(10).toLowerCase();
 
   @Override
   public void configureBackupStore(final Camunda cfg) {
@@ -25,6 +28,15 @@ final class AzureRestoreAcceptanceIT implements RestoreAcceptance {
     backup.setStore(PrimaryStorageBackup.BackupStoreType.AZURE);
     final var azure = backup.getAzure();
     azure.setConnectionString(AZURITE_CONTAINER.getConnectString());
-    azure.setBasePath(CONTAINER_NAME);
+    azure.setBasePath(containerName);
+  }
+
+  @Override
+  public BackupStore createBackupStore() {
+    return AzureBackupStore.of(
+        new AzureBackupConfig.Builder()
+            .withConnectionString(AZURITE_CONTAINER.getConnectString())
+            .withContainerName(containerName)
+            .build());
   }
 }

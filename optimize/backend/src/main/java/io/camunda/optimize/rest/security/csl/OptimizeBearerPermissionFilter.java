@@ -107,8 +107,8 @@ public final class OptimizeBearerPermissionFilter extends OncePerRequestFilter {
   // conversion failure that would otherwise surface as an unauthenticated request elsewhere.
   private boolean isM2mClient() {
     try {
-      final var camundaAuthentication = authenticationProvider.getCamundaAuthentication();
-      return camundaAuthentication != null && camundaAuthentication.authenticatedClientId() != null;
+      return authenticationProvider.hasAuthentication()
+          && authenticationProvider.getCamundaAuthentication().authenticatedClientId() != null;
     } catch (final RuntimeException e) {
       LOG.debug("Could not classify the bearer token's subject, assuming a user", e);
       return false;

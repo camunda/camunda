@@ -48,7 +48,7 @@ public class ProcessDigestDto extends ProcessDigestResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final ProcessDigestDto that = (ProcessDigestDto) o;
+    final var that = (ProcessDigestDto) o;
     return Objects.equals(kpiReportResults, that.kpiReportResults);
   }
 

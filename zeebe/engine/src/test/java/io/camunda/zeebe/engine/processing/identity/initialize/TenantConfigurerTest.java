@@ -68,8 +68,7 @@ class TenantConfigurerTest {
   @Test
   void shouldAggregateToViolations() {
     // given:
-    final List<ConfiguredTenant> tenants =
-        List.of(VALID_TENANT, MISSING_TENANT_ID, MISSING_TENANT_ID);
+    final var tenants = List.of(VALID_TENANT, MISSING_TENANT_ID, MISSING_TENANT_ID);
 
     // when:
     final Either<List<String>, List<TenantRecord>> result = CONFIGURER.configureEntities(tenants);
@@ -83,7 +82,7 @@ class TenantConfigurerTest {
   @Test
   void shouldAggregateToTenantRecords() {
     // given:
-    final List<ConfiguredTenant> tenants = List.of(VALID_TENANT, VALID_TENANT);
+    final var tenants = List.of(VALID_TENANT, VALID_TENANT);
 
     // when:
     final Either<List<String>, List<TenantRecord>> result = CONFIGURER.configureEntities(tenants);

@@ -116,8 +116,7 @@ public final class DbBannedInstanceState implements MutableBannedInstanceState {
   public static boolean shouldBeBanned(final Intent intent) {
 
     if (intent instanceof ProcessInstanceRelatedIntent) {
-      final ProcessInstanceRelatedIntent processInstanceRelatedIntent =
-          (ProcessInstanceRelatedIntent) intent;
+      final var processInstanceRelatedIntent = (ProcessInstanceRelatedIntent) intent;
 
       return processInstanceRelatedIntent.shouldBanInstanceOnError();
     }

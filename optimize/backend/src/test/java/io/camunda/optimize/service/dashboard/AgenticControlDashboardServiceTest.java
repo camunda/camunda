@@ -225,10 +225,10 @@ public class AgenticControlDashboardServiceTest {
     // then the default range is a rolling last-30-days range
     final DashboardDefinitionRestDto saved = captureSavedDashboard();
     final DashboardFilterDto<?> filter = saved.getAvailableFilters().get(0);
-    final DashboardDateFilterDataDto data = (DashboardDateFilterDataDto) filter.getData();
+    final var data = (DashboardDateFilterDataDto) filter.getData();
     assertThat(data.getDefaultValues()).isInstanceOf(RollingDateFilterDataDto.class);
 
-    final RollingDateFilterDataDto rolling = (RollingDateFilterDataDto) data.getDefaultValues();
+    final var rolling = (RollingDateFilterDataDto) data.getDefaultValues();
     final RollingDateFilterStartDto start = rolling.getStart();
     assertThat(start.getValue()).isEqualTo(30L);
     assertThat(start.getUnit()).isEqualTo(DateUnit.DAYS);
@@ -324,7 +324,7 @@ public class AgenticControlDashboardServiceTest {
     for (final String locale : new String[] {"en", "de"}) {
       final Map<String, Object> agenticControl = readAgenticControlLocalization(locale);
       @SuppressWarnings("unchecked")
-      final Map<String, Object> report = (Map<String, Object>) agenticControl.get("report");
+      final var report = (Map<String, Object>) agenticControl.get("report");
       assertThat(report)
           .as("locale '%s' must define all KPI report localization codes", locale)
           .containsKeys(
@@ -389,7 +389,7 @@ public class AgenticControlDashboardServiceTest {
 
     // groupBy: EndDateGroupByDto with AUTOMATIC unit
     assertThat(data.getGroupBy()).isInstanceOf(EndDateGroupByDto.class);
-    final EndDateGroupByDto endDateGroupBy = (EndDateGroupByDto) data.getGroupBy();
+    final var endDateGroupBy = (EndDateGroupByDto) data.getGroupBy();
     assertThat(endDateGroupBy.getValue().getUnit()).isEqualTo(AggregateByDateUnit.AUTOMATIC);
 
     // aggregation types: exactly P50 then P95, in order
@@ -672,7 +672,7 @@ public class AgenticControlDashboardServiceTest {
     // and it advertises the server-side top-N limit for the frontend to request, and is only
     // shown at the dashboard root (L0)
     @SuppressWarnings("unchecked")
-    final Map<String, Object> configuration = (Map<String, Object>) consumers.getConfiguration();
+    final var configuration = (Map<String, Object>) consumers.getConfiguration();
     assertThat(configuration)
         .containsEntry("topN", String.valueOf(AgenticControlDashboardService.TOKEN_CONSUMERS_LIMIT))
         .containsEntry("visibleInL0Only", Boolean.TRUE);

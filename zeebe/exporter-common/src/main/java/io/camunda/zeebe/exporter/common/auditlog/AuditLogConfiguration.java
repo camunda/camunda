@@ -26,7 +26,7 @@ public final class AuditLogConfiguration implements AuditLogCheck {
    * Whether the variable history is recorded. It has no effect when the audit log is disabled, and
    * it does not count in {@link #isEnabled()}.
    */
-  private boolean variableHistoryEnabled = false;
+  private boolean variableHistoryEnabled = true;
 
   public ActorAuditLogConfiguration getUser() {
     return user;

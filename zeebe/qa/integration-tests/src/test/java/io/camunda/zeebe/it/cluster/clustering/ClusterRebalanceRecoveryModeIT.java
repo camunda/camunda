@@ -164,21 +164,25 @@ final class ClusterRebalanceRecoveryModeIT {
 
   private void ensureMode(final PartitionStateCode target) {
     final var actuator = ClusterActuator.of(cluster.availableGateway());
-    if (everyPartitionReports(actuator, target)) {
-      return;
+    if (!everyPartitionReports(actuator, target)) {
+      final var mode = target == PartitionStateCode.RECOVERING ? "RECOVERING" : "PROCESSING";
+      final var changeId = InProcessRestoreTestUtil.changeMode(client, mode, false);
+      Awaitility.await("the cluster transitions to " + mode)
+          .timeout(Duration.ofMinutes(2))
+          .untilAsserted(
+              () ->
+                  ClusterActuatorAssert.assertThat(actuator)
+                      .hasCompletedChanges(changeId)
+                      .doesNotHavePendingChanges());
+      Awaitility.await("every partition reports " + target)
+          .timeout(Duration.ofMinutes(1))
+          .until(() -> everyPartitionReports(actuator, target));
     }
-    final var mode = target == PartitionStateCode.RECOVERING ? "RECOVERING" : "PROCESSING";
-    final var changeId = InProcessRestoreTestUtil.changeMode(client, mode, false);
-    Awaitility.await("the cluster transitions to " + mode)
-        .timeout(Duration.ofMinutes(2))
-        .untilAsserted(
-            () ->
-                ClusterActuatorAssert.assertThat(actuator)
-                    .hasCompletedChanges(changeId)
-                    .doesNotHavePendingChanges());
-    Awaitility.await("every partition reports " + target)
-        .timeout(Duration.ofMinutes(1))
-        .until(() -> everyPartitionReports(actuator, target));
+    if (target == PartitionStateCode.ACTIVE) {
+      // the actuator reports the configured mode, not whether the restarted partitions have
+      // elected leaders yet; gateways reject requests to a leaderless partition as INACTIVE
+      cluster.awaitCompleteTopology();
+    }
   }
 
   private static boolean everyPartitionReports(

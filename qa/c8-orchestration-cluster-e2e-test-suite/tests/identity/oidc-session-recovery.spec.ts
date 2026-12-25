@@ -11,6 +11,7 @@ import {publicTest as test} from 'fixtures';
 import {navigateToApp} from '@pages/UtilitiesPage';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {LOGIN_CREDENTIALS, defaultAssertionOptions} from 'utils/constants';
+import {isLegacyAdmin} from 'utils/adminUi';
 import {mockOIDCModeUI} from 'utils/mockOIDCModeUI';
 import {relativizePath, Paths} from 'utils/relativizePath';
 
@@ -29,8 +30,8 @@ test.describe('OIDC session recovery', () => {
     loginPage,
     identityMappingRulesPage,
   }) => {
-    await navigateToApp(page, 'admin');
     await mockOIDCModeUI(page);
+    await navigateToApp(page, 'admin');
     // Clearing cookies before the landing page's own search completes makes
     // that search 401 instead, which reloads the app before the Roles click.
     await Promise.all([
@@ -43,6 +44,7 @@ test.describe('OIDC session recovery', () => {
       loginPage.login(LOGIN_CREDENTIALS.username, LOGIN_CREDENTIALS.password),
     ]);
     await expect(page).toHaveURL(relativizePath(Paths.mappingRules()));
+    const legacyAdmin = await isLegacyAdmin(page);
 
     // Simulate the IdP-side session disappearing (the issue's repro step).
     await page.context().clearCookies();
@@ -61,10 +63,17 @@ test.describe('OIDC session recovery', () => {
     expect(response.status()).toBe(401);
     await recoveryReload;
 
-    await expect(page).toHaveURL(
-      relativizePath(Paths.roles()),
-      defaultAssertionOptions,
-    );
-    await expect(loginPage.usernameInput).toBeHidden();
+    // The legacy Admin recovers in place, so the 401 must never surface its
+    // Basic-auth form. The unified Admin recovers through a full reload so the
+    // server can send the user to the IdP; the Basic-auth backend under test
+    // has no IdP and lands on the login page after it, so only the reload is
+    // asserted there.
+    if (legacyAdmin) {
+      await expect(page).toHaveURL(
+        relativizePath(Paths.roles()),
+        defaultAssertionOptions,
+      );
+      await expect(loginPage.usernameInput).toBeHidden();
+    }
   });
 });

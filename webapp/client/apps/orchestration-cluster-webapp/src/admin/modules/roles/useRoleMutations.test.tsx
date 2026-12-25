@@ -6,87 +6,96 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {act, type ReactNode} from 'react';
 import {http, HttpResponse} from 'msw';
-import {toast} from '@camunda/design-system';
+import {QueryClient, QueryClientProvider, useQuery} from '@tanstack/react-query';
 import {cleanup, renderHook} from 'vitest-browser-react';
-import {afterEach, describe, expect, vi} from 'vitest';
+import {afterEach, describe, expect} from 'vitest';
 import {it} from '#/vitest-modules/test-extend';
+import {endpoints} from '@camunda/camunda-api-zod-schemas/8.11';
+import {queries} from '#/shared/http/queries';
+import {mockCreateRoleEndpoint, mockDeleteRoleEndpoint} from '#/shared-test-modules/mock-handlers';
+import {createRole, createQueryRolesResponse} from '#/shared-test-modules/api-mocks/roles';
 import {useRoleMutations} from './useRoleMutations';
-
-const ROLE = {roleId: 'role-a', name: 'Role A', description: 'first'};
-
-function setUp() {
-	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}});
-	const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
-
-	const Wrapper: React.FC<{children: React.ReactNode}> = ({children}) => (
-		<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-	);
-
-	return {invalidateQueries, Wrapper};
-}
-
-function searchResponse(items: (typeof ROLE)[]) {
-	return HttpResponse.json({items, page: {totalItems: items.length}});
-}
 
 describe('useRoleMutations', () => {
 	afterEach(async () => {
-		vi.restoreAllMocks();
 		await cleanup();
 	});
 
-	it('should not refresh the role list until search no longer returns a deleted role', async ({worker}) => {
-		// given
-		const {invalidateQueries, Wrapper} = setUp();
-		vi.spyOn(toast, 'success').mockImplementation(() => '');
-		let searches = 0;
+	it('should keep a deleted role out of the list when the list refetch still returns it', async ({worker}) => {
+		const role = createRole({roleId: 'qa-role'});
+		const listQuery = queries.queryRoles({});
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
+		queryClient.setQueryData(listQuery.queryKey, createQueryRolesResponse({items: [role]}));
+		const Wrapper = ({children}: {children: ReactNode}) => (
+			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+		);
+		let searchRequests = 0;
 		worker.use(
-			http.delete('*/roles/:roleId', () => new HttpResponse(null, {status: 204})),
-			http.post('*/roles/search', () => {
-				searches += 1;
-				return searchResponse(searches < 2 ? [ROLE] : []);
+			mockDeleteRoleEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+			http.post(endpoints.queryRoles.getUrl(), () => {
+				searchRequests += 1;
+				return searchRequests === 2
+					? HttpResponse.json(createQueryRolesResponse({items: [role]}))
+					: HttpResponse.json(createQueryRolesResponse({items: []}));
 			}),
 		);
-		const {result} = await renderHook(() => useRoleMutations(), {wrapper: Wrapper});
-
-		// when
-		await result.current.remove.mutateAsync(ROLE.roleId);
-
-		// then
-		await vi.waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({queryKey: ['queryRoles']}), {
-			timeout: 10_000,
+		const {result} = await renderHook(() => ({mutations: useRoleMutations(), list: useQuery(queries.queryRoles({}))}), {
+			wrapper: Wrapper,
 		});
-		expect(searches).toBe(2);
+
+		await act(async () => {
+			await result.current.mutations.remove.mutateAsync('qa-role');
+		});
+
+		await expect.poll(() => searchRequests).toBeGreaterThanOrEqual(2);
+		await expect.poll(() => result.current.list.isFetching).toBe(false);
+		expect(result.current.list.data?.items).toEqual([]);
+		expect(result.current.list.data?.page.totalItems).toBe(0);
 	});
 
-	it('should not refresh the role list until search returns the updated role', async ({worker}) => {
-		// given
-		const {invalidateQueries, Wrapper} = setUp();
-		vi.spyOn(toast, 'success').mockImplementation(() => '');
-		const updated = {...ROLE, name: 'Role B'};
-		let searches = 0;
+	it('should keep a role that is recreated while the list refetch after its deletion is pending', async ({worker}) => {
+		const role = createRole({roleId: 'qa-role'});
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
+		queryClient.setQueryData(queries.queryRoles({}).queryKey, createQueryRolesResponse({items: [role]}));
+		const Wrapper = ({children}: {children: ReactNode}) => (
+			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+		);
+		let searchRequests = 0;
+		let releaseDeleteRefetch = () => {};
+		const deleteRefetchGate = new Promise<void>((resolve) => {
+			releaseDeleteRefetch = resolve;
+		});
 		worker.use(
-			http.put('*/roles/:roleId', () => HttpResponse.json(updated)),
-			http.post('*/roles/search', () => {
-				searches += 1;
-				return searchResponse([searches < 2 ? ROLE : updated]);
+			mockDeleteRoleEndpoint({successResponse: new HttpResponse(null, {status: 204})}),
+			mockCreateRoleEndpoint({successResponse: HttpResponse.json(role)}),
+			http.post(endpoints.queryRoles.getUrl(), async () => {
+				searchRequests += 1;
+				if (searchRequests === 1) {
+					return HttpResponse.json(createQueryRolesResponse({items: []}));
+				}
+				if (searchRequests === 2) {
+					await deleteRefetchGate;
+					return HttpResponse.json(createQueryRolesResponse({items: [role]}));
+				}
+				return new Promise<Response>(() => {});
 			}),
 		);
-		const {result} = await renderHook(() => useRoleMutations(), {wrapper: Wrapper});
-
-		// when
-		await result.current.update.mutateAsync({
-			roleId: ROLE.roleId,
-			name: updated.name,
-			description: updated.description,
+		const {result} = await renderHook(() => ({mutations: useRoleMutations(), list: useQuery(queries.queryRoles({}))}), {
+			wrapper: Wrapper,
 		});
 
-		// then
-		await vi.waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({queryKey: ['queryRoles']}), {
-			timeout: 10_000,
+		await act(async () => {
+			await result.current.mutations.remove.mutateAsync('qa-role');
 		});
-		expect(searches).toBe(2);
+		await expect.poll(() => searchRequests).toBe(2);
+		await act(async () => {
+			await result.current.mutations.create.mutateAsync({roleId: 'qa-role', name: 'QA role'});
+		});
+		releaseDeleteRefetch();
+		await expect.poll(() => result.current.list.data?.items.map((item) => item.roleId)).toEqual(['qa-role']);
+		await expect.poll(() => searchRequests).toBe(3);
+		expect(result.current.list.data?.items.map((item) => item.roleId)).toEqual(['qa-role']);
 	});
 });

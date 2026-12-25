@@ -172,10 +172,50 @@ class TestPlan:
         )
         assert result["spec_paths"] == []
 
+    def test_a_testdir_scoped_report_still_matches_the_scope_paths(
+        self, tmp_path, monkeypatch
+    ):
+        # stable/8.8 sets `testDir: './tests/'`, so Playwright roots the report
+        # at <suite>/tests and reports `operate/dashboard.spec.ts` while the
+        # scope says `tests/operate/dashboard.spec.ts`. Matching on the raw
+        # string pruned every cell and the run reported "not-applicable".
+        monkeypatch.chdir(tmp_path)
+        report = listing([("operate/dashboard.spec.ts", "chromium")])
+        report["config"] = {"rootDir": str(tmp_path / "tests")}
+        result = p.plan(SCOPE, report, "e2e")
+        assert result["spec_paths"] == ["tests/operate/dashboard.spec.ts"]
+        assert result["projects"] == ["chromium"]
+
+    def test_a_report_listed_from_a_copy_of_the_suite_matches_the_scope_paths(
+        self, tmp_path, monkeypatch
+    ):
+        # The listing runs in the sandbox user's copy of the suite, so its
+        # rootDir is under that copy, not under the checkout the planner runs in.
+        monkeypatch.chdir(tmp_path)
+        copy = tmp_path / "copy"
+        report = listing([("operate/dashboard.spec.ts", "chromium")])
+        report["config"] = {"rootDir": str(copy / "tests")}
+        assert p.plan(SCOPE, report, "e2e")["spec_paths"] == []
+        result = p.plan(SCOPE, report, "e2e", str(copy))
+        assert result["spec_paths"] == ["tests/operate/dashboard.spec.ts"]
+
     def test_nothing_listed_prunes_the_cell(self):
         result = p.plan(SCOPE, listing([]), "e2e")
         assert result["spec_paths"] == []
         assert result["fallback"] is False
+
+    def test_a_listing_with_load_errors_falls_back_to_every_candidate(self):
+        broken = listing([("tests/operate/dashboard.spec.ts", "chromium")])
+        broken["errors"] = [{"message": "SyntaxError", "location": {
+            "file": "tests/operate/operations.spec.ts"}}]
+        result = p.plan(SCOPE, broken, "e2e")
+        assert result["spec_paths"] == p.candidate_paths(SCOPE, "e2e")
+        assert result["fallback"] is True
+
+    def test_a_listing_with_an_empty_errors_list_still_prunes(self):
+        clean = listing([("tests/operate/dashboard.spec.ts", "chromium")])
+        clean["errors"] = []
+        assert p.plan(SCOPE, clean, "e2e")["spec_paths"] == ["tests/operate/dashboard.spec.ts"]
 
     def test_unreadable_list_falls_back_to_every_candidate(self):
         result = p.plan(SCOPE, None, "api")

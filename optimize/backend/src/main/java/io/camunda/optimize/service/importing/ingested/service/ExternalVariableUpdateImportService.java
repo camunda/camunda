@@ -132,7 +132,7 @@ public class ExternalVariableUpdateImportService
       final ExternalProcessVariableDto externalVariable) {
     final Map<String, Object> valueInfo = new HashMap<>();
     valueInfo.put(SERIALIZATION_DATA_FORMAT, externalVariable.getSerializationDataFormat());
-    final ProcessVariableUpdateDto processVariableUpdateDto = new ProcessVariableUpdateDto();
+    final var processVariableUpdateDto = new ProcessVariableUpdateDto();
     processVariableUpdateDto.setId(externalVariable.getVariableId());
     processVariableUpdateDto.setName(externalVariable.getVariableName());
     processVariableUpdateDto.setType(externalVariable.getVariableType().getId());
@@ -150,7 +150,7 @@ public class ExternalVariableUpdateImportService
 
   private DatabaseImportJob<ProcessVariableDto> createDatabaseImportJob(
       final List<ProcessVariableDto> processVariables, final Runnable callback) {
-    final ExternalVariableUpdateDatabaseImportJob importJob =
+    final var importJob =
         new ExternalVariableUpdateDatabaseImportJob(
             variableWriter, configurationService, callback, databaseClient);
     importJob.setEntitiesToImport(processVariables);

@@ -6,6 +6,7 @@ import org.gradle.jvm.tasks.Jar
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.test-jar-conventions")
   id("buildlogic.optimize-conventions")
 }
@@ -24,8 +25,15 @@ tasks.named<ProcessResources>("processTestResources") {
 }
 
 tasks.named<Jar>("jar") {
-  dependsOn(":optimize-client:yarnBuild")
-  from(layout.settingsDirectory.dir("optimize/client/dist")) { into("META-INF/resources") }
+  // builtBy makes every consumer of the jar, such as the distribution, wait for the yarn build.
+  from(
+    objects
+      .fileCollection()
+      .from(layout.settingsDirectory.dir("optimize/client/dist"))
+      .builtBy(":optimize-client:yarnBuild")
+  ) {
+    into("META-INF/resources")
+  }
 }
 
 sourceSets { main { resources { srcDir("src/main/ssl") } } }
@@ -50,17 +58,13 @@ dependencies {
   annotationProcessor(libs.org.apache.logging.log4j.log4j.core)
   implementation(libs.org.apache.logging.log4j.log4j.layout.template.json)
   implementation(project(":optimize-commons"))
-  implementation(libs.org.camunda.bpm.model.camunda.bpmn.model)
   implementation(libs.org.camunda.bpm.model.camunda.dmn.model)
-  implementation(libs.org.camunda.bpm.camunda.engine) {
-    exclude(group = "org.camunda.feel", module = "feel-engine")
-    exclude(group = "commons-logging", module = "commons-logging")
-  }
   implementation(project(":camunda-search-client-connect"))
   implementation(project(":zeebe-protocol"))
   implementation(libs.io.camunda.identity.spring.boot.starter)
   implementation(libs.io.camunda.security.library.core)
   implementation(libs.io.camunda.security.library.spring.boot.starter)
+  implementation(libs.io.camunda.security.library.validation)
   implementation(libs.org.springframework.spring.context.support)
   implementation(libs.org.springframework.spring.tx)
   implementation(libs.org.springframework.spring.context)
@@ -149,8 +153,6 @@ dependencies {
   testImplementation(project(":zeebe-protocol-jackson"))
   testImplementation(libs.com.icegreen.greenmail)
   testImplementation(libs.org.junit.platform.junit.platform.suite.api)
-  testImplementation(libs.org.junit.platform.junit.platform.suite)
-  testRuntimeOnly(libs.org.junit.platform.junit.platform.suite.engine)
   testImplementation(libs.jakarta.mail.jakarta.mail.api)
   testImplementation(libs.com.sun.mail.jakarta.mail)
   testImplementation(libs.org.mock.server.mockserver.core)
@@ -170,6 +172,8 @@ dependencies {
   testImplementation(project(":zeebe-qa-util"))
   testImplementation(project(":configuration"))
   testImplementation(project(":zeebe-broker"))
+  testImplementation(project(":zeebe-test-util"))
+  testImplementation(libs.com.github.dasniko.testcontainers.keycloak)
   compileOnly(libs.com.github.spotbugs.spotbugs.annotations)
 }
 

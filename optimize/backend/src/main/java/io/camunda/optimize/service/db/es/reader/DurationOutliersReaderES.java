@@ -58,6 +58,7 @@ import io.camunda.optimize.service.db.es.filter.ProcessQueryFilterEnhancerES;
 import io.camunda.optimize.service.db.es.schema.index.ProcessInstanceIndexES;
 import io.camunda.optimize.service.db.filter.FilterContext;
 import io.camunda.optimize.service.db.reader.DurationOutliersReader;
+import io.camunda.optimize.service.db.reader.ExcludedFlowNodeType;
 import io.camunda.optimize.service.db.reader.ProcessDefinitionReader;
 import io.camunda.optimize.service.db.reader.ProcessVariableReader;
 import io.camunda.optimize.service.db.util.AggregationNameUtil;
@@ -70,6 +71,7 @@ import java.io.IOException;
 import java.time.ZoneId;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -122,7 +124,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
     final long interval =
         getInterval(query, outlierParams.getFlowNodeId(), outlierParams.getProcessDefinitionKey());
 
-    final Aggregation histogram =
+    final var histogram =
         Aggregation.of(
             a ->
                 a.histogram(
@@ -200,11 +202,11 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
           outlierAnalysisParams) {
     final BoolQuery.Builder processInstanceQuery = buildBaseQuery(outlierAnalysisParams);
 
-    final ExtendedStatsAggregation extendedStatsAggregation =
+    final var extendedStatsAggregation =
         ExtendedStatsAggregation.of(
             e -> e.field(FLOW_NODE_INSTANCES + "." + FLOW_NODE_TOTAL_DURATION));
 
-    final BoolQuery.Builder builder = new BoolQuery.Builder();
+    final var builder = new BoolQuery.Builder();
     final ProcessDefinitionParametersDto processDefinitionParametersDto =
         outlierAnalysisParams.getProcessDefinitionParametersDto();
     if (Boolean.TRUE.equals(processDefinitionParametersDto.getDisconsiderAutomatedTasks())) {
@@ -232,13 +234,13 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                                           .terms(
                                               tt ->
                                                   tt.value(
-                                                      generateListOfStandardExcludedFlowNodeTypes()
-                                                          .stream()
+                                                      Arrays.stream(ExcludedFlowNodeType.values())
+                                                          .map(ExcludedFlowNodeType::value)
                                                           .map(FieldValue::of)
                                                           .toList()))))));
     }
 
-    final Aggregation aggregationFlowNodeTypeAndId =
+    final var aggregationFlowNodeTypeAndId =
         Aggregation.of(
             a ->
                 a.filter(f -> f.bool(builder.build()))
@@ -258,7 +260,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                                         Aggregation.of(
                                             aaa -> aaa.extendedStats(extendedStatsAggregation))))));
 
-    final Aggregation nested =
+    final var nested =
         Aggregation.of(
             a ->
                 a.nested(n -> n.path(FLOW_NODE_INSTANCES))
@@ -409,7 +411,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                         .query(q -> q.bool(flowNodeFilterQuery.build()))
                         .scoreMode(ChildScoreMode.None)));
     // variable name & term
-    final BoolQuery.Builder variableTermFilterQuery = new BoolQuery.Builder();
+    final var variableTermFilterQuery = new BoolQuery.Builder();
     variableTermFilterQuery.must(
         m ->
             m.term(
@@ -482,7 +484,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
   private <T extends FlowNodeOutlierParametersDto> BoolQuery.Builder createFlowNodeOutlierQuery(
       final OutlierAnalysisServiceParameters<T> outlierParameters) {
     final T outlierParams = outlierParameters.getProcessDefinitionParametersDto();
-    final BoolQuery.Builder flowNodeFilterQuery = new BoolQuery.Builder();
+    final var flowNodeFilterQuery = new BoolQuery.Builder();
     flowNodeFilterQuery
         .must(
             m ->
@@ -564,7 +566,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
       final List<String> variableNames) {
     final BoolQuery.Builder flowNodeFilterQuery = createFlowNodeOutlierQuery(outlierParams);
 
-    final Aggregation nestedVariableAggregation =
+    final var nestedVariableAggregation =
         Aggregation.of(
             a -> {
               final Aggregation.Builder.ContainerBuilder nested = a.nested(n -> n.path(VARIABLES));
@@ -615,7 +617,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
     final FlowNodeOutlierParametersDto outlierParams =
         outlierParameters.getProcessDefinitionParametersDto();
 
-    final BoolQuery.Builder flowNodeFilterQuery = new BoolQuery.Builder();
+    final var flowNodeFilterQuery = new BoolQuery.Builder();
     flowNodeFilterQuery
         .must(
             m ->
@@ -645,7 +647,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                               nf.field(FLOW_NODE_INSTANCES + "." + FLOW_NODE_TOTAL_DURATION)
                                   .gte(outlierParams.getLowerOutlierBound().doubleValue()))));
     }
-    final Aggregation nestedVariableAggregation =
+    final var nestedVariableAggregation =
         Aggregation.of(
             a -> {
               final Aggregation.Builder.ContainerBuilder nested = a.nested(n -> n.path(VARIABLES));
@@ -685,7 +687,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
       final BoolQuery flowNodeFilterQuery,
       final String aggName,
       final Aggregation nestedVariableAggregation) {
-    final Aggregation flowNodeFilterAggregation =
+    final var flowNodeFilterAggregation =
         Aggregation.of(
             a ->
                 a.filter(f -> f.bool(flowNodeFilterQuery))
@@ -695,7 +697,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                             aa ->
                                 aa.reverseNested(r -> r)
                                     .aggregations(aggName, nestedVariableAggregation))));
-    final Aggregation nestedFlowNodeAggregation =
+    final var nestedFlowNodeAggregation =
         Aggregation.of(
             a ->
                 a.nested(n -> n.path(FLOW_NODE_INSTANCES))
@@ -754,7 +756,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
       final BoolQuery processInstanceQuery,
       final ProcessDefinitionParametersDto processDefinitionParams) {
     final Map<String, ExtendedStatsAggregate> statsByFlowNodeId = new HashMap<>();
-    final Aggregation nestedFlowNodeAggregation =
+    final var nestedFlowNodeAggregation =
         Aggregation.of(
             a -> {
               final Aggregation.Builder.ContainerBuilder nested =
@@ -780,7 +782,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                               average + processDefinitionParams.getMinimumDeviationFromAvg());
 
                       final double finalStdDeviationBoundLower = stdDeviationBoundLower;
-                      final Aggregation lowerOutlierEventFilter =
+                      final var lowerOutlierEventFilter =
                           Aggregation.of(
                               aa ->
                                   aa.filter(
@@ -796,7 +798,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                                                               .lte(finalStdDeviationBoundLower)))));
 
                       final double finalStdDeviationBoundHigher = stdDeviationBoundHigher;
-                      final Aggregation higherOutlierEventFilter =
+                      final var higherOutlierEventFilter =
                           Aggregation.of(
                               aa ->
                                   aa.filter(
@@ -812,12 +814,12 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
                                                               .gte(
                                                                   finalStdDeviationBoundHigher)))));
 
-                      final TermQuery terms =
+                      final var terms =
                           TermQuery.of(
                               t ->
                                   t.field(FLOW_NODE_INSTANCES + "." + FLOW_NODE_ID)
                                       .value(flowNodeId));
-                      final Aggregation filteredFlowNodes =
+                      final var filteredFlowNodes =
                           Aggregation.of(
                               aa ->
                                   aa.filter(f -> f.term(terms))
@@ -865,15 +867,15 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
   private Map<String, FindingsDto> mapToFlowNodeFindingsMap(
       final Map<String, ExtendedStatsAggregate> statsByFlowNodeId,
       final Map<String, Aggregate> allFlowNodeFilterAggs) {
-    final AtomicLong totalLowerOutlierCount = new AtomicLong(0L);
-    final AtomicLong totalHigherOutlierCount = new AtomicLong(0L);
+    final var totalLowerOutlierCount = new AtomicLong(0L);
+    final var totalHigherOutlierCount = new AtomicLong(0L);
     final Map<String, FindingsDto> findingsDtoMap =
         statsByFlowNodeId.entrySet().stream()
             .map(
                 flowNodeStatsEntry -> {
                   final String flowNodeId = flowNodeStatsEntry.getKey();
                   final ExtendedStatsAggregate stats = flowNodeStatsEntry.getValue();
-                  final FindingsDto finding = new FindingsDto();
+                  final var finding = new FindingsDto();
                   finding.setTotalCount(stats.count());
 
                   if (stats.stdDeviation() != null
@@ -945,7 +947,7 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
 
   private long getInterval(
       final BoolQuery query, final String flowNodeId, final String processDefinitionKey) {
-    final StatsAggregation statsAgg =
+    final var statsAgg =
         StatsAggregation.of(s -> s.field(FLOW_NODE_INSTANCES + "." + FLOW_NODE_TOTAL_DURATION));
 
     final Aggregation termsAgg =
@@ -1004,11 +1006,11 @@ public class DurationOutliersReaderES implements DurationOutliersReader {
 
   private Aggregation buildNestedFlowNodeFilterAggregation(
       final String flowNodeId, final String agrKey, final Aggregation subAggregation) {
-    final TermQuery.Builder terms = new TermQuery.Builder();
+    final var terms = new TermQuery.Builder();
     terms.field(FLOW_NODE_INSTANCES + "." + FLOW_NODE_ID);
     terms.value(flowNodeId);
 
-    final Aggregation filteredFlowNodes =
+    final var filteredFlowNodes =
         Aggregation.of(
             a -> a.filter(f -> f.term(terms.build())).aggregations(agrKey, subAggregation));
 

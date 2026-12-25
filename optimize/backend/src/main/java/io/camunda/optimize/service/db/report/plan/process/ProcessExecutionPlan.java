@@ -44,6 +44,14 @@ import static io.camunda.optimize.service.db.report.plan.process.ProcessGroupBy.
 import static io.camunda.optimize.service.db.report.plan.process.ProcessGroupBy.PROCESS_INCIDENT_GROUP_BY_NONE;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_INPUT_TOKENS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_OUTPUT_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_CACHE_READ_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_CACHE_WRITE_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_FREQUENCY;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_INPUT_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_OUTPUT_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_RAW_DATA;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_REASONING_TOKENS;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_RUN_TOTAL_TOKENS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_TOOL_CALLS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_AGENT_TOTAL_TOKENS;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessView.PROCESS_VIEW_FLOW_NODE_DURATION;
@@ -707,6 +715,77 @@ public enum ProcessExecutionPlan implements ExecutionPlan {
       PROCESS_VIEW_FLOW_NODE_TOOL_CALLS,
       PROCESS_GROUP_BY_AGENT_FLOW_NODE,
       PROCESS_DISTRIBUTED_BY_NONE,
+      MAP),
+
+  AGENT_RUN_FREQUENCY_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_FREQUENCY, PROCESS_GROUP_BY_NONE, PROCESS_DISTRIBUTED_BY_NONE, NUMBER),
+  AGENT_RUN_TOTAL_TOKENS_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_TOTAL_TOKENS,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      NUMBER),
+  AGENT_RUN_INPUT_TOKENS_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_INPUT_TOKENS,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      NUMBER),
+  AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_OUTPUT_TOKENS,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      NUMBER),
+  AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_CACHE_READ_TOKENS,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      NUMBER),
+  AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_CACHE_WRITE_TOKENS,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      NUMBER),
+  AGENT_RUN_REASONING_TOKENS_GROUP_BY_NONE(
+      PROCESS_VIEW_AGENT_RUN_REASONING_TOKENS,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      NUMBER),
+  // One raw row per agent, aggregated over its runs, for the Hub agent inventory.
+  AGENT_RUN_INVENTORY(
+      PROCESS_VIEW_AGENT_RUN_RAW_DATA,
+      PROCESS_GROUP_BY_NONE,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      RAW_DATA),
+  // Hub tile "Total tokens by model over time".
+  AGENT_RUN_TOTAL_TOKENS_GROUP_BY_END_DATE_BY_AGENT_MODEL(
+      PROCESS_VIEW_AGENT_RUN_TOTAL_TOKENS,
+      ProcessGroupBy.PROCESS_GROUP_BY_AGENT_RUN_END_DATE,
+      ProcessDistributedBy.PROCESS_DISTRIBUTED_BY_AGENT_MODEL,
+      HYPER_MAP),
+  // Hub tile "Top models by tokens".
+  AGENT_RUN_TOTAL_TOKENS_GROUP_BY_AGENT_MODEL(
+      PROCESS_VIEW_AGENT_RUN_TOTAL_TOKENS,
+      ProcessGroupBy.PROCESS_GROUP_BY_AGENT_MODEL,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      MAP),
+  AGENT_RUN_INPUT_TOKENS_GROUP_BY_AGENT_MODEL(
+      PROCESS_VIEW_AGENT_RUN_INPUT_TOKENS,
+      ProcessGroupBy.PROCESS_GROUP_BY_AGENT_MODEL,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      MAP),
+  AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_AGENT_MODEL(
+      PROCESS_VIEW_AGENT_RUN_OUTPUT_TOKENS,
+      ProcessGroupBy.PROCESS_GROUP_BY_AGENT_MODEL,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      MAP),
+  AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_AGENT_MODEL(
+      PROCESS_VIEW_AGENT_RUN_CACHE_READ_TOKENS,
+      ProcessGroupBy.PROCESS_GROUP_BY_AGENT_MODEL,
+      PROCESS_DISTRIBUTED_BY_NONE,
+      MAP),
+  AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_AGENT_MODEL(
+      PROCESS_VIEW_AGENT_RUN_CACHE_WRITE_TOKENS,
+      ProcessGroupBy.PROCESS_GROUP_BY_AGENT_MODEL,
+      PROCESS_DISTRIBUTED_BY_NONE,
       MAP);
 
   private final ProcessView view;
@@ -764,7 +843,7 @@ public enum ProcessExecutionPlan implements ExecutionPlan {
   }
 
   private String buildCommandKey() {
-    final ProcessReportDataDto processReportDataDto =
+    final var processReportDataDto =
         ProcessReportDataDto.builder()
             .groupBy(groupBy.getDto())
             .distributedBy(distributedBy.getDto())

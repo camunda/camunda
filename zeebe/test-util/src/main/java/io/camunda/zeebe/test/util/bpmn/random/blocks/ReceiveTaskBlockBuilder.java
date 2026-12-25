@@ -47,7 +47,7 @@ public class ReceiveTaskBlockBuilder extends AbstractBlockBuilder {
 
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
 
     result.appendDirectSuccessor(
         new StepPublishMessage(messageName, CORRELATION_KEY_FIELD, CORRELATION_KEY_VALUE));

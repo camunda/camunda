@@ -38,7 +38,7 @@ public final class ClusterConfigurationGossipState {
       return false;
     }
 
-    final ClusterConfigurationGossipState that = (ClusterConfigurationGossipState) o;
+    final var that = (ClusterConfigurationGossipState) o;
 
     return Objects.equals(currentClusterConfiguration, that.currentClusterConfiguration);
   }

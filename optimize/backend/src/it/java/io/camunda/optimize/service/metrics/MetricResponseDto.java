@@ -70,7 +70,7 @@ public class MetricResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MetricResponseDto that = (MetricResponseDto) o;
+    final var that = (MetricResponseDto) o;
     return Objects.equals(name, that.name)
         && Objects.equals(description, that.description)
         && Objects.equals(baseUnit, that.baseUnit)
@@ -130,7 +130,7 @@ public class MetricResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final StatisticDto that = (StatisticDto) o;
+      final var that = (StatisticDto) o;
       return statistic == that.statistic && Objects.equals(value, that.value);
     }
 
@@ -181,7 +181,7 @@ public class MetricResponseDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final TagDto tagDto = (TagDto) o;
+      final var tagDto = (TagDto) o;
       return Objects.equals(tag, tagDto.tag) && Objects.equals(values, tagDto.values);
     }
 

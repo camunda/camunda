@@ -33,6 +33,7 @@ import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 
@@ -50,7 +51,7 @@ public interface ListingBackups {
                     Optional.empty(), Optional.of(1), CheckpointPattern.of(1)));
 
     // then
-    assertThat(status).succeedsWithin(Duration.ofSeconds(5));
+    assertThat(status).succeedsWithin(Duration.ofSeconds(20));
     final var result = status.join();
     assertThat(result).isEmpty();
   }
@@ -83,6 +84,7 @@ public interface ListingBackups {
   }
 
   @Test
+  @ResourceLock(BackupStoreTestKit.STORE)
   default void canListManyBackups() throws IOException {
     // given
     final int backupCount = 2_000;

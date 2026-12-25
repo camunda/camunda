@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.lenient;
 
 import com.auth0.jwt.interfaces.Claim;
 import com.auth0.jwt.interfaces.DecodedJWT;
@@ -28,6 +29,7 @@ import io.camunda.optimize.service.util.configuration.security.AuthConfiguration
 import io.camunda.optimize.service.util.configuration.security.CCSMAuthConfiguration;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collections;
@@ -94,6 +96,9 @@ public class CCSMTokenServiceTest {
 
   @BeforeEach
   void setUp() {
+    // a mock skips default methods; the real hasAuthentication() treats the exception from
+    // getCamundaAuthentication() as "no authentication", as the provider contract says
+    lenient().doCallRealMethod().when(camundaAuthenticationProvider).hasAuthentication();
     // Baseline stubs used by most tests; lenient because static-method tests bypass the service
     lenient().when(identity.authentication()).thenReturn(authentication);
     lenient().when(authentication.verifyToken(ACCESS_TOKEN_VALUE)).thenReturn(accessToken);
@@ -464,6 +469,26 @@ public class CCSMTokenServiceTest {
   }
 
   @Test
+  void shouldFallBackToSubClaimForCurrentUserIdWhenCslHasNoAuthentication() {
+    // given - a CSL session whose provider holds no authentication resolves no CSL principal, so
+    // the id comes from the token's sub claim instead of failing
+    setCurrentRequestWithAuthCookie(ACCESS_TOKEN_VALUE);
+    SecurityContextHolder.getContext().setAuthentication(oauthToken());
+    when(camundaAuthenticationProviderProvider.getIfAvailable())
+        .thenReturn(camundaAuthenticationProvider);
+    when(camundaAuthenticationProvider.getCamundaAuthentication())
+        .thenThrow(new MissingCamundaAuthenticationException("no authentication"));
+    when(authorizedClientRepositoryProvider.getIfAvailable()).thenReturn(null);
+    when(decodedJWT.getSubject()).thenReturn("sub-user-id");
+
+    // when
+    final Optional<String> result = ccsmTokenService.getCurrentUserIdFromAuthToken();
+
+    // then
+    assertThat(result).contains("sub-user-id");
+  }
+
+  @Test
   void shouldFallBackToSubClaimForCurrentUserIdWhenNotUnderCsl() {
     // given — legacy CCSM: no CSL principal provider, id derived from the token's sub claim
     setCurrentRequestWithAuthCookie(ACCESS_TOKEN_VALUE);
@@ -483,7 +508,7 @@ public class CCSMTokenServiceTest {
   }
 
   private void setCurrentRequestWithAuthCookie(final String token) {
-    final Cookie cookie =
+    final var cookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AuthCookieService.createOptimizeAuthCookieValue(token));

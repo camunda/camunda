@@ -195,6 +195,22 @@ public class SearchJobTest extends ClientRestTest {
 
   @ParameterizedTest
   @EnumSource(
+      value = JobKindEnum.class,
+      names = {"UNKNOWN_DEFAULT_OPEN_API"},
+      mode = Mode.EXCLUDE)
+  void shouldMapAllJobKindsInSearchResult(final JobKindEnum jobKind) {
+    // given
+    final JobSearchResult result = new JobSearchResult().kind(jobKind);
+
+    // when
+    final JobImpl job = new JobImpl(result);
+
+    // then
+    assertThat(job.getKind().name()).isEqualTo(jobKind.name());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
       value = ListenerEventType.class,
       names = {"UNKNOWN_ENUM_VALUE"},
       mode = Mode.EXCLUDE)

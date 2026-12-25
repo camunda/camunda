@@ -116,7 +116,7 @@ public class CCSMAuthConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CCSMAuthConfiguration that = (CCSMAuthConfiguration) o;
+    final var that = (CCSMAuthConfiguration) o;
     return Objects.equals(issuerUrl, that.issuerUrl)
         && Objects.equals(issuerBackendUrl, that.issuerBackendUrl)
         && Objects.equals(redirectRootUrl, that.redirectRootUrl)

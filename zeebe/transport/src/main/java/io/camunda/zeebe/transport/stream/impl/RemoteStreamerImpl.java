@@ -62,7 +62,7 @@ public final class RemoteStreamerImpl<M, P extends BufferWriter> extends Actor
   @Override
   public Optional<RemoteStream<M, P>> streamFor(
       final DirectBuffer streamType, final Predicate<M> filter) {
-    final UnsafeBuffer streamTypeBuffer = new UnsafeBuffer(streamType);
+    final var streamTypeBuffer = new UnsafeBuffer(streamType);
     final var consumers =
         registry.get(streamTypeBuffer).stream()
             .filter(s -> filter.test(s.metadata()))

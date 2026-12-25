@@ -45,7 +45,7 @@ public class RaftStartupConsistencyCheckTest {
     final long snapshotIndex = commitIndex - 1;
     raftRule.takeSnapshot(leader, snapshotIndex, 1);
 
-    final TestSnapshotStore testSnapshotStore =
+    final var testSnapshotStore =
         (TestSnapshotStore) followerToRestart.getContext().getPersistedSnapshotStore();
     final CompletableFuture<Void> followerCrashed = new CompletableFuture<>();
     // Throw exception before committing the snapshot and trigger shutdown to simulate "crash"

@@ -74,7 +74,7 @@ public class OpenSearchSchemaCleanupIT {
 
     /* Trigger the cleanup */
 
-    final SchemaCleanup schemaCleanup = new SchemaCleanup(true, osEngineClient);
+    final var schemaCleanup = new SchemaCleanup(true, osEngineClient);
     schemaCleanup.performCleanup();
 
     /* Wait and verify that the legacy indexes are gone */
@@ -91,12 +91,12 @@ public class OpenSearchSchemaCleanupIT {
   }
 
   private void createIndex(final String indexName) throws IOException {
-    final CreateIndexRequest request = new CreateIndexRequest.Builder().index(indexName).build();
+    final var request = new CreateIndexRequest.Builder().index(indexName).build();
     osClient.indices().create(request);
   }
 
   private Set<String> fetchAllIndexes() throws IOException {
-    final GetIndexRequest request = new GetIndexRequest.Builder().index("*").build();
+    final var request = new GetIndexRequest.Builder().index("*").build();
     final GetIndexResponse response = osClient.indices().get(request);
     return response.result().keySet();
   }

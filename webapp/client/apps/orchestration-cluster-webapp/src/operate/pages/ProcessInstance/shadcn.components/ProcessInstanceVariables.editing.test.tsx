@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {afterEach, describe, expect, beforeAll} from 'vitest';
+import {afterEach, describe, expect, beforeAll, vi} from 'vitest';
 import {userEvent, type Locator} from 'vitest/browser';
 import {cleanup} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
@@ -40,6 +40,7 @@ const PROCESS_INSTANCE_ID = '2251799813685280';
 const ELEMENT_INSTANCE_KEY = '2251799813685299';
 
 afterEach(async () => {
+	vi.useRealTimers();
 	await cleanup();
 	notificationsStore.reset();
 	toast.dismiss();
@@ -151,6 +152,27 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		await expect.element(screen.getByRole('button', {name: 'Add Variable'})).toBeEnabled();
 	});
 
+	it('should stop waiting without claiming success when only a rounded value is returned', async ({worker}) => {
+		const amount = createVariable({name: 'amount', value: '900719925474099', variableKey: '1'});
+		worker.use(
+			mockQueryVariablesEndpoint({successResponse: variablesResponse([amount])}),
+			mockUpdateElementInstanceVariablesEndpoint({successResponse: savedResponse()}),
+			mockGetVariableEndpoint({successResponse: HttpResponse.json({...amount, value: '9.007199254740996E15'})}),
+		);
+		const screen = await renderVariables();
+		const row = variableRow(screen, 'amount');
+		await userEvent.click(row.getByRole('button', {name: /^Edit variable /}));
+		await appendToEditor(row.getByText(amount.value, {exact: true}), '7', row);
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}).setTimerTickMode('nextTimerAsync');
+		await userEvent.click(row.getByRole('button', {name: 'Save'}));
+
+		await expect
+			.element(screen.getByRole('alert').filter({hasText: 'Could not confirm the saved value'}))
+			.toBeVisible();
+		await expect.element(row.getByRole('button', {name: 'Exit'})).toBeEnabled();
+		await expectNoNotifications(screen);
+	});
+
 	it('should edit the listed value of a complete variable instead of a previously opened full value', async ({
 		worker,
 	}) => {
@@ -246,6 +268,25 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		await expect.element(screen.getByRole('textbox', {name: 'Name'})).not.toBeInTheDocument();
 	});
 
+	it('should stop waiting when a new variable never appears after the write was accepted', async ({worker}) => {
+		worker.use(
+			mockQueryVariablesEndpoint({successResponse: variablesResponse([])}),
+			mockUpdateElementInstanceVariablesEndpoint({successResponse: savedResponse()}),
+		);
+		const screen = await renderVariables();
+		await userEvent.click(screen.getByRole('button', {name: 'Add Variable'}));
+		await userEvent.fill(screen.getByRole('textbox', {name: 'Name'}), 'amount');
+		await appendToNewValue(screen.getByRole('group', {name: 'Value'}), '123');
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}).setTimerTickMode('nextTimerAsync');
+		await userEvent.click(screen.getByRole('button', {name: 'Save'}));
+
+		await expect
+			.element(screen.getByRole('alert').filter({hasText: 'Could not confirm the saved value'}))
+			.toBeVisible();
+		await expect.element(screen.getByRole('button', {name: 'Exit'})).toBeEnabled();
+		await expectNoNotifications(screen);
+	});
+
 	it('should add a variable to a scope without variables', async ({worker}) => {
 		worker.use(mockQueryVariablesEndpoint({successResponse: variablesResponse([])}));
 		const screen = await renderVariables();
@@ -312,7 +353,7 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		await appendToEditor(row.getByText('100', {exact: true}), '1', row);
 		await userEvent.click(row.getByRole('button', {name: 'Exit'}));
 
-		await expect.element(row.getByRole('button', {name: 'Copy amount'})).toHaveTextContent('100');
+		await expect.element(row.getByRole('button', {name: /^Copy amount: /})).toHaveTextContent('100');
 		await expect.element(screen.getByRole('button', {name: 'Add Variable'})).toBeEnabled();
 		await expectNoNotifications(screen);
 	});
@@ -463,7 +504,7 @@ describe('<ProcessInstanceVariables /> editing', () => {
 		await userEvent.click(row.getByRole('button', {name: /^Edit variable /}));
 
 		await expect.element(screen.getByText('Variable could not be fetched')).toBeVisible();
-		await expect.element(row.getByRole('button', {name: 'Copy payload'})).toBeVisible();
+		await expect.element(row.getByRole('button', {name: /^Copy payload: /})).toBeVisible();
 		await expect.element(row.getByRole('textbox', {name: 'payload'})).not.toBeInTheDocument();
 		await expect.element(row.getByRole('button', {name: 'Save'})).toBeDisabled();
 	});

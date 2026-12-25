@@ -124,7 +124,7 @@ public final class ClusterScaleRequestTransformer implements ConfigurationChange
     final var zoneName = zone.get();
     final Set<MemberId> newSetOfMembers =
         currentMembers.stream().filter(m -> !m.isInZone(zoneName)).collect(Collectors.toSet());
-    final int currentZoneCount =
+    final var currentZoneCount =
         (int) currentMembers.stream().filter(m -> m.isInZone(zoneName)).count();
     newSetOfMembers.addAll(membersInZone(currentZoneCount));
     return newSetOfMembers;

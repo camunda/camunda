@@ -248,7 +248,7 @@ public class SchemaUpgradeClientOS
     LOG.debug("Adding aliases [{}] to index [{}].", indexAliases, completeIndexName);
 
     try {
-      final UpdateAliasesRequest indicesAliasesRequest =
+      final var indicesAliasesRequest =
           UpdateAliasesRequest.of(
               u ->
                   u.actions(
@@ -361,7 +361,7 @@ public class SchemaUpgradeClientOS
     final List<String> list = aliases.aliases().keySet().stream().toList();
     try {
       if (!list.isEmpty()) {
-        final UpdateAliasesRequest indicesAliasesRequest =
+        final var indicesAliasesRequest =
             UpdateAliasesRequest.of(
                 u ->
                     u.actions(Action.of(a -> a.remove(r -> r.index(indexName).aliases(list))))

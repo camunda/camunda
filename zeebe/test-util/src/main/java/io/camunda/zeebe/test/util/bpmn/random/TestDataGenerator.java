@@ -26,8 +26,7 @@ public class TestDataGenerator {
     for (int processIndex = 0; processIndex < processes; processIndex++) {
       final long processSeed = RANDOM.nextLong();
 
-      final RandomProcessGenerator generator =
-          new RandomProcessGenerator(processSeed, null, null, null);
+      final var generator = new RandomProcessGenerator(processSeed, null, null, null);
 
       final List<BpmnModelInstance> bpmnModelInstances = generator.buildProcesses();
 
@@ -50,8 +49,7 @@ public class TestDataGenerator {
 
   public static TestDataRecord regenerateTestRecord(
       final long processSeed, final long executionPathSeed) {
-    final RandomProcessGenerator generator =
-        new RandomProcessGenerator(processSeed, null, null, null);
+    final var generator = new RandomProcessGenerator(processSeed, null, null, null);
 
     final List<BpmnModelInstance> bpmnModelInstances = generator.buildProcesses();
 

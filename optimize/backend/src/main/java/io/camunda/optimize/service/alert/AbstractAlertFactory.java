@@ -69,7 +69,7 @@ public abstract class AbstractAlertFactory<T extends Job> {
   }
 
   public JobDetail createJobDetails(final AlertDefinitionDto alert) {
-    final JobDetailFactoryBean jobDetailFactoryBean = new JobDetailFactoryBean();
+    final var jobDetailFactoryBean = new JobDetailFactoryBean();
     jobDetailFactoryBean.setJobClass(getJobClass());
     jobDetailFactoryBean.setDurability(true);
     jobDetailFactoryBean.setName(getJobName(alert));

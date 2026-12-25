@@ -25,7 +25,7 @@ public class NotPartitionLeaderHandler implements RequestHandler {
       final DirectBuffer buffer,
       final int offset,
       final int length) {
-    final ErrorResponseWriter errorResponseWriter = new ErrorResponseWriter();
+    final var errorResponseWriter = new ErrorResponseWriter();
     errorResponseWriter
         .partitionLeaderMismatch(partitionId)
         .tryWriteResponseOrLogFailure(serverOutput, partitionId, requestId);

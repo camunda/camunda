@@ -50,7 +50,7 @@ public class UserResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UserResponseDto that = (UserResponseDto) o;
+    final var that = (UserResponseDto) o;
     return Objects.equals(userDto, that.userDto)
         && Objects.equals(authorizations, that.authorizations);
   }

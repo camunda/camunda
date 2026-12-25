@@ -1,9 +1,9 @@
 dependencies:
 - name: infra-preview-environments-gateway-api
   repository: oci://registry.camunda.cloud/library
-  version: 1.2.0
+  version: 1.3.3
 - name: camunda-platform
   repository: https://helm.camunda.io
-  version: 15.4.3
-digest: sha256:8ad0f2ee224e0adfb6da0dba1491c67b4e5afb4228dd6c0422f227b18a2915ee
-generated: "2026-11-22T17:21:55.349508332Z"
+  version: 15.5.0
+digest: sha256:d99e086bc55abb784584d18bf689cea78db567ee907db1b938ea2670e68b0cf2
+generated: "2026-12-22T21:52:20.05035914Z"

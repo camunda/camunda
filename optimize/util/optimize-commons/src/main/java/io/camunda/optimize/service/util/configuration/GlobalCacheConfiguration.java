@@ -77,7 +77,7 @@ public class GlobalCacheConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GlobalCacheConfiguration that = (GlobalCacheConfiguration) o;
+    final var that = (GlobalCacheConfiguration) o;
     return Objects.equals(definitions, that.definitions)
         && Objects.equals(definitionEngines, that.definitionEngines)
         && Objects.equals(cloudUsers, that.cloudUsers)

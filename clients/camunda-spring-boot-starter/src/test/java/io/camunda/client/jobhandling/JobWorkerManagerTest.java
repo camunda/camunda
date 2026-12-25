@@ -125,7 +125,7 @@ public class JobWorkerManagerTest {
   }
 
   private static ManagedJobWorker managedWorker(final String type) {
-    final JobWorkerValue value = new JobWorkerValue();
+    final var value = new JobWorkerValue();
     value.setType(new FromAnnotation<>(type));
     value.setName(new FromAnnotation<>(type + "-worker"));
     value.setEnabled(new FromAnnotation<>(true));

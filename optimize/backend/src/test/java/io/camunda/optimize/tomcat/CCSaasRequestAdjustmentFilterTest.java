@@ -55,7 +55,7 @@ public class CCSaasRequestAdjustmentFilterTest {
   }
 
   private CCSaasRequestAdjustmentFilter createFilter(final String clusterId) throws Exception {
-    final CCSaasRequestAdjustmentFilter filter = new CCSaasRequestAdjustmentFilter(clusterId);
+    final var filter = new CCSaasRequestAdjustmentFilter(clusterId);
     filter.init(filterConfig);
     return filter;
   }
@@ -87,7 +87,7 @@ public class CCSaasRequestAdjustmentFilterTest {
           ArgumentCaptor.forClass(ServletRequest.class);
       verify(filterChain).doFilter(requestCaptor.capture(), eq(response));
 
-      final HttpServletRequest wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
+      final var wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
       assertThat(wrappedRequest).isNotSameAs(request);
       assertThat(wrappedRequest.getRequestURI()).isEqualTo("/api/some-endpoint");
     }
@@ -110,7 +110,7 @@ public class CCSaasRequestAdjustmentFilterTest {
           ArgumentCaptor.forClass(ServletRequest.class);
       verify(filterChain).doFilter(requestCaptor.capture(), eq(response));
 
-      final HttpServletRequest wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
+      final var wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
       assertThat(wrappedRequest.getRequestURI())
           .describedAs("Should no longer contain '/{clusterId}' prefix")
           .isEqualTo("/");
@@ -134,7 +134,7 @@ public class CCSaasRequestAdjustmentFilterTest {
           ArgumentCaptor.forClass(ServletRequest.class);
       verify(filterChain).doFilter(requestCaptor.capture(), eq(response));
 
-      final HttpServletRequest wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
+      final var wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
       assertThat(wrappedRequest.getRequestURI()).isEqualTo("/api/external/some-endpoint");
     }
 
@@ -152,7 +152,7 @@ public class CCSaasRequestAdjustmentFilterTest {
           ArgumentCaptor.forClass(ServletRequest.class);
       verify(filterChain).doFilter(requestCaptor.capture(), eq(response));
 
-      final HttpServletRequest wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
+      final var wrappedRequest = (HttpServletRequest) requestCaptor.getValue();
       assertThat(wrappedRequest.getRequestURI()).isEqualTo("/api/external/some-endpoint");
     }
   }

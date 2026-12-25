@@ -24,7 +24,7 @@ class ZeebeAgentInstanceDataDtoTest {
     // given — a record shaped like the one the Elasticsearch exporter actually writes:
     // value.history
     // present as an empty array, value.limits present as an object, alongside the other fields
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     final String json =
         "{"
             + "\"agentInstanceKey\":1,"
@@ -61,6 +61,25 @@ class ZeebeAgentInstanceDataDtoTest {
     assertThat(dto.getTools()).hasSize(1);
     assertThat(dto.getTools().get(0).getName()).isEqualTo("my-tool");
     assertThat(dto.getHistory()).isNull();
+    assertThat(dto.getLimits().getMaxTokens()).isEqualTo(1000L);
+    assertThat(dto.getLimits().getMaxModelCalls()).isEqualTo(10);
+    assertThat(dto.getLimits().getMaxToolCalls()).isEqualTo(10);
+  }
+
+  @Test
+  void shouldDefaultToNoLimitsWhenRecordHasNone() throws Exception {
+    // given — the agent run import treats -1 as "no limit", so a record without limits must not
+    // read as a limit of 0 that every run reaches
+    final String json = "{\"agentInstanceKey\":1}";
+
+    // when
+    final ZeebeAgentInstanceDataDto dto =
+        new ObjectMapper().readValue(json, ZeebeAgentInstanceDataDto.class);
+
+    // then
+    assertThat(dto.getLimits().getMaxTokens()).isEqualTo(-1L);
+    assertThat(dto.getLimits().getMaxModelCalls()).isEqualTo(-1);
+    assertThat(dto.getLimits().getMaxToolCalls()).isEqualTo(-1);
   }
 
   // ── changedAttributes deserialization ─────────────────────────────────────
@@ -68,7 +87,7 @@ class ZeebeAgentInstanceDataDtoTest {
   @Test
   void shouldDeserializeRecordWithPopulatedChangedAttributes() throws Exception {
     // given — a record where changedAttributes is non-empty (e.g. an UPDATED record)
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     final String json =
         "{\"agentInstanceKey\":1,\"status\":\"THINKING\",\"changedAttributes\":[\"status\",\"metrics\"]}";
 
@@ -83,7 +102,7 @@ class ZeebeAgentInstanceDataDtoTest {
   @Test
   void shouldReturnEmptyListWhenChangedAttributesIsNull() {
     // given
-    final ZeebeAgentInstanceDataDto dto = new ZeebeAgentInstanceDataDto();
+    final var dto = new ZeebeAgentInstanceDataDto();
     dto.setChangedAttributes(null);
 
     // when / then
@@ -95,7 +114,7 @@ class ZeebeAgentInstanceDataDtoTest {
   @Test
   void shouldReturnEmptyListWhenToolsIsNull() {
     // given
-    final ZeebeAgentInstanceDataDto dto = new ZeebeAgentInstanceDataDto();
+    final var dto = new ZeebeAgentInstanceDataDto();
     dto.setTools(null);
 
     // when
@@ -108,10 +127,10 @@ class ZeebeAgentInstanceDataDtoTest {
   @Test
   void shouldReturnCopyOfToolsWhenToolsIsPopulated() {
     // given
-    final AgentToolValueDto tool = new AgentToolValueDto();
+    final var tool = new AgentToolValueDto();
     tool.setName("my-tool");
     tool.setDescription("does something");
-    final ZeebeAgentInstanceDataDto dto = new ZeebeAgentInstanceDataDto();
+    final var dto = new ZeebeAgentInstanceDataDto();
     dto.setTools(List.of(tool));
 
     // when
@@ -125,7 +144,7 @@ class ZeebeAgentInstanceDataDtoTest {
   @Test
   void shouldReturnEmptyListWhenToolsIsEmpty() {
     // given
-    final ZeebeAgentInstanceDataDto dto = new ZeebeAgentInstanceDataDto();
+    final var dto = new ZeebeAgentInstanceDataDto();
     dto.setTools(List.of());
 
     // when / then
@@ -135,9 +154,9 @@ class ZeebeAgentInstanceDataDtoTest {
   @Test
   void shouldReturnDefensiveCopyFromGetTools() {
     // given — modifying the returned list must not affect the DTO
-    final AgentToolValueDto tool = new AgentToolValueDto();
+    final var tool = new AgentToolValueDto();
     tool.setName("tool-a");
-    final ZeebeAgentInstanceDataDto dto = new ZeebeAgentInstanceDataDto();
+    final var dto = new ZeebeAgentInstanceDataDto();
     dto.setTools(List.of(tool));
 
     // when
@@ -231,7 +250,7 @@ class ZeebeAgentInstanceDataDtoTest {
 
   private ZeebeAgentInstanceDataDto buildDto(
       final long agentInstanceKey, final List<Long> elementInstanceKeys) {
-    final ZeebeAgentInstanceDataDto dto = new ZeebeAgentInstanceDataDto();
+    final var dto = new ZeebeAgentInstanceDataDto();
     dto.setAgentInstanceKey(agentInstanceKey);
     dto.setElementInstanceKey(99L);
     dto.setElementInstanceKeys(elementInstanceKeys);

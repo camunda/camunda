@@ -8,6 +8,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   optimizePomVersion: (String) -> String,
   starterPomVersion: (String) -> String,
   langchain4jVersion: String,
+  cptConnectorsDockerImageVersion: String,
 ) {
   // Versions when not coming from pomVersion have a comment explaining
   // where it's coming from in the maven build.
@@ -27,7 +28,10 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("awssdk", pomVersion("version.awssdk"))
   version("bouncycastle", pomVersion("version.bouncycastle"))
   version("caffeine", pomVersion("version.caffeine"))
+  version("cel", pomVersion("version.cel"))
   version("camunda", pomVersion("version.camunda"))
+  // from testing/camunda-process-test-java/pom.xml, pinned there on stable branches
+  version("camunda-process-test-connectors-docker-image", cptConnectorsDockerImageVersion)
   version("classgraph", pomVersion("version.classgraph"))
   version(
     "co-elastic-clients-elasticsearch-java",
@@ -38,6 +42,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
     optimizePomVersion("version.elasticsearch-java-client"),
   )
   version("azure-sdk", pomVersion("version.azure-sdk"))
+  version("vault-java-driver", pomVersion("version.vault-java-driver"))
   version("com-cronutils-cron-utils", pomVersion("version.cron-utils"))
   version("com-esotericsoftware-kryo", pomVersion("version.kryo"))
   version("com-esotericsoftware-minlog", pomVersion("version.minlog"))
@@ -96,6 +101,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   // from parent/pom.xml
   version("info-picocli-picocli", pomVersion("version.picocli"))
   version("instancio", pomVersion("version.instancio"))
+  version("io-camunda-fanout", pomVersion("version.camunda-fanout"))
   version("io-camunda-security-library-api", pomVersion("version.camunda-security-library"))
   version(
     "io-github-acm19-aws-request-signing-apache-interceptor",
@@ -128,6 +134,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("joda-time", pomVersion("version.joda-time"))
   version("jmock", pomVersion("version.jmock"))
   version("jqwik", pomVersion("version.jqwik"))
+  version("lincheck", pomVersion("version.lincheck"))
   version("jspecify", pomVersion("version.jspecify"))
   version("junit", pomVersion("version.junit"))
   version("junit-junit", pomVersion("version.junit4"))
@@ -155,6 +162,8 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("pitest", pomVersion("plugin.version.pitest"))
   version("pitest-junit5-plugin", pomVersion("version.pitest-junit5-plugin"))
   version("pitest-descartes", pomVersion("version.descartes"))
+  // JaCoCo coverage, applied by buildlogic.jacoco-conventions when -Pjacoco is set
+  version("jacoco", pomVersion("plugin.version.jacoco"))
   version("objenesis", pomVersion("version.objenesis"))
   version("okio-jvm", pomVersion("version.okio-jvm"))
   version("opentelemetry", pomVersion("version.opentelemetry"))
@@ -228,6 +237,7 @@ internal fun VersionCatalogBuilder.catalogVersions(
   version("swagger-parser", pomVersion("version.swagger-parser"))
   version("testcontainers", pomVersion("version.testcontainers"))
   version("tc-keycloak", pomVersion("version.tc-keycloak"))
+  version("threeten-extra", pomVersion("version.threeten-extra"))
   version("thymeleaf", pomVersion("version.thymeleaf"))
   version("tomcat", pomVersion("version.tomcat"))
   version("toxiproxy", pomVersion("version.toxiproxy"))

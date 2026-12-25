@@ -106,13 +106,16 @@ final class InProcessRestoreStatusIT {
           .untilAsserted(() -> assertTargetPartitionState(client, StateEnum.RESTORING));
 
       Awaitility.await("the corrupted restore keeps reporting restoring across multiple retries")
-          .during(Duration.ofSeconds(25))
+          .during(Duration.ofSeconds(5))
           .atMost(Duration.ofSeconds(35))
           .until(
               () -> {
                 assertTargetPartitionState(client, StateEnum.RESTORING);
                 return true;
               });
+      assertThat(InProcessRestoreTestUtil.getRestoreStatus(client).getChangeId())
+          .describedAs("the status reports the cluster change that the restore request returned")
+          .isEqualTo(String.valueOf(changeId));
 
       InProcessRestoreTestUtil.restoreOriginalSnapshotFiles(originalSnapshotFiles);
 

@@ -17,33 +17,33 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 @Execution(ExecutionMode.CONCURRENT)
 final class ThreadsCfgTest {
   @Test
-  void shouldChooseDefaultCpuThreadCount() {
+  void shouldLeaveCpuThreadCountUnsetByDefault() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
 
     // when
-    final int cpuThreadCount = cfg.getCpuThreadCount();
+    final var cpuThreadCount = cfg.getCpuThreadCount();
 
     // then
-    assertThat(cpuThreadCount).isEqualTo(2);
+    assertThat(cpuThreadCount).isNull();
   }
 
   @Test
-  void shouldChooseDefaultIoThreadCount() {
+  void shouldLeaveIoThreadCountUnsetByDefault() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
 
     // when
-    final int ioThreadCount = cfg.getIoThreadCount();
+    final var ioThreadCount = cfg.getIoThreadCount();
 
     // then
-    assertThat(ioThreadCount).isEqualTo(2);
+    assertThat(ioThreadCount).isNull();
   }
 
   @Test
   void shouldSetCpuThreadCount() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
     cfg.setCpuThreadCount(3);
 
     // when
@@ -81,7 +81,7 @@ final class ThreadsCfgTest {
   @Test
   void shouldSetIoThreadCount() {
     // given
-    final ThreadsCfg cfg = new ThreadsCfg();
+    final var cfg = new ThreadsCfg();
     cfg.setIoThreadCount(3);
 
     // when

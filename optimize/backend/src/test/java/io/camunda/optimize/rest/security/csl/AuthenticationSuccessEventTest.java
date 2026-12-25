@@ -9,6 +9,7 @@ package io.camunda.optimize.rest.security.csl;
 
 import static io.camunda.optimize.rest.security.csl.AuthenticationSuccessListener.ORIGINAL_USER_ID_CLAIM;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -73,6 +74,9 @@ class AuthenticationSuccessEventTest {
   void setUp() {
     final CamundaAuthentication camundaAuthentication = mock(CamundaAuthentication.class);
     when(camundaAuthentication.authenticatedUsername()).thenReturn(CURRENT_USER_ID);
+    // a mock skips default methods; the real hasAuthentication() asks getCamundaAuthentication(),
+    // as the provider contract says
+    doCallRealMethod().when(camundaAuthenticationProvider).hasAuthentication();
     when(camundaAuthenticationProvider.getCamundaAuthentication())
         .thenReturn(camundaAuthentication);
 
@@ -101,7 +105,7 @@ class AuthenticationSuccessEventTest {
   @Test
   void shouldMigrateUserIdWhenSpringSecurityCompletesTheOidcLogin() throws Exception {
     final MockHttpServletRequest request = callbackRequest();
-    final MockHttpServletResponse response = new MockHttpServletResponse();
+    final var response = new MockHttpServletResponse();
 
     loginFilter().doFilter(request, response, mock(FilterChain.class));
 
@@ -121,7 +125,7 @@ class AuthenticationSuccessEventTest {
         .thenThrow(new IllegalStateException("no matching converter"));
 
     final MockHttpServletRequest request = callbackRequest();
-    final MockHttpServletResponse response = new MockHttpServletResponse();
+    final var response = new MockHttpServletResponse();
 
     // when
     loginFilter().doFilter(request, response, mock(FilterChain.class));
@@ -134,7 +138,7 @@ class AuthenticationSuccessEventTest {
 
   private OAuth2LoginAuthenticationFilter loginFilter() {
     final ClientRegistration clientRegistration = clientRegistration();
-    final OAuth2LoginAuthenticationFilter filter =
+    final var filter =
         new OAuth2LoginAuthenticationFilter(
             new InMemoryClientRegistrationRepository(clientRegistration),
             new HttpSessionOAuth2AuthorizedClientRepository(),
@@ -153,7 +157,7 @@ class AuthenticationSuccessEventTest {
   }
 
   private MockHttpServletRequest callbackRequest() {
-    final MockHttpServletRequest request = new MockHttpServletRequest("GET", CALLBACK_PATH);
+    final var request = new MockHttpServletRequest("GET", CALLBACK_PATH);
     request.setServletPath(CALLBACK_PATH);
     request.addParameter(OAuth2ParameterNames.CODE, "authorization-code");
     request.addParameter(OAuth2ParameterNames.STATE, STATE);
@@ -194,7 +198,7 @@ class AuthenticationSuccessEventTest {
   }
 
   private static OidcUser oidcUser() {
-    final OidcIdToken idToken =
+    final var idToken =
         new OidcIdToken(
             "id-token",
             Instant.now(),

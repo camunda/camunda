@@ -84,8 +84,7 @@ public class AssigneeCandidateGroupDefinitionSearchRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AssigneeCandidateGroupDefinitionSearchRequestDto that =
-        (AssigneeCandidateGroupDefinitionSearchRequestDto) o;
+    final var that = (AssigneeCandidateGroupDefinitionSearchRequestDto) o;
     return limit == that.limit
         && Objects.equals(terms, that.terms)
         && Objects.equals(processDefinitionKey, that.processDefinitionKey)

@@ -69,12 +69,12 @@ public class ProcessReportDataBuilderHelper {
   public ProcessReportDataDto build() {
     final ProcessGroupByDto<?> groupBy = createGroupBy();
     final ProcessReportDistributedByDto<?> distributedBy = createDistributedBy();
-    final ProcessViewDto view = new ProcessViewDto(viewEntity, viewProperty);
+    final var view = new ProcessViewDto(viewEntity, viewProperty);
     if (processPartStart != null && processPartEnd != null) {
       processPart = createProcessPart(processPartStart, processPartEnd);
     }
 
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(definitions)
             .visualization(visualization)
@@ -220,14 +220,14 @@ public class ProcessReportDataBuilderHelper {
   }
 
   public static CombinedReportDataDto createCombinedReportData(final String... reportIds) {
-    final CombinedReportDataDto combinedReportDataDto = new CombinedReportDataDto();
+    final var combinedReportDataDto = new CombinedReportDataDto();
     combinedReportDataDto.setReports(
         Arrays.stream(reportIds).map(CombinedReportItemDto::new).collect(Collectors.toList()));
     return combinedReportDataDto;
   }
 
   private static ProcessPartDto createProcessPart(final String start, final String end) {
-    final ProcessPartDto processPartDto = new ProcessPartDto();
+    final var processPartDto = new ProcessPartDto();
     processPartDto.setStart(start);
     processPartDto.setEnd(end);
     return processPartDto;

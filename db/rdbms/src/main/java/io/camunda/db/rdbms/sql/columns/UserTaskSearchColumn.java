@@ -17,6 +17,7 @@ public enum UserTaskSearchColumn implements SearchColumn<UserTaskEntity> {
   COMPLETION_DATE("completionDate"),
   ELEMENT_ID("elementId"),
   NAME("name"),
+  DISPLAY_NAME("displayName"),
   ELEMENT_INSTANCE_KEY("elementInstanceKey"),
   TENANT_ID("tenantId"),
   ASSIGNEE("assignee"),

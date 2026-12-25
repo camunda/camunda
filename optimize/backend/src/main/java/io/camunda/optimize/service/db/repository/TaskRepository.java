@@ -28,7 +28,7 @@ public abstract class TaskRepository {
 
   public void executeWithTaskMonitoring(
       final String action, final Runnable runnable, final Logger log) {
-    final PeriodicAction progressReporter =
+    final var progressReporter =
         new PeriodicAction(
             getClass().getName(),
             () ->
@@ -51,7 +51,7 @@ public abstract class TaskRepository {
   }
 
   public void waitUntilTaskIsFinished(final String taskId, final String taskItemIdentifier) {
-    final BackoffCalculator backoffCalculator = new BackoffCalculator(1000, 10);
+    final var backoffCalculator = new BackoffCalculator(1000, 10);
     boolean finished = false;
     int progress = -1;
     while (!finished) {
@@ -59,7 +59,7 @@ public abstract class TaskRepository {
         final TaskResponse taskResponse = getTaskResponse(taskId);
         validateTaskResponse(taskResponse);
 
-        final int currentProgress = (int) (taskResponse.getProgress() * 100.0);
+        final var currentProgress = (int) (taskResponse.getProgress() * 100.0);
         if (currentProgress != progress) {
           final TaskResponse.Status taskStatus = taskResponse.getTaskStatus();
           progress = currentProgress;
@@ -97,6 +97,8 @@ public abstract class TaskRepository {
     }
     if (taskResponse.getError() != null) {
       LOG.error("A database task failed with error: {}", taskResponse.getError());
+      // The message is not sent to clients: waitUntilTaskIsFinished wraps it in a cause. The text
+      // must stay because ExceptionUtil detects a missing instance index from it.
       throw new OptimizeRuntimeException(taskResponse.getError().toString());
     }
 
@@ -104,7 +106,7 @@ public abstract class TaskRepository {
       final List<Object> failures = taskResponse.getResponseDetails().getFailures();
       if (failures != null && !failures.isEmpty()) {
         LOG.error("A database task contained failures: {}", failures);
-        throw new OptimizeByQueryFailureException(failures.toString());
+        throw new OptimizeByQueryFailureException("A database task contained failures");
       }
     }
   }

@@ -41,6 +41,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.health.contributor.CompositeHealthContributor;
 import org.springframework.boot.health.contributor.HealthContributor;
 import org.springframework.boot.jdbc.health.DataSourceHealthIndicator;
@@ -66,6 +67,9 @@ public class RdbmsConfiguration {
   }
 
   @Bean(destroyMethod = "close")
+  @ConditionalOnProperty(
+      name = "camunda.data.secondary-storage.rdbms.metrics.table-row-count-enabled",
+      havingValue = "true")
   public PhysicalTenantsRdbmsTableRowCountMetrics rdbmsTableRowCountMetrics(
       final Map<String, RdbmsMapperBundle> rdbmsMapperBundles,
       final PhysicalTenantResolver physicalTenantResolver) {

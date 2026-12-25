@@ -93,7 +93,7 @@ public final class MultiCamundaClientPropertiesResolver {
 
     final Map<String, CamundaClientProperties> resolved = new LinkedHashMap<>();
     for (final String name : names) {
-      final CamundaClientProperties properties = new CamundaClientProperties();
+      final var properties = new CamundaClientProperties();
       // Seed with the shared base, then overlay the per-client keys (per-client wins, else global).
       binder.bind(CLIENT_PREFIX, Bindable.ofInstance(properties));
       binder.bind(CLIENTS_PREFIX + "." + name, Bindable.ofInstance(properties));

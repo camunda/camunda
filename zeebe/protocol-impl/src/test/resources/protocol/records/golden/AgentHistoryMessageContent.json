@@ -1,0 +1,18 @@
+{
+  "contentType" : {
+    "type" : "enum<AgentHistoryContentType>",
+    "hasDefault" : true
+  },
+  "documentReference" : {
+    "type" : "object<DocumentReference>",
+    "hasDefault" : true
+  },
+  "object" : {
+    "type" : "binary",
+    "hasDefault" : true
+  },
+  "text" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

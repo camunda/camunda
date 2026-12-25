@@ -53,6 +53,7 @@ import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.util.FeatureFlags;
 import io.camunda.zeebe.util.TlsConfigUtil;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -118,6 +119,7 @@ public final class SystemContext {
   private final AtomixCluster cluster;
   private final BrokerClient brokerClient;
   private final MeterRegistry meterRegistry;
+  private final OpenTelemetry openTelemetry;
   private final Map<String, PhysicalTenantContext> physicalTenantContexts;
   private final Function<String, UserServices> userServicesForTenant;
   private final PasswordEncoder passwordEncoder;
@@ -127,6 +129,7 @@ public final class SystemContext {
   private final Map<String, IntFunction<Long>> exportedPositionSuppliers;
   private final NodeIdProvider nodeIdProvider;
   private final PhysicalTenantIds physicalTenantIds;
+  private final CpuAllocationConfiguration cpuAllocationConfiguration;
 
   /**
    * Creates a {@code SystemContext} where each physical tenant carries its own {@link
@@ -140,6 +143,7 @@ public final class SystemContext {
       final AtomixCluster cluster,
       final BrokerClient brokerClient,
       final MeterRegistry meterRegistry,
+      final OpenTelemetry openTelemetry,
       final Map<String, PhysicalTenantContext> physicalTenantContexts,
       final Function<String, UserServices> userServicesForTenant,
       final PasswordEncoder passwordEncoder,
@@ -148,7 +152,8 @@ public final class SystemContext {
       final SearchClientsProxy searchClientsProxy,
       final Map<String, IntFunction<Long>> exportedPositionSuppliers,
       final NodeIdProvider nodeIdProvider,
-      final PhysicalTenantIds physicalTenantIds) {
+      final PhysicalTenantIds physicalTenantIds,
+      final CpuAllocationConfiguration cpuAllocationConfiguration) {
     this.shutdownTimeout = shutdownTimeout;
     this.brokerCfg = brokerCfg;
     this.scheduler = scheduler;
@@ -156,6 +161,7 @@ public final class SystemContext {
     this.cluster = cluster;
     this.brokerClient = brokerClient;
     this.meterRegistry = meterRegistry;
+    this.openTelemetry = Objects.requireNonNull(openTelemetry, "openTelemetry must not be null");
 
     this.physicalTenantContexts = Map.copyOf(physicalTenantContexts);
     this.userServicesForTenant = userServicesForTenant;
@@ -168,6 +174,9 @@ public final class SystemContext {
     this.exportedPositionSuppliers = Map.copyOf(exportedPositionSuppliers);
     this.nodeIdProvider = nodeIdProvider;
     this.physicalTenantIds = physicalTenantIds;
+    this.cpuAllocationConfiguration =
+        Objects.requireNonNull(
+            cpuAllocationConfiguration, "cpuAllocationConfiguration must not be null");
     initSystemContext();
   }
 
@@ -743,16 +752,30 @@ public final class SystemContext {
 
   private void validateBackupSchedulerConfig(
       final String tenantId, final BackupCfg backupSchedulerCfg) {
+    final var logUploadInterval = backupSchedulerCfg.getLogUploadInterval();
+    if (logUploadInterval != null) {
+      if (!logUploadInterval.isPositive()) {
+        throw new IllegalArgumentException(
+            tenantScopedMessage(
+                tenantId,
+                "camunda.data.primary-storage.backup.log-upload-interval must be positive."));
+      }
+      if (!backupSchedulerCfg.isContinuous()) {
+        throw new IllegalArgumentException(
+            tenantScopedMessage(
+                tenantId,
+                "camunda.data.primary-storage.backup.log-upload-interval requires "
+                    + "camunda.data.primary-storage.backup.continuous to be set to true."));
+      }
+    }
+
     if (!backupSchedulerCfg.isContinuous() || !backupSchedulerCfg.isRequired()) {
       return;
     }
 
-    // will throw IllegalArgumentException if schedule is invalid
-    final var schedule = backupSchedulerCfg.getSchedule();
-    if (backupSchedulerCfg.isRequired() && schedule instanceof NoneSchedule) {
-      throw new IllegalArgumentException(
-          tenantScopedMessage(tenantId, "Backup schedule is mandatory, none provided."));
-    }
+    // will throw IllegalArgumentException if schedule is invalid; whether a schedule is mandatory
+    // depends on the secondary storage and is validated by the unified configuration
+    backupSchedulerCfg.getSchedule();
     // will throw IllegalArgumentException if schedule is invalid
     Objects.requireNonNull(backupSchedulerCfg.getRetention().getCleanupSchedule());
     final var retentionSchedule = backupSchedulerCfg.getRetention().getCleanupSchedule();
@@ -792,6 +815,10 @@ public final class SystemContext {
 
   public MeterRegistry getMeterRegistry() {
     return meterRegistry;
+  }
+
+  public OpenTelemetry getOpenTelemetry() {
+    return openTelemetry;
   }
 
   /** Returns the per-physical-tenant engine context map (unmodifiable). */
@@ -854,6 +881,10 @@ public final class SystemContext {
 
   public NodeIdProvider getNodeIdProvider() {
     return nodeIdProvider;
+  }
+
+  public CpuAllocationConfiguration getCpuAllocationConfiguration() {
+    return cpuAllocationConfiguration;
   }
 
   public PhysicalTenantIds getPhysicalTenantIds() {

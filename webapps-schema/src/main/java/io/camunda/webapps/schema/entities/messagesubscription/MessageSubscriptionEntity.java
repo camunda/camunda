@@ -393,7 +393,7 @@ public class MessageSubscriptionEntity
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MessageSubscriptionEntity that = (MessageSubscriptionEntity) o;
+    final var that = (MessageSubscriptionEntity) o;
     return Objects.equals(id, that.id)
         && key == that.key
         && partitionId == that.partitionId

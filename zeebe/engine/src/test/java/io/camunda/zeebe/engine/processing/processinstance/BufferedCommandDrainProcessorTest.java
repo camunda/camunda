@@ -85,6 +85,8 @@ public final class BufferedCommandDrainProcessorTest {
     assertThat(result).isEqualTo(ProcessingError.UNEXPECTED_ERROR);
     verify(stateWriter, never()).appendFollowUpEvent(anyLong(), any(), any());
     verify(commandWriter, never()).appendFollowUpCommand(anyLong(), any(), any());
+    verify(commandWriter, never()).appendIsolatedCommand(anyLong(), any(), any());
+    verify(commandWriter, never()).appendIsolatedCommand(anyLong(), any(), any(), any());
   }
 
   @Test
@@ -142,10 +144,10 @@ public final class BufferedCommandDrainProcessorTest {
     // when
     processor.processRecord(drainCommand());
 
-    // then - the buffered command is replayed and marked drained, and another DRAIN is scheduled
-    // unconditionally rather than checking whether the buffer is now empty
+    // then - the buffered command is written back isolated and marked drained, and another DRAIN is
+    // scheduled unconditionally rather than checking whether the buffer is now empty
     verify(commandWriter)
-        .appendFollowUpCommand(
+        .appendIsolatedCommand(
             eq(BUFFERED_COMMAND_KEY),
             eq(ProcessInstanceIntent.COMPLETE_ELEMENT),
             any(ProcessInstanceRecord.class));
@@ -154,8 +156,11 @@ public final class BufferedCommandDrainProcessorTest {
 
     final var nextDrainValue = ArgumentCaptor.forClass(BufferedCommandRecord.class);
     verify(commandWriter)
-        .appendFollowUpCommand(
-            eq(PROCESS_INSTANCE_KEY), eq(BufferedCommandIntent.DRAIN), nextDrainValue.capture());
+        .appendIsolatedCommand(
+            eq(PROCESS_INSTANCE_KEY),
+            eq(BufferedCommandIntent.DRAIN),
+            nextDrainValue.capture(),
+            any());
     assertThat(nextDrainValue.getValue().getCommandKey()).isEqualTo(BUFFERED_COMMAND_KEY);
 
     verify(commandWriter, never())
@@ -187,8 +192,11 @@ public final class BufferedCommandDrainProcessorTest {
 
     final var nextDrainValue = ArgumentCaptor.forClass(BufferedCommandRecord.class);
     verify(commandWriter)
-        .appendFollowUpCommand(
-            eq(PROCESS_INSTANCE_KEY), eq(BufferedCommandIntent.DRAIN), nextDrainValue.capture());
+        .appendIsolatedCommand(
+            eq(PROCESS_INSTANCE_KEY),
+            eq(BufferedCommandIntent.DRAIN),
+            nextDrainValue.capture(),
+            any());
     assertThat(nextDrainValue.getValue().getStorageOrdinal()).isEqualTo(STORAGE_ORDINAL);
   }
 

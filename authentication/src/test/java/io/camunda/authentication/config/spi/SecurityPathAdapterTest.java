@@ -100,7 +100,6 @@ class SecurityPathAdapterTest {
             "/post-logout",
             "/default-ui.css",
             "/operate/assets/**",
-            "/operate/client-config.js",
             "/operate/custom.css",
             "/operate/favicon.ico",
             "/admin/assets/**",
@@ -117,7 +116,14 @@ class SecurityPathAdapterTest {
   void shouldExposeAdminFilterBypassPaths() {
     assertThat(port.adminFilterBypassPaths())
         .containsExactlyInAnyOrder(
-            "/login", "/logout", "/sso-callback", "/post-logout", "/admin/setup", "/admin/assets");
+            "/login",
+            "/logout",
+            "/sso-callback",
+            "/post-logout",
+            "/admin/setup",
+            "/assets",
+            "/custom.css",
+            "/favicon.ico");
   }
 
   @Test

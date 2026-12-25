@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import type {Locator, Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 
 export class OperateOperationsLogPage {
   private page: Page;
@@ -21,6 +21,9 @@ export class OperateOperationsLogPage {
   readonly actorColumnHeader: Locator;
   readonly dateColumnHeader: Locator;
   readonly resetFiltersButton: Locator;
+  readonly versionFilter: Locator;
+  readonly versionOptions: Locator;
+  readonly rowsWithOperationType: (operationType: string) => Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -46,6 +49,39 @@ export class OperateOperationsLogPage {
     this.dateColumnHeader = page.getByRole('columnheader', {name: 'Date'});
     this.resetFiltersButton = page.getByRole('button', {
       name: /reset filters/i,
+    });
+    this.versionFilter = page.getByRole('combobox', {name: 'Version'});
+    this.versionOptions = page.getByRole('listbox').getByRole('option');
+    this.rowsWithOperationType = (operationType: string) =>
+      this.operationsLogTableRows.filter({
+        has: page.getByRole('cell', {name: operationType, exact: true}),
+      });
+  }
+
+  async openVersionFilter(): Promise<void> {
+    await expect(this.versionFilter).toBeEnabled();
+    await expect(async () => {
+      if (!(await this.versionOptions.first().isVisible())) {
+        await this.versionFilter.click();
+      }
+      await expect(this.versionOptions.first()).toBeVisible({timeout: 5_000});
+    }).toPass({timeout: 30_000});
+  }
+
+  async selectVersion(option: string): Promise<void> {
+    await this.openVersionFilter();
+    await this.page.getByRole('option', {name: option, exact: true}).click();
+  }
+
+  /** The suspension flag is read once, when the app boots from this URL. */
+  async gotoWithDefinitionSuspension(
+    searchParams: Record<string, string>,
+  ): Promise<void> {
+    await this.gotoOperationsLogPage({
+      searchParams: {
+        ...searchParams,
+        enableProcessDefinitionSuspension: 'true',
+      },
     });
   }
 

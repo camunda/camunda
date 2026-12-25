@@ -19,7 +19,7 @@ public class SystemControllerTestConfiguration {
   @Bean
   @Primary
   public WebappConfiguration testWebappConfiguration() {
-    final WebappConfiguration config = new WebappConfiguration();
+    final var config = new WebappConfiguration();
     config.setActiveComponents(List.of("admin", "operate", "tasklist"));
     return config;
   }

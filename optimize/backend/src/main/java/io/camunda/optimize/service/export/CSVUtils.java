@@ -19,7 +19,6 @@ import static java.util.stream.Collectors.toList;
 
 import com.google.common.collect.ImmutableList;
 import com.opencsv.CSVWriter;
-import io.camunda.optimize.dto.optimize.FlowNodeTotalDurationDataDto;
 import io.camunda.optimize.dto.optimize.query.IdResponseDto;
 import io.camunda.optimize.dto.optimize.query.report.single.configuration.AggregationDto;
 import io.camunda.optimize.dto.optimize.query.report.single.configuration.TableColumnDto;
@@ -54,10 +53,9 @@ public final class CSVUtils {
 
   public static byte[] mapCsvLinesToCsvBytes(
       final List<String[]> csvStrings, final char csvDelimiter) {
-    final ByteArrayOutputStream arrayOutputStream = new ByteArrayOutputStream();
-    final BufferedWriter bufferedWriter =
-        new BufferedWriter(new OutputStreamWriter(arrayOutputStream));
-    final CSVWriter csvWriter = new CSVWriter(bufferedWriter, csvDelimiter, '"', '"', "\r\n");
+    final var arrayOutputStream = new ByteArrayOutputStream();
+    final var bufferedWriter = new BufferedWriter(new OutputStreamWriter(arrayOutputStream));
+    final var csvWriter = new CSVWriter(bufferedWriter, csvDelimiter, '"', '"', "\r\n");
 
     byte[] bytes = null;
     try {
@@ -252,7 +250,7 @@ public final class CSVUtils {
       final List<RawDataProcessInstanceDto> rawData) {
     final List<String> flowNodeKeys = new ArrayList<>();
     for (final RawDataProcessInstanceDto currentInstanceDataDto : rawData) {
-      final Optional<Map<String, FlowNodeTotalDurationDataDto>> flowNodeDurations =
+      final var flowNodeDurations =
           Optional.ofNullable(currentInstanceDataDto.getFlowNodeDurations());
       flowNodeDurations.ifPresent(
           stringFlowNodeTotalDurationDataDtoMap ->

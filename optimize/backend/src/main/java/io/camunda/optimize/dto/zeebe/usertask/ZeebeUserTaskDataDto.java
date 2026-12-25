@@ -167,6 +167,11 @@ public class ZeebeUserTaskDataDto implements UserTaskRecordValue {
   }
 
   @Override
+  public String getDisplayName() {
+    return ""; // not used in Optimize
+  }
+
+  @Override
   public int getStorageOrdinal() {
     return -1; // not used in Optimize
   }
@@ -279,7 +284,7 @@ public class ZeebeUserTaskDataDto implements UserTaskRecordValue {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ZeebeUserTaskDataDto that = (ZeebeUserTaskDataDto) o;
+    final var that = (ZeebeUserTaskDataDto) o;
     return userTaskKey == that.userTaskKey
         && elementInstanceKey == that.elementInstanceKey
         && processDefinitionVersion == that.processDefinitionVersion

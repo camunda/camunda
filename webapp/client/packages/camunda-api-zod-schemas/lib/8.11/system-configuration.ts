@@ -6,6 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
+import {z} from 'zod';
 import {API_VERSION, type Endpoint} from './common';
 import {authenticationConfigurationResponseSchema} from './gen/zod/authenticationConfigurationResponseSchema';
 import {cloudConfigurationResponseSchema} from './gen/zod/cloudConfigurationResponseSchema';
@@ -37,11 +38,25 @@ type AuthenticationConfiguration = AuthenticationConfigurationResponse;
 const cloudConfigurationSchema = cloudConfigurationResponseSchema;
 type CloudConfiguration = CloudConfigurationResponse;
 
-const systemConfigurationSchema = systemConfigurationResponseSchema;
-type SystemConfiguration = SystemConfigurationResponse;
+const variableHistoryConfigurationSchema = z.object({
+	user: z.boolean(),
+	client: z.boolean(),
+	engine: z.boolean(),
+	unknown: z.boolean(),
+});
+type VariableHistoryConfiguration = z.infer<typeof variableHistoryConfigurationSchema>;
 
-const getSystemConfigurationResponseBodySchema = getSystemConfigurationStatus200Schema;
-type GetSystemConfigurationResponseBody = GetSystemConfigurationStatus200;
+const systemConfigurationSchema = systemConfigurationResponseSchema.extend({
+	variableHistory: variableHistoryConfigurationSchema.optional(),
+});
+type SystemConfiguration = SystemConfigurationResponse & {variableHistory?: VariableHistoryConfiguration};
+
+const getSystemConfigurationResponseBodySchema = getSystemConfigurationStatus200Schema.extend({
+	variableHistory: variableHistoryConfigurationSchema.optional(),
+});
+type GetSystemConfigurationResponseBody = GetSystemConfigurationStatus200 & {
+	variableHistory?: VariableHistoryConfiguration;
+};
 
 const getSystemConfiguration = {
 	method: 'GET',

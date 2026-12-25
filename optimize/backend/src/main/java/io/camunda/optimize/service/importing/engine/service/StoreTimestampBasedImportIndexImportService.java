@@ -44,7 +44,7 @@ public class StoreTimestampBasedImportIndexImportService
   public void executeImport(
       final List<TimestampBasedImportIndexDto> importIndexesToStore,
       final Runnable importCompleteCallback) {
-    final StoreTimestampBasedImportIndexDatabaseImportJob storeIndexesImportJob =
+    final var storeIndexesImportJob =
         new StoreTimestampBasedImportIndexDatabaseImportJob(
             importIndexWriter, importCompleteCallback, databaseClient);
     storeIndexesImportJob.setEntitiesToImport(importIndexesToStore);

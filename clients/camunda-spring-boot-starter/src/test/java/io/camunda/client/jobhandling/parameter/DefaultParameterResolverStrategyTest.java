@@ -38,8 +38,7 @@ public class DefaultParameterResolverStrategyTest {
   void shouldResolveCurrentParameter() {
     final CamundaClient camundaClient = mock(CamundaClient.class);
 
-    final DefaultParameterResolverStrategy strategy =
-        new DefaultParameterResolverStrategy(new CamundaObjectMapper());
+    final var strategy = new DefaultParameterResolverStrategy(new CamundaObjectMapper());
     final List<ParameterInfo> parameters = parameterInfos(this, "currentMethod");
     assertThat(parameters).hasSize(2);
     final ParameterResolver jobClientResolver =
@@ -55,8 +54,7 @@ public class DefaultParameterResolverStrategyTest {
   @Test
   void shouldResolveDocument() {
     final CamundaClient camundaClient = mock(CamundaClient.class);
-    final DefaultParameterResolverStrategy strategy =
-        new DefaultParameterResolverStrategy(new CamundaObjectMapper());
+    final var strategy = new DefaultParameterResolverStrategy(new CamundaObjectMapper());
     final List<ParameterInfo> parameters = parameterInfos(this, "documentMethod");
     assertThat(parameters).hasSize(1);
     final ParameterResolver parameterResolver =
@@ -68,16 +66,14 @@ public class DefaultParameterResolverStrategyTest {
   @Test
   void shouldResolveProcessInstanceKeyNative() {
     final CamundaClient camundaClient = mock(CamundaClient.class);
-    final DefaultParameterResolverStrategy strategy =
-        new DefaultParameterResolverStrategy(new CamundaObjectMapper());
+    final var strategy = new DefaultParameterResolverStrategy(new CamundaObjectMapper());
     final List<ParameterInfo> parameters = parameterInfos(this, "processInstanceKeyNative");
     assertThat(parameters).hasSize(1);
     final ParameterResolver parameterResolver =
         strategy.createResolver(
             new ParameterResolverStrategyContext(parameters.get(0), camundaClient));
     assertThat(parameterResolver).isInstanceOf(KeyParameterResolver.class);
-    final KeyParameterResolver processInstanceKeyParameterResolver =
-        (KeyParameterResolver) parameterResolver;
+    final var processInstanceKeyParameterResolver = (KeyParameterResolver) parameterResolver;
     assertThat(processInstanceKeyParameterResolver.getKeyTargetType())
         .isEqualTo(KeyTargetType.LONG);
   }
@@ -85,16 +81,14 @@ public class DefaultParameterResolverStrategyTest {
   @Test
   void shouldResolveProcessInstanceKeyLong() {
     final CamundaClient camundaClient = mock(CamundaClient.class);
-    final DefaultParameterResolverStrategy strategy =
-        new DefaultParameterResolverStrategy(new CamundaObjectMapper());
+    final var strategy = new DefaultParameterResolverStrategy(new CamundaObjectMapper());
     final List<ParameterInfo> parameters = parameterInfos(this, "processInstanceKeyLong");
     assertThat(parameters).hasSize(1);
     final ParameterResolver parameterResolver =
         strategy.createResolver(
             new ParameterResolverStrategyContext(parameters.get(0), camundaClient));
     assertThat(parameterResolver).isInstanceOf(KeyParameterResolver.class);
-    final KeyParameterResolver processInstanceKeyParameterResolver =
-        (KeyParameterResolver) parameterResolver;
+    final var processInstanceKeyParameterResolver = (KeyParameterResolver) parameterResolver;
     assertThat(processInstanceKeyParameterResolver.getKeyTargetType())
         .isEqualTo(KeyTargetType.LONG);
   }
@@ -102,16 +96,14 @@ public class DefaultParameterResolverStrategyTest {
   @Test
   void shouldResolveProcessInstanceKeyString() {
     final CamundaClient camundaClient = mock(CamundaClient.class);
-    final DefaultParameterResolverStrategy strategy =
-        new DefaultParameterResolverStrategy(new CamundaObjectMapper());
+    final var strategy = new DefaultParameterResolverStrategy(new CamundaObjectMapper());
     final List<ParameterInfo> parameters = parameterInfos(this, "processInstanceKeyString");
     assertThat(parameters).hasSize(1);
     final ParameterResolver parameterResolver =
         strategy.createResolver(
             new ParameterResolverStrategyContext(parameters.get(0), camundaClient));
     assertThat(parameterResolver).isInstanceOf(KeyParameterResolver.class);
-    final KeyParameterResolver processInstanceKeyParameterResolver =
-        (KeyParameterResolver) parameterResolver;
+    final var processInstanceKeyParameterResolver = (KeyParameterResolver) parameterResolver;
     assertThat(processInstanceKeyParameterResolver.getKeyTargetType())
         .isEqualTo(KeyTargetType.STRING);
   }
@@ -119,8 +111,7 @@ public class DefaultParameterResolverStrategyTest {
   @Test
   void shouldResolveUserTaskProperties() {
     final CamundaClient camundaClient = mock(CamundaClient.class);
-    final DefaultParameterResolverStrategy strategy =
-        new DefaultParameterResolverStrategy(new CamundaObjectMapper());
+    final var strategy = new DefaultParameterResolverStrategy(new CamundaObjectMapper());
     final List<ParameterInfo> parameters = parameterInfos(this, "userTaskProperties");
     assertThat(parameters).hasSize(1);
     final ParameterResolver parameterResolver =

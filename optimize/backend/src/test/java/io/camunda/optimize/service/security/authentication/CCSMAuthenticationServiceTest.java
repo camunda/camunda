@@ -52,8 +52,8 @@ public class CCSMAuthenticationServiceTest {
 
   @BeforeEach
   public void setup() {
-    final CCSMAuthConfiguration ccsmAuthConfiguration = new CCSMAuthConfiguration();
-    final AuthConfiguration authConfiguration = new AuthConfiguration();
+    final var ccsmAuthConfiguration = new CCSMAuthConfiguration();
+    final var authConfiguration = new AuthConfiguration();
     authConfiguration.setCcsmAuthConfiguration(ccsmAuthConfiguration);
     when(configurationService.getAuthConfiguration()).thenReturn(authConfiguration);
     when(configurationService.getContextPath()).thenReturn(Optional.empty());

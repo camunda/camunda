@@ -54,6 +54,7 @@ import io.camunda.client.api.command.CreateDocumentLinkCommandStep1;
 import io.camunda.client.api.command.CreateGlobalTaskListenerCommandStep1;
 import io.camunda.client.api.command.CreateGroupCommandStep1;
 import io.camunda.client.api.command.CreateMappingRuleCommandStep1;
+import io.camunda.client.api.command.CreateProbeCommandStep1;
 import io.camunda.client.api.command.CreateProcessInstanceCommandStep1;
 import io.camunda.client.api.command.CreateRoleCommandStep1;
 import io.camunda.client.api.command.CreateTenantCommandStep1;
@@ -134,6 +135,7 @@ import io.camunda.client.api.fetch.AuditLogGetRequest;
 import io.camunda.client.api.fetch.AuthorizationGetRequest;
 import io.camunda.client.api.fetch.AuthorizationsSearchRequest;
 import io.camunda.client.api.fetch.BatchOperationGetRequest;
+import io.camunda.client.api.fetch.CaseGetRequest;
 import io.camunda.client.api.fetch.ClockGetRequest;
 import io.camunda.client.api.fetch.DecisionDefinitionGetRequest;
 import io.camunda.client.api.fetch.DecisionDefinitionGetXmlRequest;
@@ -171,6 +173,7 @@ import io.camunda.client.api.search.request.AgentInstanceSearchRequest;
 import io.camunda.client.api.search.request.AuditLogSearchRequest;
 import io.camunda.client.api.search.request.BatchOperationItemSearchRequest;
 import io.camunda.client.api.search.request.BatchOperationSearchRequest;
+import io.camunda.client.api.search.request.CaseSearchRequest;
 import io.camunda.client.api.search.request.ClientsByGroupSearchRequest;
 import io.camunda.client.api.search.request.ClientsByRoleSearchRequest;
 import io.camunda.client.api.search.request.ClientsByTenantSearchRequest;
@@ -226,6 +229,7 @@ import io.camunda.client.api.statistics.request.ProcessInstanceWaitStateStatisti
 import io.camunda.client.api.statistics.request.UsageMetricsStatisticsRequest;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobWorkerBuilderStep1;
+import io.camunda.client.api.worker.probe.ProbeWorkerBuilderStep1;
 import io.camunda.client.impl.command.ActivateAdHocSubProcessActivitiesCommandImpl;
 import io.camunda.client.impl.command.AddClockCommandImpl;
 import io.camunda.client.impl.command.AssignClientToGroupCommandImpl;
@@ -256,6 +260,7 @@ import io.camunda.client.impl.command.CreateDocumentLinkCommandImpl;
 import io.camunda.client.impl.command.CreateGlobalTaskListenerCommandImpl;
 import io.camunda.client.impl.command.CreateGroupCommandImpl;
 import io.camunda.client.impl.command.CreateMappingRuleCommandImpl;
+import io.camunda.client.impl.command.CreateProbeCommandImpl;
 import io.camunda.client.impl.command.CreateProcessInstanceCommandImpl;
 import io.camunda.client.impl.command.CreateRoleCommandImpl;
 import io.camunda.client.impl.command.CreateTenantCommandImpl;
@@ -333,6 +338,7 @@ import io.camunda.client.impl.fetch.AgentInstanceGetRequestImpl;
 import io.camunda.client.impl.fetch.AuditLogGetRequestImpl;
 import io.camunda.client.impl.fetch.AuthorizationGetRequestImpl;
 import io.camunda.client.impl.fetch.BatchOperationGetRequestImpl;
+import io.camunda.client.impl.fetch.CaseGetRequestImpl;
 import io.camunda.client.impl.fetch.ClockGetRequestImpl;
 import io.camunda.client.impl.fetch.DecisionDefinitionGetRequestImpl;
 import io.camunda.client.impl.fetch.DecisionDefinitionGetXmlRequestImpl;
@@ -371,6 +377,7 @@ import io.camunda.client.impl.search.request.AuditLogSearchRequestImpl;
 import io.camunda.client.impl.search.request.AuthorizationsSearchRequestImpl;
 import io.camunda.client.impl.search.request.BatchOperationItemSearchRequestImpl;
 import io.camunda.client.impl.search.request.BatchOperationSearchRequestImpl;
+import io.camunda.client.impl.search.request.CaseSearchRequestImpl;
 import io.camunda.client.impl.search.request.ClientsByGroupSearchRequestImpl;
 import io.camunda.client.impl.search.request.ClientsByRoleSearchRequestImpl;
 import io.camunda.client.impl.search.request.ClientsByTenantSearchRequestImpl;
@@ -433,6 +440,7 @@ import io.camunda.client.impl.util.JobWorkerExecutors;
 import io.camunda.client.impl.util.VersionUtil;
 import io.camunda.client.impl.worker.JobClientImpl;
 import io.camunda.client.impl.worker.JobWorkerBuilderImpl;
+import io.camunda.client.impl.worker.probe.ProbeWorkerBuilderImpl;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc;
 import io.camunda.zeebe.gateway.protocol.GatewayGrpc.GatewayStub;
 import io.grpc.CallCredentials;
@@ -959,6 +967,17 @@ public final class CamundaClientImpl implements CamundaClient {
   }
 
   @Override
+  public ProbeWorkerBuilderStep1 newProbeWorker() {
+    return new ProbeWorkerBuilderImpl(
+        config,
+        httpClient,
+        jsonMapper,
+        executorResource.scheduledExecutor(),
+        executorResource.jobHandlingExecutor(),
+        closeables);
+  }
+
+  @Override
   public DeleteResourceCommandStep1 newDeleteResourceCommand(final long resourceKey) {
     return new DeleteResourceCommandImpl(
         resourceKey,
@@ -1399,7 +1418,7 @@ public final class CamundaClientImpl implements CamundaClient {
 
   @Override
   public UserTaskGetRequest newUserTaskGetRequest(final long userTaskKey) {
-    return new UserTaskGetRequestImpl(httpClient, userTaskKey);
+    return new UserTaskGetRequestImpl(httpClient, jsonMapper, userTaskKey);
   }
 
   @Override
@@ -1828,6 +1847,11 @@ public final class CamundaClientImpl implements CamundaClient {
   }
 
   @Override
+  public CreateProbeCommandStep1 newCreateProbeCommand() {
+    return new CreateProbeCommandImpl(config, httpClient, jsonMapper);
+  }
+
+  @Override
   public IncidentProcessInstanceStatisticsByDefinitionRequest
       newIncidentProcessInstanceStatisticsByDefinitionRequest(final int errorHashCode) {
     return new IncidentProcessInstanceStatisticsByDefinitionRequestImpl(
@@ -1903,6 +1927,16 @@ public final class CamundaClientImpl implements CamundaClient {
   @Override
   public AgentInstanceSearchRequest newAgentInstanceSearchRequest() {
     return new AgentInstanceSearchRequestImpl(httpClient, jsonMapper);
+  }
+
+  @Override
+  public CaseSearchRequest newCaseSearchRequest() {
+    return new CaseSearchRequestImpl(httpClient, jsonMapper);
+  }
+
+  @Override
+  public CaseGetRequest newCaseGetRequest(final long caseKey) {
+    return new CaseGetRequestImpl(httpClient, caseKey);
   }
 
   @Override

@@ -1,0 +1,24 @@
+# owner: @camunda/reliability-testing
+#
+# The zone-aware topology of a dual region cluster, the same in both namespaces. The documented Helm
+# setup is one release per region with the same zone list everywhere. The local zone
+# (orchestration.partitioning.zone) and the cluster name (global.zeebeClusterName, shared by both
+# namespaces because brokers only join a cluster of their own name) differ per namespace and are set
+# with --set by common.mk.
+orchestration:
+  partitionCount: "3"
+  # The chart derives both from the zone list and rejects values that contradict it, so they restate
+  # the zone list totals over the single-region ones of camunda-platform-values-defaults.yaml.
+  clusterSize: "6"
+  replicationFactor: "4"
+  partitioning:
+    scheme: zone-aware
+    zones:
+      - name: region-a
+        numberOfBrokers: 3
+        numberOfReplicas: 2
+        priority: 1000
+      - name: region-b
+        numberOfBrokers: 3
+        numberOfReplicas: 2
+        priority: 500

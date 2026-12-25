@@ -11,7 +11,7 @@ import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { roleQueries } from "src/utility/api/roles/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -21,6 +21,7 @@ import AddModal from "src/pages/roles/modalsV2/AddModal";
 import DeleteModal from "src/pages/roles/modalsV2/DeleteModal";
 import EditModal from "src/pages/roles/modalsV2/EditModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import type { Role } from "@camunda/camunda-api-zod-schemas/8.10";
 
 type ListProps = {
@@ -43,6 +44,7 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...roleQueries.search(pageParams),
     select: addRoleId,
@@ -56,13 +58,29 @@ const List: FC<ListProps> = ({ defaultRoleIds }) => {
     [t],
   );
 
-  const [addRole, addRoleModal] = useModal(AddModal, noop);
+  const { startPolling } = useListPollingReload(
+    reload,
+    roles?.items ?? [],
+    "roleId",
+    roles?.page?.totalItems,
+  );
+
+  const [addRole, addRoleModal] = useModal(AddModal, () => startPolling(1));
   const [editRole, editRoleModal] = useEntityModal(EditModal, noop);
-  const [deleteRole, deleteRoleModal] = useEntityModal(DeleteModal, noop);
+  const [deleteRole, deleteRoleModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
 
   const showDetails = ({ roleId }: Role) => navigate(roleId);
 
-  const shouldShowEmptyState = success && !search && !roles?.items.length;
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    roles?.page?.totalItems,
+    isFetching,
+  );
+
+  const shouldShowEmptyState = success && !search && !roles?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

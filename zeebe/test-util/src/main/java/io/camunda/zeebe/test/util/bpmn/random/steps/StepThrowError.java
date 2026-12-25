@@ -64,7 +64,7 @@ public class StepThrowError extends AbstractExecutionStep {
       return false;
     }
 
-    final StepThrowError that = (StepThrowError) o;
+    final var that = (StepThrowError) o;
     return errorCode.equals(that.errorCode) && elementId.equals(that.elementId);
   }
 }

@@ -15,7 +15,6 @@ import {
   assertUnauthorizedRequest,
   assertNotFoundRequest,
   assertConflictRequest,
-  encode,
   assertStatusCode,
   assertForbiddenRequest,
 } from '../../../../utils/http';
@@ -26,8 +25,8 @@ import {
 import {cleanupUsers} from '../../../../utils/usersCleanup';
 import {cleanupRoles} from '../../../../utils/rolesCleanup';
 import {
-  createUser,
-  grantUserResourceAuthorization,
+  createUserWithResourceGrant,
+  type UserWithToken,
   createRole,
 } from '@requestHelpers';
 import {validateResponse} from '../../../../json-body-assertions';
@@ -316,38 +315,27 @@ test.describe('Create Authorization for role - Forbidden', () => {
     name: `authorization forbidden role`,
     description: 'Create Authorization forbidden API test role',
   };
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
   test.beforeAll(
     'Setup - Create test user with Resource Authorization',
     async ({request}) => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     },
   );
 
   test.afterAll(
     'Teardown - Delete test users created for Authorization Forbidden tests',
     async ({request}) => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     },
   );
 
   test('Create Authorization for role - 403 Forbidden', async ({request}) => {
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
-
     const authorizationBody = CREATE_CUSTOM_AUTHORIZATION_BODY(
       forbiddenRole.roleId,
       'ROLE',
@@ -360,7 +348,9 @@ test.describe('Create Authorization for role - Forbidden', () => {
       const authRes = await request.post(
         buildUrl(CREATE_AUTHORIZATION_ENDPOINT),
         {
-          headers: jsonHeaders(token), // overrides default demo:demo
+          headers: jsonHeaders(
+            userWithResourcesAuthorizationToSendRequest.token,
+          ), // overrides default demo:demo
           data: authorizationBody,
         },
       );

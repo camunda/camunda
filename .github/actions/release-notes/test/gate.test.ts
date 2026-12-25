@@ -148,3 +148,29 @@ test('the backport bot is NOT link-exempt — an unlinked backport still fails',
   assert.equal(gate.deliveryPath, 'backportHop');
   assert.notEqual(gate.link.code, 'bot-exempt');
 });
+
+const PROSE_BACKPORT = 'On `stable/8.10`: the backport of #500 makes the check pass.\n\n';
+
+test('prose about "the backport of #N" cannot stand in for a missing link (#68217)', async () => {
+  // given — the mentioned PR is properly linked, but this PR links nothing itself
+  const resolver = new FakeResolver({ 10: 'issue', 500: 'pullRequest' }, { 500: withSection('closes #10') });
+
+  // when
+  const gate = await evaluateGate(resolver, { body: PROSE_BACKPORT, title: 'fix: x', authorLogin: 'szpraat' });
+
+  // then
+  assert.equal(gate.outcome, 'fail');
+  assert.equal(gate.deliveryPath, 'direct');
+  assert.equal(gate.link.code, 'unlinked-undeclared');
+});
+
+test('"the backport of #PR" inside Related issues is a bare PR ref, failing like any other', async () => {
+  const resolver = new FakeResolver({ 10: 'issue', 500: 'pullRequest' });
+  const gate = await evaluateGate(resolver, {
+    body: withSection('closes #10\nFollows the backport of #500.'),
+    title: 'fix: x',
+    authorLogin: 'szpraat',
+  });
+  assert.equal(gate.outcome, 'fail');
+  assert.equal(gate.link.code, 'pr-ref-in-section');
+});

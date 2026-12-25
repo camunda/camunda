@@ -50,42 +50,42 @@ const TARGET = createProcessDefinition({
 	version: 2,
 });
 
-test.beforeEach(({network}) => {
-	network.use(
-		mockCurrentUserEndpoint({
-			successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
-		}),
-		mockSystemConfigurationEndpoint({
-			successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
-		}),
-		mockLicenseEndpoint({
-			successResponse: HttpResponse.json(createLicense()),
-		}),
-		mockQueryProcessDefinitionsEndpoint({
-			successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [SOURCE, TARGET]})),
-		}),
-		mockQueryProcessInstancesEndpoint({
-			successResponse: HttpResponse.json(
-				createQueryProcessInstancesResponse({
-					items: [createProcessInstance({processInstanceKey: INSTANCE_KEY, state: 'ACTIVE'})],
-				}),
-			),
-		}),
-		mockQueryBatchOperationItemsEndpoint({
-			successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
-		}),
-		mockGetProcessDefinitionXmlByKeyEndpoint({
-			xmlByKey: {'source-key': MIGRATION_SOURCE_BPMN_XML, 'latest-key': BPMN_XML},
-		}),
-		mockGetProcessDefinitionStatisticsEndpoint({
-			successResponse: HttpResponse.json(
-				createGetProcessDefinitionStatisticsResponse([
-					createProcessDefinitionStatistic({elementId: 'task-1', active: 2}),
-				]),
-			),
-		}),
-	);
-});
+const handlers = [
+	mockCurrentUserEndpoint({
+		successResponse: HttpResponse.json(createCurrentUser({authorizedComponents: ['operate']})),
+	}),
+	mockSystemConfigurationEndpoint({
+		successResponse: HttpResponse.json(createSystemConfiguration({components: {active: ['operate']}})),
+	}),
+	mockLicenseEndpoint({
+		successResponse: HttpResponse.json(createLicense()),
+	}),
+	mockQueryProcessDefinitionsEndpoint({
+		successResponse: HttpResponse.json(createQueryProcessDefinitionsResponse({items: [SOURCE, TARGET]})),
+	}),
+	mockQueryProcessInstancesEndpoint({
+		successResponse: HttpResponse.json(
+			createQueryProcessInstancesResponse({
+				items: [createProcessInstance({processInstanceKey: INSTANCE_KEY, state: 'ACTIVE'})],
+			}),
+		),
+	}),
+	mockQueryBatchOperationItemsEndpoint({
+		successResponse: HttpResponse.json(createPaginatedResponse({items: []})),
+	}),
+	mockGetProcessDefinitionXmlByKeyEndpoint({
+		xmlByKey: {'source-key': MIGRATION_SOURCE_BPMN_XML, 'latest-key': BPMN_XML},
+	}),
+	mockGetProcessDefinitionStatisticsEndpoint({
+		successResponse: HttpResponse.json(
+			createGetProcessDefinitionStatisticsResponse([
+				createProcessDefinitionStatistic({elementId: 'task-1', active: 2}),
+			]),
+		),
+	}),
+];
+
+test.use({handlers: [handlers, {scope: 'test'}]});
 
 async function enterMigrationMode(page: import('@playwright/test').Page) {
 	await page.goto('/operate-preview/processes?process=my_simple_process&version=1&active=true');

@@ -43,7 +43,7 @@ public final class SubProcessTransformer implements ModelElementTransformer<SubP
     subprocess.setElementType(BpmnElementType.EVENT_SUB_PROCESS);
 
     if (element.getScope() instanceof FlowNode) {
-      final FlowNode scope = (FlowNode) element.getScope();
+      final var scope = (FlowNode) element.getScope();
       final ExecutableFlowElementContainer parentSubProc =
           currentProcess.getElementById(scope.getId(), ExecutableFlowElementContainer.class);
 

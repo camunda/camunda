@@ -30,8 +30,8 @@ class IncidentDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final IncidentQuery query = IncidentQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = IncidentQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -43,8 +43,8 @@ class IncidentDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final IncidentQuery query = IncidentQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = IncidentQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = incidentDbReader.search(query, resourceAccessChecks).items();
@@ -55,8 +55,8 @@ class IncidentDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(incidentMapper.count(any())).thenReturn(21L);
 
-    final IncidentQuery query = IncidentQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = IncidentQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = incidentDbReader.search(query, resourceAccessChecks);

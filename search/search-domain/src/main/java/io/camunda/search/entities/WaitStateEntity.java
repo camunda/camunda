@@ -10,6 +10,7 @@ package io.camunda.search.entities;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeType;
 import io.camunda.util.ObjectBuilder;
+import java.time.OffsetDateTime;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -23,7 +24,8 @@ public record WaitStateEntity(
     @Nullable Long rootProcessInstanceKey,
     String bpmnProcessId,
     WaitStateDetails details,
-    String tenantId) {
+    String tenantId,
+    @Nullable OffsetDateTime startDate) {
 
   public WaitStateEntity {
     Objects.requireNonNull(waitStateKey, "waitStateKey");
@@ -46,6 +48,7 @@ public record WaitStateEntity(
     private @Nullable String bpmnProcessId;
     private @Nullable WaitStateDetails details;
     private @Nullable String tenantId;
+    private @Nullable OffsetDateTime startDate;
 
     public Builder waitStateKey(final Long waitStateKey) {
       this.waitStateKey = waitStateKey;
@@ -92,6 +95,11 @@ public record WaitStateEntity(
       return this;
     }
 
+    public Builder startDate(final @Nullable OffsetDateTime startDate) {
+      this.startDate = startDate;
+      return this;
+    }
+
     @Override
     public WaitStateEntity build() {
       return new WaitStateEntity(
@@ -103,7 +111,8 @@ public record WaitStateEntity(
           rootProcessInstanceKey,
           Objects.requireNonNull(bpmnProcessId, "bpmnProcessId"),
           Objects.requireNonNull(details, "details"),
-          Objects.requireNonNull(tenantId, "tenantId"));
+          Objects.requireNonNull(tenantId, "tenantId"),
+          startDate);
     }
   }
 }

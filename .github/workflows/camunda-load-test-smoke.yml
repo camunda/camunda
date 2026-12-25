@@ -3,9 +3,7 @@
 #              - install (deploys the PR ref from scratch to check the installation)
 #              - upgrade (deploys the base-ref first, then updates to the PR ref to check upgrading from an older setup-code version).
 #              Both chains wait for pod readiness and gateway connectivity after each deploy,
-#              and check the k6 TestRuns, then delete their namespace.
-#              In the upgrade chain, the k6 operator does not restart a TestRun when it is updated, so
-#              the TestRun status left by the base-ref deployment satisfies the check after the update.
+#              and check the k6 tests, then delete their namespace.
 # calls: camunda-load-test.yml (scenario: realistic),
 #        camunda-verify-load-test.yml (verify connectivity),
 #        camunda-delete-load-test.yml (delete namespace)
@@ -26,7 +24,7 @@ on:
         default: "SNAPSHOT"
         required: false
       ref:
-        description: 'Git ref to checkout (branch or SHA). Defaults to PR head.'
+        description: 'Git ref to checkout (branch or SHA)'
         type: string
         default: ""
         required: false
@@ -86,7 +84,7 @@ jobs:
     steps:
       - id: sanitize-author
         name: Sanitize author name
-        uses: camunda/infra-global-github-actions/sanitize-branch-name@f7e888c5b7d9220bb4a549306c1cbaf798670d0e # sanitize-branch-name-1.0.0
+        uses: camunda/infra-global-github-actions/sanitize-branch-name@9547751e1748d096c559639f012fd6c20315e8ab # sanitize-branch-name-1.0.1
         with:
           branch: ${{ github.event.pull_request.user.login || github.actor }}
           max_length: 10
@@ -133,7 +131,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-install
-      ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.event.inputs.ref }}
+      ref: ${{ inputs.ref || github.event.inputs.ref }}
       scenario: realistic
       secondary-storage-type: elasticsearch
       # Short TTL acts as a safety net; verify-and-cleanup deletes the namespace explicitly.
@@ -180,11 +178,10 @@ jobs:
     permissions:
       contents: read
       id-token: write # Teleport auth in called workflow
-    uses: ./.github/workflows/camunda-load-test.yml
+    uses: camunda/camunda/.github/workflows/camunda-load-test.yml@main
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-upgrade
-      ref: ${{ inputs.base-ref || 'main' }}
       scenario: realistic
       secondary-storage-type: elasticsearch
       ttl: 1
@@ -212,7 +209,7 @@ jobs:
     secrets: inherit
     with:
       name: ${{ needs.sanitize-branch-name.outputs.sanitized-name }}-upgrade
-      ref: ${{ github.event.pull_request.head.ref || inputs.ref || github.event.inputs.ref }}
+      ref: ${{ inputs.ref || github.event.inputs.ref }}
       scenario: realistic
       secondary-storage-type: elasticsearch
       ttl: 1

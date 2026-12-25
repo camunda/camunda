@@ -7,12 +7,27 @@
  */
 
 import {useState} from 'react';
-import {afterEach, beforeEach, describe, expect} from 'vitest';
-import {cleanup} from 'vitest-browser-react';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {TooltipProvider} from '@camunda/design-system';
+import {
+	Link,
+	Outlet,
+	RouterProvider,
+	createMemoryHistory,
+	createRootRouteWithContext,
+	createRoute,
+	createRouter,
+	useParams,
+} from '@tanstack/react-router';
+import {afterEach, beforeEach, describe, expect, onTestFinished} from 'vitest';
+import {cleanup, render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
+import {z} from 'zod';
+import {userEvent} from 'vitest/browser';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {
+	mockGetElementInstanceEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,
 	mockQueryElementInstancesEndpoint,
 	mockQueryElementInstanceIncidentsEndpoint,
@@ -71,7 +86,9 @@ const renderShell = (props: ShellProps, tab = '') =>
 		initialEntry: `/operate-preview/processes/${PROCESS_INSTANCE_ID}${tab}`,
 	});
 
-const ProcessInstanceWithResolvableIncidents: React.FC = () => {
+const ProcessInstanceWithResolvableIncidents: React.FC<{activeTab?: 'variables' | 'incidents'}> = ({
+	activeTab = 'variables',
+}) => {
 	const [hasIncident, setHasIncident] = useState(true);
 
 	return (
@@ -84,13 +101,83 @@ const ProcessInstanceWithResolvableIncidents: React.FC = () => {
 				processInstance={createProcessInstance({processInstanceKey: PROCESS_INSTANCE_ID, hasIncident})}
 				search={processInstanceSearchSchema.parse({})}
 			>
-				<ProcessInstanceWithVisibleTabs activeTab="variables" header={<p>Header</p>} />
+				<ProcessInstanceWithVisibleTabs activeTab={activeTab} header={<p>Header</p>} />
 			</ProcessInstancePageProvider>
 		</div>
 	);
 };
 
 describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
+	it('should not redirect back to the old instance while navigation to another instance is pending', async ({
+		worker,
+	}) => {
+		let releaseLoader: () => void = () => {};
+		const pendingLoader = new Promise<void>((resolve) => {
+			releaseLoader = resolve;
+		});
+		onTestFinished(releaseLoader);
+		worker.use(
+			noWaitStates,
+			mockQueryProcessInstanceIncidentsEndpoint({
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [createIncident()],
+						page: {totalItems: 3, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}});
+		const rootRoute = createRootRouteWithContext<{queryClient: QueryClient}>()({component: () => <Outlet />});
+		const Page = () => {
+			const {processInstanceId} = useParams({strict: false});
+			if (processInstanceId === 'instance-2') {
+				return <p>Instance instance-2</p>;
+			}
+			return (
+				<>
+					<Link to="/operate-preview/processes/$processInstanceId" params={{processInstanceId: 'instance-2'}}>
+						Open instance 2
+					</Link>
+					<ProcessInstanceWithResolvableIncidents activeTab="incidents" />
+				</>
+			);
+		};
+		const route = createRoute({
+			getParentRoute: () => rootRoute,
+			path: '/operate-preview/processes/$processInstanceId',
+			loader: async ({params}) => {
+				if (params.processInstanceId === 'instance-2') {
+					await pendingLoader;
+				}
+			},
+			component: Page,
+		});
+		const router = createRouter({
+			routeTree: rootRoute.addChildren([route]),
+			history: createMemoryHistory({initialEntries: [`/operate-preview/processes/${PROCESS_INSTANCE_ID}`]}),
+			defaultPendingMinMs: 0,
+			context: {queryClient},
+		});
+		await router.load();
+		const screen = await render(
+			<TooltipProvider>
+				<QueryClientProvider client={queryClient}>
+					<RouterProvider router={router} />
+				</QueryClientProvider>
+			</TooltipProvider>,
+		);
+		await expect.element(screen.getByRole('tab', {name: 'Incidents 3'})).toBeVisible();
+
+		await userEvent.click(screen.getByRole('link', {name: 'Open instance 2'}));
+		await userEvent.click(screen.getByRole('button', {name: 'Resolve incidents'}));
+		await expect.element(screen.getByRole('tab', {name: /^Incidents/})).not.toBeInTheDocument();
+		releaseLoader();
+
+		await expect.element(screen.getByText('Instance instance-2')).toBeVisible();
+		expect(router.state.location.pathname).toBe('/operate-preview/processes/instance-2');
+	});
+
 	it('should hide the incidents tab once the process instance has no incidents anymore', async ({worker}) => {
 		worker.use(
 			noWaitStates,
@@ -112,6 +199,42 @@ describe('<ProcessInstanceWithVisibleTabs /> (design system)', () => {
 		await screen.getByRole('button', {name: 'Resolve incidents'}).click();
 
 		await expect.element(screen.getByRole('tab', {name: /^Incidents/})).not.toBeInTheDocument();
+	});
+
+	it('should count only the incidents of the selected call activity, not those of a called instance', async ({
+		worker,
+	}) => {
+		const callActivity = createElementInstance({
+			elementId: 'call',
+			elementInstanceKey: '2251799813685299',
+			type: 'CALL_ACTIVITY',
+			hasIncident: true,
+		});
+		worker.use(
+			noWaitStates,
+			mockGetElementInstanceEndpoint({successResponse: HttpResponse.json(callActivity)}),
+			mockQueryElementInstanceIncidentsEndpoint({
+				schema: z.object({filter: z.object({state: z.literal('ACTIVE'), elementId: z.literal('call')}).strict()}),
+				successResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [],
+						page: {totalItems: 1, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+				failureResponse: HttpResponse.json(
+					createPaginatedResponse({
+						items: [],
+						page: {totalItems: 2, startCursor: null, endCursor: null, hasMoreTotalItems: false},
+					}),
+				),
+			}),
+		);
+		const screen = await renderShell({
+			hasIncident: true,
+			search: {elementId: 'call', elementInstanceKey: callActivity.elementInstanceKey},
+		});
+
+		await expect.element(screen.getByRole('tab', {name: 'Incidents 1'})).toBeVisible();
 	});
 
 	it('should hide the incidents and details tabs when there is no incident, no selection, and no process-level wait state', async ({

@@ -41,6 +41,27 @@ class SecretsTest {
       Math.max(
           EXPECTED_MIN_DEFAULT_MAX_CONCURRENCY, Runtime.getRuntime().availableProcessors() * 2);
 
+  @Test
+  void shouldDefaultTheRefreshIntervalToFiveMinutes() {
+    // when
+    final var interval = new Secrets().getRefreshInterval();
+
+    // then
+    assertThat(interval).isEqualTo(Duration.ofMinutes(5));
+  }
+
+  @Test
+  void shouldRejectARefreshIntervalBelowThirtySeconds() {
+    // given
+    final var secrets = new Secrets();
+    secrets.setRefreshInterval(Duration.ofSeconds(29));
+
+    // when / then
+    assertThatThrownBy(secrets::getRefreshInterval)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("camunda.secrets.refresh-interval must be at least 30 seconds");
+  }
+
   @Nested
   @TestPropertySource(
       properties = {"camunda.secrets.stores.file.mystore.path=/etc/camunda/secrets.txt"})
@@ -236,10 +257,19 @@ class SecretsTest {
       // given batch-enabled and container-secret-id are both set (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws, since the combination is contradictory
-      assertThatThrownBy(stores::getAws).isInstanceOf(IllegalArgumentException.class);
+      // then validating the store, as its builder does, rejects the contradictory combination
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getAws()
+                      .get("conflicted")
+                      .validate("camunda.secrets.stores.aws.conflicted"))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "camunda.secrets.stores.aws.conflicted.batch-enabled and .container-secret-id are"
+                  + " mutually exclusive, but both were configured");
     }
   }
 
@@ -257,10 +287,19 @@ class SecretsTest {
       // given batch-size is set above AWS's cap of 20 (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getAws).isInstanceOf(IllegalArgumentException.class);
+      // then validating the store, as its builder does, rejects the out-of-range batch size
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getAws()
+                      .get("oversized")
+                      .validate("camunda.secrets.stores.aws.oversized"))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "camunda.secrets.stores.aws.oversized.batch-size must be between 1 and 20, but was"
+                  + " 50");
     }
   }
 
@@ -278,10 +317,17 @@ class SecretsTest {
       // given container-secret-id is set to a blank string (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getAws).isInstanceOf(IllegalArgumentException.class);
+      // then validating the store, as its builder does, rejects the blank id
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getAws()
+                      .get("blank")
+                      .validate("camunda.secrets.stores.aws.blank"))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage("camunda.secrets.stores.aws.blank.container-secret-id must not be blank");
     }
   }
 
@@ -412,12 +458,17 @@ class SecretsTest {
       // given project-id is set to a blank string (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the blank id
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("blank")
+                      .validate("camunda.secrets.stores.gcp.blank"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("project-id must not be blank");
+          .hasMessage("camunda.secrets.stores.gcp.blank.project-id must not be blank");
     }
   }
 
@@ -435,12 +486,17 @@ class SecretsTest {
       // given endpoint is set to a blank string (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the blank endpoint
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("blank")
+                      .validate("camunda.secrets.stores.gcp.blank"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("endpoint must not be blank");
+          .hasMessage("camunda.secrets.stores.gcp.blank.endpoint must not be blank");
     }
   }
 
@@ -458,12 +514,17 @@ class SecretsTest {
       // given container-secret-id is set to a blank string (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the blank id
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("blank")
+                      .validate("camunda.secrets.stores.gcp.blank"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("container-secret-id must not be blank");
+          .hasMessage("camunda.secrets.stores.gcp.blank.container-secret-id must not be blank");
     }
   }
 
@@ -503,12 +564,19 @@ class SecretsTest {
       // given path-prefix contains a slash, invalid in a GCP secret id (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the prefix
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("badprefix")
+                      .validate("camunda.secrets.stores.gcp.badprefix"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("path-prefix must contain only [a-zA-Z0-9_-]");
+          .hasMessage(
+              "camunda.secrets.stores.gcp.badprefix.path-prefix must contain only [a-zA-Z0-9_-]"
+                  + " to form valid GCP secret ids, but was 'camunda/'");
     }
   }
 
@@ -528,12 +596,19 @@ class SecretsTest {
       // given container-secret-id contains a slash, invalid in a GCP secret id
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the id
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("badcontainer")
+                      .validate("camunda.secrets.stores.gcp.badcontainer"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("container-secret-id must contain only [a-zA-Z0-9_-]");
+          .hasMessage(
+              "camunda.secrets.stores.gcp.badcontainer.container-secret-id must contain only"
+                  + " [a-zA-Z0-9_-] to be a valid GCP secret id, but was 'app/config'");
     }
   }
 
@@ -560,12 +635,19 @@ class SecretsTest {
       // given a 256-char container-secret-id, over the 255 GCP secret-id cap
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the combined length
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("toolong")
+                      .validate("camunda.secrets.stores.gcp.toolong"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("must be at most 255 characters");
+          .hasMessage(
+              "camunda.secrets.stores.gcp.toolong effective container secret id (path-prefix +"
+                  + " container-secret-id) must be at most 255 characters, but was 256");
     }
   }
 
@@ -594,12 +676,19 @@ class SecretsTest {
       // given path-prefix + container-secret-id sum to 256, though neither alone exceeds 255
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws on the combined length
-      assertThatThrownBy(stores::getGcp)
+      // then validating the store, as its builder does, rejects the combined length
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getGcp()
+                      .get("combined")
+                      .validate("camunda.secrets.stores.gcp.combined"))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("must be at most 255 characters");
+          .hasMessage(
+              "camunda.secrets.stores.gcp.combined effective container secret id (path-prefix +"
+                  + " container-secret-id) must be at most 255 characters, but was 256");
     }
   }
 
@@ -1273,7 +1362,7 @@ class SecretsTest {
     @Test
     void shouldKeepTheDefaultTtlWhenSetToNull() {
       // given the default cache configuration
-      final Secrets.Cache cache = new Secrets.Cache();
+      final var cache = new Secrets.Cache();
 
       // when a caller sets the ttl to null directly, which Spring's binder never does
       cache.setTtl(null);
@@ -1285,7 +1374,7 @@ class SecretsTest {
     @Test
     void shouldKeepTheDefaultMaxSizeWhenSetToNull() {
       // given the default cache configuration
-      final Secrets.Cache cache = new Secrets.Cache();
+      final var cache = new Secrets.Cache();
 
       // when a caller sets the max size to null directly
       cache.setMaxSize(null);
@@ -1388,7 +1477,7 @@ class SecretsTest {
     @Test
     void shouldKeepTheDefaultMaxConcurrencyWhenSetToNull() {
       // given the default secrets configuration
-      final Secrets secrets = new Secrets();
+      final var secrets = new Secrets();
 
       // when a caller sets max concurrency to null directly, which Spring's binder never does
       secrets.setMaxConcurrency(null);
@@ -1473,10 +1562,18 @@ class SecretsTest {
       // given call-timeout is zero (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws
-      assertThatThrownBy(stores::getAws).isInstanceOf(IllegalArgumentException.class);
+      // then validating the store, as its builder does, rejects the unbounded call
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getAws()
+                      .get("slow")
+                      .validate("camunda.secrets.stores.aws.slow"))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "camunda.secrets.stores.aws.slow.call-timeout must be positive, but was PT0S");
     }
   }
 
@@ -1499,10 +1596,181 @@ class SecretsTest {
       // given an attempt bound wider than the total bound (see @TestPropertySource)
       // when the unified configuration is bound
       final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
-      final Secrets.Stores stores = secrets.getStores();
 
-      // then reading the store map throws, since the attempt bound could never take effect
-      assertThatThrownBy(stores::getAws).isInstanceOf(IllegalArgumentException.class);
+      // then validating the store, as its builder does, rejects the unreachable attempt bound
+      assertThatThrownBy(
+              () ->
+                  secrets
+                      .getStores()
+                      .getAws()
+                      .get("inverted")
+                      .validate("camunda.secrets.stores.aws.inverted"))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "camunda.secrets.stores.aws.inverted.attempt-timeout must not be longer than"
+                  + " .call-timeout (PT2S), but was PT5S");
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.secrets.stores.hashicorp-vault.default.address=https://vault.example.com:8200",
+        "camunda.secrets.stores.hashicorp-vault.default.allow-insecure=true",
+        "camunda.secrets.stores.hashicorp-vault.default.namespace=team-a",
+        "camunda.secrets.stores.hashicorp-vault.default.kv-version=1",
+        "camunda.secrets.stores.hashicorp-vault.default.mount=kv/team-a",
+        "camunda.secrets.stores.hashicorp-vault.default.path-prefix=camunda/",
+        "camunda.secrets.stores.hashicorp-vault.default.container-path=all-secrets",
+        "camunda.secrets.stores.hashicorp-vault.default.field=secret",
+        "camunda.secrets.stores.hashicorp-vault.default.auth-method=approle",
+        "camunda.secrets.stores.hashicorp-vault.default.auth-mount=approle-eu",
+        "camunda.secrets.stores.hashicorp-vault.default.role=role-id",
+        "camunda.secrets.stores.hashicorp-vault.default.secret-id-file=/etc/vault/secret-id",
+        "camunda.secrets.stores.hashicorp-vault.default.secret-id-env=VAULT_SECRET_ID",
+        "camunda.secrets.stores.hashicorp-vault.default.jwt-path=/var/run/token",
+        "camunda.secrets.stores.hashicorp-vault.default.token-file=/etc/vault/token",
+        "camunda.secrets.stores.hashicorp-vault.default.token-env=VAULT_STORE_TOKEN",
+        "camunda.secrets.stores.hashicorp-vault.default.ca-bundle-path=/etc/vault/ca.pem",
+        "camunda.secrets.stores.hashicorp-vault.default.call-timeout=10s"
+      })
+  class WithHashiCorpVaultStoreConfigured {
+    private final UnifiedConfiguration unifiedConfiguration;
+
+    WithHashiCorpVaultStoreConfigured(@Autowired final UnifiedConfiguration unifiedConfiguration) {
+      this.unifiedConfiguration = unifiedConfiguration;
+    }
+
+    @Test
+    void shouldBindEveryHashiCorpVaultStoreProperty() {
+      // given every camunda.secrets.stores.hashicorp-vault.default.* property is set (see
+      // @TestPropertySource)
+      // when the unified configuration is bound
+      final Secrets secrets = unifiedConfiguration.getCamunda().getSecrets();
+
+      // then the named store is present with every property bound
+      assertThat(secrets.getStores().getHashicorpVault()).containsOnlyKeys("default");
+      final var store = secrets.getStores().getHashicorpVault().get("default");
+      assertThat(store.getAddress()).isEqualTo("https://vault.example.com:8200");
+      assertThat(store.isAllowInsecure()).isTrue();
+      assertThat(store.getNamespace()).isEqualTo("team-a");
+      assertThat(store.getKvVersion()).isEqualTo(1);
+      assertThat(store.getMount()).isEqualTo("kv/team-a");
+      assertThat(store.getPathPrefix()).isEqualTo("camunda/");
+      assertThat(store.getContainerPath()).isEqualTo("all-secrets");
+      assertThat(store.getField()).isEqualTo("secret");
+      assertThat(store.getAuthMethod()).isEqualTo(Secrets.HashiCorpVaultStore.AuthMethod.APPROLE);
+      assertThat(store.getAuthMount()).isEqualTo("approle-eu");
+      assertThat(store.getRole()).isEqualTo("role-id");
+      assertThat(store.getSecretIdFile()).isEqualTo("/etc/vault/secret-id");
+      assertThat(store.getSecretIdEnv()).isEqualTo("VAULT_SECRET_ID");
+      assertThat(store.getJwtPath()).isEqualTo("/var/run/token");
+      assertThat(store.getTokenFile()).isEqualTo("/etc/vault/token");
+      assertThat(store.getTokenEnv()).isEqualTo("VAULT_STORE_TOKEN");
+      assertThat(store.getCaBundlePath()).isEqualTo("/etc/vault/ca.pem");
+      assertThat(store.getCallTimeout()).isEqualTo(Duration.ofSeconds(10));
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        "camunda.secrets.stores.hashicorp-vault.default.address=https://vault.example.com:8200"
+      })
+  class WithOnlyHashiCorpVaultAddressConfigured {
+    private final UnifiedConfiguration unifiedConfiguration;
+
+    WithOnlyHashiCorpVaultAddressConfigured(
+        @Autowired final UnifiedConfiguration unifiedConfiguration) {
+      this.unifiedConfiguration = unifiedConfiguration;
+    }
+
+    @Test
+    void shouldDefaultEveryHashiCorpVaultStorePropertyButTheAddress() {
+      // given only the address is set (see @TestPropertySource)
+      // when the unified configuration is bound
+      final var store =
+          unifiedConfiguration
+              .getCamunda()
+              .getSecrets()
+              .getStores()
+              .getHashicorpVault()
+              .get("default");
+
+      // then every other property has its documented default; auth-method has none
+      assertThat(store.isAllowInsecure()).isFalse();
+      assertThat(store.getNamespace()).isNull();
+      assertThat(store.getKvVersion()).isEqualTo(2);
+      assertThat(store.getMount()).isEqualTo("secret");
+      assertThat(store.getPathPrefix()).isNull();
+      assertThat(store.getContainerPath()).isNull();
+      assertThat(store.getField()).isEqualTo("value");
+      assertThat(store.getAuthMethod()).isNull();
+      assertThat(store.getAuthMount()).isNull();
+      assertThat(store.getRole()).isNull();
+      assertThat(store.getSecretIdFile()).isNull();
+      assertThat(store.getSecretIdEnv()).isNull();
+      assertThat(store.getJwtPath()).isNull();
+      assertThat(store.getTokenFile()).isNull();
+      assertThat(store.getTokenEnv()).isNull();
+      assertThat(store.getCaBundlePath()).isNull();
+      assertThat(store.getCallTimeout()).isEqualTo(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void shouldResetEveryDefaultedHashiCorpVaultStorePropertyToItsDefaultWhenSetToNull() {
+      // given a store with every defaulted property set away from its default
+      final var store = new Secrets.HashiCorpVaultStore();
+      store.setKvVersion(1);
+      store.setMount("kv");
+      store.setField("secret");
+      store.setCallTimeout(Duration.ofSeconds(30));
+
+      // when each is set to null, as an explicitly empty property binds
+      store.setKvVersion(null);
+      store.setMount(null);
+      store.setField(null);
+      store.setCallTimeout(null);
+
+      // then each is back to its documented default rather than left unset
+      assertThat(store.getKvVersion()).isEqualTo(2);
+      assertThat(store.getMount()).isEqualTo("secret");
+      assertThat(store.getField()).isEqualTo("value");
+      assertThat(store.getCallTimeout()).isEqualTo(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void shouldStripWhitespaceAroundEveryHashiCorpVaultStringSetting() {
+      // given
+      final var store = new Secrets.HashiCorpVaultStore();
+
+      // when
+      store.setAddress(" https://vault.example.com ");
+      store.setNamespace(" team-a ");
+      store.setMount(" kv ");
+      store.setRole(" role-id ");
+      store.setSecretIdEnv(" SECRET_ID ");
+
+      // then
+      assertThat(store.getAddress()).isEqualTo("https://vault.example.com");
+      assertThat(store.getNamespace()).isEqualTo("team-a");
+      assertThat(store.getMount()).isEqualTo("kv");
+      assertThat(store.getRole()).isEqualTo("role-id");
+      assertThat(store.getSecretIdEnv()).isEqualTo("SECRET_ID");
+    }
+
+    @Test
+    void shouldOfferNoPropertyForAHashiCorpVaultCredential() {
+      // when
+      final var properties =
+          java.util.Arrays.stream(Secrets.HashiCorpVaultStore.class.getDeclaredFields())
+              .map(java.lang.reflect.Field::getName)
+              .toList();
+
+      // then credentials come only from a file or an environment variable
+      assertThat(properties)
+          .contains("secretIdFile", "secretIdEnv", "tokenFile", "tokenEnv")
+          .doesNotContain("secretId", "token", "password");
     }
   }
 }

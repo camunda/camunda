@@ -90,6 +90,15 @@ public interface ProcessInstanceCreationRecordValue
    */
   String getVersionTag();
 
+  /**
+   * Returns the name of the process which this instance was created for, as defined in the BPMN
+   * model. May be empty if no name was defined in the BPMN.
+   *
+   * @return the process name, or an empty string if not defined
+   * @since 8.11
+   */
+  String getProcessName();
+
   @Value.Immutable
   @ImmutableProtocol(builder = ImmutableProcessInstanceCreationStartInstructionValue.Builder.class)
   interface ProcessInstanceCreationStartInstructionValue {
@@ -103,5 +112,14 @@ public interface ProcessInstanceCreationRecordValue
     RuntimeInstructionType getType();
 
     String getAfterElementId();
+
+    /**
+     * Returns the process ids of the call activities to stub. Only used by {@link
+     * RuntimeInstructionType#STUB_CALL_ACTIVITIES}; empty for other instruction types.
+     *
+     * @return the called process ids, or an empty list if not set
+     * @since 8.11
+     */
+    List<String> getBpmnProcessIds();
   }
 }

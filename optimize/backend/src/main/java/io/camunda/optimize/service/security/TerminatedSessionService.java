@@ -63,7 +63,7 @@ public class TerminatedSessionService extends AbstractScheduledService {
   }
 
   public void terminateUserSession(final String sessionId) {
-    final TerminatedUserSessionDto sessionDto = new TerminatedUserSessionDto(sessionId);
+    final var sessionDto = new TerminatedUserSessionDto(sessionId);
 
     terminatedUserSessionWriter.writeTerminatedUserSession(sessionDto);
   }

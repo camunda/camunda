@@ -552,7 +552,7 @@ public final class MessageStreamProcessorTest {
   }
 
   private MessageSubscriptionRecord messageSubscription() {
-    final MessageSubscriptionRecord subscription = new MessageSubscriptionRecord();
+    final var subscription = new MessageSubscriptionRecord();
     subscription
         .setProcessInstanceKey(1L)
         .setElementInstanceKey(2L)
@@ -567,7 +567,7 @@ public final class MessageStreamProcessorTest {
   }
 
   private MessageRecord message() {
-    final MessageRecord message = new MessageRecord();
+    final var message = new MessageRecord();
     message
         .setName(wrapString("order canceled"))
         .setCorrelationKey(wrapString("order-123"))

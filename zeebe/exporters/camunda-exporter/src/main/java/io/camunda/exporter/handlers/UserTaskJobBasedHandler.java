@@ -163,7 +163,7 @@ public class UserTaskJobBasedHandler
       default -> {}
     }
 
-    final TaskJoinRelationship joinRelation = new TaskJoinRelationship();
+    final var joinRelation = new TaskJoinRelationship();
     joinRelation.setName(TaskJoinRelationshipType.TASK.getType());
     joinRelation.setParent(Long.valueOf(entity.getProcessInstanceId()));
     entity.setJoin(joinRelation);

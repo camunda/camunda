@@ -2,6 +2,7 @@ import buildlogic.projectArtifact
 import buildlogic.ArtifactKind
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.test-jar-conventions")
 }
 
@@ -105,4 +106,4 @@ dependencies {
 
 description = "Zeebe Gateway REST API server"
 
-tasks.withType<Test>().configureEach { maxHeapSize = "3g" }
+testJvmHeap.set("3g")

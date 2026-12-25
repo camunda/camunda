@@ -121,7 +121,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldPersistUpsertAndReturnResponse() {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(2L, TargetValueUnit.DAYS, null), 90);
 
@@ -158,7 +158,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldComputeOverviewRowsWithTheTargetItJustWrote() {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(2L, TargetValueUnit.DAYS, null), 90);
 
@@ -189,7 +189,7 @@ class BusinessValueTargetServiceTest {
     doThrow(new IllegalStateException("elasticsearch is having a moment"))
         .when(overviewComputeService)
         .computeRowsForTarget(any());
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(2L, TargetValueUnit.DAYS, null), 90);
 
@@ -207,7 +207,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldNotComputeOverviewRowsWhenTheUpsertIsRejected() {
     // given a request that fails the service's own cross-field validation
-    final BusinessValueTargetUpsertRequestDto missingUnit =
+    final var missingUnit =
         new BusinessValueTargetUpsertRequestDto(new CycleTimeTargetDto(2L, null, null), 90);
 
     // when / then
@@ -222,7 +222,7 @@ class BusinessValueTargetServiceTest {
   void shouldTreatAllNullNestedCycleTimeAsClear() {
     // given — {value:null, unit:null} previously slipped past the both-or-neither check and NPE'd
     // in toMillis. Must be treated as an equivalent clear operation.
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(new CycleTimeTargetDto(null, null, null), 85);
 
     // when
@@ -240,8 +240,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldAllowClearingBothTargetsWithNullBody() {
     // given
-    final BusinessValueTargetUpsertRequestDto clear =
-        new BusinessValueTargetUpsertRequestDto(null, null);
+    final var clear = new BusinessValueTargetUpsertRequestDto(null, null);
 
     // when
     service.upsertTarget(USER, TENANT, PROCESS_KEY, clear);
@@ -260,7 +259,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldRejectMixedValueAndUnitOnCycleTime() {
     // given
-    final BusinessValueTargetUpsertRequestDto missingUnit =
+    final var missingUnit =
         new BusinessValueTargetUpsertRequestDto(new CycleTimeTargetDto(8L, null, null), null);
 
     // when + then
@@ -272,7 +271,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldRejectUnsupportedCycleTimeUnit() {
     // given — WEEKS is a valid TargetValueUnit but outside the supported subset
-    final BusinessValueTargetUpsertRequestDto weeks =
+    final var weeks =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(1L, TargetValueUnit.WEEKS, null), null);
 
@@ -285,7 +284,7 @@ class BusinessValueTargetServiceTest {
   @Test
   void shouldRejectOverflowingCycleTimeConversion() {
     // given
-    final BusinessValueTargetUpsertRequestDto huge =
+    final var huge =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(Long.MAX_VALUE, TargetValueUnit.DAYS, null), null);
 
@@ -370,7 +369,7 @@ class BusinessValueTargetServiceTest {
   void shouldUpsertForSpecialTenantId(final String specialTenant) {
     // given
     stubDefinitionExists(PROCESS_KEY, specialTenant);
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(1L, TargetValueUnit.HOURS, null), 50);
 
@@ -395,8 +394,7 @@ class BusinessValueTargetServiceTest {
   void shouldUpsertForSpecialProcessDefinitionKey(final String specialKey) {
     // given
     stubDefinitionExists(specialKey, TENANT);
-    final BusinessValueTargetUpsertRequestDto request =
-        new BusinessValueTargetUpsertRequestDto(null, 25);
+    final var request = new BusinessValueTargetUpsertRequestDto(null, 25);
 
     // when
     service.upsertTarget(USER, TENANT, specialKey, request);

@@ -200,4 +200,20 @@ public interface ZeebeUserTaskPropertiesBuilder<B extends ZeebeUserTaskPropertie
    * @return the builder object
    */
   B zeebeTaskPriorityExpression(final String expression);
+
+  /**
+   * Sets a static display name for the user task.
+   *
+   * @param displayName the display name
+   * @return the builder object
+   */
+  B zeebeDisplayName(final String displayName);
+
+  /**
+   * Sets a display name for the user task as a FEEL expression; the {@code =} prefix is added.
+   *
+   * @param expression the expression for the display name
+   * @return the builder object
+   */
+  B zeebeDisplayNameExpression(final String expression);
 }

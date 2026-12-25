@@ -17,6 +17,7 @@ function createProcessInstanceResponse(
 ): CreateProcessInstanceResponseBody {
 	return {
 		processDefinitionId: 'my-process',
+		processName: 'My Process',
 		processDefinitionVersion: 1,
 		processDefinitionKey: '2251799813685279',
 		processInstanceKey: '2251799813685280',

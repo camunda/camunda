@@ -7,13 +7,16 @@
  */
 package io.camunda.zeebe.broker.system;
 
+import io.camunda.fanout.client.FanoutFactory;
 import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.engine.api.EngineFactory;
+import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.util.FeatureFlags;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Bundles all per-physical-tenant objects required to bootstrap the services for a given physical
@@ -30,6 +33,14 @@ import io.camunda.zeebe.util.FeatureFlags;
  *
  * <p>engineFactory is the engine implementation the tenant's partitions run, provided by the
  * application so that the broker never depends on the engine itself.
+ *
+ * <p>{@code cpuShare} is the resolved CPU quota per partition replica: the tenant override, or the
+ * root share if configured. There is no implicit default. The loader requires a resolved share when
+ * CPU accounting is enabled.
+ *
+ * <p>hubFanoutFactory is the fan-out client that reads the feed of Hub, shared by every physical
+ * tenant; {@link FanoutFactories#NOT_CONNECTED} if the cluster is not connected to Hub. Only a
+ * hub-managed tenant reads it.
  */
 public record PhysicalTenantContext(
     EngineSecurityConfig securityConfig,
@@ -38,4 +49,6 @@ public record PhysicalTenantContext(
     BrokerCfg config,
     ExporterRepository exporterRepository,
     SecretStoreRegistry secretStoreRegistry,
-    EngineFactory engineFactory) {}
+    EngineFactory engineFactory,
+    @Nullable Double cpuShare,
+    FanoutFactory hubFanoutFactory) {}

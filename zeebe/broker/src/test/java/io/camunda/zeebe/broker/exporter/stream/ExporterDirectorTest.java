@@ -30,6 +30,7 @@ import io.camunda.zeebe.broker.exporter.util.PojoConfigurationExporter;
 import io.camunda.zeebe.broker.exporter.util.PojoConfigurationExporter.PojoExporterConfiguration;
 import io.camunda.zeebe.exporter.api.ExporterException;
 import io.camunda.zeebe.exporter.api.context.Context;
+import io.camunda.zeebe.exporter.api.context.Controller;
 import io.camunda.zeebe.protocol.impl.encoding.MigrationStatusCode;
 import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
@@ -327,7 +328,7 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldConfigureAllExportersProperlyOnStart() throws InterruptedException {
     // when
-    final CountDownLatch latch = new CountDownLatch(exporters.size());
+    final var latch = new CountDownLatch(exporters.size());
     exporters.forEach(exporter -> exporter.onOpen(c -> latch.countDown()));
     startExporterDirector(exporterDescriptors);
 
@@ -415,7 +416,7 @@ public final class ExporterDirectorTest {
     arguments.put("x", x);
     arguments.put("nested", nested);
 
-    final ExporterDescriptor descriptor =
+    final var descriptor =
         new ExporterDescriptor(
             "instantiateConfiguration", PojoConfigurationExporter.class, arguments);
 
@@ -798,7 +799,7 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldRetryExportingOnException() {
     // given
-    final AtomicLong failCount = new AtomicLong(3);
+    final var failCount = new AtomicLong(3);
     exporters
         .get(0)
         .onExport(
@@ -865,9 +866,9 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldExecuteScheduledTask() throws Exception {
     // given
-    final CountDownLatch timerTriggerLatch = new CountDownLatch(1);
-    final CountDownLatch timerScheduledLatch = new CountDownLatch(1);
-    final Duration delay = Duration.ofSeconds(10);
+    final var timerTriggerLatch = new CountDownLatch(1);
+    final var timerScheduledLatch = new CountDownLatch(1);
+    final var delay = Duration.ofSeconds(10);
 
     exporters
         .get(0)
@@ -896,9 +897,9 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldExecuteScheduledCancellableTask() throws InterruptedException {
     // given
-    final CountDownLatch timerTriggerLatch = new CountDownLatch(1);
-    final CountDownLatch timerScheduledLatch = new CountDownLatch(1);
-    final Duration delay = Duration.ofSeconds(10);
+    final var timerTriggerLatch = new CountDownLatch(1);
+    final var timerScheduledLatch = new CountDownLatch(1);
+    final var delay = Duration.ofSeconds(10);
 
     final ControlledTestExporter exporter = exporters.get(0);
     exporter.onExport(
@@ -923,9 +924,9 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldCancelScheduledCancellableTask() throws InterruptedException {
     // given
-    final CountDownLatch timerScheduledLatch = new CountDownLatch(1);
-    final CountDownLatch timerTriggerLatch = new CountDownLatch(1);
-    final Duration delay = Duration.ofSeconds(10);
+    final var timerScheduledLatch = new CountDownLatch(1);
+    final var timerTriggerLatch = new CountDownLatch(1);
+    final var delay = Duration.ofSeconds(10);
 
     final var exporter = exporters.get(0);
     final var shouldBeNotModifiedVariable = new AtomicLong(0);
@@ -1026,7 +1027,7 @@ public final class ExporterDirectorTest {
   @Test
   public void shouldNotUpdatePositionToSmallerValue() throws Exception {
     // given
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
     final var controlledTestExporter = exporters.get(0);
     controlledTestExporter.onOpen(c -> latch.countDown());
     startExporterDirector(exporterDescriptors);
@@ -1267,6 +1268,113 @@ public final class ExporterDirectorTest {
   }
 
   @Test
+  public void shouldReplayFromTheEarliestPositionRequestedBeforeReadingResumes() throws Exception {
+    // given
+    exporters.forEach(exporter -> exporter.shouldAutoUpdatePosition(true));
+    rule.startExporterDirector(exporterDescriptors);
+    final long first = writeEvent();
+    final long second = writeEvent();
+    final long third = writeEvent();
+    waitUntil(
+        () ->
+            rule.getExportersState().getPosition(EXPORTER_ID_1) == third
+                && rule.getExportersState().getPosition(EXPORTER_ID_2) == third);
+    rule.closeExporterDirector();
+    exporters.forEach(exporter -> exporter.getExportedRecords().clear());
+    exporters.getFirst().onOpen(controller -> controller.requestReplay(first));
+    exporters.get(1).onOpen(controller -> controller.requestReplay(second));
+
+    // when
+    rule.startExporterDirector(exporterDescriptors);
+
+    // then
+    Awaitility.await()
+        .untilAsserted(
+            () -> {
+              assertThat(exporters.getFirst().getExportedRecords())
+                  .extracting(Record::getPosition)
+                  .containsExactly(second, third);
+              assertThat(exporters.get(1).getExportedRecords())
+                  .extracting(Record::getPosition)
+                  .containsExactly(third);
+            });
+  }
+
+  @Test
+  public void shouldPauseAllExportersUntilTheReplacementOpens() {
+    // given
+    exporters.forEach(exporter -> exporter.shouldAutoUpdatePosition(true));
+    rule.startExporterDirector(exporterDescriptors);
+    final var attempts = new AtomicInteger();
+    final var ready = new AtomicBoolean();
+    final var replacement =
+        new ControlledTestExporter()
+            .shouldAutoUpdatePosition(true)
+            .onOpen(
+                controller -> {
+                  attempts.incrementAndGet();
+                  if (!ready.get()) {
+                    throw new IllegalStateException("not ready");
+                  }
+                });
+    final var descriptor =
+        spy(new ExporterDescriptor(EXPORTER_ID_2, ControlledTestExporter.class, Map.of()));
+    doAnswer(c -> replacement).when(descriptor).newInstance();
+    rule.getDirector().restartExporter(EXPORTER_ID_2, descriptor).join();
+    waitUntil(() -> attempts.get() > 0);
+
+    // when
+    final long position = writeEvent();
+    doRepeatedly(() -> rule.getClock().addTime(Duration.ofSeconds(1)))
+        .until(ignored -> attempts.get() >= 3);
+
+    // then
+    assertThat(exporters.getFirst().getExportedRecords()).isEmpty();
+    ready.set(true);
+    doRepeatedly(() -> rule.getClock().addTime(Duration.ofSeconds(1)))
+        .until(
+            ignored ->
+                rule.getExportersState().getPosition(EXPORTER_ID_1) == position
+                    && rule.getExportersState().getPosition(EXPORTER_ID_2) == position);
+  }
+
+  @Test
+  public void shouldReplayToTheRestartedExporterAnExporterThatAcknowledgedNothing() {
+    // given
+    exporters.getFirst().shouldAutoUpdatePosition(false);
+    exporters.get(1).shouldAutoUpdatePosition(true);
+    rule.startExporterDirector(exporterDescriptors);
+    final long eventPosition1 = writeEvent();
+    final long eventPosition2 = writeEvent();
+    waitUntil(() -> exporters.getFirst().getExportedRecords().size() == 2);
+    waitUntil(() -> rule.getExportersState().getPosition(EXPORTER_ID_2) == eventPosition2);
+    final var restarted = new ControlledTestExporter().shouldAutoUpdatePosition(false);
+    final var descriptor =
+        spy(new ExporterDescriptor(EXPORTER_ID_1, ControlledTestExporter.class, Map.of("x", 2)));
+    doAnswer(c -> restarted).when(descriptor).newInstance();
+
+    // when
+    rule.getDirector().restartExporter(EXPORTER_ID_1, descriptor).join();
+    final long eventPosition3 = writeEvent();
+
+    // then
+    Awaitility.await("the restarted exporter gets every record again")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(restarted.getExportedRecords())
+                    .extracting(Record::getPosition)
+                    .containsExactly(eventPosition1, eventPosition2, eventPosition3));
+    Awaitility.await("the other exporter keeps exporting")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(exporters.get(1).getExportedRecords())
+                    .extracting(Record::getPosition)
+                    .containsExactly(eventPosition1, eventPosition2, eventPosition3));
+  }
+
+  @Test
   public void shouldRejectReplayRequestWhenRequestedPositionDoesNotExist() throws Exception {
     // given - write and export 2 events
     rule.startExporterDirector(exporterDescriptors);
@@ -1314,9 +1422,9 @@ public final class ExporterDirectorTest {
     // given
     final ControlledTestExporter exporter0 = exporters.get(0);
 
-    final AtomicInteger openCount = new AtomicInteger(0);
-    final AtomicBoolean wasClosed = new AtomicBoolean(false);
-    final AtomicBoolean shouldThrow = new AtomicBoolean(false);
+    final var openCount = new AtomicInteger(0);
+    final var wasClosed = new AtomicBoolean(false);
+    final var shouldThrow = new AtomicBoolean(false);
 
     exporter0
         .onOpen(controller -> openCount.incrementAndGet())
@@ -1358,6 +1466,222 @@ public final class ExporterDirectorTest {
     assertThat(exporter0.getExportedRecords())
         .extracting(Record::getPosition)
         .containsExactly(eventPosition1, eventPosition2, eventPosition3);
+  }
+
+  @Test
+  public void shouldReopenExporterWhenScheduledTaskRequestsReopen() {
+    // given
+    final ControlledTestExporter exporter0 = exporters.get(0);
+    final var openCount = new AtomicInteger(0);
+    final var wasClosed = new AtomicBoolean(false);
+
+    exporter0
+        .onOpen(
+            controller -> {
+              if (openCount.incrementAndGet() == 1) {
+                controller.scheduleCancellableTask(
+                    Duration.ofSeconds(1),
+                    () -> {
+                      throw new ExporterException(
+                          "position mismatch", ExporterException.Compensation.REOPEN);
+                    });
+              }
+            })
+        .onClose(() -> wasClosed.set(true))
+        .shouldAutoUpdatePosition(true);
+    exporters.get(1).shouldAutoUpdatePosition(true);
+
+    startExporterDirector(exporterDescriptors);
+
+    // when
+    doRepeatedly(() -> rule.getClock().addTime(Duration.ofSeconds(1)))
+        .until(r -> openCount.get() == 2);
+
+    // then
+    assertThat(wasClosed.get())
+        .describedAs("exporter was closed as part of REOPEN compensation")
+        .isTrue();
+    final long eventPosition = writeEvent();
+    waitUntil(
+        () ->
+            exporter0.getExportedRecords().stream()
+                .anyMatch(r -> r.getPosition() == eventPosition));
+  }
+
+  @Test
+  public void shouldRetryFailedReopenFromScheduledTaskWithoutNewRecords() {
+    // given - write and export 4 events
+    writeEvent();
+    final long eventPosition2 = writeEvent();
+    final long eventPosition3 = writeEvent();
+    final long eventPosition4 = writeEvent();
+
+    final ControlledTestExporter exporter0 = exporters.get(0);
+    final var openCount = new AtomicInteger(0);
+    final var scheduleReopen = new AtomicBoolean(false);
+    final AtomicReference<Controller> controllerRef = new AtomicReference<>();
+
+    exporter0
+        .onOpen(
+            controller -> {
+              controllerRef.set(controller);
+              final int count = openCount.incrementAndGet();
+              if (count == 2) {
+                throw new RuntimeException("expected failure, the database is unavailable");
+              }
+              if (count > 2) {
+                controller.requestReplay(eventPosition2);
+              }
+            })
+        .onExport(
+            record -> {
+              if (scheduleReopen.compareAndSet(true, false)) {
+                controllerRef
+                    .get()
+                    .scheduleCancellableTask(
+                        Duration.ofSeconds(1),
+                        () -> {
+                          throw new ExporterException(
+                              "position mismatch", ExporterException.Compensation.REOPEN);
+                        });
+              }
+            })
+        .shouldAutoUpdatePosition(true);
+    exporters.get(1).shouldAutoUpdatePosition(true);
+
+    startExporterDirector(exporterDescriptors);
+    waitUntil(() -> exporter0.getExportedRecords().size() == 4);
+    scheduleReopen.set(true);
+    final long eventPosition5 = writeEvent();
+    waitUntil(() -> exporter0.getExportedRecords().size() == 5);
+    exporter0.getExportedRecords().clear();
+
+    // when - the first reopen from the scheduled task fails, and no new record is written
+    doRepeatedly(() -> rule.getClock().addTime(Duration.ofSeconds(1)))
+        .until(r -> exporter0.getExportedRecords().size() >= 3);
+
+    // then - the reopen is retried, and the replay redelivers the records in order
+    assertThat(openCount.get()).isEqualTo(3);
+    assertThat(exporter0.getExportedRecords())
+        .extracting(Record::getPosition)
+        .containsExactly(eventPosition3, eventPosition4, eventPosition5);
+  }
+
+  @Test
+  public void shouldReplayFromScheduledTaskReopenWithoutNewRecords() {
+    // given - write and export 4 events
+    writeEvent();
+    final long eventPosition2 = writeEvent();
+    final long eventPosition3 = writeEvent();
+    final long eventPosition4 = writeEvent();
+
+    final ControlledTestExporter exporter0 = exporters.get(0);
+    final var openCount = new AtomicInteger(0);
+    final var scheduleReopen = new AtomicBoolean(false);
+    final AtomicReference<Controller> controllerRef = new AtomicReference<>();
+
+    exporter0
+        .onOpen(
+            controller -> {
+              controllerRef.set(controller);
+              if (openCount.incrementAndGet() > 1) {
+                controller.requestReplay(eventPosition2);
+              }
+            })
+        .onExport(
+            record -> {
+              if (scheduleReopen.compareAndSet(true, false)) {
+                controllerRef
+                    .get()
+                    .scheduleCancellableTask(
+                        Duration.ofSeconds(1),
+                        () -> {
+                          throw new ExporterException(
+                              "position mismatch", ExporterException.Compensation.REOPEN);
+                        });
+              }
+            })
+        .shouldAutoUpdatePosition(true);
+    exporters.get(1).shouldAutoUpdatePosition(true);
+
+    startExporterDirector(exporterDescriptors);
+    waitUntil(() -> exporter0.getExportedRecords().size() == 4);
+    scheduleReopen.set(true);
+    final long eventPosition5 = writeEvent();
+    waitUntil(() -> exporter0.getExportedRecords().size() == 5);
+    exporter0.getExportedRecords().clear();
+
+    // when - the scheduled task reopens the exporter, which requests a replay, and no new record
+    // is written
+    doRepeatedly(() -> rule.getClock().addTime(Duration.ofSeconds(1)))
+        .until(r -> exporter0.getExportedRecords().size() >= 3);
+
+    // then
+    assertThat(openCount.get()).isEqualTo(2);
+    assertThat(exporter0.getExportedRecords())
+        .extracting(Record::getPosition)
+        .containsExactly(eventPosition3, eventPosition4, eventPosition5);
+  }
+
+  @Test
+  public void shouldAbandonRetriedRecordWhenScheduledTaskReopenRequestsReplay() {
+    // given - write and export 4 events
+    writeEvent();
+    final long eventPosition2 = writeEvent();
+    final long eventPosition3 = writeEvent();
+    final long eventPosition4 = writeEvent();
+
+    final ControlledTestExporter exporter0 = exporters.get(0);
+    final var openCount = new AtomicInteger(0);
+    final var failExport = new AtomicBoolean(false);
+    final var scheduleReopen = new AtomicBoolean(false);
+    final AtomicReference<Controller> controllerRef = new AtomicReference<>();
+
+    exporter0
+        .onOpen(
+            controller -> {
+              controllerRef.set(controller);
+              if (openCount.incrementAndGet() > 1) {
+                failExport.set(false);
+                controller.requestReplay(eventPosition2);
+              }
+            })
+        .onExport(
+            record -> {
+              if (scheduleReopen.compareAndSet(true, false)) {
+                controllerRef
+                    .get()
+                    .scheduleCancellableTask(
+                        Duration.ofSeconds(1),
+                        () -> {
+                          throw new ExporterException(
+                              "position mismatch", ExporterException.Compensation.REOPEN);
+                        });
+              }
+              if (failExport.get()) {
+                throw new RuntimeException("expected failure, the record is retried");
+              }
+            })
+        .shouldAutoUpdatePosition(true);
+    exporters.get(1).shouldAutoUpdatePosition(true);
+
+    startExporterDirector(exporterDescriptors);
+    waitUntil(() -> exporter0.getExportedRecords().size() == 4);
+    exporter0.getExportedRecords().clear();
+
+    // when - the next record fails and is retried, and while it is retried a scheduled task
+    // reopens the exporter, which requests a replay from eventPosition2
+    failExport.set(true);
+    scheduleReopen.set(true);
+    final long eventPosition5 = writeEvent();
+    doRepeatedly(() -> rule.getClock().addTime(Duration.ofSeconds(1)))
+        .until(r -> exporter0.getExportedRecords().size() >= 3);
+
+    // then - the retried record is abandoned and redelivered in order after the replayed ones
+    assertThat(openCount.get()).isEqualTo(2);
+    assertThat(exporter0.getExportedRecords())
+        .extracting(Record::getPosition)
+        .containsExactly(eventPosition3, eventPosition4, eventPosition5);
   }
 
   @Test
@@ -1598,7 +1922,7 @@ public final class ExporterDirectorTest {
   }
 
   private long writeEvent() {
-    final DeploymentRecord event = new DeploymentRecord();
+    final var event = new DeploymentRecord();
     return rule.writeEvent(DeploymentIntent.CREATED, event);
   }
 

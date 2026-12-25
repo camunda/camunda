@@ -30,11 +30,11 @@ class JobDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final JobQuery query = JobQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = JobQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
-                RequiredAuthorization.of(a -> a.readProcessInstance().read())),
+                RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
             TenantCheck.disabled());
 
     final var items = jobDbReader.search(query, resourceAccessChecks).items();
@@ -43,8 +43,8 @@ class JobDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final JobQuery query = JobQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = JobQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = jobDbReader.search(query, resourceAccessChecks).items();
@@ -55,8 +55,8 @@ class JobDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(jobMapper.count(any())).thenReturn(21L);
 
-    final JobQuery query = JobQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = JobQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = jobDbReader.search(query, resourceAccessChecks);

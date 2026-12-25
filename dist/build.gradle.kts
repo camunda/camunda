@@ -1,22 +1,31 @@
 import buildlogic.ArtifactKind
 import buildlogic.DistributionDependencyReportExtension
 import buildlogic.OpenApiDefaults
+import buildlogic.dockerImageName
+import buildlogic.normalizeImageName
+import buildlogic.registerBuildDockerImage
 import buildlogic.reproducibleArchive
 import buildlogic.requiredVersion
+import buildlogic.useDockerImage
 import buildlogic.filterMavenResources
 import buildlogic.projectArtifact
+import com.diffplug.gradle.spotless.SpotlessExtension
+import io.camunda.gradle.flags.asEnabledFlag
 import io.camunda.gradle.pom.PomResolver
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.file.FileTree
 import org.gradle.api.tasks.WriteProperties
 import org.gradle.api.tasks.bundling.Tar
 import org.gradle.api.tasks.bundling.Zip
+import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.tasks.Jar
 import org.gradle.process.CommandLineArgumentProvider
 import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.container-test-conventions")
+  id("buildlogic.integration-test-conventions")
   distribution
   id("buildlogic.distribution-dependency-report-conventions")
   alias(libs.plugins.spring.boot)
@@ -112,6 +121,15 @@ tasks.named<ProcessResources>("processResources") {
   from(generateGitProperties.map { it.destinationFile })
 }
 
+tasks.named<ProcessResources>("processTestResources") {
+  filterMavenResources(
+    this,
+    "distTestResourceTokens",
+    mapOf("version.lowkey-vault.container" to libs.versions.parent.lowkey.vault.container.get()),
+    matching = "dist-testcontainers.properties",
+  )
+}
+
 val versionCatalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 val elasticsearchVersion = versionCatalog.requiredVersion("co-elastic-clients-elasticsearch-java")
 val distName = "camunda-zeebe"
@@ -136,7 +154,6 @@ val startupPrograms =
     "broker" to "io.camunda.application.StandaloneBroker",
     "gateway" to "io.camunda.application.StandaloneGateway",
     "restore" to "io.camunda.zeebe.restore.RestoreApp",
-    "operate" to "io.camunda.application.StandaloneOperate",
     "schema" to "io.camunda.application.StandaloneSchemaManager",
     "backup-webapps" to "io.camunda.application.StandaloneBackupManager",
     "camunda" to "io.camunda.application.StandaloneCamunda",
@@ -265,6 +282,10 @@ if (!providers.environmentVariable("CI").isPresent) {
   tasks.named("compileJava") { finalizedBy(updateDefaultConfig) }
 }
 
+// updateDefaultConfig copies the generated defaults.yaml into src/main/config, inside
+// spotlessJava's source tree. It is not Java, so excluding it costs no formatting coverage.
+extensions.configure<SpotlessExtension> { java { targetExclude("src/main/config/defaults.yaml") } }
+
 val distContents =
   copySpec {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -288,28 +309,37 @@ distributions {
   }
 }
 
-// npm builds only run when producing a dist artifact, not during tests or compilation.
-tasks
-  .matching { it.name in setOf("installDist", "distTar", "distZip") }
-  .configureEach {
-    dependsOn(
-      ":identity-webjar:npmBuild",
-      ":operate-webjar:npmBuild",
-      ":webapp-webjar:npmBuild",
-    )
-  }
-
 // distTar and distZip are created by the distribution plugin from the main distribution above.
+// Neither is cacheable: their inputs are every module jar, so a source change misses the cache
+// instead of hitting it, and one entry is ~440 MB of already-compressed jars for a task that takes
+// ~20s to rerun.
 tasks.named<Tar>("distTar") {
+  outputs.cacheIf { false }
   reproducibleArchive()
   // The plugin's tar is uncompressed; -Pdist.tar.gzip=true makes it a .tar.gz.
-  if (providers.gradleProperty("dist.tar.gzip").map(String::toBoolean).getOrElse(false)) {
+  if (providers.gradleProperty("dist.tar.gzip").asEnabledFlag().get()) {
     compression = Compression.GZIP
     archiveExtension.set("tar.gz")
   }
 }
 
-tasks.named<Zip>("distZip") { reproducibleArchive() }
+tasks.named<Zip>("distZip") {
+  outputs.cacheIf { false }
+  reproducibleArchive()
+}
+
+// dist is :camunda-zeebe, so it cannot apply docker-image-test-conventions (which depends on
+// this project); it wires dockerIt to the image it builds itself. The camunda.docker.test.*
+// properties are the same ones Maven CI passes for the *DockerIT suite.
+val buildDockerImage = registerBuildDockerImage(tasks.distTar.flatMap { it.archiveFile })
+
+tasks.named<Test>("dockerIt") {
+  useDockerImage(dockerImageName(), layout.files(buildDockerImage))
+  // The DockerIT classes read the same system property Maven CI passes; resolving at configuration
+  // time is safe because dockerImageName() only wraps -Pdocker.image and a constant.
+  systemProperty("camunda.docker.test.enabled", "true")
+  systemProperty("camunda.docker.test.image", normalizeImageName(dockerImageName().get()))
+}
 
 // DefaultConfigTest compares the committed defaults.yaml with the one generated by :configuration.
 // Passing the path is also what enables the test, which Maven never does.
@@ -331,9 +361,6 @@ dependencies {
     generatedDefaultConfig.name,
     projectArtifact(":configuration", ArtifactKind.DEFAULT_CONFIG),
   )
-}
-
-dependencies {
   implementation(project(":camunda-cluster"))
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":zeebe-bpmn-model"))
@@ -346,6 +373,7 @@ dependencies {
   implementation(project(":camunda-schema-manager"))
   implementation(libs.co.elastic.clients.elasticsearch.java)
   implementation(libs.org.opensearch.client.opensearch.java)
+  implementation(libs.software.amazon.awssdk.auth)
   implementation(libs.software.amazon.awssdk.regions)
   runtimeOnly(libs.software.amazon.awssdk.rds)
   implementation(project(":camunda-search-client-query-transformer"))
@@ -354,6 +382,8 @@ dependencies {
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-broker-client"))
   implementation(project(":zeebe-workflow-engine"))
+  implementation(libs.io.camunda.fanout.fanout.client)
+  implementation(libs.io.camunda.fanout.fanout.protocol)
   implementation(project(":zeebe-workflow-engine-api"))
   implementation(project(":zeebe-gateway"))
   implementation(project(":zeebe-gateway-grpc"))
@@ -361,6 +391,12 @@ dependencies {
   implementation(project(":camunda-gateway-model"))
   implementation(project(":camunda-gateway-mapping-http"))
   implementation(project(":zeebe-gateway-rest"))
+  implementation(libs.org.springdoc.springdoc.openapi.starter.common) {
+    exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
+  }
+  implementation(libs.org.springdoc.springdoc.openapi.starter.webmvc.ui) {
+    exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
+  }
   implementation(project(":camunda-gateway-mcp"))
   implementation(project(":zeebe-logstreams"))
   implementation(project(":camunda-security-protocol"))
@@ -404,9 +440,8 @@ dependencies {
   implementation(project(":zeebe-cluster-config-impl"))
   implementation(project(":camunda-client-java"))
   implementation(project(":webapp-server"))
-  implementation(project(":operate-webapp"))
   implementation(project(":identity-webjar"))
-  implementation(project(":operate-data-generator"))
+  implementation(project(":webapp-data-generator"))
   implementation(project(":webapps-common"))
   implementation(project(":webapps-backup"))
   implementation(project(":webapps-schema"))
@@ -436,12 +471,14 @@ dependencies {
   implementation(project(":camunda-secret-store-gcp"))
   implementation(project(":camunda-secret-store-env"))
   implementation(project(":camunda-secret-store-azure"))
+  implementation(project(":camunda-secret-store-hashicorp-vault"))
   implementation(project(":zeebe-rebalance"))
   implementation(project(":zeebe-restore"))
   implementation(libs.org.slf4j.slf4j.api)
   implementation(libs.org.apache.logging.log4j.log4j.api)
   implementation(libs.org.apache.logging.log4j.log4j.core)
   implementation(libs.org.apache.logging.log4j.log4j.layout.template.json)
+  implementation(libs.org.apache.logging.log4j.log4j.jul)
   implementation(libs.org.apache.logging.log4j.log4j.slf4j2.impl)
   annotationProcessor(libs.org.apache.logging.log4j.log4j.core)
   implementation(libs.org.springframework.boot.spring.boot.actuator)
@@ -466,6 +503,9 @@ dependencies {
   implementation(libs.org.springframework.boot.spring.boot.starter.data.jdbc) {
     exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
   }
+  implementation(libs.org.springframework.boot.spring.boot.starter.log4j2)
+  implementation(libs.org.springframework.boot.spring.boot.starter.security)
+  implementation(libs.org.springframework.boot.spring.boot.starter.oauth2.resource.server)
   implementation(libs.io.micrometer.micrometer.registry.prometheus)
   implementation("io.prometheus:prometheus-metrics-tracer-common")
   implementation(libs.io.micrometer.micrometer.registry.otlp)
@@ -495,6 +535,7 @@ dependencies {
   implementation(libs.org.apache.httpcomponents.client5.httpclient5)
   implementation(libs.org.apache.httpcomponents.core5.httpcore5)
   implementation(libs.com.zaxxer.hikaricp)
+  implementation(libs.io.github.resilience4j.resilience4j.core)
   runtimeOnly("org.springframework.boot:spring-boot-starter-opentelemetry") {
     // Match Maven / analytics-exporter: use the JDK HTTP sender instead of OkHttp.
     exclude(group = "io.opentelemetry", module = "opentelemetry-exporter-sender-okhttp")

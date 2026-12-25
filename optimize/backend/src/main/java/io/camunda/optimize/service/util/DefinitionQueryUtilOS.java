@@ -62,7 +62,7 @@ public final class DefinitionQueryUtilOS {
       final List<String> tenantIds,
       final AbstractInstanceIndex type,
       final UnaryOperator<String> getLatestVersionToKey) {
-    final BoolQuery.Builder query = new BoolQuery.Builder();
+    final var query = new BoolQuery.Builder();
     query.must(createTenantIdQuery(type.getTenantIdFieldName(), tenantIds));
     query.must(QueryDSL.term(type.getDefinitionKeyFieldName(), definitionKey));
     if (isDefinitionVersionSetToLatest(definitionVersions)) {
@@ -79,7 +79,7 @@ public final class DefinitionQueryUtilOS {
   }
 
   public static Query createTenantIdQuery(final String tenantField, final List<String> tenantIds) {
-    final AtomicBoolean includeNotDefinedTenant = new AtomicBoolean(false);
+    final var includeNotDefinedTenant = new AtomicBoolean(false);
     final List<String> tenantIdTerms =
         tenantIds.stream()
             .peek(

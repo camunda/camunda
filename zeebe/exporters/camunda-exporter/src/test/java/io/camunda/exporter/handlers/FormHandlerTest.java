@@ -120,7 +120,7 @@ public class FormHandlerTest {
   void shouldUpdateEntityFromRecord() {
     // given
     final long formKey = 123L;
-    final ImmutableForm formValue =
+    final var formValue =
         ImmutableForm.builder()
             .from(factory.generateObject(ImmutableForm.class))
             .withResource(formJsonResource().getBytes(StandardCharsets.UTF_8))
@@ -132,7 +132,7 @@ public class FormHandlerTest {
             ValueType.FORM, r -> r.withIntent(FormIntent.CREATED).withValue(formValue));
 
     // when
-    final FormEntity formEntity = new FormEntity();
+    final var formEntity = new FormEntity();
     underTest.updateEntity(decisionRecord, formEntity);
 
     // then
@@ -151,7 +151,7 @@ public class FormHandlerTest {
   void shouldUpdateEntityAsDeleted() {
     // given
     final long formKey = 123L;
-    final ImmutableForm formValue =
+    final var formValue =
         ImmutableForm.builder()
             .from(factory.generateObject(ImmutableForm.class))
             .withResource(formJsonResource().getBytes(StandardCharsets.UTF_8))
@@ -163,7 +163,7 @@ public class FormHandlerTest {
             ValueType.FORM, r -> r.withIntent(FormIntent.DELETED).withValue(formValue));
 
     // when
-    final FormEntity formEntity = new FormEntity();
+    final var formEntity = new FormEntity();
     underTest.updateEntity(decisionRecord, formEntity);
 
     // then
@@ -182,7 +182,7 @@ public class FormHandlerTest {
   void shouldUpdateFormCache() throws IOException {
     // given
     final long formKey = 123L;
-    final ImmutableForm formValue =
+    final var formValue =
         ImmutableForm.builder()
             .from(factory.generateObject(ImmutableForm.class))
             .withResource(formJsonResource().getBytes(StandardCharsets.UTF_8))

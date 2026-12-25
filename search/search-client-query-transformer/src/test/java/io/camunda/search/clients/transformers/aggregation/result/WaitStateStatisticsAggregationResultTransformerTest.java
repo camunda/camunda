@@ -32,7 +32,7 @@ class WaitStateStatisticsAggregationResultTransformerTest {
   @Test
   void shouldMapBucketsToEntities() {
     // given
-    final Map<String, AggregationResult> input =
+    final var input =
         Map.of(
             AGGREGATION_GROUP_ELEMENTS,
             new AggregationResult.Builder()

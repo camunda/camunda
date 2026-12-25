@@ -32,7 +32,6 @@ import org.opensearch.client.opensearch._types.aggregations.MultiTermsBucket;
 import org.opensearch.client.opensearch._types.aggregations.RangeBucket;
 import org.opensearch.client.opensearch._types.aggregations.ReverseNestedAggregate;
 import org.opensearch.client.opensearch._types.aggregations.StringTermsBucket;
-import org.opensearch.client.opensearch._types.aggregations.TermsAggregation;
 import org.opensearch.client.opensearch._types.aggregations.TermsAggregation.Builder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.springframework.context.annotation.Conditional;
@@ -73,7 +72,7 @@ public class VariableAggregationServiceOS {
     switch (context.getVariableType()) {
       case STRING:
       case BOOLEAN:
-        final TermsAggregation termsAggregation =
+        final var termsAggregation =
             new Builder()
                 .field(context.getNestedVariableValueFieldLabel())
                 .size(configurationService.getOpenSearchConfiguration().getAggregationBucketLimit())
@@ -114,7 +113,7 @@ public class VariableAggregationServiceOS {
 
   private Optional<Pair<String, Aggregation>> createDateVariableAggregation(
       final VariableAggregationContextOS context) {
-    final DateAggregationContextOS dateAggContext =
+    final var dateAggContext =
         DateAggregationContextOS.builder()
             .aggregateByDateUnit(context.getDateUnit())
             .dateField(context.getNestedVariableValueFieldLabel())

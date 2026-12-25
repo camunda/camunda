@@ -12,6 +12,7 @@ import io.camunda.search.entities.UserTaskEntity;
 import io.camunda.search.entities.UserTaskEntity.UserTaskState;
 import io.camunda.webapps.schema.entities.usertask.TaskEntity;
 import io.camunda.webapps.schema.entities.usertask.TaskState;
+import java.util.ArrayList;
 import java.util.List;
 
 public class UserTaskEntityTransformer implements ServiceTransformer<TaskEntity, UserTaskEntity> {
@@ -44,7 +45,9 @@ public class UserTaskEntityTransformer implements ServiceTransformer<TaskEntity,
         source.getCustomHeaders(),
         source.getPriority(),
         source.getTags(),
-        Boolean.TRUE.equals(source.getIsSuspended()));
+        Boolean.TRUE.equals(source.getIsSuspended()),
+        source.getDisplayName(),
+        new ArrayList<>());
   }
 
   private UserTaskState toUserTaskState(final TaskState source) {

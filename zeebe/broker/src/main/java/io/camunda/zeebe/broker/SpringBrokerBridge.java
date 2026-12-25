@@ -29,7 +29,8 @@ public class SpringBrokerBridge {
 
   private static final Logger LOG = LoggerFactory.getLogger(SpringBrokerBridge.class);
 
-  private Supplier<BrokerHealthCheckService> healthCheckServiceSupplier;
+  // Written by the broker startup thread while the health endpoint is already serving.
+  private volatile Supplier<BrokerHealthCheckService> healthCheckServiceSupplier;
   private Supplier<BrokerAdminService> adminServiceSupplier;
   private Function<String, BrokerAdminService> adminServiceByTenantLookup;
   private Supplier<Set<String>> adminServiceTenantIdsSupplier;

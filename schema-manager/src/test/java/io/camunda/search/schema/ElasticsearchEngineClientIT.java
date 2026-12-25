@@ -353,7 +353,7 @@ public class ElasticsearchEngineClientIT {
 
     elsEngineClient.createIndex(index, new IndexConfiguration());
 
-    final Map<String, String> newSettings = Map.of("index.lifecycle.name", "test");
+    final var newSettings = Map.of("index.lifecycle.name", "test");
     elsEngineClient.putSettings(index, newSettings);
 
     final var indices = elsClient.indices().get(req -> req.index(index.getFullQualifiedName()));
@@ -591,8 +591,7 @@ public class ElasticsearchEngineClientIT {
     assertThat(mappings.size()).isEqualTo(1);
 
     final var createdIndexMappings = mappings.get(index.getFullQualifiedName());
-    final Map<String, Object> complexProperty =
-        (Map<String, Object>) createdIndexMappings.toMap().get("hello");
+    final var complexProperty = (Map<String, Object>) createdIndexMappings.toMap().get("hello");
     assertThat(complexProperty.get("type")).isEqualTo("text");
     assertThat(complexProperty.get("index")).isEqualTo(false);
     assertThat(complexProperty.get("eager_global_ordinals")).isEqualTo(true);

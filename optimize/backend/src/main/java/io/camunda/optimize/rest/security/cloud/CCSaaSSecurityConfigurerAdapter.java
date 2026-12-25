@@ -151,7 +151,7 @@ public class CCSaaSSecurityConfigurerAdapter extends AbstractSecurityConfigurerA
   @Order(Ordered.HIGHEST_PRECEDENCE) /* order of loading */
   FilterRegistrationBean<CCSaasRequestAdjustmentFilter> requestAdjuster() {
     LOG.debug("Registering filter 'requestAdjuster' (SaaS)...");
-    final CCSaasRequestAdjustmentFilter ccsaasRequestAdjustmentFilter =
+    final var ccsaasRequestAdjustmentFilter =
         new CCSaasRequestAdjustmentFilter(
             configurationService.getAuthConfiguration().getCloudAuthConfiguration().getClusterId());
     final FilterRegistrationBean<CCSaasRequestAdjustmentFilter> registration =
@@ -333,7 +333,7 @@ public class CCSaaSSecurityConfigurerAdapter extends AbstractSecurityConfigurerA
 
   private AuthenticationSuccessHandler getAuthenticationSuccessHandler() {
     return (request, response, authentication) -> {
-      final DefaultOidcUser user = (DefaultOidcUser) authentication.getPrincipal();
+      final var user = (DefaultOidcUser) authentication.getPrincipal();
       final String userId = user.getIdToken().getSubject();
       final String sessionToken = sessionService.createAuthToken(userId);
 

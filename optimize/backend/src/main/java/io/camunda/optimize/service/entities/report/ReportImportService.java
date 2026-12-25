@@ -406,8 +406,7 @@ public class ReportImportService {
     }
     switch (reportToImport.getExportEntityType()) {
       case SINGLE_PROCESS_REPORT:
-        final SingleProcessReportDefinitionExportDto processExport =
-            (SingleProcessReportDefinitionExportDto) reportToImport;
+        final var processExport = (SingleProcessReportDefinitionExportDto) reportToImport;
 
         validateIndexVersionOrFail(
             SingleProcessReportIndex.VERSION, SINGLE_PROCESS_REPORT_INDEX_NAME, processExport);
@@ -419,8 +418,7 @@ public class ReportImportService {
         populateDefinitionXml(processExport);
         break;
       case SINGLE_DECISION_REPORT:
-        final SingleDecisionReportDefinitionExportDto decisionExport =
-            (SingleDecisionReportDefinitionExportDto) reportToImport;
+        final var decisionExport = (SingleDecisionReportDefinitionExportDto) reportToImport;
         validateIndexVersionOrFail(
             SingleDecisionReportIndex.VERSION, SINGLE_DECISION_REPORT_INDEX_NAME, decisionExport);
         removeMissingVersionsOrFailIfNoVersionsExist(decisionExport);
@@ -431,8 +429,7 @@ public class ReportImportService {
         populateDefinitionXml(decisionExport);
         break;
       case COMBINED_REPORT:
-        final CombinedProcessReportDefinitionExportDto combinedExport =
-            (CombinedProcessReportDefinitionExportDto) reportToImport;
+        final var combinedExport = (CombinedProcessReportDefinitionExportDto) reportToImport;
         validateIndexVersionOrFail(
             CombinedReportIndex.VERSION, COMBINED_REPORT_INDEX_NAME, combinedExport);
         break;

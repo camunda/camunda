@@ -302,8 +302,8 @@ final class JobBatchCollectorTest {
     final TypedRecord<JobBatchRecord> record = createRecord();
     final long firstScopeKey = state.getKeyGenerator().nextKey();
     final long secondScopeKey = state.getKeyGenerator().nextKey();
-    final Map<String, String> firstJobVariables = Map.of("foo", "bar", "baz", "buz");
-    final Map<String, String> secondJobVariables = Map.of("fizz", "buzz");
+    final var firstJobVariables = Map.of("foo", "bar", "baz", "buz");
+    final var secondJobVariables = Map.of("fizz", "buzz");
     createJobWithVariables(firstScopeKey, firstJobVariables);
     createJobWithVariables(secondScopeKey, secondJobVariables);
 
@@ -424,8 +424,8 @@ final class JobBatchCollectorTest {
     final TypedRecord<JobBatchRecord> record = createRecord();
     final long firstScopeKey = state.getKeyGenerator().nextKey();
     final long secondScopeKey = state.getKeyGenerator().nextKey();
-    final Map<String, String> firstJobVariables = Map.of("foo", "bar", "baz", "buz");
-    final Map<String, String> secondJobVariables = Map.of("fizz", "buzz");
+    final var firstJobVariables = Map.of("foo", "bar", "baz", "buz");
+    final var secondJobVariables = Map.of("fizz", "buzz");
     createJobWithVariables(firstScopeKey, firstJobVariables);
     createJobWithVariables(secondScopeKey, secondJobVariables);
     record.getValue().variables().add().wrap(BufferUtil.wrapString("foo"));
@@ -460,7 +460,7 @@ final class JobBatchCollectorTest {
     // given - multiple jobs to ensure variables are collected based on the scope
     final TypedRecord<JobBatchRecord> record = createRecord();
     final long scopeKey = state.getKeyGenerator().nextKey();
-    final Map<String, String> variables = Map.of("foo", "bar");
+    final var variables = Map.of("foo", "bar");
     final MutableReference<Integer> estimatedLength = new MutableReference<>();
     final int initialLength = record.getLength();
     createJobWithVariables(scopeKey, variables);

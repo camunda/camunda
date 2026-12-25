@@ -60,7 +60,7 @@ public class JobMetricsCheckScheduler implements Task, StreamProcessorLifecycleA
   @Override
   public TaskResult execute(final TaskResultBuilder taskResultBuilder) {
     LOG.trace("JobMetricsCheckScheduler running...");
-    final JobMetricsBatchRecord record = new JobMetricsBatchRecord();
+    final var record = new JobMetricsBatchRecord();
     // trigger the export by writing the EXPORT command with an empty record
     // the JobMetricsBatchExportProcessor will use the JobMetricsState to fill in the data
     taskResultBuilder.appendCommandRecord(JobMetricsBatchIntent.EXPORT, record);

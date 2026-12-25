@@ -33,6 +33,7 @@
     <module>test-util</module>
     <module>msgpack-core</module>
     <module>msgpack-value</module>
+    <module>msgpack-codegen</module>
     <module>gateway-protocol</module>
     <module>gateway-protocol-impl</module>
     <module>gateway</module>
@@ -52,6 +53,8 @@
     <module>exporters/opensearch-exporter</module>
     <module>exporters/rdbms-exporter</module>
     <module>protocol-impl</module>
+    <module>log-format</module>
+    <module>log-records</module>
     <module>protocol-jackson</module>
     <module>zb-db</module>
     <module>expression-language</module>
@@ -62,6 +65,7 @@
     <module>journal</module>
     <module>scheduler</module>
     <module>backup</module>
+    <module>backup-segment</module>
     <module>backup-stores/testkit</module>
     <module>backup-stores/s3</module>
     <module>backup-stores/gcs</module>
@@ -72,6 +76,7 @@
     <module>restore-standalone</module>
     <module>dynamic-config</module>
     <module>metadata-store</module>
+    <module>cluster-gossip</module>
     <module>rebalance</module>
     <module>dynamic-node-id-provider</module>
   </modules>

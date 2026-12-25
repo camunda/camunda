@@ -142,7 +142,7 @@ final class DecisionHandlerTest {
             r -> r.withIntent(DecisionIntent.CREATED).withValue(decisionRecordValue));
 
     // when
-    final DecisionDefinitionEntity decisionDefinitionEntity = new DecisionDefinitionEntity();
+    final var decisionDefinitionEntity = new DecisionDefinitionEntity();
     underTest.updateEntity(decisionRecord, decisionDefinitionEntity);
 
     // then
@@ -178,13 +178,13 @@ final class DecisionHandlerTest {
             ValueType.DECISION,
             r -> r.withIntent(DecisionIntent.CREATED).withValue(decisionRecordValue));
 
-    final CachedDecisionRequirementsEntity cachedDRD =
+    final var cachedDRD =
         new CachedDecisionRequirementsEntity(
             decisionRequirementsKey, decisionRequirementsName, decisionRequirementsVersion);
     decisionRequirementsCache.put(decisionRequirementsKey, cachedDRD);
 
     // when
-    final DecisionDefinitionEntity decisionDefinitionEntity = new DecisionDefinitionEntity();
+    final var decisionDefinitionEntity = new DecisionDefinitionEntity();
     underTest.updateEntity(decisionRecord, decisionDefinitionEntity);
 
     // then

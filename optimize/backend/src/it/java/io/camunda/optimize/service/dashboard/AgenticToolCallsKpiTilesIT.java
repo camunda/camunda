@@ -48,7 +48,7 @@ class AgenticToolCallsKpiTilesIT extends AbstractBrokerlessZeebeCCSMIT {
     // given the agentic reports were seeded by the reconcile above
 
     // then the total tool calls NUMBER tile carries its description as the subtitle override
-    final ProcessReportDataDto data =
+    final var data =
         (ProcessReportDataDto)
             reportReader.getReport(KPI_TOOL_CALLS_REPORT_ID).orElseThrow().getData();
     assertThat(data.getConfiguration().getSubtitle()).isEqualTo(KPI_TOOL_CALLS_DESCRIPTION);

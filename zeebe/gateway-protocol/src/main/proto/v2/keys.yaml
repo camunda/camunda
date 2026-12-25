@@ -200,6 +200,15 @@ components:
       allOf:
         - $ref: '#/components/schemas/LongKey'
 
+    CaseKey:
+      description: System-generated key for a case.
+      format: CaseKey
+      x-semantic-type: CaseKey
+      example: "2251799813690746"
+      type: string
+      allOf:
+        - $ref: '#/components/schemas/LongKey'
+
     AuditLogKey:
       allOf:
         - $ref: '#/components/schemas/LongKey'
@@ -894,3 +903,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DecisionRequirementsKey"
+
+    CaseKeyFilterProperty:
+      description: CaseKey property with full advanced search capabilities.
+      oneOf:
+        - type: string
+          title: Exact match
+          description: Matches the value exactly.
+          allOf:
+            - $ref: "#/components/schemas/CaseKey"
+        - $ref: '#/components/schemas/AdvancedCaseKeyFilter'
+
+    AdvancedCaseKeyFilter:
+      title: Advanced filter
+      description: Advanced CaseKey filter.
+      type: object
+      properties:
+        $eq:
+          description: Checks for equality with the provided value.
+          allOf:
+            - $ref: "#/components/schemas/CaseKey"
+        $neq:
+          description: Checks for inequality with the provided value.
+          allOf:
+            - $ref: "#/components/schemas/CaseKey"
+        $exists:
+          description: Checks if the current property exists.
+          type: boolean
+        $in:
+          description: Checks if the property matches any of the provided values.
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseKey"
+        $notIn:
+          description: Checks if the property matches none of the provided values.
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseKey"

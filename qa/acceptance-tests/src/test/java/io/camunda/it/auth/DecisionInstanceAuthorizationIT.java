@@ -67,7 +67,7 @@ class DecisionInstanceAuthorizationIT {
 
   @BeforeAll
   static void setUp(@Authenticated(ADMIN) final CamundaClient adminClient) {
-    final List<String> decisions = List.of("decision_model.dmn", "decision_model_1.dmn");
+    final var decisions = List.of("decision_model.dmn", "decision_model_1.dmn");
     decisions.stream()
         .flatMap(
             decision ->

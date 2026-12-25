@@ -147,7 +147,7 @@ public final class MembershipCfg {
       return false;
     }
 
-    final MembershipCfg that = (MembershipCfg) o;
+    final var that = (MembershipCfg) o;
 
     if (broadcastUpdates != that.broadcastUpdates) {
       return false;

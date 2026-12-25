@@ -19,12 +19,18 @@ import io.camunda.gateway.protocol.model.AdvancedIncidentStateFilter;
 import io.camunda.gateway.protocol.model.AdvancedIntegerFilter;
 import io.camunda.gateway.protocol.model.AdvancedProcessInstanceStateFilter;
 import io.camunda.gateway.protocol.model.AdvancedStringFilter;
+import io.camunda.gateway.protocol.model.AdvancedWaitStateElementTypeFilter;
+import io.camunda.gateway.protocol.model.AdvancedWaitStateTypeFilter;
 import io.camunda.gateway.protocol.model.BasicStringFilter;
 import io.camunda.gateway.protocol.model.BasicStringFilterProperty;
 import io.camunda.gateway.protocol.model.CursorBackwardPagination;
 import io.camunda.gateway.protocol.model.CursorForwardPagination;
+import io.camunda.gateway.protocol.model.ElementInstanceFilter;
+import io.camunda.gateway.protocol.model.ElementInstanceFilterFields;
+import io.camunda.gateway.protocol.model.ElementInstanceWaitStateFilter;
 import io.camunda.gateway.protocol.model.LimitPagination;
 import io.camunda.gateway.protocol.model.OffsetPagination;
+import io.camunda.gateway.protocol.model.ProcessDefinitionFilterFields;
 import io.camunda.gateway.protocol.model.ProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.StringFilterProperty;
 import io.camunda.gateway.protocol.model.UserTaskFilterFields;
@@ -106,6 +112,106 @@ public class SimpleSearchQueryMapper {
       return str.isBlank();
     }
     return false;
+  }
+
+  public static ElementInstanceFilter toElementInstanceFilter(
+      final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceFilter filter) {
+    final var filterModel = ElementInstanceFilter.Builder.create().build();
+    if (filter != null) {
+      mapElementInstanceFilterFields(toElementInstanceFilterFields(filter), filterModel);
+      if (filter.get$Or() != null) {
+        for (final var fields : filter.get$Or()) {
+          final var mapped = ElementInstanceFilterFields.Builder.create().build();
+          mapElementInstanceFilterFields(fields, mapped);
+          filterModel.add$OrItem(mapped);
+        }
+      }
+    }
+    return filterModel;
+  }
+
+  private static io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields
+      toElementInstanceFilterFields(
+          final io.camunda.gateway.protocol.model.simple.ElementInstanceFilter source) {
+    final var fields = new io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields();
+    ofNullable(source.getType())
+        .map(
+            type ->
+                io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields.TypeEnum
+                    .fromValue(type.getValue()))
+        .ifPresent(fields::type);
+    return fields
+        .processDefinitionId(source.getProcessDefinitionId())
+        .state(source.getState())
+        .elementId(source.getElementId())
+        .elementName(source.getElementName())
+        .hasIncident(source.getHasIncident())
+        .tenantId(source.getTenantId())
+        .elementInstanceKey(source.getElementInstanceKey())
+        .processInstanceKey(source.getProcessInstanceKey())
+        .processDefinitionKey(source.getProcessDefinitionKey())
+        .incidentKey(source.getIncidentKey())
+        .startDate(source.getStartDate())
+        .endDate(source.getEndDate())
+        .elementInstanceScopeKey(source.getElementInstanceScopeKey());
+  }
+
+  private static void mapElementInstanceFilterFields(
+      final io.camunda.gateway.protocol.model.simple.ElementInstanceFilterFields source,
+      final ElementInstanceFilterFields target) {
+    ofNullable(source.getProcessDefinitionId()).ifPresent(target::processDefinitionId);
+    ofNullable(source.getState())
+        .map(state -> AdvancedElementInstanceStateFilter.Builder.create().$eq(state).build())
+        .ifPresent(target::state);
+    ofNullable(source.getType())
+        .map(type -> ElementInstanceFilterFields.TypeEnum.fromValue(type.getValue()))
+        .ifPresent(target::type);
+    ofNullable(source.getElementId())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::elementId);
+    ofNullable(source.getElementName())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::elementName);
+    ofNullable(source.getHasIncident()).ifPresent(target::hasIncident);
+    ofNullable(source.getTenantId()).ifPresent(target::tenantId);
+    ofNullable(source.getElementInstanceKey()).ifPresent(target::elementInstanceKey);
+    ofNullable(source.getProcessInstanceKey()).ifPresent(target::processInstanceKey);
+    ofNullable(source.getProcessDefinitionKey()).ifPresent(target::processDefinitionKey);
+    ofNullable(source.getIncidentKey()).ifPresent(target::incidentKey);
+    ofNullable(source.getStartDate())
+        .map(SimpleSearchQueryMapper::getDateTimeFilter)
+        .ifPresent(target::startDate);
+    ofNullable(source.getEndDate())
+        .map(SimpleSearchQueryMapper::getDateTimeFilter)
+        .ifPresent(target::endDate);
+    ofNullable(source.getElementInstanceScopeKey()).ifPresent(target::elementInstanceScopeKey);
+  }
+
+  public static ElementInstanceWaitStateFilter toElementInstanceWaitStateFilter(
+      final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceWaitStateFilter
+          filter) {
+    final var filterModel = ElementInstanceWaitStateFilter.Builder.create().build();
+    if (filter != null) {
+      ofNullable(filter.getElementInstanceKey())
+          .map(SimpleSearchQueryMapper::getBasicStringFilter)
+          .ifPresent(filterModel::elementInstanceKey);
+      ofNullable(filter.getProcessInstanceKey())
+          .map(SimpleSearchQueryMapper::getBasicStringFilter)
+          .ifPresent(filterModel::processInstanceKey);
+      ofNullable(filter.getRootProcessInstanceKey())
+          .map(SimpleSearchQueryMapper::getBasicStringFilter)
+          .ifPresent(filterModel::rootProcessInstanceKey);
+      ofNullable(filter.getElementId())
+          .map(SimpleSearchQueryMapper::getStringFilter)
+          .ifPresent(filterModel::elementId);
+      ofNullable(filter.getElementType())
+          .map(type -> AdvancedWaitStateElementTypeFilter.Builder.create().$eq(type).build())
+          .ifPresent(filterModel::elementType);
+      ofNullable(filter.getWaitStateType())
+          .map(type -> AdvancedWaitStateTypeFilter.Builder.create().$eq(type).build())
+          .ifPresent(filterModel::waitStateType);
+    }
+    return filterModel;
   }
 
   public static io.camunda.gateway.protocol.model.IncidentFilter toIncidentFilter(
@@ -299,21 +405,55 @@ public class SimpleSearchQueryMapper {
     final var filterModel =
         io.camunda.gateway.protocol.model.ProcessDefinitionFilter.Builder.create().build();
     if (filter != null) {
-      ofNullable(filter.getName())
-          .map(SimpleSearchQueryMapper::getStringFilter)
-          .ifPresent(filterModel::name);
+      mapProcessDefinitionFilterFields(toProcessDefinitionFilterFields(filter), filterModel);
       ofNullable(filter.getIsLatestVersion()).ifPresent(filterModel::isLatestVersion);
-      ofNullable(filter.getResourceName()).ifPresent(filterModel::resourceName);
-      ofNullable(filter.getVersion()).ifPresent(filterModel::version);
-      ofNullable(filter.getVersionTag()).ifPresent(filterModel::versionTag);
-      ofNullable(filter.getProcessDefinitionId())
-          .map(SimpleSearchQueryMapper::getStringFilter)
-          .ifPresent(filterModel::processDefinitionId);
-      ofNullable(filter.getTenantId()).ifPresent(filterModel::tenantId);
-      ofNullable(filter.getProcessDefinitionKey()).ifPresent(filterModel::processDefinitionKey);
-      ofNullable(filter.getHasStartForm()).ifPresent(filterModel::hasStartForm);
+      ofNullable(filter.get$Or())
+          .filter(not(List::isEmpty))
+          .ifPresent(
+              orGroups ->
+                  filterModel.$or(
+                      orGroups.stream()
+                          .map(
+                              fields -> {
+                                final var mapped =
+                                    ProcessDefinitionFilterFields.Builder.create().build();
+                                mapProcessDefinitionFilterFields(fields, mapped);
+                                return mapped;
+                              })
+                          .toList()));
     }
     return filterModel;
+  }
+
+  private static io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields
+      toProcessDefinitionFilterFields(
+          final io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilter source) {
+    return new io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields()
+        .name(source.getName())
+        .resourceName(source.getResourceName())
+        .version(source.getVersion())
+        .versionTag(source.getVersionTag())
+        .processDefinitionId(source.getProcessDefinitionId())
+        .tenantId(source.getTenantId())
+        .processDefinitionKey(source.getProcessDefinitionKey())
+        .hasStartForm(source.getHasStartForm());
+  }
+
+  private static void mapProcessDefinitionFilterFields(
+      final io.camunda.gateway.protocol.model.simple.ProcessDefinitionFilterFields source,
+      final ProcessDefinitionFilterFields target) {
+    ofNullable(source.getName())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::name);
+    ofNullable(source.getResourceName()).ifPresent(target::resourceName);
+    ofNullable(source.getVersion()).ifPresent(target::version);
+    ofNullable(source.getVersionTag()).ifPresent(target::versionTag);
+    ofNullable(source.getProcessDefinitionId())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::processDefinitionId);
+    ofNullable(source.getTenantId()).ifPresent(target::tenantId);
+    ofNullable(source.getProcessDefinitionKey()).ifPresent(target::processDefinitionKey);
+    ofNullable(source.getHasStartForm()).ifPresent(target::hasStartForm);
   }
 
   public static io.camunda.gateway.protocol.model.VariableFilter toVariableFilter(
@@ -387,6 +527,9 @@ public class SimpleSearchQueryMapper {
     ofNullable(source.getBusinessId())
         .map(SimpleSearchQueryMapper::getStringFilter)
         .ifPresent(target::businessId);
+    ofNullable(source.getDisplayName())
+        .map(SimpleSearchQueryMapper::getStringFilter)
+        .ifPresent(target::displayName);
     ofNullable(source.getPriority())
         .map(SimpleSearchQueryMapper::getIntegerFilter)
         .ifPresent(target::priority);
@@ -432,6 +575,9 @@ public class SimpleSearchQueryMapper {
     ofNullable(source.getProcessInstanceKey())
         .map(SimpleSearchQueryMapper::getBasicStringFilter)
         .ifPresent(target::processInstanceKey);
+    ofNullable(source.getRootProcessInstanceKey())
+        .map(SimpleSearchQueryMapper::getBasicStringFilter)
+        .ifPresent(target::rootProcessInstanceKey);
     ofNullable(source.getElementInstanceKey()).ifPresent(target::elementInstanceKey);
     ofNullable(source.getTags()).ifPresent(target::tags);
   }
@@ -447,6 +593,7 @@ public class SimpleSearchQueryMapper {
         .state(source.getState())
         .assignee(source.getAssignee())
         .businessId(source.getBusinessId())
+        .displayName(source.getDisplayName())
         .priority(source.getPriority())
         .isSuspended(source.getIsSuspended())
         .elementId(source.getElementId())
@@ -464,6 +611,7 @@ public class SimpleSearchQueryMapper {
         .userTaskKey(source.getUserTaskKey())
         .processDefinitionKey(source.getProcessDefinitionKey())
         .processInstanceKey(source.getProcessInstanceKey())
+        .rootProcessInstanceKey(source.getRootProcessInstanceKey())
         .elementInstanceKey(source.getElementInstanceKey())
         .tags(source.getTags());
 

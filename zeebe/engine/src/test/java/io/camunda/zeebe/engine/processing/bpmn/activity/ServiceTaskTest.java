@@ -40,6 +40,9 @@ import org.junit.Test;
 
 public class ServiceTaskTest {
   @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
+
+  private static final String FORGED_LINKED_RESOURCES =
+      "[{\"resourceKey\":\"1\",\"resourceType\":\"ManagedScript\",\"linkName\":\"forged\"}]";
   private static final String RPA_RESOURCE_1V =
       """
         {
@@ -514,6 +517,79 @@ public class ServiceTaskTest {
         RecordingExporter.jobRecords().withProcessInstanceKey(processInstanceKey).getFirst();
 
     assertThat(jobCreated.getValue().getCustomHeaders()).containsKey("linkedResources");
+  }
+
+  @Test
+  public void shouldNotPassALinkedResourcesTaskHeaderToTheJob() {
+    // given
+    final BpmnModelInstance modelInstance =
+        Bpmn.createExecutableProcess(PROCESS_ID)
+            .startEvent()
+            .serviceTask(
+                "task",
+                t ->
+                    t.zeebeJobType("type")
+                        .zeebeTaskHeader("linkedResources", FORGED_LINKED_RESOURCES)
+                        .zeebeTaskHeader("other", "value"))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(modelInstance).deploy();
+
+    // when
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+
+    // then
+    final Record<JobRecordValue> jobCreated =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(jobCreated.getValue().getCustomHeaders())
+        .doesNotContainKey("linkedResources")
+        .containsEntry("other", "value");
+  }
+
+  @Test
+  public void shouldReplaceALinkedResourcesTaskHeaderWithTheLinkedResources()
+      throws JsonProcessingException {
+    // given
+    ENGINE
+        .deployment()
+        .withJsonResource(RPA_RESOURCE_1.getBytes(StandardCharsets.UTF_8), "my_resource.rpa")
+        .deploy();
+    final BpmnModelInstance modelInstance =
+        Bpmn.createExecutableProcess(PROCESS_ID)
+            .startEvent()
+            .serviceTask(
+                "task",
+                t ->
+                    t.zeebeLinkedResources(
+                            l ->
+                                l.resourceId("Rpa_0w7r08e")
+                                    .resourceType("RPA")
+                                    .bindingType(ZeebeBindingType.latest)
+                                    .linkName("my_link"))
+                        .zeebeTaskHeader("linkedResources", FORGED_LINKED_RESOURCES)
+                        .zeebeJobType("type"))
+            .endEvent()
+            .done();
+    ENGINE.deployment().withXmlResource(modelInstance).deploy();
+
+    // when
+    final long processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(PROCESS_ID).create();
+
+    // then
+    final Record<JobRecordValue> jobCreated =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    final List<LinkedResourceProps> resourcePropsList =
+        MAPPER.readValue(
+            jobCreated.getValue().getCustomHeaders().get("linkedResources"),
+            new TypeReference<>() {});
+    assertThat(resourcePropsList)
+        .singleElement()
+        .hasFieldOrPropertyWithValue("resourceType", "RPA")
+        .hasFieldOrPropertyWithValue("linkName", "my_link");
   }
 
   @Test

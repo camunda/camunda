@@ -85,13 +85,34 @@ public abstract class AbstractBackupRestoreIT {
       final AzuriteContainer azuriteContainer,
       final Executor executor)
       throws Exception {
+    return setup(
+        databaseType,
+        repositoryName,
+        indexPrefix,
+        clientTimeout,
+        azuriteContainer,
+        executor,
+        false);
+  }
+
+  protected final TestStandaloneApplication<?> setup(
+      final DatabaseType databaseType,
+      final String repositoryName,
+      final String indexPrefix,
+      final Duration clientTimeout,
+      final AzuriteContainer azuriteContainer,
+      final Executor executor,
+      final boolean continuousBackups)
+      throws Exception {
     application =
         new TestCamundaApplication()
             .withAuthenticationMethod(AuthenticationMethod.BASIC)
             .withUnauthenticatedAccess();
     configurator = new MultiDbConfigurator(application);
     application.withUnifiedConfig(
-        cfg -> configureZeebeBackupStore(cfg, databaseType, repositoryName, azuriteContainer));
+        cfg ->
+            configureZeebeBackupStore(
+                cfg, databaseType, repositoryName, azuriteContainer, continuousBackups));
 
     final String dbUrl;
     searchContainer =
@@ -149,10 +170,20 @@ public abstract class AbstractBackupRestoreIT {
       final DatabaseType databaseType,
       final String repositoryName,
       final AzuriteContainer azuriteContainer) {
+    configureZeebeBackupStore(cfg, databaseType, repositoryName, azuriteContainer, false);
+  }
+
+  protected final void configureZeebeBackupStore(
+      final Camunda cfg,
+      final DatabaseType databaseType,
+      final String repositoryName,
+      final AzuriteContainer azuriteContainer,
+      final boolean continuousBackups) {
     final var backup = cfg.getData().getPrimaryStorage().getBackup();
     final var azure = backup.getAzure();
 
     backup.setStore(BackupStoreType.AZURE);
+    backup.setContinuous(continuousBackups);
     azure.setBasePath(containerName);
     azure.setConnectionString(azuriteContainer.externalConnectionString());
 
@@ -172,10 +203,18 @@ public abstract class AbstractBackupRestoreIT {
   }
 
   protected final void restoreZeebe(final long backupId, final AzuriteContainer azuriteContainer) {
+    restoreZeebe(backupId, azuriteContainer, false);
+  }
+
+  protected final void restoreZeebe(
+      final long backupId,
+      final AzuriteContainer azuriteContainer,
+      final boolean continuousBackups) {
     final var unifiedRestoreConfig = new Camunda();
     final var backup = unifiedRestoreConfig.getData().getPrimaryStorage().getBackup();
 
     backup.setStore(BackupStoreType.AZURE);
+    backup.setContinuous(continuousBackups);
     backup.getAzure().setBasePath(containerName);
     backup.getAzure().setConnectionString(azuriteContainer.externalConnectionString());
 

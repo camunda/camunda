@@ -1,8 +1,9 @@
 # Ephemeral Aurora Global Database used by the AuroraAsyncReplicationIT acceptance test.
 #
 # Wraps the aurora-global module from camunda/camunda-deployment-references.
-# The Git module source follows the main branch so Terraform does not depend on another
-# repository being checked out at a relative filesystem path.
+# The Git module source is set to a commit SHA, so that Terraform does not depend on another
+# repository being checked out at a relative filesystem path, and CI does not run new
+# module code without review.
 # Uses the default VPC of each region and adds a small SSM-managed bastion instance so
 # the GitHub runner can reach the (non-public) Aurora endpoint through an SSM port
 # forwarding session.
@@ -16,14 +17,16 @@ terraform {
 
   backend "s3" {}
 
+  # Exact versions, so that CI does not run a new provider release without review.
+  # Keep in sync with .terraform.lock.hcl.
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.0"
+      version = "= 6.75.0"
     }
     time = {
       source  = "hashicorp/time"
-      version = ">= 0.9"
+      version = "= 0.14.2"
     }
   }
 }
@@ -113,7 +116,7 @@ data "aws_subnets" "secondary" {
 }
 
 module "aurora" {
-  source = "git::https://github.com/camunda/camunda-deployment-references.git//aws/modules/aurora-global?ref=main"
+  source = "git::https://github.com/camunda/camunda-deployment-references.git//aws/modules/aurora-global?ref=ad086315d69e6a168135b18c0b1e18bb92462c3c"
 
   providers = {
     aws.primary   = aws.primary

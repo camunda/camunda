@@ -31,7 +31,7 @@ public record ReplicatableJournalRecord(
       return false;
     }
 
-    final ReplicatableJournalRecord that = (ReplicatableJournalRecord) o;
+    final var that = (ReplicatableJournalRecord) o;
 
     if (term != that.term) {
       return false;

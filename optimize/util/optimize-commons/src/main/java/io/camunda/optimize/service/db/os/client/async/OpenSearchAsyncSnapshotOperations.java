@@ -14,7 +14,6 @@ import java.util.function.Function;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch.snapshot.CreateSnapshotRequest;
 import org.opensearch.client.opensearch.snapshot.CreateSnapshotResponse;
-import org.opensearch.client.opensearch.snapshot.DeleteSnapshotRequest;
 import org.opensearch.client.opensearch.snapshot.DeleteSnapshotRequest.Builder;
 import org.opensearch.client.opensearch.snapshot.DeleteSnapshotResponse;
 
@@ -30,8 +29,7 @@ public class OpenSearchAsyncSnapshotOperations extends OpenSearchAsyncOperation 
       final String repository,
       final String snapshot,
       final Function<Exception, String> errorMessageSupplier) {
-    final DeleteSnapshotRequest request =
-        new Builder().repository(repository).snapshot(snapshot).build();
+    final var request = new Builder().repository(repository).snapshot(snapshot).build();
 
     return safe(() -> openSearchAsyncClient.snapshot().delete(request), errorMessageSupplier);
   }
@@ -41,7 +39,7 @@ public class OpenSearchAsyncSnapshotOperations extends OpenSearchAsyncOperation 
       final String snapshot,
       final List<String> indexNames,
       final Function<Exception, String> errorMessageSupplier) {
-    final CreateSnapshotRequest request =
+    final var request =
         new CreateSnapshotRequest.Builder()
             .repository(repository)
             .snapshot(snapshot)

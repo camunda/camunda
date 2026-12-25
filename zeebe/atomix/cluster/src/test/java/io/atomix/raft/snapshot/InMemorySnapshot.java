@@ -210,7 +210,9 @@ public final class InMemorySnapshot implements PersistedSnapshot, ReceivedSnapsh
         new SnapshotReservation() {
           @Override
           public ActorFuture<Void> release() {
-            reservations.remove(this);
+            if (reservations.remove(this) && reservations.isEmpty()) {
+              testSnapshotStore.onLastReservationReleased(InMemorySnapshot.this);
+            }
             return CompletableActorFuture.completed(null);
           }
         };
@@ -290,7 +292,7 @@ public final class InMemorySnapshot implements PersistedSnapshot, ReceivedSnapsh
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final InMemorySnapshot that = (InMemorySnapshot) o;
+    final var that = (InMemorySnapshot) o;
     return index == that.index
         && term == that.term
         && id.equals(that.id)

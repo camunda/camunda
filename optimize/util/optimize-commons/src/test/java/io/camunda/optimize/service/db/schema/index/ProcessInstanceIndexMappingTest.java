@@ -19,7 +19,7 @@ class ProcessInstanceIndexMappingTest {
   @Test
   void shouldMapAgentInstancesAsNested() {
     // given
-    final ProcessInstanceIndexES index = new ProcessInstanceIndexES("test");
+    final var index = new ProcessInstanceIndexES("test");
 
     // when
     final TypeMapping mapping = index.addProperties(new TypeMapping.Builder()).build();

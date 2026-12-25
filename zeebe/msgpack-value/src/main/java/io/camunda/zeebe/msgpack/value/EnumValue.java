@@ -58,7 +58,12 @@ public final class EnumValue<E extends Enum<E>> extends BaseValue {
   @Override
   public void read(final MsgPackReader reader) {
     decodedValue.read(reader);
-    value = Enum.valueOf(klass, decodedValue.toString());
+    final var rawName = decodedValue.toString();
+    try {
+      value = Enum.valueOf(klass, rawName);
+    } catch (final IllegalArgumentException e) {
+      throw new UnknownEnumValueException(klass, rawName, e);
+    }
   }
 
   @Override

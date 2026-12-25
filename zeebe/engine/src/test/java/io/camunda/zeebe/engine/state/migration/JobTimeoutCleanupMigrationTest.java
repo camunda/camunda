@@ -116,7 +116,7 @@ public class JobTimeoutCleanupMigrationTest {
   }
 
   private static JobRecordValue createJobRecordValue(final long deadline) {
-    final JobRecordValue jobRecordValue = new JobRecordValue();
+    final var jobRecordValue = new JobRecordValue();
     jobRecordValue.setRecordWithoutVariables(new JobRecord().setDeadline(deadline));
     return jobRecordValue;
   }

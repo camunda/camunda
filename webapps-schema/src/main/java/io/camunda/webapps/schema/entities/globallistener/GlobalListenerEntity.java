@@ -145,7 +145,7 @@ public final class GlobalListenerEntity implements ExporterEntity<GlobalListener
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GlobalListenerEntity that = (GlobalListenerEntity) o;
+    final var that = (GlobalListenerEntity) o;
     return Objects.equals(retries, that.retries)
         && afterNonGlobal == that.afterNonGlobal
         && Objects.equals(priority, that.priority)

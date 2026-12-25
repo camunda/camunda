@@ -55,7 +55,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldCompleteRequestWhenAllPartitionsSucceeds() {
     // given
-    final BackupStub stub = new BackupStub();
+    final var stub = new BackupStub();
     stub.registerWith(brokerClient);
 
     // when
@@ -86,7 +86,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldFailTakeBackupIfAHigherCheckpointExists() {
     // given
-    final BackupStub stub = new BackupStub();
+    final var stub = new BackupStub();
     stub.registerWith(brokerClient);
     stub.withResponse(new BackupResponse(false, 2), 1);
 
@@ -103,7 +103,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldFailTakeBackupIfAllPartitionsReject() {
     // given
-    final BackupStub stub = new BackupStub();
+    final var stub = new BackupStub();
     stub.registerWith(brokerClient);
     brokerClient
         .getTopologyManager()
@@ -127,7 +127,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldNotFailIfOnlySomePartitionsReject() {
     // given
-    final BackupStub stub = new BackupStub();
+    final var stub = new BackupStub();
     stub.registerWith(brokerClient);
     // only partition 1 rejects, all other partitions return (true, 1)
     stub.withResponse(new BackupResponse(false, 1), 1);
@@ -142,7 +142,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnCompleteStatusWhenAllPartitionsHaveCompleteBackup() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.registerWith(brokerClient);
 
     // when
@@ -161,7 +161,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnInProgressStatusWhenOnePartitionIsInProgress() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withInProgressResponseFor(1);
     stub.registerWith(brokerClient);
 
@@ -181,7 +181,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnFailedStatusWhenOnePartitionIsFailed() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withFailedResponseFor(1).withInProgressResponseFor(2);
     stub.registerWith(brokerClient);
 
@@ -202,7 +202,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnIncompleteStatusWhenOnePartitionBackupDoesNotExist() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withDoesNotExistFor(1).withInProgressResponseFor(2);
     stub.registerWith(brokerClient);
 
@@ -222,7 +222,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnIncompleteStatusWhenOnePartitionBackupIsDeleted() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withDeletedResponseFor(2);
     stub.registerWith(brokerClient);
 
@@ -242,7 +242,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnDeletedStatusWhenBackupIsDeleted() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withDeletedResponseFor(1);
     stub.registerWith(brokerClient);
 
@@ -262,7 +262,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldReturnDeletedStatusOnAtLeastOneDeleted() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withDeletedResponseFor(2).withDoesNotExistFor(3);
     stub.registerWith(brokerClient);
 
@@ -282,7 +282,7 @@ public class BackupRequestHandlerTest extends GatewayTest {
   @Test
   public void shouldFailWhenQueryToOnePartitionFails() {
     // given
-    final BackupQueryStub stub = new BackupQueryStub();
+    final var stub = new BackupQueryStub();
     stub.withErrorResponseFor(1).withInProgressResponseFor(2);
     stub.registerWith(brokerClient);
 

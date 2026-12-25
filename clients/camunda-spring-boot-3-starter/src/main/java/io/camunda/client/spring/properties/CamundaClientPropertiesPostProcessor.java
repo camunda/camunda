@@ -376,8 +376,8 @@ public class CamundaClientPropertiesPostProcessor implements EnvironmentPostProc
 
   private void addYamlPropertySourceLast(
       final String propertiesFile, final ConfigurableEnvironment environment) throws IOException {
-    final YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
-    final ClassPathResource resource = new ClassPathResource(propertiesFile);
+    final var loader = new YamlPropertySourceLoader();
+    final var resource = new ClassPathResource(propertiesFile);
     final List<PropertySource<?>> props = loader.load(propertiesFile, resource);
     for (final PropertySource<?> prop : props) {
       environment.getPropertySources().addLast(prop); // lowest priority

@@ -139,9 +139,9 @@ export const createEditedMappingRule = (customId?: string) => {
 
 // Generic function to create specific test data with shared ID
 
-export const createUserAuthorization = (authRole: {name: string}) => ({
+export const createUserAuthorization = (authRole: {id: string}) => ({
   ownerType: 'Role',
-  ownerId: authRole.name,
+  ownerId: authRole.id,
   resourceType: 'User',
   resourceId: '*',
   accessPermissions: ['update', 'create', 'read', 'delete'],

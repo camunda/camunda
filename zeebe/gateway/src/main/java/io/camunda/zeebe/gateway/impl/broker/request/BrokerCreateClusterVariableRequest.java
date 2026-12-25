@@ -64,7 +64,7 @@ public class BrokerCreateClusterVariableRequest
 
   @Override
   protected ClusterVariableRecord toResponseDto(final DirectBuffer buffer) {
-    final ClusterVariableRecord responseDto = new ClusterVariableRecord();
+    final var responseDto = new ClusterVariableRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

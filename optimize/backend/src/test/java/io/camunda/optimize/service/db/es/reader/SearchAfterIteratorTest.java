@@ -49,7 +49,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldReturnFalseWhenFirstPageIsEmpty() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     when(emptyResponse.hits().hits()).thenReturn(List.of());
     when(esClient.search(any(SearchRequest.class), eq(String.class))).thenReturn(emptyResponse);
 
@@ -63,7 +63,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldThrowNoSuchElementExceptionWhenFirstPageIsEmpty() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     when(emptyResponse.hits().hits()).thenReturn(List.of());
     when(esClient.search(any(SearchRequest.class), eq(String.class))).thenReturn(emptyResponse);
 
@@ -77,7 +77,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldReturnSinglePageOfResults() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     final Hit<String> hit = buildHit("item-1", List.of(FieldValue.of("sort-1")));
     when(firstPageResponse.hits().hits()).thenReturn(List.of(hit)).thenReturn(List.of());
 
@@ -99,7 +99,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldOnlyPerformSearchOnceForRepeatedHasNextCalls() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     final Hit<String> hit = buildHit("item-1", List.of(FieldValue.of("sort-1")));
     when(firstPageResponse.hits().hits()).thenReturn(List.of(hit)).thenReturn(List.of());
 
@@ -125,7 +125,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldIterateOverMultiplePages() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
 
     final Hit<String> firstHit = buildHit("item-1", List.of(FieldValue.of("sort-1")));
     final Hit<String> secondHit = buildHit("item-2", List.of(FieldValue.of("sort-2")));
@@ -157,7 +157,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldExcludeNullSourcesFromPage() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     final Hit<String> hitWithSource = buildHit("item-1", List.of(FieldValue.of("sort-1")));
     final Hit<String> hitWithNullSource = buildHit(null, List.of(FieldValue.of("sort-2")));
 
@@ -178,7 +178,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldReturnFalseOnSubsequentCallsOnceFinished() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     when(emptyResponse.hits().hits()).thenReturn(List.of());
     when(esClient.search(any(SearchRequest.class), eq(String.class))).thenReturn(emptyResponse);
 
@@ -195,7 +195,7 @@ class SearchAfterIteratorTest {
   @Test
   void shouldWrapIOExceptionAsUncheckedIOException() throws IOException {
     // given
-    final SearchRequest request = SearchRequest.of(r -> r.index("test-index"));
+    final var request = SearchRequest.of(r -> r.index("test-index"));
     when(esClient.search(any(SearchRequest.class), eq(String.class)))
         .thenThrow(new IOException("ES unavailable"));
 
@@ -210,7 +210,7 @@ class SearchAfterIteratorTest {
 
   @SuppressWarnings("unchecked")
   private Hit<String> buildHit(final String source, final List<FieldValue> sortValues) {
-    final Hit<String> hit = (Hit<String>) mock(Hit.class);
+    final var hit = (Hit<String>) mock(Hit.class);
     when(hit.source()).thenReturn(source);
     // lenient: sort() is only called on the last hit in each page, not every hit
     lenient().when(hit.sort()).thenReturn(sortValues);

@@ -96,7 +96,7 @@ public class ZeebeProcessDefinitionImportService
   private DatabaseImportJob<ProcessDefinitionOptimizeDto> createDatabaseImportJob(
       final List<ProcessDefinitionOptimizeDto> processDefinitions,
       final Runnable importCompleteCallback) {
-    final ProcessDefinitionDatabaseImportJob procDefImportJob =
+    final var procDefImportJob =
         new ProcessDefinitionDatabaseImportJob(
             processDefinitionWriter, importCompleteCallback, databaseClient, partitionId);
     procDefImportJob.setEntitiesToImport(processDefinitions);
@@ -116,7 +116,7 @@ public class ZeebeProcessDefinitionImportService
   private ProcessDefinitionOptimizeDto mapZeebeRecordsToOptimizeEntities(
       final ZeebeProcessDefinitionRecordDto zeebeProcessDefinitionRecord) {
     final ZeebeProcessDefinitionDataDto recordData = zeebeProcessDefinitionRecord.getValue();
-    final String bpmn = new String(recordData.getResource(), StandardCharsets.UTF_8);
+    final var bpmn = new String(recordData.getResource(), StandardCharsets.UTF_8);
     return ProcessDefinitionOptimizeDto.builder()
         .id(String.valueOf(recordData.getProcessDefinitionKey()))
         .key(String.valueOf(recordData.getBpmnProcessId()))

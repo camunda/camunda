@@ -54,7 +54,7 @@ public final class CreateProcessInstanceWithResultStub
   public BrokerResponse<ProcessInstanceResultRecord> handle(
       final BrokerCreateProcessInstanceWithResultRequest request) throws Exception {
     final ProcessInstanceCreationRecord piCreationRecord = request.getRequestWriter();
-    final ProcessInstanceResultRecord response = new ProcessInstanceResultRecord();
+    final var response = new ProcessInstanceResultRecord();
     response
         .setBpmnProcessId(PROCESS_ID)
         .setVariables(piCreationRecord.getVariablesBuffer())

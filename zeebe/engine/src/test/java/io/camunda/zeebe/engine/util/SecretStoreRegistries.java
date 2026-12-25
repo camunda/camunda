@@ -29,7 +29,7 @@ public final class SecretStoreRegistries {
    * jobs with secret references always stay activatable.
    */
   public static SecretStoreRegistry resolveAll(final String value) {
-    final SecretCache resolveAllCache =
+    final var resolveAllCache =
         new SecretCache() {
           @Override
           public Optional<String> get(final String name) {

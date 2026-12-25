@@ -29,7 +29,7 @@ public final class NoIncidentFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final NoIncidentFilterDto filter = new NoIncidentFilterDto();
+    final var filter = new NoIncidentFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

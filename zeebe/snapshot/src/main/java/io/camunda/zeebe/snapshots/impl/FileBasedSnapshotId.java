@@ -160,7 +160,7 @@ public final class FileBasedSnapshotId implements SnapshotId {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FileBasedSnapshotId that = (FileBasedSnapshotId) o;
+    final var that = (FileBasedSnapshotId) o;
     return index == that.index
         && term == that.term
         && processedPosition == that.processedPosition

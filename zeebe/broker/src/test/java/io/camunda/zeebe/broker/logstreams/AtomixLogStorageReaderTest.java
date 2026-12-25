@@ -44,7 +44,7 @@ final class AtomixLogStorageReaderTest {
             .withDirectory(tempDir)
             .withMetaStore(mock(JournalMetaStore.class))
             .build();
-    final Appender appender = new Appender();
+    final var appender = new Appender();
     logStorage =
         new AtomixLogStorage(log::openUncommittedReader, log::openUncommittedReader, appender);
     reader = logStorage.newReader();

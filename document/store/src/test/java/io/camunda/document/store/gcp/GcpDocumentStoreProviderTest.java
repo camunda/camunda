@@ -21,11 +21,11 @@ public class GcpDocumentStoreProviderTest {
   @Test
   public void shouldCreateDocumentStore() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "gcp", GcpDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("BUCKET", "bucketName");
-    final GcpDocumentStoreProvider provider = new GcpDocumentStoreProvider();
+    final var provider = new GcpDocumentStoreProvider();
 
     // when
     final DocumentStore documentStore =
@@ -38,10 +38,10 @@ public class GcpDocumentStoreProviderTest {
   @Test
   public void shouldThrowIfBucketNameIsMissing() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "my-gcp", GcpDocumentStoreProvider.class, new HashMap<>());
-    final GcpDocumentStoreProvider provider = new GcpDocumentStoreProvider();
+    final var provider = new GcpDocumentStoreProvider();
 
     // when / then
     final var ex =
@@ -59,11 +59,11 @@ public class GcpDocumentStoreProviderTest {
   @Test
   public void shouldUseTempPrefixIfNotProvided() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "gcp", GcpDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("BUCKET", "bucketName");
-    final GcpDocumentStoreProvider provider = new GcpDocumentStoreProvider();
+    final var provider = new GcpDocumentStoreProvider();
 
     // when
     final DocumentStore documentStore =
@@ -76,12 +76,12 @@ public class GcpDocumentStoreProviderTest {
   @Test
   public void shouldUsePrefixIfProvided() {
     // given
-    final DocumentStoreConfigurationRecord configuration =
+    final var configuration =
         new DocumentStoreConfigurationRecord(
             "gcp", GcpDocumentStoreProvider.class, new HashMap<>());
     configuration.properties().put("BUCKET", "bucketName");
     configuration.properties().put("PREFIX", "prefix");
-    final GcpDocumentStoreProvider provider = new GcpDocumentStoreProvider();
+    final var provider = new GcpDocumentStoreProvider();
 
     // when
     final DocumentStore documentStore =

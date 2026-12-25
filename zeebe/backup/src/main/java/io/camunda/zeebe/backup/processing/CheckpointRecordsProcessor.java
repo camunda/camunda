@@ -16,6 +16,8 @@ import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
@@ -44,6 +46,7 @@ public final class CheckpointRecordsProcessor
 
   private final BackupManager backupManager;
   private final boolean trackBackupMetadata;
+  private final boolean syncMetadataOnMarker;
 
   @SuppressWarnings("NullAway.Init")
   private CheckpointCreateProcessor checkpointCreateProcessor;
@@ -73,9 +76,13 @@ public final class CheckpointRecordsProcessor
   // thread safe collection
   private final Set<CheckpointListener> checkpointListeners = new CopyOnWriteArraySet<>();
   private final CheckpointMetrics metrics;
+  private final UploadProgress uploadProgress;
+  private final BackupFormatGate formatGate;
   private @Nullable DbCheckpointState checkpointState;
   private @Nullable DbCheckpointMetadataState checkpointMetadataState;
   private @Nullable DbBackupRangeState backupRangeState;
+  private @Nullable BackupMetadataMirror metadataMirror;
+  private long metadataRevision;
   private @Nullable ProcessingScheduleService executor;
   private @Nullable ScalingStatusSupplier scalingInProgressSupplier;
   private @Nullable PartitionCountSupplier partitionCountSupplier;
@@ -84,9 +91,49 @@ public final class CheckpointRecordsProcessor
       final BackupManager backupManager,
       final MeterRegistry registry,
       final boolean trackBackupMetadata) {
+    this(backupManager, registry, trackBackupMetadata, UploadProgress.empty());
+  }
+
+  public CheckpointRecordsProcessor(
+      final BackupManager backupManager,
+      final MeterRegistry registry,
+      final boolean trackBackupMetadata,
+      final UploadProgress uploadProgress) {
+    this(backupManager, registry, trackBackupMetadata, uploadProgress, false);
+  }
+
+  public CheckpointRecordsProcessor(
+      final BackupManager backupManager,
+      final MeterRegistry registry,
+      final boolean trackBackupMetadata,
+      final UploadProgress uploadProgress,
+      final boolean syncMetadataOnMarker) {
+    this(
+        backupManager,
+        registry,
+        trackBackupMetadata,
+        uploadProgress,
+        syncMetadataOnMarker,
+        BackupFormatGate.alwaysLegacy());
+  }
+
+  /**
+   * @param syncMetadataOnMarker whether creating a marker checkpoint writes the backup metadata;
+   *     only takes effect with {@code trackBackupMetadata}, which records markers in it
+   */
+  public CheckpointRecordsProcessor(
+      final BackupManager backupManager,
+      final MeterRegistry registry,
+      final boolean trackBackupMetadata,
+      final UploadProgress uploadProgress,
+      final boolean syncMetadataOnMarker,
+      final BackupFormatGate formatGate) {
+    this.formatGate = formatGate;
     this.backupManager = backupManager;
     this.trackBackupMetadata = trackBackupMetadata;
+    this.syncMetadataOnMarker = trackBackupMetadata && syncMetadataOnMarker;
     metrics = new CheckpointMetrics(registry);
+    this.uploadProgress = requireNonNull(uploadProgress, "uploadProgress");
   }
 
   public void setScalingInProgressSupplier(final ScalingStatusSupplier scalingInProgressSupplier) {
@@ -134,32 +181,51 @@ public final class CheckpointRecordsProcessor
             checkpointMetadataState, backupRangeState, checkpointState);
     checkpointStateClearedApplier =
         new CheckpointStateClearedApplier(
-            checkpointState, checkpointMetadataState, backupRangeState);
+            checkpointState, checkpointMetadataState, backupRangeState, uploadProgress);
+
+    metadataMirror =
+        new BackupMetadataMirror(
+            checkpointMetadataState, backupRangeState, () -> ++metadataRevision);
 
     checkpointCreateProcessor =
         new CheckpointCreateProcessor(
             checkpointState,
+            metadataMirror,
             backupManager,
             scalingInProgressSupplier,
             partitionCountSupplier,
             metrics,
-            checkpointCreatedEventApplier);
+            checkpointCreatedEventApplier,
+            trackBackupMetadata,
+            syncMetadataOnMarker,
+            formatGate);
 
     checkpointConfirmBackupProcessor =
         new CheckpointConfirmBackupProcessor(
             checkpointState,
-            checkpointMetadataState,
-            backupRangeState,
+            metadataMirror,
             backupManager,
-            checkpointBackupConfirmedApplier);
+            metrics,
+            checkpointBackupConfirmedApplier,
+            formatGate);
 
     checkpointDeleteBackupProcessor =
         new CheckpointDeleteBackupProcessor(
-            checkpointMetadataState, backupRangeState, checkpointState, backupManager);
+            checkpointMetadataState,
+            backupRangeState,
+            checkpointState,
+            backupManager,
+            metadataMirror);
 
     checkpointClearStateProcessor =
         new CheckpointClearStateProcessor(
-            checkpointState, checkpointMetadataState, backupRangeState, backupManager);
+            metadataMirror, backupManager, checkpointStateClearedApplier);
+
+    // Heal local upload progress left behind by a snapshot installed past a STATE_CLEARED event
+    final long lastClearedPosition = checkpointState.getLastClearedPosition();
+    if (lastClearedPosition >= 0L) {
+      uploadProgress.clearAt(lastClearedPosition);
+    }
 
     final long checkpointId = checkpointState.getLatestCheckpointId();
     final var checkpointType = checkpointState.getLatestCheckpointType();
@@ -189,17 +255,24 @@ public final class CheckpointRecordsProcessor
               .formatted(record.getIntent()));
     }
 
-    final CheckpointIntent intent = (CheckpointIntent) record.getIntent();
+    final var intent = (CheckpointIntent) record.getIntent();
     switch (intent) {
       case CREATED ->
           checkpointCreatedEventApplier.apply(
               (CheckpointRecord) record.getValue(), record.getTimestamp());
       case CONFIRMED_BACKUP ->
           checkpointBackupConfirmedApplier.apply(
-              (CheckpointRecord) record.getValue(), record.getTimestamp());
+              (CheckpointRecord) record.getValue(),
+              record.getTimestamp(),
+              record.getRecordVersion());
       case DELETED_BACKUP ->
           checkpointBackupDeletedApplier.apply((CheckpointRecord) record.getValue());
-      case STATE_CLEARED -> checkpointStateClearedApplier.apply();
+      case STATE_CLEARED ->
+          // The leader recorded the CLEAR_STATE command position, which is this event's source
+          checkpointStateClearedApplier.apply(
+              record.getSourceRecordPosition() >= 0
+                  ? record.getSourceRecordPosition()
+                  : record.getPosition());
       case IGNORED -> {}
       default ->
           throw new IllegalStateException(
@@ -240,6 +313,10 @@ public final class CheckpointRecordsProcessor
       final TypedRecord record,
       final ProcessingResultBuilder processingResultBuilder) {
     LOG.error("Could not process checkpoint record {}.", record.getValue(), processingException);
+    // the transaction was rolled back, so the mirror may hold changes the state no longer has
+    if (metadataMirror != null) {
+      metadataMirror.invalidate();
+    }
     // There is no correct way to handle this error. If processing checkpoint create failed, and we
     // continue with processing, it can violate the consistency guarantees provided by the
     // checkpointing algorithm. The only way to guarantee correctness is preventing StreamProcessor
@@ -277,5 +354,11 @@ public final class CheckpointRecordsProcessor
     // completed.
     final var state = requireNonNull(checkpointState);
     backupManager.failInProgressBackup(state.getLatestCheckpointId());
+    // The recovered state is committed, so it is the first snapshot a manual sync can write.
+    final var metadata = requireNonNull(metadataMirror).reload();
+    // Only recorded, not written: after an in-place restore into the same store, writing at once
+    // would replace metadata.json before the operator verified or finished the recovery (until
+    // #71721 history forks and #73305 fencing). The next backup, marker, or manual sync writes it.
+    backupManager.recordMetadata(metadata);
   }
 }

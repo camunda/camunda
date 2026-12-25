@@ -106,7 +106,7 @@ public final class StreamProcessorRule implements TestRule, CommandWriter {
     this.partitionCount = partitionCount;
     actorSchedulerRule = new ActorSchedulerRule(partitionCount, clock);
 
-    final SetupRule rule = new SetupRule(startPartitionId, partitionCount);
+    final var rule = new SetupRule(startPartitionId, partitionCount);
 
     tempFolder = temporaryFolder;
     zeebeDbFactory = dbFactory;

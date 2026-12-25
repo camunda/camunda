@@ -6,7 +6,7 @@
  * except in compliance with the Camunda License 1.0.
  */
 
-import {describe, expect} from 'vitest';
+import {afterEach, beforeEach, describe, expect, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
 import {HttpResponse} from 'msw';
 import {it} from '#/vitest-modules/test-extend';
@@ -14,6 +14,7 @@ import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {mockGetBatchOperationEndpoint, mockQueryBatchOperationItemsEndpoint} from '#/shared-test-modules/mock-handlers';
 import {
 	createBatchOperation,
+	createBatchOperationItem,
 	createQueryBatchOperationItemsResponse,
 } from '#/shared-test-modules/api-mocks/batch-operations';
 import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
@@ -109,6 +110,51 @@ describe('<BatchOperation />', () => {
 		await expect.poll(() => screen.router.state.location.pathname).toBe('/operate-preview/batch-operations');
 		await expect.element(screen.getByText('Summary of items')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('Failed to load batch operation details')).not.toBeInTheDocument();
+	});
+});
+
+describe('<BatchOperation /> refresh while unsettled', () => {
+	const POLLING_INTERVAL_MS = 5000;
+
+	beforeEach(() => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('should show an item that appears while the batch operation stays unsettled', async ({worker}) => {
+		worker.use(
+			mockGetBatchOperationEndpoint({
+				successResponse: HttpResponse.json(
+					createBatchOperation({
+						batchOperationKey: BATCH_OPERATION_KEY,
+						state: 'ACTIVE',
+						endDate: null,
+						operationsTotalCount: 2,
+						operationsCompletedCount: 1,
+					}),
+				),
+			}),
+			mockQueryBatchOperationItemsEndpoint({successResponse: EMPTY_ITEMS_RESPONSE}),
+		);
+
+		const screen = await renderPage();
+		await expect.element(screen.getByText('Waiting for items to be processed')).toBeVisible();
+
+		worker.use(
+			mockQueryBatchOperationItemsEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryBatchOperationItemsResponse({
+						items: [createBatchOperationItem({processInstanceKey: '2251799813685281'})],
+					}),
+				),
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(POLLING_INTERVAL_MS);
+
+		await expect.element(screen.getByRole('link', {name: 'View process instance 2251799813685281'})).toBeVisible();
 	});
 });
 

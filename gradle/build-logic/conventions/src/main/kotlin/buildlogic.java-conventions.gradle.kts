@@ -1,23 +1,35 @@
 import buildlogic.ARTIFACT_KIND
+import buildlogic.junitPlatformOptions
+import buildlogic.IntegrationTestNameSpec
+import buildlogic.VerifyIntegrationTestOptIn
 import buildlogic.skipWhen
+import buildlogic.spotbugsEngineVersion
 import buildlogic.requiredVersion
 import com.diffplug.gradle.spotless.SpotlessCheck
 import com.diffplug.gradle.spotless.SpotlessExtension
+import io.camunda.gradle.flags.TestJvmHeap
+import com.github.spotbugs.snom.Confidence
+import com.github.spotbugs.snom.Effort
+import com.github.spotbugs.snom.SpotBugsTask
 import io.camunda.gradle.flags.asEnabledFlag
+import io.camunda.gradle.flags.testJvmMaxHeap
 import io.camunda.gradle.pom.PomResolver
 import io.camunda.gradle.pom.promotedErrorProneChecks
 import net.ltgt.gradle.errorprone.errorprone
 import org.gradle.api.artifacts.VersionCatalogsExtension
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.jvm.tasks.Jar
 
 plugins {
   `java-library`
   `maven-publish`
+  checkstyle
+  id("com.github.spotbugs")
   id("com.diffplug.spotless")
   id("net.ltgt.errorprone")
   id("org.gradle.test-retry")
   id("buildlogic.dependency-report-conventions")
+  id("buildlogic.jacoco-conventions")
 }
 
 group = "io.camunda"
@@ -32,8 +44,11 @@ val googleJavaFormatVersion =
   versionCatalog.requiredVersion("com-google-googlejavaformat-google-java-format")
 val isCi =
   providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().orElse(false)
-val skipErrorProne = providers.gradleProperty("errorprone.skip").isPresent
+val quickly = providers.gradleProperty("quickly").asEnabledFlag()
+val skipErrorProne = providers.gradleProperty("errorprone.skip").asEnabledFlag().get()
+val errorPronePatchChecks = providers.gradleProperty("errorprone.patchChecks").orNull
+val errorPronePatchMinRelease =
+  providers.gradleProperty("errorprone.patchMinRelease").map { it.toInt() }.orElse(11).get()
 // Maven's error-prone.checks property is the single source of truth so the two builds cannot
 // enforce different checks.
 val errorProneChecks =
@@ -74,6 +89,66 @@ extensions.configure<SpotlessExtension> {
 
 // Maven -Dquickly skips format checks; do the same for the per-module Spotless checks.
 tasks.withType<SpotlessCheck>().configureEach { skipWhen(quickly) }
+
+// Same checkstyle config and tool version as Maven's validate-java execution (parent/pom.xml).
+checkstyle {
+  toolVersion = versionCatalog.requiredVersion("parent-checkstyle")
+  configFile =
+    layout.settingsDirectory.file("build-tools/src/main/resources/check/.checkstyle.xml").asFile
+  maxWarnings = 0
+}
+
+// Maven checks only the *.java files in the module's own src/main/java and src/test/java; Gradle's
+// source sets also contain generated sources (SBE, protobuf, OpenAPI), which are not ours to fix.
+tasks.named<Checkstyle>("checkstyleMain") {
+  setSource(fileTree("src/main/java") { include("**/*.java") })
+}
+
+tasks.named<Checkstyle>("checkstyleTest") {
+  setSource(fileTree("src/test/java") { include("**/*.java") })
+}
+
+// Maven -Dquickly skips checks (skipChecks); do the same here.
+tasks.withType<Checkstyle>().configureEach { skipWhen(quickly) }
+
+// Same effort, threshold and filters as Maven's spotbugs profile (parent/pom.xml). Maven applies
+// the shared exclude filter and, when the module has one, spotbugs/spotbugs-exclude.xml too.
+val spotbugsFilterDir = layout.settingsDirectory.dir("build-tools/src/main/resources/spotbugs")
+val moduleExcludeFilter = layout.projectDirectory.file("spotbugs/spotbugs-exclude.xml")
+
+spotbugs {
+  // Maven's plugin 4.10.4.1 runs SpotBugs 4.10.4; a newer engine reports bugs Maven does not.
+  toolVersion = versionCatalog.requiredVersion("parent-spotbugs-maven-plugin").let(::spotbugsEngineVersion)
+  effort = Effort.MAX
+  reportLevel = Confidence.LOW
+  includeFilter = spotbugsFilterDir.file("spotbugs-include.xml")
+  excludeFilter = spotbugsFilterDir.file("spotbugs-exclude.xml")
+}
+
+// The module's own exclude filter is applied as a second -exclude, like Maven's excludeFilterFiles.
+// The path is relative so the cache key does not depend on where the repository is checked out.
+if (moduleExcludeFilter.asFile.exists()) {
+  tasks.withType<SpotBugsTask>().configureEach {
+    extraArgs.addAll("-exclude", "spotbugs/spotbugs-exclude.xml")
+    inputs
+      .file(moduleExcludeFilter)
+      .withPropertyName("moduleExcludeFilter")
+      .withPathSensitivity(PathSensitivity.RELATIVE)
+  }
+}
+
+// Maven's spotbugs check analyses main classes only (includeTests defaults to false).
+tasks.named("spotbugsTest") { enabled = false }
+
+tasks.withType<SpotBugsTask>().configureEach { skipWhen(quickly) }
+
+// Runs the checks of Maven's "Java Checks" CI job. Spotless is not part of it; it has its own job.
+tasks.register("javaChecks") {
+  group = "verification"
+  description = "Runs the checks of the Maven Java Checks job: checkstyle, spotbugs"
+  // Not every Checkstyle task: extra source sets (e.g. src/tool) are not checked by Maven.
+  dependsOn("checkstyleMain", "checkstyleTest", "spotbugsMain", "testClasses")
+}
 
 publishing {
   publications.create<MavenPublication>("maven") {
@@ -133,21 +208,43 @@ tasks.named<JavaCompile>("compileJava") {
   options.errorprone.option("NullAway:AcknowledgeRestrictiveAnnotations", "true")
 }
 
+if (errorPronePatchChecks != null) {
+  // One-off refactoring helper: run Error Prone in patch mode over main and test sources.
+  // Evaluated after project evaluation so module-level `options.release` overrides are visible.
+  afterEvaluate {
+    tasks.withType<JavaCompile>().configureEach {
+      if (name != "compileJava" && name != "compileTestJava") return@configureEach
+      // Skip tasks below the minimum language level (default 11). Override with
+      // -Perrorprone.patchMinRelease=<n>; for example, Varifier needs at least 10 for `var`.
+      val release = options.release.orNull ?: java.targetCompatibility.majorVersion.toInt()
+      if (release >= errorPronePatchMinRelease) {
+        options.errorprone.isEnabled.set(true)
+        options.errorprone.disableAllWarnings.set(false)
+        errorPronePatchChecks.split(",").forEach { options.errorprone.warn(it) }
+        options.errorprone.errorproneArgs.addAll(
+          listOf("-XepPatchChecks:$errorPronePatchChecks", "-XepPatchLocation:IN_PLACE")
+        )
+      }
+    }
+  }
+}
+
 tasks.withType<Javadoc>().configureEach { options.encoding = "utf-8" }
 
-val includeRandomTests = providers.gradleProperty("includeRandomTests").isPresent
-val includeSlowTests = providers.gradleProperty("includeSlowTests").isPresent
-val includePerformanceTests = providers.gradleProperty("includePerformanceTests").isPresent
-val includeStraceTests = providers.gradleProperty("includeStraceTests").isPresent
+val includeRandomTests = providers.gradleProperty("includeRandomTests").asEnabledFlag().get()
+val includeSlowTests = providers.gradleProperty("includeSlowTests").asEnabledFlag().get()
+val includePerformanceTests =
+  providers.gradleProperty("includePerformanceTests").asEnabledFlag().get()
+val includeStraceTests = providers.gradleProperty("includeStraceTests").asEnabledFlag().get()
 val randomizedCategoryTag = "io.camunda.zeebe.engine.processing.randomized.RandomizedTestCategory"
-val parallelTests = providers.gradleProperty("parallel.tests").isPresent
+val parallelTests = providers.gradleProperty("parallel.tests").asEnabledFlag().get()
 val junitThreadCount = providers.gradleProperty("junit.thread.count").getOrElse("2")
-val testJvmMaxHeap = providers.gradleProperty("test.jvm.maxheap").orNull
+// Test JVM heap: per module with testJvmHeap.set("4g"), for the whole build with
+// -Ptest.jvm.maxheap, 2g otherwise.
+val testJvmHeap = extensions.create("testJvmHeap", TestJvmHeap::class.java)
 val testMaxForks = providers.gradleProperty("test.max.forks").orNull?.toInt() ?: 1
 val testRetryMaxRetries =
   providers.gradleProperty("test.max.retries").map { it.toInt() }.getOrElse(0)
-
-val itPatterns = listOf("**/IT*.class", "**/*IT.class", "**/*ITCase.class")
 
 tasks.withType<Test>().configureEach {
   skipWhen(quickly)
@@ -162,9 +259,7 @@ tasks.withType<Test>().configureEach {
     "--enable-native-access=ALL-UNNAMED",
   )
 
-  if (testJvmMaxHeap != null) {
-    jvmArgs("-Xmx$testJvmMaxHeap")
-  }
+  maxHeapSize = providers.testJvmMaxHeap(testJvmHeap.maxHeapSize).get()
 
   // Maven Surefire runs forked JVMs with UTF-8 regardless of the host locale; match that here so
   // tests behave the same whether the CI runner locale is UTF-8 or ASCII (e.g. C/POSIX).
@@ -209,14 +304,12 @@ tasks.withType<Test>().configureEach {
       if (!includeSlowTests) addAll(listOf("slow", "io.camunda.zeebe.test.util.junit.SlowTest"))
     }
   }
-  val junitOptions = options as JUnitPlatformOptions
-  junitOptions.includeTags(*includedTags.toTypedArray())
-  junitOptions.excludeTags(*excludedTags.toTypedArray())
+  junitPlatformOptions.includeTags(*includedTags.toTypedArray())
+  junitPlatformOptions.excludeTags(*excludedTags.toTypedArray())
 }
 
 tasks.named<Test>("test") {
-  description = "Runs unit tests (Maven surefire equivalent); excludes IT* patterns"
-  exclude(itPatterns)
+  description = "Runs unit tests (Maven surefire equivalent)"
 
   if (includeRandomTests) {
     systemProperty("processCount", "10")
@@ -225,17 +318,16 @@ tasks.named<Test>("test") {
   }
 }
 
-val it =
-  tasks.register<Test>("it") {
+// Maven splits IT-named classes into Failsafe in every module, but `it` is opt-in in Gradle. Fail
+// testClasses when a module has IT-named test sources without the convention so the first IT added
+// to a module cannot silently run in `test` or never run at all. Reads the test source set, so
+// extra srcDirs (src/it/java) and shared source directories are covered too.
+val verifyIntegrationTestOptIn =
+  tasks.register<VerifyIntegrationTestOptIn>("verifyIntegrationTestOptIn") {
     group = "verification"
-    description = "Runs integration tests (Maven failsafe equivalent); includes IT* patterns"
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    shouldRunAfter(tasks.named("test"))
-    include(itPatterns)
-    providers.gradleProperty("it.exclude.tests").orNull?.split(",")?.forEach {
-      filter.excludeTestsMatching(it.trim())
-    }
+    description =
+      "Fails when IT-named test sources exist without buildlogic.integration-test-conventions"
+    itSources.from(sourceSets["test"].java.filter(IntegrationTestNameSpec()))
   }
 
-tasks.named("check") { dependsOn(it) }
+tasks.named("testClasses") { dependsOn(verifyIntegrationTestOptIn) }

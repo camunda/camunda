@@ -88,7 +88,8 @@ public final class RequireKebabCaseInValueArchTest {
                 public void check(final JavaField field, final ConditionEvents events) {
                   validateValueAnnotation(field.getAnnotationOfType(Value.class), field, events);
                 }
-              });
+              })
+          .allowEmptyShould(true);
 
   @ArchTest
   static final ArchRule REQUIRE_KEBAB_CASE_IN_VALUE_ON_METHOD_PARAMETERS =

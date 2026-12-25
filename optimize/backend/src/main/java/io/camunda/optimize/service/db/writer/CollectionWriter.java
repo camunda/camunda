@@ -216,7 +216,7 @@ public interface CollectionWriter {
       throw new OptimizeRuntimeException("id cannot be null");
     }
     LOG.debug("Writing new collection to Database");
-    final CollectionDefinitionDto collectionDefinitionDto = new CollectionDefinitionDto();
+    final var collectionDefinitionDto = new CollectionDefinitionDto();
     collectionDefinitionDto.setId(id);
     collectionDefinitionDto.setCreated(LocalDateUtil.getCurrentDateTime());
     collectionDefinitionDto.setLastModified(LocalDateUtil.getCurrentDateTime());
@@ -227,7 +227,7 @@ public interface CollectionWriter {
         Optional.ofNullable(partialCollectionDefinitionDto.getName())
             .orElse(DEFAULT_COLLECTION_NAME));
 
-    final CollectionDataDto newCollectionDataDto = new CollectionDataDto();
+    final var newCollectionDataDto = new CollectionDataDto();
     newCollectionDataDto
         .getRoles()
         .add(

@@ -40,7 +40,7 @@ orchestration:
         camunda.data.secondary-storage.rdbms.history.minHistoryCleanupInterval: PT1H
         camunda.data.secondary-storage.rdbms.history.maxHistoryCleanupInterval: PT3H
     # This file is loaded after application.yml (higher priority). It is empty by default,
-    # but can be overridden via --set-file for specific scenarios (e.g. max) to change settings
+    # but can be overridden via --set-file for specific scenarios (e.g. stress) to change settings
     # like disabling consistency checks without duplicating the full application.yml content.
     - file: application-override.yml
       content: "# no overrides"

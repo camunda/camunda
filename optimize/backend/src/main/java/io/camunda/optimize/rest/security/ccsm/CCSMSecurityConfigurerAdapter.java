@@ -93,7 +93,7 @@ public class CCSMSecurityConfigurerAdapter extends AbstractSecurityConfigurerAda
 
   @Bean
   public FilterRegistrationBean registration(final CCSMAuthenticationCookieFilter filter) {
-    final FilterRegistrationBean registration = new FilterRegistrationBean(filter);
+    final var registration = new FilterRegistrationBean(filter);
     registration.setEnabled(false);
     return registration;
   }

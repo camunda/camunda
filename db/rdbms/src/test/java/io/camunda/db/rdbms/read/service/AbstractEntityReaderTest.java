@@ -12,12 +12,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.db.rdbms.read.RdbmsReaderConfig;
 import io.camunda.db.rdbms.read.domain.DbQueryPage;
+import io.camunda.db.rdbms.read.domain.DbQueryPage.KeySetPagination;
 import io.camunda.db.rdbms.read.domain.DbQueryPage.KeySetPaginationFieldEntry;
 import io.camunda.db.rdbms.read.domain.DbQueryPage.Operator;
 import io.camunda.db.rdbms.read.domain.DbQuerySorting;
 import io.camunda.db.rdbms.read.domain.DbQuerySorting.SortingEntry;
 import io.camunda.db.rdbms.sql.columns.ProcessInstanceSearchColumn;
+import io.camunda.db.rdbms.sql.columns.WaitStateSearchColumn;
 import io.camunda.search.entities.ProcessInstanceEntity;
+import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.exception.CamundaSearchException;
 import io.camunda.search.exception.CamundaSearchException.Reason;
 import io.camunda.search.page.SearchQueryPage;
@@ -25,6 +28,7 @@ import io.camunda.search.query.SearchQueryResult;
 import io.camunda.search.sort.ProcessInstanceSort;
 import io.camunda.search.sort.SortOption.FieldSorting;
 import io.camunda.search.sort.SortOrder;
+import io.camunda.search.sort.WaitStateSort;
 import java.util.List;
 import org.instancio.Instancio;
 import org.instancio.Select;
@@ -227,6 +231,40 @@ class AbstractEntityReaderTest {
   }
 
   // ---- Null-value keyset pagination tests ----
+
+  @Test
+  void shouldKeepSortPrefixWhenIncludingTrailingNullsAfterStartDate() {
+    // given
+    final var waitStateReader = new WaitStateDbReader(null, TEST_CONFIG);
+    final var entity = Instancio.create(WaitStateEntity.class);
+    final var sort =
+        waitStateReader.convertSort(
+            WaitStateSort.of(b -> b.elementId().asc().startDate().asc()),
+            WaitStateSearchColumn.WAIT_STATE_KEY);
+    final var result = waitStateReader.buildSearchQueryResult(1L, List.of(entity), sort);
+
+    // when
+    final var page =
+        waitStateReader.convertPaging(sort, SearchQueryPage.of(p -> p.after(result.endCursor())));
+
+    // then
+    final var prefix =
+        new KeySetPaginationFieldEntry("ELEMENT_ID", Operator.EQUALS, entity.elementId());
+    assertThat(page.keySetPagination())
+        .extracting(KeySetPagination::entries)
+        .containsExactlyInAnyOrder(
+            List.of(
+                new KeySetPaginationFieldEntry("ELEMENT_ID", Operator.GREATER, entity.elementId())),
+            List.of(prefix, new KeySetPaginationFieldEntry("START_DATE", Operator.IS_NULL, null)),
+            List.of(
+                prefix,
+                new KeySetPaginationFieldEntry("START_DATE", Operator.GREATER, entity.startDate())),
+            List.of(
+                prefix,
+                new KeySetPaginationFieldEntry("START_DATE", Operator.EQUALS, entity.startDate()),
+                new KeySetPaginationFieldEntry(
+                    "WAIT_STATE_KEY", Operator.GREATER, entity.waitStateKey())));
+  }
 
   @Test
   void shouldBuildSearchAfterWithNullInFirstColumnTwoCols() {

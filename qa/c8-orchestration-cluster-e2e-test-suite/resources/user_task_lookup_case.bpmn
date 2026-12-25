@@ -2,7 +2,7 @@
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions_user_task_lookup_case" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.39.0" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.11.0">
   <bpmn:process id="user_task_lookup_case" name="User task lookup case" isExecutable="true">
     <bpmn:extensionElements>
-      <zeebe:case title="caseTitle" />
+      <zeebe:case title="=caseTitle" />
     </bpmn:extensionElements>
     <bpmn:startEvent id="case_start">
       <bpmn:outgoing>case_flow_1</bpmn:outgoing>

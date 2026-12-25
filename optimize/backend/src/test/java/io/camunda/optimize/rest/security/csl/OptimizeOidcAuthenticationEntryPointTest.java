@@ -41,8 +41,8 @@ class OptimizeOidcAuthenticationEntryPointTest {
   }
 
   private MockHttpServletResponse commence(final String uri) throws IOException, ServletException {
-    final MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
-    final MockHttpServletResponse response = new MockHttpServletResponse();
+    final var request = new MockHttpServletRequest("GET", uri);
+    final var response = new MockHttpServletResponse();
     entryPoint.commence(request, response, new BadCredentialsException("unauthenticated"));
     return response;
   }

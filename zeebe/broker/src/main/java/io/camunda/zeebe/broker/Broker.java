@@ -74,6 +74,7 @@ public final class Broker implements AutoCloseable {
             additionalPartitionListeners,
             systemContext.getShutdownTimeout(),
             systemContext.getMeterRegistry(),
+            systemContext.getOpenTelemetry(),
             systemContext.getPhysicalTenantContexts(),
             systemContext.getUserServicesForTenant(),
             systemContext.getPasswordEncoder(),
@@ -82,7 +83,8 @@ public final class Broker implements AutoCloseable {
             systemContext.getSearchClientsProxy(),
             systemContext.getExportedPositionSuppliers(),
             systemContext.getNodeIdProvider(),
-            systemContext.getPhysicalTenantIds());
+            systemContext.getPhysicalTenantIds(),
+            systemContext.getCpuAllocationConfiguration());
 
     brokerStartupActor = new BrokerStartupActor(startupContext);
     scheduler.submitActor(brokerStartupActor);
@@ -119,7 +121,7 @@ public final class Broker implements AutoCloseable {
       LOG.error(
           "Failed to start broker {}!", brokerCfg.getCluster().getNodeId(), bootStrapException);
 
-      final UncheckedExecutionException exception =
+      final var exception =
           new UncheckedExecutionException("Failed to start broker", bootStrapException);
       startFuture.completeExceptionally(exception);
       throw exception;
@@ -133,7 +135,7 @@ public final class Broker implements AutoCloseable {
   private BrokerInfo createBrokerInfo(final BrokerCfg brokerCfg) {
     final var clusterCfg = brokerCfg.getCluster();
 
-    final BrokerInfo result =
+    final var result =
         new BrokerInfo(
             clusterCfg.getNodeId(),
             clusterCfg.getZone(),

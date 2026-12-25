@@ -50,9 +50,9 @@ public class ControlledActorSchedulerExtension implements BeforeEachCallback, Af
 
   @Override
   public void beforeEach(final ExtensionContext extensionContext) throws Exception {
-    final ControlledActorThreadFactory actorTaskRunnerFactory = new ControlledActorThreadFactory();
+    final var actorTaskRunnerFactory = new ControlledActorThreadFactory();
     clock = new ControlledActorClock();
-    final ActorTimerQueue timerQueue = new ActorTimerQueue(clock, 1);
+    final var timerQueue = new ActorTimerQueue(clock, 1);
     final ActorSchedulerBuilder builder =
         ActorScheduler.newActorScheduler()
             .setActorClock(clock)

@@ -8,7 +8,17 @@
 
 import styled, {css} from 'styled-components';
 import {styles} from '@carbon/type';
-import {Button, InlineLoading, InlineNotification, Link, Select, Stack, TableHeader, TableRow} from '@carbon/react';
+import {
+	Button,
+	Callout,
+	InlineLoading,
+	InlineNotification,
+	Link,
+	Select,
+	Stack,
+	TableHeader,
+	TableRow,
+} from '@carbon/react';
 import {createLink} from '@tanstack/react-router';
 import {
 	Add,
@@ -19,6 +29,7 @@ import {
 	WarningFilled as BaseWarningFilled,
 } from '@carbon/react/icons';
 import {PanelHeader as BasePanelHeader} from '#/operate/shared/PanelHeader/PanelHeader';
+import {STICKY_RIGHT_CLASS} from '#/operate/shared/SortableTable/styled';
 
 const IndentedGroup = styled.div`
 	padding-left: var(--cds-spacing-06);
@@ -74,6 +85,10 @@ const InstancesTableContainer = styled.section`
 	height: 100%;
 	display: flex;
 	flex-direction: column;
+
+	td.${STICKY_RIGHT_CLASS} {
+		padding-block: 0;
+	}
 `;
 
 const BatchModificationActions = styled(Stack)`
@@ -285,6 +300,10 @@ const MigrationSummaryNotification = styled(InlineNotification)`
 	max-width: unset;
 `;
 
+const MigrationEmbeddedFormWarning = styled(Callout)`
+	max-inline-size: unset;
+`;
+
 const MigrationSummary = styled(Stack)`
 	p {
 		${styles.bodyCompact01};
@@ -334,6 +353,7 @@ export {
 	MigrationCheckmarkFilled,
 	MigrationTargetSelect,
 	MigrationSummaryNotification,
+	MigrationEmbeddedFormWarning,
 	MigrationSummary,
 	MigrationInlineLoading,
 	MigrationIconContainer,

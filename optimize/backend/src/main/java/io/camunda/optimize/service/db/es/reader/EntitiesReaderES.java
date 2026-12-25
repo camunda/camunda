@@ -15,6 +15,7 @@ import static io.camunda.optimize.service.db.DatabaseConstants.SINGLE_DECISION_R
 import static io.camunda.optimize.service.db.DatabaseConstants.SINGLE_PROCESS_REPORT_INDEX_NAME;
 import static io.camunda.optimize.service.db.es.reader.ElasticsearchReaderUtil.atLeastOneResponseExistsForMultiGet;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.AGENTIC_CONTROL_DASHBOARD;
+import static io.camunda.optimize.service.db.schema.index.DashboardIndex.AGENT_INSIGHTS_DASHBOARD;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.BUSINESS_VALUE_DASHBOARD;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.INSTANT_PREVIEW_DASHBOARD;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.MANAGEMENT_DASHBOARD;
@@ -103,7 +104,7 @@ public class EntitiesReaderES implements EntitiesReader {
   public List<CollectionEntity> getAllPrivateEntitiesForOwnerId(final String ownerId) {
     LOG.debug("Fetching all available entities for user [{}]", ownerId);
 
-    final Query query =
+    final var query =
         Query.of(
             q ->
                 q.bool(
@@ -111,6 +112,7 @@ public class EntitiesReaderES implements EntitiesReader {
                       b.mustNot(m -> m.exists(e -> e.field(COLLECTION_ID)))
                           .mustNot(m -> m.term(t -> t.field(AGENTIC_CONTROL_DASHBOARD).value(true)))
                           .mustNot(m -> m.term(t -> t.field(BUSINESS_VALUE_DASHBOARD).value(true)))
+                          .mustNot(m -> m.term(t -> t.field(AGENT_INSIGHTS_DASHBOARD).value(true)))
                           .must(
                               m ->
                                   m.bool(
@@ -253,7 +255,7 @@ public class EntitiesReaderES implements EntitiesReader {
     collections.forEach(
         collection -> {
           final String collectionId = collection.getId();
-          final Aggregation aggregation =
+          final var aggregation =
               Aggregation.of(
                   a ->
                       a.filter(
@@ -331,7 +333,7 @@ public class EntitiesReaderES implements EntitiesReader {
       return Optional.empty();
     }
 
-    final EntityNameResponseDto result = new EntityNameResponseDto();
+    final var result = new EntityNameResponseDto();
     for (final MultiGetResponseItem<CollectionEntity> itemResponse : multiGetItemResponse.docs()) {
       final GetResult<CollectionEntity> response = itemResponse.result();
       if (response.found()) {
@@ -387,7 +389,7 @@ public class EntitiesReaderES implements EntitiesReader {
 
   private <T> MgetResponse<T> runGetEntityNamesRequest(
       final EntityNameRequestDto requestDto, final Class<T> clazz) {
-    final MgetRequest.Builder builder = new MgetRequest.Builder();
+    final var builder = new MgetRequest.Builder();
     addGetEntityToRequest(builder, requestDto.getReportId(), SINGLE_PROCESS_REPORT_INDEX_NAME);
     addGetEntityToRequest(builder, requestDto.getReportId(), SINGLE_DECISION_REPORT_INDEX_NAME);
     addGetEntityToRequest(builder, requestDto.getReportId(), COMBINED_REPORT_INDEX_NAME);
@@ -413,13 +415,13 @@ public class EntitiesReaderES implements EntitiesReader {
   private void addGetEntityToRequest(
       final MgetRequest.Builder request, final String entityId, final String entityIndexName) {
     if (entityId != null) {
-      final OptimizeMultiGetOperationBuilderES builder = new OptimizeMultiGetOperationBuilderES();
+      final var builder = new OptimizeMultiGetOperationBuilderES();
       request.docs(d -> builder.optimizeIndex(esClient, entityIndexName).id(entityId));
     }
   }
 
   private SearchRequest.Builder createReportAndDashboardSearchRequest() {
-    final OptimizeSearchRequestBuilderES searchRequest = new OptimizeSearchRequestBuilderES();
+    final var searchRequest = new OptimizeSearchRequestBuilderES();
     searchRequest.optimizeIndex(
         esClient,
         SINGLE_PROCESS_REPORT_INDEX_NAME,

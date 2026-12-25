@@ -60,7 +60,7 @@ final class ProtobufGencodeCompatibilityTest {
   @Test
   void shouldPinTheRuntimeOfTheOldestSpringBootLineThatManagesProtobuf() throws Exception {
     // given the BOM of the oldest Spring Boot line that manages protobuf-java
-    final String bom =
+    final var bom =
         new String(
             Objects.requireNonNull(
                     ProtobufGencodeCompatibilityTest.class.getResourceAsStream(

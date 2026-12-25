@@ -89,7 +89,7 @@ class IncidentNotifierTest {
 
   @BeforeEach
   public void setup() {
-    final IncidentNotifierConfiguration configuration = new IncidentNotifierConfiguration();
+    final var configuration = new IncidentNotifierConfiguration();
     configuration.setWebhook(ALERT_WEBHOOKURL_URL);
     incidentNotifier =
         new IncidentNotifier(
@@ -207,7 +207,7 @@ class IncidentNotifierTest {
     when(mock.statusCode()).thenReturn(401).thenReturn(500);
     given(httpClient.send(any(), any())).willReturn(mock, mock);
 
-    final List<IncidentEntity> incidents = List.of(createIncident(incident1Id));
+    final var incidents = List.of(createIncident(incident1Id));
 
     // when
     final ThrowingCallable notify = () -> incidentNotifier.notifyOnIncidents(incidents);
@@ -225,7 +225,7 @@ class IncidentNotifierTest {
     // notification will throw exception
     given(httpClient.send(any(), any())).willThrow(new RuntimeException("Something went wrong"));
 
-    final List<IncidentEntity> incidents = List.of(createIncident(incident1Id));
+    final var incidents = List.of(createIncident(incident1Id));
 
     // when
     final ThrowingCallable notify = () -> incidentNotifier.notifyOnIncidents(incidents);
@@ -236,8 +236,8 @@ class IncidentNotifierTest {
 
   private String extractBody(final HttpRequest.BodyPublisher bodyPublisher)
       throws IOException, InterruptedException {
-    final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var outputStream = new ByteArrayOutputStream();
+    final var latch = new CountDownLatch(1);
 
     bodyPublisher.subscribe(
         new Subscriber<>() {

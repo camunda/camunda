@@ -98,7 +98,7 @@ public class MeasureResponseDto<T> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MeasureResponseDto<?> that = (MeasureResponseDto<?>) o;
+    final var that = (MeasureResponseDto<?>) o;
     return Objects.equals(property, that.property)
         && Objects.equals(aggregationType, that.aggregationType)
         && userTaskDurationTime == that.userTaskDurationTime

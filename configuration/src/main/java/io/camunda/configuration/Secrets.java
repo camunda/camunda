@@ -26,6 +26,8 @@ import org.springframework.boot.context.properties.NestedConfigurationProperty;
  *   <li>{@code camunda.secrets.cache.ttl}
  *   <li>{@code camunda.secrets.cache.max-size}
  *   <li>{@code camunda.secrets.max-concurrency}
+ *   <li>{@code camunda.secrets.refresh-interval}
+ *   <li>{@code camunda.secrets.reject-literal-credentials}
  *   <li>{@code camunda.secrets.stores.file.<id>.path}
  *   <li>{@code camunda.secrets.stores.aws.<id>.region}
  *   <li>{@code camunda.secrets.stores.aws.<id>.path-prefix}
@@ -45,6 +47,30 @@ import org.springframework.boot.context.properties.NestedConfigurationProperty;
  *   <li>{@code camunda.secrets.stores.azure.<id>.max-retries}
  *   <li>{@code camunda.secrets.stores.azure.<id>.call-timeout}
  *   <li>{@code camunda.secrets.stores.azure.<id>.attempt-timeout}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.address}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.allow-insecure}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.namespace}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.kv-version}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.mount}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.path-prefix}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.container-path}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.field}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.auth-method}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.auth-mount}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.role}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.secret-id-file}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.secret-id-env}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.jwt-path}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.token-file}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.token-env}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.ca-bundle-path}
+ *   <li>{@code camunda.secrets.stores.hashicorp-vault.<id>.call-timeout}
+ *   <li>{@code camunda.secrets.internal-config.file.path}
+ *   <li>{@code camunda.secrets.internal-config.aws.*}
+ *   <li>{@code camunda.secrets.internal-config.gcp.*}
+ *   <li>{@code camunda.secrets.internal-config.env.prefix}
+ *   <li>{@code camunda.secrets.internal-config.azure.*}
+ *   <li>{@code camunda.secrets.internal-config.hashicorp-vault.*}
  * </ul>
  *
  * <p>Exactly one store per physical tenant is supported, and its {@code <id>} must be {@code
@@ -69,16 +95,20 @@ public class Secrets {
   private static final int MIN_DEFAULT_MAX_CONCURRENCY = 8;
 
   /**
-   * Default upper bound on one call to a cloud secret store, retries included, and on a single
-   * attempt within it. Shared by the AWS, GCP and Azure stores so all are bounded the same way;
-   * mirrored by {@code AwsSecretsManagerStoreConfig#DEFAULT_CALL_TIMEOUT}, {@code
-   * GcpSecretManagerStoreConfig#DEFAULT_CALL_TIMEOUT} and {@code
-   * AzureKeyVaultStoreConfig#DEFAULT_CALL_TIMEOUT} in the store modules, which this module cannot
+   * Default upper bound on one call to a remote secret store, retries included, and on a single
+   * attempt within it. Shared by the AWS, GCP, Azure and HashiCorp Vault stores so all are bounded
+   * the same way; mirrored by {@code AwsSecretsManagerStoreConfig#DEFAULT_CALL_TIMEOUT}, {@code
+   * GcpSecretManagerStoreConfig#DEFAULT_CALL_TIMEOUT}, {@code
+   * AzureKeyVaultStoreConfig#DEFAULT_CALL_TIMEOUT} and {@code
+   * HashiCorpVaultStoreConfig#DEFAULT_CALL_TIMEOUT} in the store modules, which this module cannot
    * depend on. Keep them in sync.
    */
   private static final Duration DEFAULT_CALL_TIMEOUT = Duration.ofSeconds(5);
 
   private static final Duration DEFAULT_ATTEMPT_TIMEOUT = Duration.ofSeconds(2);
+
+  private static final Duration DEFAULT_REFRESH_INTERVAL = Duration.ofMinutes(5);
+  private static final Duration MIN_REFRESH_INTERVAL = Duration.ofSeconds(30);
 
   /**
    * Twice the core count, not once: the permits bound blocking backend round trips rather than CPU
@@ -105,6 +135,23 @@ public class Secrets {
 
   @NestedConfigurationProperty private Stores stores = new Stores();
   @NestedConfigurationProperty private Cache cache = new Cache();
+  @NestedConfigurationProperty private InternalConfig internalConfig = new InternalConfig();
+
+  /**
+   * How often each node reads the secrets that configuration values refer to again, and passes
+   * changed values on to the clients that use them. At least 30 seconds, and 5 minutes by default.
+   */
+  private Duration refreshInterval = DEFAULT_REFRESH_INTERVAL;
+
+  /**
+   * Whether startup fails when a credential that accepts a reference to a configuration secret
+   * holds a literal value instead, or is set in a legacy property. When off, each such credential
+   * gets a warning. For exporters under {@code camunda.data.exporters}, the passwords of the
+   * Camunda, Elasticsearch and OpenSearch exporters are checked, and for a custom exporter, the
+   * arguments it marks with {@code @CredentialArguments} or lists under {@code
+   * credential-arguments}.
+   */
+  private boolean rejectLiteralCredentials;
 
   /**
    * How many sequential backend calls a store whose cost scales with call count ({@code
@@ -156,6 +203,38 @@ public class Secrets {
   }
 
   /**
+   * @throws IllegalArgumentException if the refresh interval is below 30 seconds
+   */
+  public Duration getRefreshInterval() {
+    if (refreshInterval.compareTo(MIN_REFRESH_INTERVAL) < 0) {
+      throw new IllegalArgumentException(
+          "camunda.secrets.refresh-interval must be at least 30 seconds, but was "
+              + refreshInterval);
+    }
+    return refreshInterval;
+  }
+
+  public void setRefreshInterval(final @Nullable Duration refreshInterval) {
+    this.refreshInterval = refreshInterval == null ? DEFAULT_REFRESH_INTERVAL : refreshInterval;
+  }
+
+  public boolean isRejectLiteralCredentials() {
+    return rejectLiteralCredentials;
+  }
+
+  public void setRejectLiteralCredentials(final boolean rejectLiteralCredentials) {
+    this.rejectLiteralCredentials = rejectLiteralCredentials;
+  }
+
+  public InternalConfig getInternalConfig() {
+    return internalConfig;
+  }
+
+  public void setInternalConfig(final InternalConfig internalConfig) {
+    this.internalConfig = internalConfig;
+  }
+
+  /**
    * @throws IllegalArgumentException if max-concurrency is below 1
    */
   public int getMaxConcurrency() {
@@ -186,11 +265,22 @@ public class Secrets {
      * Azure Key Vault stores, keyed by store id; the only supported id is {@code default}. Only one
      * store per physical tenant is supported, across all store types. Sign-in is meant to be
      * identity-based (managed identity, workload identity, or a service principal from the {@code
-     * AZURE_*} environment variables), but signing in and reading the vault are not implemented
-     * yet: until then every reference resolves as not found. Empty by default, so no Azure store is
-     * configured.
+     * AZURE_*} environment variables). Empty by default, so no Azure store is configured.
      */
     private Map<String, AzureKeyVaultStore> azure = new LinkedHashMap<>();
+
+    /**
+     * HashiCorp Vault (or OpenBao) stores reading a KV secrets engine, keyed by store id; the only
+     * supported id is {@code default}. Only one store per physical tenant is supported, across all
+     * store types. Credentials are never set here, only the file or environment variable they are
+     * read from. Empty by default, so no HashiCorp Vault store is configured. Two physical tenants
+     * may point at the same Vault location: that is not refused, so keep tenants apart with Vault
+     * policies. A job store that can read the configuration secrets store's entries is refused,
+     * comparing the path Vault is asked for (namespace, mount, the {@code data/} of KV version 2,
+     * and path prefix); a hostname and its IP address, and another name, port, proxy route or
+     * replica serving the same data, are not recognized as the same location.
+     */
+    private Map<String, HashiCorpVaultStore> hashicorpVault = new LinkedHashMap<>();
 
     public Map<String, FileStore> getFile() {
       return file;
@@ -200,14 +290,8 @@ public class Secrets {
       this.file = file;
     }
 
-    /**
-     * @throws IllegalArgumentException if any store's batch-size is outside the 1..20 range AWS
-     *     accepts, or if a store sets both batch-enabled and container-secret-id (the two are
-     *     contradictory: batching fetches multiple distinct secrets in one call, while a container
-     *     secret id means only one secret is ever fetched)
-     */
+    /** Not validated here, see {@link AwsSecretsManagerStore#validate(String)}. */
     public Map<String, AwsSecretsManagerStore> getAws() {
-      aws.forEach((id, store) -> store.validate(id));
       return aws;
     }
 
@@ -215,13 +299,8 @@ public class Secrets {
       this.aws = aws;
     }
 
-    /**
-     * @throws IllegalArgumentException if any store sets a blank project-id/container-secret-id, a
-     *     path-prefix or container-secret-id with characters outside {@code [a-zA-Z0-9_-]}, or an
-     *     effective container secret id longer than 255 characters (GCP secret-id rules)
-     */
+    /** Not validated here, see {@link GcpSecretManagerStore#validate(String)}. */
     public Map<String, GcpSecretManagerStore> getGcp() {
-      gcp.forEach((id, store) -> store.validate(id));
       return gcp;
     }
 
@@ -244,6 +323,94 @@ public class Secrets {
 
     public void setAzure(final Map<String, AzureKeyVaultStore> azure) {
       this.azure = azure;
+    }
+
+    /**
+     * Not validated here: the store checks its settings when it is built, and the caller names the
+     * property.
+     */
+    public Map<String, HashiCorpVaultStore> getHashicorpVault() {
+      return hashicorpVault;
+    }
+
+    public void setHashicorpVault(final Map<String, HashiCorpVaultStore> hashicorpVault) {
+      this.hashicorpVault = hashicorpVault;
+    }
+  }
+
+  /**
+   * The store that configuration values refer to as {@code secret:<name>}, kept apart from the job
+   * secret stores: startup fails if a job store of any tenant can read its secrets. Only one store
+   * type can be configured, and a tenant that configures its own replaces the root's.
+   */
+  public static class InternalConfig {
+
+    private @Nullable FileStore file;
+    private @Nullable AwsSecretsManagerStore aws;
+    private @Nullable GcpSecretManagerStore gcp;
+    private @Nullable EnvStore env;
+    private @Nullable AzureKeyVaultStore azure;
+    private @Nullable HashiCorpVaultStore hashicorpVault;
+
+    public @Nullable FileStore getFile() {
+      return file;
+    }
+
+    public void setFile(final @Nullable FileStore file) {
+      this.file = file;
+    }
+
+    /** Not validated here, see {@link AwsSecretsManagerStore#validate(String)}. */
+    public @Nullable AwsSecretsManagerStore getAws() {
+      return aws;
+    }
+
+    public void setAws(final @Nullable AwsSecretsManagerStore aws) {
+      this.aws = aws;
+    }
+
+    /** Not validated here, see {@link GcpSecretManagerStore#validate(String)}. */
+    public @Nullable GcpSecretManagerStore getGcp() {
+      return gcp;
+    }
+
+    public void setGcp(final @Nullable GcpSecretManagerStore gcp) {
+      this.gcp = gcp;
+    }
+
+    public @Nullable EnvStore getEnv() {
+      return env;
+    }
+
+    public void setEnv(final @Nullable EnvStore env) {
+      this.env = env;
+    }
+
+    /** Not validated here, see {@link AzureKeyVaultStore#validate(String)}. */
+    public @Nullable AzureKeyVaultStore getAzure() {
+      return azure;
+    }
+
+    public void setAzure(final @Nullable AzureKeyVaultStore azure) {
+      this.azure = azure;
+    }
+
+    /** Not validated here, see {@link Stores#getHashicorpVault()}. */
+    public @Nullable HashiCorpVaultStore getHashicorpVault() {
+      return hashicorpVault;
+    }
+
+    public void setHashicorpVault(final @Nullable HashiCorpVaultStore hashicorpVault) {
+      this.hashicorpVault = hashicorpVault;
+    }
+
+    public boolean isConfigured() {
+      return file != null
+          || aws != null
+          || gcp != null
+          || env != null
+          || azure != null
+          || hashicorpVault != null;
     }
   }
 
@@ -541,48 +708,44 @@ public class Secrets {
      * gap for whichever path skips this one (Spring config binding here vs. any other caller of
      * that record's constructor directly).
      *
+     * <p>Called where the store is built rather than from {@link Stores#getAws()} or {@link
+     * InternalConfig#getAws()}: this config object carries no tenant identity, so only the builder
+     * knows whether the operator wrote the store under the root property or a {@code
+     * camunda.physical-tenants.<id>.*} override, and an error must name the property to fix.
+     *
+     * @param property the property prefix of this store as the operator configured it, e.g. {@code
+     *     camunda.physical-tenants.pt1.secrets.stores.aws.default}, so an error names the property
+     *     to fix
      * @throws IllegalArgumentException if batch-size is outside the 1..20 range AWS accepts, if
      *     container-secret-id is blank, or if both batch-enabled and container-secret-id are set
      *     (the two are contradictory: batching fetches multiple distinct secrets in one call, while
      *     a container secret id means only one secret is ever fetched)
      */
-    void validate(final String storeId) {
+    public void validate(final String property) {
       if (batchSize < 1 || batchSize > 20) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
-                + ".batch-size must be between 1 and 20, but was "
-                + batchSize);
+            property + ".batch-size must be between 1 and 20, but was " + batchSize);
       }
       if (containerSecretId != null && containerSecretId.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws." + storeId + ".container-secret-id must not be blank");
+        throw new IllegalArgumentException(property + ".container-secret-id must not be blank");
       }
       if (batchEnabled && containerSecretId != null) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
+            property
                 + ".batch-enabled and .container-secret-id are mutually exclusive, but both were "
                 + "configured");
       }
       if (!callTimeout.isPositive()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
-                + ".call-timeout must be positive, but was "
-                + callTimeout);
+            property + ".call-timeout must be positive, but was " + callTimeout);
       }
       if (!attemptTimeout.isPositive()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
-                + ".attempt-timeout must be positive, but was "
-                + attemptTimeout);
+            property + ".attempt-timeout must be positive, but was " + attemptTimeout);
       }
       if (attemptTimeout.compareTo(callTimeout) > 0) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.aws."
-                + storeId
+            property
                 + ".attempt-timeout must not be longer than .call-timeout ("
                 + callTimeout
                 + "), but was "
@@ -701,12 +864,17 @@ public class Secrets {
     }
 
     /**
-     * Only present-value checks live here (blank, GCP-secret-id charset, and length), so the
-     * validating {@link Stores#getGcp()} stays safe to call from the physical-tenant overlay: a
+     * Only present-value checks live here (blank, GCP-secret-id charset, and length), so it stays
+     * safe to call on a store read through the physical-tenant overlay: a
      * transiently-inherited-then-missing field is {@code null}, which is skipped. Required-field
      * presence and connectivity are enforced by the GCP store implementation instead (mirroring how
      * AWS defers those to {@code AwsSecretsManagerStoreConfig} plus its startup connectivity
      * probe), not by this config layer.
+     *
+     * <p>Called where the store is built rather than from {@link Stores#getGcp()} or {@link
+     * InternalConfig#getGcp()}: this config object carries no tenant identity, so only the builder
+     * knows whether the operator wrote the store under the root property or a {@code
+     * camunda.physical-tenants.<id>.*} override, and an error must name the property to fix.
      *
      * <p>{@code path-prefix} and {@code container-secret-id} are validated against the GCP
      * secret-id rules ({@code [a-zA-Z0-9_-]}, max 255 chars) because both feed into secret ids: a
@@ -714,28 +882,27 @@ public class Secrets {
      * length is checked together with the container id (the only id fully known at config time);
      * per-reference ids in flat mode are formed at runtime and validated there.
      *
+     * @param property the property prefix of this store as the operator configured it, e.g. {@code
+     *     camunda.physical-tenants.pt1.secrets.stores.gcp.default}, so an error names the property
+     *     to fix
      * @throws IllegalArgumentException if project-id, container-secret-id, or endpoint is set but
      *     blank, if path-prefix or container-secret-id contains characters outside {@code
      *     [a-zA-Z0-9_-]}, or if the effective container secret id (path-prefix +
      *     container-secret-id) exceeds 255 characters
      */
-    void validate(final String storeId) {
+    public void validate(final String property) {
       if (projectId != null && projectId.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp." + storeId + ".project-id must not be blank");
+        throw new IllegalArgumentException(property + ".project-id must not be blank");
       }
       if (containerSecretId != null && containerSecretId.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp." + storeId + ".container-secret-id must not be blank");
+        throw new IllegalArgumentException(property + ".container-secret-id must not be blank");
       }
       if (endpoint != null && endpoint.isBlank()) {
-        throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp." + storeId + ".endpoint must not be blank");
+        throw new IllegalArgumentException(property + ".endpoint must not be blank");
       }
       if (pathPrefix != null && !SECRET_ID_PATTERN.matcher(pathPrefix).matches()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp."
-                + storeId
+            property
                 + ".path-prefix must contain only [a-zA-Z0-9_-] to form valid GCP secret ids, but "
                 + "was '"
                 + pathPrefix
@@ -743,8 +910,7 @@ public class Secrets {
       }
       if (containerSecretId != null && !SECRET_ID_PATTERN.matcher(containerSecretId).matches()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp."
-                + storeId
+            property
                 + ".container-secret-id must contain only [a-zA-Z0-9_-] to be a valid GCP secret "
                 + "id, but was '"
                 + containerSecretId
@@ -752,18 +918,14 @@ public class Secrets {
       }
       if (!callTimeout.isPositive()) {
         throw new IllegalArgumentException(
-            "camunda.secrets.stores.gcp."
-                + storeId
-                + ".call-timeout must be positive, but was "
-                + callTimeout);
+            property + ".call-timeout must be positive, but was " + callTimeout);
       }
       if (containerSecretId != null) {
         final int fullLength =
             (pathPrefix == null ? 0 : pathPrefix.length()) + containerSecretId.length();
         if (fullLength > MAX_SECRET_ID_LENGTH) {
           throw new IllegalArgumentException(
-              "camunda.secrets.stores.gcp."
-                  + storeId
+              property
                   + " effective container secret id (path-prefix + container-secret-id) must be at "
                   + "most "
                   + MAX_SECRET_ID_LENGTH
@@ -778,9 +940,6 @@ public class Secrets {
    * Configuration for an Azure Key Vault store. Sign-in is meant to be identity-based only (managed
    * identity, workload identity, or a service principal from the standard {@code AZURE_*}
    * environment variables), so no static credentials are accepted here by design.
-   *
-   * <p>Signing in and reading the vault are not implemented yet (camunda/camunda#67225,
-   * camunda/camunda#67226): until then the store resolves every reference as not found.
    */
   public static class AzureKeyVaultStore {
 
@@ -953,10 +1112,10 @@ public class Secrets {
 
     /**
      * Rejects settings that are set but can never work. Called where the store is built rather than
-     * from {@link Stores#getAzure()}, unlike the AWS and GCP stores: the physical-tenant overlay
-     * reads that map while a tenant's overrides sit on a fresh instance whose other fields still
-     * hold their defaults, so a cross-field check there would compare against values nobody set.
-     * Required-field presence ({@code vault-url}) is checked by the caller.
+     * from {@link Stores#getAzure()}: the physical-tenant overlay reads that map while a tenant's
+     * overrides sit on a fresh instance whose other fields still hold their defaults, so a
+     * cross-field check there would compare against values nobody set. Required-field presence
+     * ({@code vault-url}) is checked by the caller.
      *
      * @param property the property prefix of this store as the operator configured it, e.g. {@code
      *     camunda.physical-tenants.pt1.secrets.stores.azure.default}, so an error names the
@@ -1100,6 +1259,339 @@ public class Secrets {
         }
       }
       return -1;
+    }
+  }
+
+  /**
+   * Configuration for a HashiCorp Vault (or OpenBao) store reading a KV secrets engine. No
+   * credential is accepted here by design: only the file or environment variable it is read from.
+   * Startup is refused, naming the setting, when a setting can never work or is not safe.
+   */
+  public static class HashiCorpVaultStore {
+
+    /** Mirrored by {@code HashiCorpVaultStoreConfig#DEFAULT_KV_VERSION} in the store module. */
+    private static final int DEFAULT_KV_VERSION = 2;
+
+    /** Mirrored by {@code HashiCorpVaultStoreConfig#DEFAULT_MOUNT} in the store module. */
+    private static final String DEFAULT_MOUNT = "secret";
+
+    /** Mirrored by {@code HashiCorpVaultStoreConfig#DEFAULT_FIELD} in the store module. */
+    private static final String DEFAULT_FIELD = "value";
+
+    /**
+     * Base URL of the HashiCorp Vault or OpenBao server, such as {@code
+     * https://vault.example.com:8200}. Required, with no default. Must be an absolute {@code https}
+     * URL, or {@code http} with {@link #allowInsecure}, without user info, a query or a fragment. A
+     * path is allowed, for a server behind a reverse proxy, without empty, {@code .} or {@code ..}
+     * segments or percent-encoded characters.
+     */
+    private @Nullable String address;
+
+    /**
+     * Allow a plain {@code http} address, for local development only: tokens and secrets then cross
+     * the network unencrypted, and startup logs a warning. Defaults to {@code false}.
+     */
+    private boolean allowInsecure;
+
+    /**
+     * HashiCorp Vault Enterprise or OpenBao namespace, such as {@code team-a}, sent with every
+     * call, signing in included. Must not be blank, start or end with {@code /}, or contain empty,
+     * {@code .} or {@code ..} segments, when set. Not set by default.
+     */
+    private @Nullable String namespace;
+
+    /**
+     * Version of the KV secrets engine at {@link #mount}: {@code 1} or {@code 2}. Defaults to 2.
+     */
+    private int kvVersion = DEFAULT_KV_VERSION;
+
+    /**
+     * Mount path of the KV secrets engine, such as {@code secret} or {@code kv/team-a}. Must not
+     * start or end with {@code /}, or contain empty, {@code .} or {@code ..} segments, {@code ?} or
+     * {@code #}. Defaults to {@code secret}.
+     */
+    private String mount = DEFAULT_MOUNT;
+
+    /**
+     * Path inside the mount under which every entry lives, such as {@code camunda/}. The same rules
+     * as {@link #mount}, except that it may end with {@code /}. Not set by default, so entries live
+     * at the root of the mount. Two physical tenants may use the same location; each then needs its
+     * own Vault role and policy to keep their secrets apart, and must override both {@link #role}
+     * and its credential source, or it signs in with the identity it inherits.
+     */
+    private @Nullable String pathPrefix;
+
+    /**
+     * Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix},
+     * instead of its own entry. The same rules as {@link #mount}. Not set by default.
+     */
+    private @Nullable String containerPath;
+
+    /**
+     * Field read from each entry when every reference is its own entry. Must not be blank. Defaults
+     * to {@code value}.
+     */
+    private String field = DEFAULT_FIELD;
+
+    /**
+     * How the store signs in: {@code kubernetes} (with the pod's service account token), {@code
+     * approle}, or {@code token} (for development and testing). Required, with no default. A
+     * credential source of another method ({@code secret-id-*} or {@code token-*}), including one a
+     * physical tenant inherits, is refused at startup. A physical tenant cannot unset a value it
+     * inherits, so tenants can only use another method than the root's when the root sets no
+     * credential source (for example with {@code kubernetes}); otherwise, set the method and its
+     * credential source per tenant instead of at the root. A tenant that switches method also
+     * inherits the root's {@code auth-mount}, so it must override {@code auth-mount} too.
+     */
+    private @Nullable AuthMethod authMethod;
+
+    /**
+     * Mount path of the auth method. The same rules as {@link #mount}. Not set by default, so the
+     * method's conventional path is used: {@code kubernetes}, {@code approle} or {@code token}. A
+     * physical tenant inherits the root's value even when it sets another {@code auth-method}, so a
+     * tenant that switches method must set its own {@code auth-mount} when the root sets one.
+     */
+    private @Nullable String authMount;
+
+    /**
+     * Kubernetes: the Vault role to sign in as. AppRole: the {@code role_id}. Required for both.
+     */
+    private @Nullable String role;
+
+    /**
+     * AppRole: the file holding the {@code secret_id}. Exactly one of this and {@link #secretIdEnv}
+     * is required. The file is read on every sign-in. A {@code secret_id} Vault refused is not sent
+     * again until the file changes (about a minute later), or after 15 minutes without any sign-in
+     * attempt by this store, which lets it recover from a lockout another node caused. Refused
+     * sign-ins count towards Vault's lockout of the role, and by default Vault forgets them only
+     * after 15 minutes without a sign-in, so it is not sent sooner. The 15 minutes are not a
+     * setting: if you tuned a longer lockout reset on the AppRole mount, rotate the {@code
+     * secret_id} instead of waiting for the resend.
+     */
+    private @Nullable String secretIdFile;
+
+    /**
+     * AppRole: the environment variable holding the {@code secret_id}. Exactly one of this and
+     * {@link #secretIdFile} is required. A variable does not change while the process runs, so a
+     * {@code secret_id} Vault refused is sent again only after 15 minutes, to recover from a
+     * lockout another node caused, and each of those counts towards the lockout. Use a file to
+     * rotate it.
+     */
+    private @Nullable String secretIdEnv;
+
+    /**
+     * Kubernetes: the file holding the service account token. Not set by default, so the token
+     * Kubernetes mounts into the pod is used.
+     */
+    private @Nullable String jwtPath;
+
+    /**
+     * Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is
+     * required. The token is never renewed: once it expires, reads with it fail.
+     */
+    private @Nullable String tokenFile;
+
+    /**
+     * Token sign-in: the environment variable holding the token. Exactly one of this and {@link
+     * #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
+     */
+    private @Nullable String tokenEnv;
+
+    /**
+     * A PEM file with the CA certificates to trust for {@link #address}, instead of the JVM's. Not
+     * set by default, so the JVM's are used.
+     */
+    private @Nullable String caBundlePath;
+
+    /**
+     * How long a call to Vault is waited for, reading the whole answer included: past it the caller
+     * stops waiting and requests an interrupt of the call. The background secret resolution calls
+     * the store from an IO-bound actor thread shared with every partition's exporter, so a long
+     * call there stalls exporting broker-wide (camunda/camunda#62869). A sign-in is such a call
+     * too: raise this if Vault is slow to answer one, for example while it verifies a Kubernetes
+     * token. Must be positive. Defaults to 5 seconds.
+     */
+    private Duration callTimeout = DEFAULT_CALL_TIMEOUT;
+
+    public @Nullable String getAddress() {
+      return address;
+    }
+
+    /** Surrounding whitespace, as quoting in YAML or an env var can leave, is stripped. */
+    public void setAddress(final @Nullable String address) {
+      this.address = strip(address);
+    }
+
+    public boolean isAllowInsecure() {
+      return allowInsecure;
+    }
+
+    public void setAllowInsecure(final boolean allowInsecure) {
+      this.allowInsecure = allowInsecure;
+    }
+
+    public @Nullable String getNamespace() {
+      return namespace;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setNamespace(final @Nullable String namespace) {
+      this.namespace = strip(namespace);
+    }
+
+    public int getKvVersion() {
+      return kvVersion;
+    }
+
+    /**
+     * @param kvVersion the configured value, or {@code null}, bound to the default the same way an
+     *     unset property is, so an explicitly empty value does not fail binding
+     */
+    public void setKvVersion(final @Nullable Integer kvVersion) {
+      this.kvVersion = kvVersion == null ? DEFAULT_KV_VERSION : kvVersion;
+    }
+
+    public String getMount() {
+      return mount;
+    }
+
+    /** Stripped as for {@link #setAddress}; {@code null} resets the default. */
+    public void setMount(final @Nullable String mount) {
+      this.mount = mount == null ? DEFAULT_MOUNT : mount.strip();
+    }
+
+    public @Nullable String getPathPrefix() {
+      return pathPrefix;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setPathPrefix(final @Nullable String pathPrefix) {
+      this.pathPrefix = strip(pathPrefix);
+    }
+
+    public @Nullable String getContainerPath() {
+      return containerPath;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setContainerPath(final @Nullable String containerPath) {
+      this.containerPath = strip(containerPath);
+    }
+
+    public String getField() {
+      return field;
+    }
+
+    /** Stripped as for {@link #setAddress}; {@code null} resets the default. */
+    public void setField(final @Nullable String field) {
+      this.field = field == null ? DEFAULT_FIELD : field.strip();
+    }
+
+    public @Nullable AuthMethod getAuthMethod() {
+      return authMethod;
+    }
+
+    public void setAuthMethod(final @Nullable AuthMethod authMethod) {
+      this.authMethod = authMethod;
+    }
+
+    public @Nullable String getAuthMount() {
+      return authMount;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setAuthMount(final @Nullable String authMount) {
+      this.authMount = strip(authMount);
+    }
+
+    public @Nullable String getRole() {
+      return role;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setRole(final @Nullable String role) {
+      this.role = strip(role);
+    }
+
+    public @Nullable String getSecretIdFile() {
+      return secretIdFile;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setSecretIdFile(final @Nullable String secretIdFile) {
+      this.secretIdFile = strip(secretIdFile);
+    }
+
+    public @Nullable String getSecretIdEnv() {
+      return secretIdEnv;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setSecretIdEnv(final @Nullable String secretIdEnv) {
+      this.secretIdEnv = strip(secretIdEnv);
+    }
+
+    public @Nullable String getJwtPath() {
+      return jwtPath;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setJwtPath(final @Nullable String jwtPath) {
+      this.jwtPath = strip(jwtPath);
+    }
+
+    public @Nullable String getTokenFile() {
+      return tokenFile;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setTokenFile(final @Nullable String tokenFile) {
+      this.tokenFile = strip(tokenFile);
+    }
+
+    public @Nullable String getTokenEnv() {
+      return tokenEnv;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setTokenEnv(final @Nullable String tokenEnv) {
+      this.tokenEnv = strip(tokenEnv);
+    }
+
+    public @Nullable String getCaBundlePath() {
+      return caBundlePath;
+    }
+
+    /** Surrounding whitespace is stripped, as for {@link #setAddress}. */
+    public void setCaBundlePath(final @Nullable String caBundlePath) {
+      this.caBundlePath = strip(caBundlePath);
+    }
+
+    public Duration getCallTimeout() {
+      return callTimeout;
+    }
+
+    /**
+     * @param callTimeout the configured value, or {@code null}, bound to the default the same way
+     *     an unset property is, so an explicitly empty value does not leave the store unbounded
+     */
+    public void setCallTimeout(final @Nullable Duration callTimeout) {
+      this.callTimeout = callTimeout == null ? DEFAULT_CALL_TIMEOUT : callTimeout;
+    }
+
+    private static @Nullable String strip(final @Nullable String value) {
+      return value == null ? null : value.strip();
+    }
+
+    /**
+     * How a HashiCorp Vault store signs in; mirrored by {@code
+     * HashiCorpVaultStoreConfig.AuthMethod} in the store module, which this module cannot depend
+     * on.
+     */
+    public enum AuthMethod {
+      KUBERNETES,
+      APPROLE,
+      TOKEN
     }
   }
 }

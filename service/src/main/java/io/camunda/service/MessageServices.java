@@ -14,7 +14,7 @@ import io.camunda.zeebe.broker.client.api.BrokerClient;
 import io.camunda.zeebe.broker.client.api.dto.BrokerResponse;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerCorrelateMessageRequest;
 import io.camunda.zeebe.gateway.impl.broker.request.BrokerPublishMessageRequest;
-import io.camunda.zeebe.gateway.validation.VariableNameLengthValidator;
+import io.camunda.zeebe.gateway.validation.VariableNameLimits;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageCorrelationRecord;
 import io.camunda.zeebe.protocol.impl.record.value.message.MessageRecord;
 import io.camunda.zeebe.protocol.record.ChannelType;
@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 
 public final class MessageServices extends PhysicalTenantScopedApiServices<MessageServices> {
-  private final int maxVariableNameLength;
+  private final VariableNameLimits variableNameLimits;
 
   public MessageServices(
       final String physicalTenantId,
@@ -37,7 +37,7 @@ public final class MessageServices extends PhysicalTenantScopedApiServices<Messa
         securityContextProvider,
         executorProvider,
         brokerRequestAuthorizationConverter,
-        VariableNameLengthValidator.DEFAULT_MAX_NAME_FIELD_LENGTH);
+        VariableNameLimits.DEFAULT);
   }
 
   public MessageServices(
@@ -46,14 +46,14 @@ public final class MessageServices extends PhysicalTenantScopedApiServices<Messa
       final SecurityContextProvider securityContextProvider,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter,
-      final int maxVariableNameLength) {
+      final VariableNameLimits variableNameLimits) {
     super(
         physicalTenantId,
         brokerClient,
         securityContextProvider,
         executorProvider,
         brokerRequestAuthorizationConverter);
-    this.maxVariableNameLength = maxVariableNameLength;
+    this.variableNameLimits = variableNameLimits;
   }
 
   public CompletableFuture<MessageCorrelationRecord> correlateMessage(
@@ -69,7 +69,7 @@ public final class MessageServices extends PhysicalTenantScopedApiServices<Messa
       final @Nullable String toolName) {
     final var brokerRequest =
         new BrokerCorrelateMessageRequest(
-                correlationRequest.name, correlationRequest.correlationKey, maxVariableNameLength)
+                correlationRequest.name, correlationRequest.correlationKey, variableNameLimits)
             .setVariables(getDocumentOrEmpty(correlationRequest.variables))
             .setTenantId(correlationRequest.tenantId)
             .setBusinessId(correlationRequest.businessId);

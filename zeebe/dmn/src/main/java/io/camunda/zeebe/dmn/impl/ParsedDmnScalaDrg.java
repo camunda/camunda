@@ -108,7 +108,7 @@ public final class ParsedDmnScalaDrg implements ParsedDecisionRequirementsGraph 
 
     // The model instance is a DOM of the whole resource (~10x its size) and is not needed for
     // evaluation. Dropping it lets it be collected while the DRG stays cached.
-    final ParsedDmn parsedDmnWithoutModel = new ParsedDmn(null, parsedDmn.decisions());
+    final var parsedDmnWithoutModel = new ParsedDmn(null, parsedDmn.decisions());
 
     return new ParsedDmnScalaDrg(
         parsedDmnWithoutModel, id, name, namespace, parsedDecisions, versionTags);

@@ -46,6 +46,11 @@ public record WaitStateSort(List<FieldSorting> orderings) implements SortOption 
       return this;
     }
 
+    public Builder startDate() {
+      currentOrdering = new FieldSorting("startDate", null);
+      return this;
+    }
+
     @Override
     public WaitStateSort build() {
       return new WaitStateSort(orderings);

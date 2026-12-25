@@ -87,7 +87,7 @@ public final class IndexedRecord extends UnpackedObject implements DbValue {
   @Override
   public void wrap(final DirectBuffer buffer, final int offset, final int length) {
     final byte[] bytes = new byte[length];
-    final UnsafeBuffer mutableBuffer = new UnsafeBuffer(bytes);
+    final var mutableBuffer = new UnsafeBuffer(bytes);
     buffer.getBytes(offset, bytes, 0, length);
     super.wrap(mutableBuffer, 0, length);
   }

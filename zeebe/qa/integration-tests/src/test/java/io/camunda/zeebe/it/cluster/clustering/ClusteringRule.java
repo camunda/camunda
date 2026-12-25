@@ -36,12 +36,15 @@ import io.camunda.client.api.response.BrokerInfo;
 import io.camunda.client.api.response.Topology;
 import io.camunda.client.impl.util.AddressUtil;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.GatewayBasedProperties;
+import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
 import io.camunda.zeebe.broker.Broker;
 import io.camunda.zeebe.broker.PartitionListener;
+import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.bootstrap.BrokerContext;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
@@ -104,7 +107,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -122,6 +124,7 @@ import org.junit.runners.model.Statement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -269,8 +272,6 @@ public class ClusteringRule extends ExternalResource {
       getBroker(nodeId);
     }
 
-    // create the brokers
-    IntStream.range(0, clusterSize).forEach(this::createBroker);
     // start brokers
     final var brokersStarted = startBrokers();
 
@@ -380,9 +381,11 @@ public class ClusteringRule extends ExternalResource {
             "Broker",
             meterRegistry);
 
+    final var dataDirectory = new ResolvedDataDirectory(brokerCfg.getData().getDirectory());
     final var scheduler =
         new ActorSchedulerConfiguration(
-                brokerSpringConfig.schedulerConfiguration(),
+                brokerSpringConfig.schedulerConfiguration(
+                    brokerSpringConfig.actorPoolSizing(dataDirectory)),
                 IdleStrategySupplier.ofDefault(),
                 actorClockConfiguration,
                 meterRegistry)
@@ -417,8 +420,9 @@ public class ClusteringRule extends ExternalResource {
             null,
             NodeIdProvider.staticProvider(brokerCfg.getCluster().getNodeId()),
             PhysicalTenantIds.DEFAULT);
+    systemContexts.put(nodeId, systemContext);
 
-    final Broker broker =
+    final var broker =
         new Broker(
             systemContext,
             getSpringBrokerBridge(nodeId),
@@ -443,7 +447,7 @@ public class ClusteringRule extends ExternalResource {
   }
 
   private BrokerBasedProperties createBrokerCfg(final int nodeId) {
-    final BrokerBasedProperties brokerCfg = new BrokerBasedProperties();
+    final var brokerCfg = new BrokerBasedProperties();
 
     // build-in exporters
     if (ENABLE_DEBUG_EXPORTER) {
@@ -513,7 +517,7 @@ public class ClusteringRule extends ExternalResource {
                         brokerCfg.getNetwork().getInternalApi().getAddress()))
             .collect(Collectors.toList());
 
-    final GatewayBasedProperties gatewayCfg = new GatewayBasedProperties();
+    final var gatewayCfg = new GatewayBasedProperties();
     gatewayCfg
         .getCluster()
         .setInitialContactPoints(initialContactPoints)
@@ -547,7 +551,7 @@ public class ClusteringRule extends ExternalResource {
             .scheduler();
 
     final var clusterConfiguration =
-        new AtomixClusterConfiguration(clusterConfig, actorConfig, meterRegistry);
+        new AtomixClusterConfiguration(clusterConfig, config.schedulerIdentity(), meterRegistry);
     final var atomixCluster = clusterConfiguration.atomixCluster();
     atomixCluster.start().join();
 
@@ -756,9 +760,9 @@ public class ClusteringRule extends ExternalResource {
       try {
         final var systemContext = systemContexts.remove(nodeId);
         if (systemContext != null) {
-          systemContext.getScheduler().stop().get();
+          systemContext.getScheduler().close();
         }
-      } catch (final InterruptedException | ExecutionException e) {
+      } catch (final Exception e) {
         LangUtil.rethrowUnchecked(e);
       }
 
@@ -941,10 +945,8 @@ public class ClusteringRule extends ExternalResource {
   }
 
   Collection<Path> getSegments(final Broker broker) {
-    try {
-      return Files.list(getSegmentsDirectory(broker))
-          .filter(path -> path.toString().endsWith(".log"))
-          .collect(Collectors.toList());
+    try (final var files = Files.list(getSegmentsDirectory(broker))) {
+      return files.filter(path -> path.toString().endsWith(".log")).collect(Collectors.toList());
     } catch (final IOException e) {
       throw new UncheckedIOException(e);
     }
@@ -1042,7 +1044,11 @@ public class ClusteringRule extends ExternalResource {
 
     final var staticNodeIdProvider = NodeIdProvider.staticProvider(cfg.getCluster().getNodeId());
     return new BrokerBasedConfiguration(
-        workingDir, staticNodeIdProvider, cfg, new LifecycleProperties());
+        workingDir,
+        staticNodeIdProvider,
+        cfg,
+        new LifecycleProperties(),
+        PhysicalTenantResolver.of(new MockEnvironment(), new Camunda()));
   }
 
   public Leader getCurrentLeaderForPartition(final int partition) {

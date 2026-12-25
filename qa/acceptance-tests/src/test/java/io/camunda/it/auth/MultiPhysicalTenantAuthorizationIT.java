@@ -334,7 +334,7 @@ final class MultiPhysicalTenantAuthorizationIT {
 
   private CamundaClient restrictedClient(final String tenantId, final String username) {
     final String base = BROKER.restAddress().toString().replaceAll("/+$", "");
-    final java.net.URI restAddress = java.net.URI.create(base + "/physical-tenants/" + tenantId);
+    final var restAddress = java.net.URI.create(base + "/physical-tenants/" + tenantId);
     return BROKER
         .newClientBuilder()
         .physicalTenantId(tenantId)

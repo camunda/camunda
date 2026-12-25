@@ -57,7 +57,7 @@ public class ObjectMapperFactory {
   private ObjectMapper buildObjectMapper(
       final DateTimeFormatter deserializationDateTimeFormatter,
       final boolean unknownPropsFailEnable) {
-    final JavaTimeModule javaTimeModule = new JavaTimeModule();
+    final var javaTimeModule = new JavaTimeModule();
     javaTimeModule.addSerializer(
         OffsetDateTime.class, new CustomOffsetDateTimeSerializer(optimizeDateTimeFormatter));
     javaTimeModule.addSerializer(
@@ -87,7 +87,7 @@ public class ObjectMapperFactory {
 
     final ObjectMapper mapper = jackson2ObjectMapperBuilder.build();
 
-    final SimpleModule module = new SimpleModule();
+    final var module = new SimpleModule();
     module.addDeserializer(
         DefinitionOptimizeResponseDto.class, new CustomDefinitionDeserializer(mapper));
     module.addDeserializer(

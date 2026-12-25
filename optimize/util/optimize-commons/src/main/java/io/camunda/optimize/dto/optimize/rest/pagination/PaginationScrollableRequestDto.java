@@ -67,7 +67,7 @@ public class PaginationScrollableRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PaginationScrollableRequestDto that = (PaginationScrollableRequestDto) o;
+    final var that = (PaginationScrollableRequestDto) o;
     return Objects.equals(limit, that.limit)
         && Objects.equals(searchRequestId, that.searchRequestId)
         && Objects.equals(paginationTimeout, that.paginationTimeout);

@@ -84,7 +84,7 @@ class ErrorInjectingIncidentUpdateRepository implements IncidentUpdateRepository
   @Override
   public CompletionStage<List<String>> bulkUpdate(final IncidentBulkUpdate update) {
     if (!incidentUpdatesToFail.isEmpty()) {
-      final IncidentBulkUpdate updateWithoutIncidents =
+      final var updateWithoutIncidents =
           new IncidentBulkUpdate(
               update.incidentRequests().stream()
                   .filter(incident -> !incidentUpdatesToFail.contains(incident.id()))
@@ -105,7 +105,7 @@ class ErrorInjectingIncidentUpdateRepository implements IncidentUpdateRepository
     if (failFlowNodeBulkUpdates) {
       // Simulate a failure for flow node bulk updates and ensure that they are not updated
       // but allow the other updates to proceed (to simulate a partial update)
-      final NonIncidentBulkUpdate updateWithoutFlowNodes =
+      final var updateWithoutFlowNodes =
           new NonIncidentBulkUpdate(update.listViewRequests(), Collections.emptyList());
       return realUpdateRepository
           .bulkUpdate(updateWithoutFlowNodes)

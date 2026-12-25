@@ -19,27 +19,16 @@ import {
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
-  encode,
   jsonHeaders,
 } from '../../../../utils/http';
 import {defaultAssertionOptions} from '../../../../utils/constants';
 import {validateResponse} from '../../../../json-body-assertions';
-import {createUser, grantUserResourceAuthorization} from '@requestHelpers';
+import {createUserWithResourceGrant, type UserWithToken} from '@requestHelpers';
 import {cleanupUsers} from 'utils/usersCleanup';
 
 test.describe.serial('Resolve related incidents API Tests', () => {
   let processInstanceKeyWithIncidentToResolve: string = '';
-  let userWithResourcesAuthorizationToSendRequest: {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  } = {} as {
-    username: string;
-    name: string;
-    email: string;
-    password: string;
-  };
+  let userWithResourcesAuthorizationToSendRequest: UserWithToken;
 
   test.beforeAll(async ({request}) => {
     // The instance has two incidents and only one gets resolved, so the
@@ -55,19 +44,17 @@ test.describe.serial('Resolve related incidents API Tests', () => {
     });
 
     await test.step('Setup - Create test user with Resource Authorization and user for granting Authorization', async () => {
-      userWithResourcesAuthorizationToSendRequest = await createUser(request);
-      await grantUserResourceAuthorization(
-        request,
-        userWithResourcesAuthorizationToSendRequest,
-      );
+      userWithResourcesAuthorizationToSendRequest =
+        await createUserWithResourceGrant(request);
     });
   });
 
   test.afterAll(async ({request}) => {
     await test.step('Cleanup - Delete test users', async () => {
-      await cleanupUsers(request, [
-        userWithResourcesAuthorizationToSendRequest.username,
-      ]);
+      if (userWithResourcesAuthorizationToSendRequest)
+        await cleanupUsers(request, [
+          userWithResourcesAuthorizationToSendRequest.username,
+        ]);
     });
 
     await test.step('Cleanup - Cancel created process instances', async () => {
@@ -276,15 +263,12 @@ test.describe.serial('Resolve related incidents API Tests', () => {
   test('Resolve related incidents of a process instance without permissions - Forbidden', async ({
     request,
   }) => {
-    const token = encode(
-      `${userWithResourcesAuthorizationToSendRequest.username}:${userWithResourcesAuthorizationToSendRequest.password}`,
-    );
     const resolveRes = await request.post(
       buildUrl('/process-instances/{processInstanceKey}/incident-resolution', {
         processInstanceKey: processInstanceKeyWithIncidentToResolve,
       }),
       {
-        headers: jsonHeaders(token), // overrides default demo:demo
+        headers: jsonHeaders(userWithResourcesAuthorizationToSendRequest.token), // overrides default demo:demo
       },
     );
     await assertForbiddenRequest(

@@ -15,13 +15,13 @@
 
   <properties>
     <version.java>8</version.java>
-    <maven-commit-id-plugin-version>10.0.1</maven-commit-id-plugin-version>
+    <maven-commit-id-plugin-version>10.1.1</maven-commit-id-plugin-version>
     <!-- Camunda Docker image properties. CI overrides the properties to use the current image. -->
     <io.camunda.process.test.camundaDockerImageName>camunda/camunda</io.camunda.process.test.camundaDockerImageName>
     <io.camunda.process.test.camundaDockerImageVersion>${project.version}</io.camunda.process.test.camundaDockerImageVersion>
     <!-- Connectors Docker image properties. CI overrides the properties to use the current image. -->
     <io.camunda.process.test.connectorsDockerImageName>camunda/connectors-bundle</io.camunda.process.test.connectorsDockerImageName>
-    <!-- Follows the project version: SNAPSHOT versions fall back to the default SNAPSHOT image, a release uses the Connectors release with the same version. On stable branches, Renovate replaces it with a published Connectors version (the patch release workflow does so if Renovate has not yet). -->
+    <!-- Follows the project version: SNAPSHOT versions fall back to the default SNAPSHOT image, a release uses the Connectors release with the same version. On stable branches, Renovate replaces it with a published Connectors version (the patch release workflow does so if Renovate has not yet). The Gradle build reads this value too. -->
     <io.camunda.process.test.connectorsDockerImageVersion>${project.version}</io.camunda.process.test.connectorsDockerImageVersion>
   </properties>
 

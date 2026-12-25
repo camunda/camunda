@@ -59,6 +59,9 @@ final class TableRowCountMetricsMultiPhysicalTenantIT {
           .withBasicAuth()
           .withAuthorizationsEnabled()
           .withAuthenticationMethod(AuthenticationMethod.BASIC)
+          // The metric is opt-in.
+          .withProperty(
+              "camunda.data.secondary-storage.rdbms.metrics.table-row-count-enabled", "true")
           // Shrink the row-count cache so the gauge re-reads the DB within the test window; the
           // gauge otherwise caches the pre-deploy count for the (5m default) cache duration.
           .withProperty(
@@ -73,7 +76,7 @@ final class TableRowCountMetricsMultiPhysicalTenantIT {
     // given - deploy exactly one process, only into tenanta
     deploySingleProcess(ptClients.admin(TENANT_A));
 
-    final PrometheusActuator prometheus = PrometheusActuator.of(BROKER);
+    final var prometheus = PrometheusActuator.of(BROKER);
 
     // then - both tenants expose the PROCESS_DEFINITION gauge, but only tenanta's reaches 1;
     // tenantb, backed by its own isolated database, stays at 0

@@ -7,11 +7,12 @@
  */
 
 import {untruncateJson} from './untruncateJson';
+import {parseVariableJSON} from './variableJSON';
 
 function beautifyTruncatedJSON(value: string) {
 	try {
 		const {completed, collectionDepth} = untruncateJson(value);
-		const pretty = JSON.stringify(JSON.parse(completed), null, '\t');
+		const pretty = JSON.stringify(parseVariableJSON(completed), null, '\t');
 		let end = pretty.length;
 		for (let depth = 0; depth < collectionDepth; depth++) {
 			while (end > 0 && /\s/.test(pretty[end - 1] ?? '')) {
@@ -23,8 +24,11 @@ function beautifyTruncatedJSON(value: string) {
 			end--;
 		}
 		return pretty.slice(0, end);
-	} catch {
-		return value;
+	} catch (error) {
+		if (error instanceof SyntaxError || error instanceof RangeError) {
+			return value;
+		}
+		throw error;
 	}
 }
 

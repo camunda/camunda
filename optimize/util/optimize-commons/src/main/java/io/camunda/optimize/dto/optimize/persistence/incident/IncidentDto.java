@@ -185,7 +185,7 @@ public class IncidentDto implements Serializable, OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IncidentDto that = (IncidentDto) o;
+    final var that = (IncidentDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(createTime, that.createTime)
         && Objects.equals(endTime, that.endTime)

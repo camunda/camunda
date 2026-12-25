@@ -107,6 +107,6 @@ npm run test:unit -w @camunda/orchestration-cluster-webapp -- --run src/<changed
 CAUTION: A publish to npm is permanent. Do not start the workflow yourself.
 
 1. After the merge, tell the user to start the workflow "Publish Zod Schemas to npm" from `main` with `dry_run` set to false.
-2. Offer PRs that set the new version in `operate/client` and `identity/client`. In each folder, do `npm i` and `npm run lint`.
+2. Offer a PR that sets the new version in `identity/client`. In that folder, do `npm i` and `npm run lint`.
 
 NOTE: `min-release-age=1` in `.npmrc` can stop `npm i` for one day.

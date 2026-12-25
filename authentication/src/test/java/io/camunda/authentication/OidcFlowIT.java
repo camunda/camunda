@@ -139,7 +139,7 @@ class OidcFlowIT {
               + CLIENT_SECRET;
       final HttpResponse<String> response;
       try (final HttpClient httpClient = newHttpClient()) {
-        final HttpRequest request =
+        final var request =
             HttpRequest.newBuilder()
                 .uri(URI.create(tokenEndpoint))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -237,7 +237,7 @@ class OidcFlowIT {
               + TEST_PASSWORD;
       final HttpResponse<String> response;
       try (final HttpClient httpClient = newHttpClient()) {
-        final HttpRequest request =
+        final var request =
             HttpRequest.newBuilder()
                 .uri(URI.create(tokenEndpoint))
                 .header("Content-Type", "application/x-www-form-urlencoded")

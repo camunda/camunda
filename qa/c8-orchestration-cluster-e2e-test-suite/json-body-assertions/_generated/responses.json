@@ -1,10 +1,10 @@
 {
   "metadata": {
     "sourceRepo": "https://github.com/camunda/camunda",
-    "commit": "d0114bbb807da0427a44163b22a6c3938497b6ea",
-    "generatedAt": "2026-11-26T11:01:41.046Z",
+    "commit": "e88768144b6a2eb816dd7136c828679625d0d9e1",
+    "generatedAt": "2026-12-22T07:36:35.282Z",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "f0bc39925bcb98db3dc65a755e1df7fa14e9dd1c0f25f421b1828047624033e6"
+    "specSha256": "38df25a36f1ebe45f6f0098802a51ac600e71c69f310c102d57f13498a373ae1"
   },
   "responses": [
     {
@@ -952,7 +952,8 @@
                     "USER",
                     "USER_TASK",
                     "VARIABLE",
-                    "CLIENT"
+                    "CLIENT",
+                    "PROBE"
                   ]
                 },
                 {
@@ -1199,7 +1200,8 @@
               "USER",
               "USER_TASK",
               "VARIABLE",
-              "CLIENT"
+              "CLIENT",
+              "PROBE"
             ]
           },
           {
@@ -2548,6 +2550,212 @@
               "PARTIALLY_COMPLETED",
               "SUSPENDED"
             ]
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/cases/search",
+      "method": "POST",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "items",
+            "type": "array<schema>",
+            "children": {
+              "required": [
+                {
+                  "name": "businessId",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "caseKey",
+                  "type": "string"
+                },
+                {
+                  "name": "processDefinitionId",
+                  "type": "string"
+                },
+                {
+                  "name": "processInstanceKey",
+                  "type": "string"
+                },
+                {
+                  "name": "stages",
+                  "type": "array<object>",
+                  "children": {
+                    "required": [
+                      {
+                        "name": "alternative",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "elementId",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "nextStageIds",
+                        "type": "array<string>"
+                      },
+                      {
+                        "name": "start",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "state",
+                        "type": "string",
+                        "enumValues": [
+                          "NOT_STARTED",
+                          "ACTIVE",
+                          "COMPLETED",
+                          "TERMINATED"
+                        ]
+                      }
+                    ],
+                    "optional": []
+                  }
+                },
+                {
+                  "name": "state",
+                  "type": "string",
+                  "enumValues": [
+                    "ACTIVE",
+                    "SUSPENDED",
+                    "COMPLETED",
+                    "TERMINATED"
+                  ]
+                },
+                {
+                  "name": "tenantId",
+                  "type": "string"
+                },
+                {
+                  "name": "title",
+                  "type": "string",
+                  "nullable": true
+                }
+              ],
+              "optional": []
+            }
+          },
+          {
+            "name": "page",
+            "type": "object",
+            "children": {
+              "required": [
+                {
+                  "name": "endCursor",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "hasMoreTotalItems",
+                  "type": "boolean"
+                },
+                {
+                  "name": "startCursor",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "totalItems",
+                  "type": "number"
+                }
+              ],
+              "optional": []
+            }
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/cases/{caseKey}",
+      "method": "GET",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "businessId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "caseKey",
+            "type": "string"
+          },
+          {
+            "name": "processDefinitionId",
+            "type": "string"
+          },
+          {
+            "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "stages",
+            "type": "array<object>",
+            "children": {
+              "required": [
+                {
+                  "name": "alternative",
+                  "type": "boolean"
+                },
+                {
+                  "name": "elementId",
+                  "type": "string"
+                },
+                {
+                  "name": "name",
+                  "type": "string"
+                },
+                {
+                  "name": "nextStageIds",
+                  "type": "array<string>"
+                },
+                {
+                  "name": "start",
+                  "type": "boolean"
+                },
+                {
+                  "name": "state",
+                  "type": "string",
+                  "enumValues": [
+                    "NOT_STARTED",
+                    "ACTIVE",
+                    "COMPLETED",
+                    "TERMINATED"
+                  ]
+                }
+              ],
+              "optional": []
+            }
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "enumValues": [
+              "ACTIVE",
+              "SUSPENDED",
+              "COMPLETED",
+              "TERMINATED"
+            ]
+          },
+          {
+            "name": "tenantId",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": true
           }
         ],
         "optional": []
@@ -3980,6 +4188,11 @@
                         "type": "number"
                       },
                       {
+                        "name": "processName",
+                        "type": "string",
+                        "nullable": true
+                      },
+                      {
                         "name": "resourceName",
                         "type": "string"
                       },
@@ -4398,6 +4611,11 @@
                 },
                 {
                   "name": "rootProcessInstanceKey",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "startDate",
                   "type": "string",
                   "nullable": true
                 },
@@ -5895,7 +6113,8 @@
                     "BPMN_ELEMENT",
                     "EXECUTION_LISTENER",
                     "TASK_LISTENER",
-                    "AD_HOC_SUB_PROCESS"
+                    "AD_HOC_SUB_PROCESS",
+                    "CALL_ACTIVITY_STUB"
                   ],
                   "underlyingPrimitive": "string",
                   "rawRefName": "kind",
@@ -6117,7 +6336,8 @@
                     "BPMN_ELEMENT",
                     "EXECUTION_LISTENER",
                     "TASK_LISTENER",
-                    "AD_HOC_SUB_PROCESS"
+                    "AD_HOC_SUB_PROCESS",
+                    "CALL_ACTIVITY_STUB"
                   ]
                 },
                 {
@@ -7725,6 +7945,10 @@
           },
           {
             "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "processName",
             "type": "string"
           },
           {
@@ -11788,6 +12012,11 @@
                   "type": "object"
                 },
                 {
+                  "name": "displayName",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
                   "name": "dueDate",
                   "type": "string",
                   "nullable": true
@@ -11884,6 +12113,48 @@
                 {
                   "name": "userTaskKey",
                   "type": "string"
+                },
+                {
+                  "name": "variables",
+                  "type": "array<0>",
+                  "children": {
+                    "required": [
+                      {
+                        "name": "isTruncated",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "processInstanceKey",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rootProcessInstanceKey",
+                        "type": "string",
+                        "nullable": true
+                      },
+                      {
+                        "name": "scopeKey",
+                        "type": "string"
+                      },
+                      {
+                        "name": "tenantId",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "string"
+                      },
+                      {
+                        "name": "variableKey",
+                        "type": "string"
+                      }
+                    ],
+                    "optional": []
+                  }
                 }
               ],
               "optional": []
@@ -11956,6 +12227,11 @@
           {
             "name": "customHeaders",
             "type": "object"
+          },
+          {
+            "name": "displayName",
+            "type": "string",
+            "nullable": true
           },
           {
             "name": "dueDate",
@@ -12054,6 +12330,48 @@
           {
             "name": "userTaskKey",
             "type": "string"
+          },
+          {
+            "name": "variables",
+            "type": "array<0>",
+            "children": {
+              "required": [
+                {
+                  "name": "isTruncated",
+                  "type": "boolean"
+                },
+                {
+                  "name": "name",
+                  "type": "string"
+                },
+                {
+                  "name": "processInstanceKey",
+                  "type": "string"
+                },
+                {
+                  "name": "rootProcessInstanceKey",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "scopeKey",
+                  "type": "string"
+                },
+                {
+                  "name": "tenantId",
+                  "type": "string"
+                },
+                {
+                  "name": "value",
+                  "type": "string"
+                },
+                {
+                  "name": "variableKey",
+                  "type": "string"
+                }
+              ],
+              "optional": []
+            }
           }
         ],
         "optional": []
@@ -12176,7 +12494,8 @@
                     "USER",
                     "USER_TASK",
                     "VARIABLE",
-                    "CLIENT"
+                    "CLIENT",
+                    "PROBE"
                   ]
                 },
                 {
@@ -12453,6 +12772,11 @@
             "type": "object"
           },
           {
+            "name": "displayName",
+            "type": "string",
+            "nullable": true
+          },
+          {
             "name": "dueDate",
             "type": "string",
             "nullable": true
@@ -12628,7 +12952,7 @@
         "required": [
           {
             "name": "items",
-            "type": "array<object>",
+            "type": "array<0>",
             "children": {
               "required": [
                 {
@@ -12730,6 +13054,7 @@
                     "JOB_FAILURE",
                     "JOB_ERROR",
                     "EXECUTION_LISTENER_COMPLETION",
+                    "TASK_LISTENER_COMPLETION",
                     "MESSAGE_CORRELATION",
                     "SIGNAL_BROADCAST",
                     "CONDITIONAL_EVALUATION",
@@ -12780,6 +13105,132 @@
               ],
               "optional": []
             }
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/variables/history/{variableHistoryItemKey}",
+      "method": "GET",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "actorId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "actorType",
+            "type": "string",
+            "enumValues": [
+              "USER",
+              "CLIENT",
+              "ENGINE",
+              "UNKNOWN"
+            ]
+          },
+          {
+            "name": "agentElementId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "elementId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "elementInstanceKey",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "operationType",
+            "type": "string",
+            "enumValues": [
+              "CREATE",
+              "UPDATE"
+            ]
+          },
+          {
+            "name": "processDefinitionId",
+            "type": "string"
+          },
+          {
+            "name": "processDefinitionKey",
+            "type": "string"
+          },
+          {
+            "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "rootProcessInstanceKey",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "scopeKey",
+            "type": "string"
+          },
+          {
+            "name": "tenantId",
+            "type": "string"
+          },
+          {
+            "name": "timestamp",
+            "type": "string"
+          },
+          {
+            "name": "value",
+            "type": "string"
+          },
+          {
+            "name": "variableHistoryItemKey",
+            "type": "string"
+          },
+          {
+            "name": "variableKey",
+            "type": "string"
+          },
+          {
+            "name": "variableOperationType",
+            "type": "string",
+            "enumValues": [
+              "API",
+              "USER_TASK_COMPLETION",
+              "PROCESS_INSTANCE_CREATION",
+              "PROCESS_INSTANCE_MODIFICATION",
+              "JOB_COMPLETION",
+              "JOB_FAILURE",
+              "JOB_ERROR",
+              "EXECUTION_LISTENER_COMPLETION",
+              "TASK_LISTENER_COMPLETION",
+              "MESSAGE_CORRELATION",
+              "SIGNAL_BROADCAST",
+              "CONDITIONAL_EVALUATION",
+              "AD_HOC_SUB_PROCESS_ACTIVATION",
+              "INPUT_MAPPING",
+              "OUTPUT_MAPPING",
+              "SCRIPT_RESULT",
+              "DECISION_RESULT",
+              "CALL_ACTIVITY_INPUT",
+              "CALL_ACTIVITY_OUTPUT",
+              "MULTI_INSTANCE_INPUT_ELEMENT",
+              "MULTI_INSTANCE_LOOP_COUNTER",
+              "MULTI_INSTANCE_OUTPUT_ELEMENT",
+              "MULTI_INSTANCE_OUTPUT_COLLECTION",
+              "AD_HOC_SUB_PROCESS_METADATA",
+              "AD_HOC_SUB_PROCESS_OUTPUT_ELEMENT",
+              "AD_HOC_SUB_PROCESS_OUTPUT_COLLECTION",
+              "UNKNOWN"
+            ]
           }
         ],
         "optional": []

@@ -74,30 +74,35 @@ class PrometheusClient:
         basic_auth_user: str,
         basic_auth_password: str,
         time_anchor: str,
+        *,
+        timeout: int = 30,
     ):
         self.endpoint = endpoint.rstrip("/")
         self.headers = auth_headers(basic_auth_user, basic_auth_password)
         self.time_anchor = time_anchor
+        self.timeout = timeout
 
     def runtime_info(self) -> Any:
         return self._get_json(f"{self.endpoint}/api/v1/status/runtimeinfo", timeout=15)
 
-    def query(self, query: str) -> PrometheusResponse:
+    def query(self, query: str, at: str | None = None) -> PrometheusResponse:
+        """Query Prometheus, at the client's time anchor or at the given per-call timestamp."""
         params = {"query": query}
-        if self.time_anchor:
-            params["time"] = self.time_anchor
-        response = self._get_json(f"{self.endpoint}/api/v1/query?{urlencode(params)}")
-        prometheusResponse = PrometheusResponse.model_validate(response)
+        time_anchor = self.time_anchor if at is None else at
+        if time_anchor:
+            params["time"] = time_anchor
+        response = self._get_json(f"{self.endpoint}/api/v1/query?{urlencode(params)}", timeout=self.timeout)
 
-        if prometheusResponse.status != "success":
-            error_type = prometheusResponse.error_type
-            error_message = prometheusResponse.error
+        # An error response carries no data, so check the status before validating the payload model.
+        if isinstance(response, dict) and response.get("status") not in (None, "success"):
+            error_type = response.get("errorType")
+            error_message = response.get("error")
             reason = "Prometheus returned non-success status"
             if error_type or error_message:
                 reason += f": {error_type or 'error'}: {error_message or 'unknown error'}"
             raise PrometheusError(reason)
 
-        return prometheusResponse
+        return PrometheusResponse.model_validate(response)
 
     def _get_json(self, url: str, timeout: int = 30) -> Any:
         request = Request(url, headers=self.headers)

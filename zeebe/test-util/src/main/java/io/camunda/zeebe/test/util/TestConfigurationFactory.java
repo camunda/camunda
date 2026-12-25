@@ -120,7 +120,7 @@ public final class TestConfigurationFactory {
     final Map<String, Object> propertiesFromEnvironment = convertEnvironmentIntoMap(environment);
     final Properties propertiesFromFile = loadYamlProperties(inputStream);
 
-    final MutablePropertySources propertySources = new MutablePropertySources();
+    final var propertySources = new MutablePropertySources();
 
     propertySources.addLast(
         new MapPropertySource("environment properties strict", propertiesFromEnvironment));
@@ -156,7 +156,7 @@ public final class TestConfigurationFactory {
 
   private Properties loadYamlProperties(final InputStream inputStream) {
     final Resource resource = new InputStreamResource(inputStream);
-    final YamlPropertiesFactoryBean factoryBean = new YamlPropertiesFactoryBean();
+    final var factoryBean = new YamlPropertiesFactoryBean();
     factoryBean.setResources(resource);
     return factoryBean.getObject();
   }

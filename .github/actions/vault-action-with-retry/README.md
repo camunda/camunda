@@ -16,23 +16,21 @@ See [Notes](#notes) for what that means when you edit this action.
 
 - The repository must be checked out first (e.g. `actions/checkout`), since this action is referenced
   by local path.
-- The caller must supply valid Vault AppRole credentials and a `secrets` mapping accepted by
-  `hashicorp/vault-action`.
+- The caller must supply a valid Vault JWT role (the job needs `id-token: write`) and a `secrets`
+  mapping accepted by `hashicorp/vault-action`.
 
 ## Usage
 
 ### Inputs
 
-|       Input       |                       Description                        | Required | Default |
-|-------------------|----------------------------------------------------------|----------|---------|
-| url               | Vault URL                                                | true     |         |
-| method            | Authentication method, `jwt` or the deprecated `approle` | true     |         |
-| roleId            | Vault AppRole role ID                                    | false    |         |
-| secretId          | Vault AppRole secret ID                                  | false    |         |
-| path              | Vault JWT auth backend path                              | false    |         |
-| role              | Vault JWT role                                           | false    |         |
-| jwtGithubAudience | GitHub OIDC audience for the Vault JWT login             | false    |         |
-| secrets           | Multi-line Vault secret mapping forwarded to the action  | true     |         |
+|       Input       |                       Description                       | Required | Default |
+|-------------------|---------------------------------------------------------|----------|---------|
+| url               | Vault URL                                               | true     |         |
+| method            | Authentication method, `jwt`                            | true     |         |
+| path              | Vault JWT auth backend path                             | false    |         |
+| role              | Vault JWT role                                          | false    |         |
+| jwtGithubAudience | GitHub OIDC audience for the Vault JWT login            | false    |         |
+| secrets           | Multi-line Vault secret mapping forwarded to the action | true     |         |
 
 ### Outputs
 
@@ -76,16 +74,16 @@ steps:
     with:
       url: ${{ inputs.vault-address }}
       method: jwt
-      path: ${{ inputs.vault-jwt-role != '' && inputs.vault-jwt-path || '' }}
+      path: ${{ inputs.vault-jwt-path }}
       role: ${{ inputs.vault-jwt-role }}
       jwtGithubAudience: ${{ inputs.vault-jwt-audience }}
       secrets: |
-        secret/data/github.com/organizations/camunda NEXUS_PSW | ci-account-password;
-        secret/data/github.com/organizations/camunda NEXUS_USR | ci-account-username
+        secret/data/products/camunda/ci/nexus PASSWORD | nexus-mirror-password;
+        secret/data/products/camunda/ci/nexus USER | nexus-mirror-username
 
   - name: Use imported secret
     env:
-      CI_ACCOUNT_USERNAME: ${{ fromJSON(steps.secrets.outputs.secrets).ci-account-username }}
-    run: echo "Configured user is ${CI_ACCOUNT_USERNAME}"
+      NEXUS_MIRROR_USERNAME: ${{ fromJSON(steps.secrets.outputs.secrets).nexus-mirror-username }}
+    run: echo "Configured user is ${NEXUS_MIRROR_USERNAME}"
 ```
 

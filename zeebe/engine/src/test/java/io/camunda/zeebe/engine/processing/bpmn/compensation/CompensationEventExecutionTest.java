@@ -954,7 +954,7 @@ public class CompensationEventExecutionTest {
     completeJobs(processInstanceKey, SERVICE_TASK_TYPE_COMPENSABLE_ACTIVITY, 3);
 
     // when
-    final AtomicInteger jobCount = new AtomicInteger(1);
+    final var jobCount = new AtomicInteger(1);
 
     ENGINE
         .jobs()

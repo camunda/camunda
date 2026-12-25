@@ -11,7 +11,6 @@ import static io.camunda.optimize.service.db.schema.index.AlertIndex.CHECK_INTER
 import static io.camunda.optimize.service.db.schema.index.AlertIndex.INTERVAL_UNIT;
 import static io.camunda.optimize.service.db.schema.index.AlertIndex.THRESHOLD_OPERATOR;
 import static java.util.stream.Collectors.toSet;
-import static org.camunda.bpm.engine.EntityTypes.REPORT;
 
 import io.camunda.optimize.dto.optimize.query.IdResponseDto;
 import io.camunda.optimize.dto.optimize.query.alert.AlertCreationRequestDto;
@@ -107,7 +106,7 @@ public class AlertService implements ReportReferencingService {
     final List<AlertDefinitionDto> alerts = alertReader.getStoredAlerts();
     try {
       if (schedulerFactoryBean == null) {
-        final SpringBeanJobFactory sampleJobFactory = new SpringBeanJobFactory();
+        final var sampleJobFactory = new SpringBeanJobFactory();
         sampleJobFactory.setApplicationContext(applicationContext);
 
         schedulerFactoryBean = new SchedulerFactoryBean();
@@ -299,7 +298,7 @@ public class AlertService implements ReportReferencingService {
 
   private static AlertDefinitionDto newAlert(
       final AlertCreationRequestDto toCreate, final String userId) {
-    final AlertDefinitionDto result = new AlertDefinitionDto();
+    final var result = new AlertDefinitionDto();
     final OffsetDateTime now = LocalDateUtil.getCurrentDateTime();
     result.setOwner(userId);
     result.setCreated(now);
@@ -351,8 +350,7 @@ public class AlertService implements ReportReferencingService {
   private void deleteAlertsIfNeeded(
       final String reportId, final ReportDefinitionDto reportDefinition) {
     if (reportDefinition instanceof SingleProcessReportDefinitionRequestDto) {
-      final SingleProcessReportDefinitionRequestDto singleReport =
-          (SingleProcessReportDefinitionRequestDto) reportDefinition;
+      final var singleReport = (SingleProcessReportDefinitionRequestDto) reportDefinition;
       if (!validateIfReportIsSuitableForAlert(singleReport)) {
         deleteAlertsForReport(reportId);
       }
@@ -418,7 +416,7 @@ public class AlertService implements ReportReferencingService {
           "Alerts cannot be created for private reports, only for reports within a collection.");
     }
 
-    ValidationHelper.ensureNotEmpty(REPORT, report);
+    ValidationHelper.ensureNotEmpty("Report", report);
 
     ValidationHelper.validateEntityName(
         "Alert",
@@ -429,7 +427,7 @@ public class AlertService implements ReportReferencingService {
     ValidationHelper.ensureNotEmpty(INTERVAL_UNIT, toCreate.getCheckInterval().getUnit());
 
     if (report.getData() instanceof ProcessReportDataDto) {
-      final ProcessReportDataDto data = (ProcessReportDataDto) report.getData();
+      final var data = (ProcessReportDataDto) report.getData();
       if (data.getView() != null
           && data.getView().getFirstProperty() != null
           && data.getView().getFirstProperty().equals(ViewProperty.PERCENTAGE)

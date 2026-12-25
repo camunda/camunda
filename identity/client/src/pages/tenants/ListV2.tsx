@@ -11,7 +11,7 @@ import { Pencil, Trash2 } from "@camunda/design-system/icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import useTranslate from "src/utility/localization";
-import { usePagination } from "src/utility/api";
+import { useClampPageNumber, usePagination } from "src/utility/api";
 import { tenantQueries } from "src/utility/api/tenants/queries";
 import Page, { PageHeader } from "src/components/layoutV2/Page";
 import EntityList from "src/components/entityListV2";
@@ -21,6 +21,7 @@ import AddModal from "src/pages/tenants/modalsV2/AddModal";
 import EditModal from "src/pages/tenants/modalsV2/EditModal";
 import DeleteModal from "src/pages/tenants/modalsV2/DeleteModal";
 import PageEmptyState from "src/components/layoutV2/PageEmptyState";
+import { useListPollingReload } from "src/utility/hooks/useListPollingReload";
 import { isDefaultTenant } from "src/pages/tenants/defaultTenant";
 import type { Tenant } from "@camunda/camunda-api-zod-schemas/8.10";
 
@@ -39,6 +40,7 @@ const List: FC<ListProps> = ({ isOIDC }) => {
     isLoading: loading,
     isSuccess: success,
     refetch: reload,
+    isFetching,
   } = useQuery({
     ...tenantQueries.search(pageParams),
     select: (data) => ({
@@ -47,16 +49,36 @@ const List: FC<ListProps> = ({ isOIDC }) => {
     }),
   });
 
-  const [addTenant, addTenantModal] = useModal(AddModal, noop, {
-    isOIDC,
-  });
+  const { startPolling } = useListPollingReload(
+    reload,
+    tenantSearchResults?.items ?? [],
+    "tenantId",
+    tenantSearchResults?.page?.totalItems,
+  );
+
+  const [addTenant, addTenantModal] = useModal(
+    AddModal,
+    () => startPolling(1),
+    {
+      isOIDC,
+    },
+  );
   const [editTenant, editTenantModal] = useEntityModal(EditModal, noop);
-  const [deleteTenant, deleteTenantModal] = useEntityModal(DeleteModal, noop);
+  const [deleteTenant, deleteTenantModal] = useEntityModal(DeleteModal, () =>
+    startPolling(-1),
+  );
 
   const showDetails = ({ tenantId }: Tenant) => navigate(`${tenantId}`);
 
+  useClampPageNumber(
+    page,
+    paginationCallbacks.setPageNumber,
+    tenantSearchResults?.page?.totalItems,
+    isFetching,
+  );
+
   const shouldShowEmptyState =
-    success && !search && !tenantSearchResults?.items.length;
+    success && !search && !tenantSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader

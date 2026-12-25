@@ -26,11 +26,11 @@ import io.camunda.client.CamundaClientBuilder;
 import io.camunda.client.api.JsonMapper;
 import io.camunda.process.test.api.CamundaClientBuilderFactory;
 import io.camunda.process.test.api.CamundaProcessTestContext;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.extension.CamundaProcessTestContextImpl;
 import io.camunda.process.test.impl.extension.ConditionalBehaviorEngine;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.utils.DevAwaitBehavior;
 import java.io.InputStream;
 import java.util.Optional;
@@ -168,6 +168,33 @@ public class MockDmnDecisionTest {
               assertThat(decision.getId()).isEqualTo(decisionId);
               assertThat(zeebeVersionTag(decision)).contains("1.3.0");
             });
+  }
+
+  @Test
+  void shouldDeployNonAsciiDecisionOutputAsUtf8() {
+    // given
+    final String decisionId = "mock-dmn-decision-non-ascii";
+    when(camundaClient.getConfiguration().getJsonMapper().toJson("Müller"))
+        .thenReturn("\"Müller\"");
+
+    // when
+    processTestContext.mockDmnDecision(decisionId, "Müller");
+
+    // then
+    // The XML declares UTF-8, so the parser decodes the deployed bytes as UTF-8. If they were
+    // encoded with another charset, the output would be garbled. This can only happen if the JVM's
+    // default charset isn't UTF-8 (JDK 17 and older, or -Dfile.encoding=COMPAT).
+    verify(camundaClient.newDeployResourceCommand())
+        .addResourceStream(dmnStreamCaptor.capture(), eq(decisionId + ".dmn"));
+
+    final DmnModelInstance deployedModel = Dmn.readModelFromStream(dmnStreamCaptor.getValue());
+
+    assertThat(deployedModel.getModelElementsByType(LiteralExpression.class))
+        .hasSize(1)
+        .first()
+        .satisfies(
+            expression ->
+                assertThat(expression.getText().getTextContent()).isEqualTo("\"Müller\""));
   }
 
   @Test

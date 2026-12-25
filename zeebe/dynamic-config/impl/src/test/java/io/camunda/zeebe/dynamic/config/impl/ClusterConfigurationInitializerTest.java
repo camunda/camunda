@@ -143,8 +143,7 @@ final class ClusterConfigurationInitializerTest {
   @Test
   void shouldInitializeFromGossip() {
     // given
-    final TestClusterConfigurationNotifier topologyNotifier =
-        new TestClusterConfigurationNotifier();
+    final var topologyNotifier = new TestClusterConfigurationNotifier();
     final var initializer =
         new GossipInitializer(
             topologyNotifier,
@@ -578,7 +577,7 @@ final class ClusterConfigurationInitializerTest {
   private StaticConfiguration getStaticConfiguration(
       final MemberId member, final Set<MemberId> members) {
     final var partitionId = new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1);
-    final Set<PartitionMetadata> partitions =
+    final var partitions =
         Set.of(
             new PartitionMetadata(
                 new PartitionId(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, 1),
@@ -648,8 +647,7 @@ final class ClusterConfigurationInitializerTest {
       // given
       final AtomicReference<CurrentClusterConfiguration> gossipedConfiguration =
           new AtomicReference<>();
-      final TestClusterConfigurationNotifier topologyUpdateNotifier =
-          new TestClusterConfigurationNotifier();
+      final var topologyUpdateNotifier = new TestClusterConfigurationNotifier();
       final var initializer =
           FileInitializer.fromPersistedConfiguration(topologyFile, new ProtoBufSerializer())
               .orThen(
@@ -680,8 +678,7 @@ final class ClusterConfigurationInitializerTest {
       // given
       final AtomicReference<CurrentClusterConfiguration> gossipedConfiguration =
           new AtomicReference<>();
-      final TestClusterConfigurationNotifier topologyUpdateNotifier =
-          new TestClusterConfigurationNotifier();
+      final var topologyUpdateNotifier = new TestClusterConfigurationNotifier();
       final var initializer =
           FileInitializer.fromPersistedConfiguration(topologyFile, new ProtoBufSerializer())
               .orThen(

@@ -53,11 +53,11 @@ public class ActorControl implements ConcurrencyControl {
   public ActorCondition onCondition(final String conditionName, final Runnable conditionAction) {
     ensureCalledFromWithinActor("onCondition(...)");
 
-    final ActorJob job = new ActorJob();
+    final var job = new ActorJob();
     job.setRunnable(conditionAction);
     job.onJobAddedToTask(task);
 
-    final ActorConditionImpl condition = new ActorConditionImpl(conditionName, job);
+    final var condition = new ActorConditionImpl(conditionName, job);
     job.setSubscription(condition);
 
     return condition;
@@ -119,7 +119,7 @@ public class ActorControl implements ConcurrencyControl {
 
   private TimerSubscription scheduleTimerSubscription(
       final Runnable runnable, final Function<ActorJob, TimerSubscription> subscriptionFactory) {
-    final ActorJob job = new ActorJob();
+    final var job = new ActorJob();
     job.setRunnable(runnable);
     job.onJobAddedToTask(task);
 
@@ -213,7 +213,7 @@ public class ActorControl implements ConcurrencyControl {
           "Incorrect usage of actor.call(...) cannot be called from current actor.");
     }
 
-    final ActorJob job = new ActorJob();
+    final var job = new ActorJob();
     final ActorFuture<T> future = job.setCallable(callable);
     job.onJobAddedToTask(task);
     task.submit(job);
@@ -296,7 +296,7 @@ public class ActorControl implements ConcurrencyControl {
       final ActorFuture<T> future,
       final BiConsumer<T, @Nullable Throwable> callback,
       final Function<ActorJob, ActorFutureSubscription> futureSubscriptionSupplier) {
-    final ActorJob continuationJob = new ActorJob();
+    final var continuationJob = new ActorJob();
     continuationJob.setRunnable(new FutureContinuationRunnable<>(future, callback));
     continuationJob.onJobAddedToTask(task);
 
@@ -313,7 +313,7 @@ public class ActorControl implements ConcurrencyControl {
   }
 
   public ActorFuture<Void> close() {
-    final ActorJob closeJob = new ActorJob();
+    final var closeJob = new ActorJob();
 
     closeJob.onJobAddedToTask(task);
     closeJob.setRunnable(task::requestClose);
@@ -332,7 +332,7 @@ public class ActorControl implements ConcurrencyControl {
       newJob.onJobAddedToTask(task);
       task.insertJob(newJob);
     } else {
-      final ActorJob job = new ActorJob();
+      final var job = new ActorJob();
       job.setRunnable(runnable);
       job.onJobAddedToTask(task);
       task.submit(job);
@@ -354,6 +354,15 @@ public class ActorControl implements ConcurrencyControl {
   public ActorLifecyclePhase getLifecyclePhase() {
     ensureCalledFromWithinActor("getLifecyclePhase()");
     return task.getLifecyclePhase();
+  }
+
+  /**
+   * Returns whether the CPU budget of the scheduler running the calling thread is exhausted, or
+   * {@code false} if called from a non-actor thread.
+   */
+  public boolean isCpuBudgetExhausted() {
+    final var thread = ActorThread.current();
+    return thread != null && thread.getActorThreadGroup().getCpuBudgetGate().isExhausted();
   }
 
   public boolean isCalledFromWithinActor(final @Nullable ActorJob job) {

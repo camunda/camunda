@@ -48,7 +48,7 @@ public class BrokerEvaluateDecisionRequest extends BrokerExecuteCommand<Decision
 
   @Override
   protected DecisionEvaluationRecord toResponseDto(final DirectBuffer buffer) {
-    final DecisionEvaluationRecord responseDto = new DecisionEvaluationRecord();
+    final var responseDto = new DecisionEvaluationRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

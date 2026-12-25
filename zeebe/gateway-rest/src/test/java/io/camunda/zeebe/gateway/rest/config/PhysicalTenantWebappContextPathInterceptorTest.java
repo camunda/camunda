@@ -23,9 +23,9 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldPrefixContextPathForPhysicalTenantRequest() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
-    final ModelAndView modelAndView = new ModelAndView("operate/index");
+    final var modelAndView = new ModelAndView("operate/index");
     modelAndView.addObject("contextPath", "/operate/");
 
     // when
@@ -39,9 +39,9 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldPrefixOperateContextPathForDefaultPhysicalTenant() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "default");
-    final ModelAndView modelAndView = new ModelAndView("operate/index");
+    final var modelAndView = new ModelAndView("operate/index");
     modelAndView.addObject("contextPath", "/operate/");
 
     // when
@@ -55,10 +55,10 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldInsertPrefixAfterServletContextPath() {
     // given — a non-empty servlet context path; the index controller's contextPath includes it
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setContextPath("/camunda");
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
-    final ModelAndView modelAndView = new ModelAndView("operate/index");
+    final var modelAndView = new ModelAndView("operate/index");
     modelAndView.addObject("contextPath", "/camunda/operate/");
 
     // when
@@ -72,8 +72,8 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldNotChangeContextPathForClusterRequest() {
     // given — no physical tenant id stamped on the request
-    final MockHttpServletRequest request = new MockHttpServletRequest();
-    final ModelAndView modelAndView = new ModelAndView("operate/index");
+    final var request = new MockHttpServletRequest();
+    final var modelAndView = new ModelAndView("operate/index");
     modelAndView.addObject("contextPath", "/operate/");
 
     // when
@@ -86,7 +86,7 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldNoOpWhenNoModelAndView() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
 
     // when / then — no model to mutate, must not throw
@@ -96,9 +96,9 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldPrefixBaseNameForPhysicalTenantRequest() {
     // given — the unified webapp's model shape uses the servlet root as its baseName
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
-    final ModelAndView modelAndView = new ModelAndView("webapp/index");
+    final var modelAndView = new ModelAndView("webapp/index");
     modelAndView.addObject("contextPath", "");
     modelAndView.addObject("baseName", "/");
 
@@ -113,10 +113,10 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldInsertBaseNamePrefixAfterServletContextPath() {
     // given — a non-empty servlet context path; the index controller's baseName includes it
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setContextPath("/camunda");
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
-    final ModelAndView modelAndView = new ModelAndView("webapp/index");
+    final var modelAndView = new ModelAndView("webapp/index");
     modelAndView.addObject("baseName", "/camunda/");
 
     // when
@@ -130,8 +130,8 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldNotChangeBaseNameForClusterRequest() {
     // given — no physical tenant id stamped on the request
-    final MockHttpServletRequest request = new MockHttpServletRequest();
-    final ModelAndView modelAndView = new ModelAndView("webapp/index");
+    final var request = new MockHttpServletRequest();
+    final var modelAndView = new ModelAndView("webapp/index");
     modelAndView.addObject("baseName", "/");
 
     // when
@@ -144,9 +144,9 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldNoOpWhenModelHasNoBaseName() {
     // given — a legacy index controller model that only sets contextPath
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
-    final ModelAndView modelAndView = new ModelAndView("operate/index");
+    final var modelAndView = new ModelAndView("operate/index");
     modelAndView.addObject("contextPath", "/operate/");
 
     // when
@@ -161,9 +161,9 @@ class PhysicalTenantWebappContextPathInterceptorTest {
   @Test
   void shouldNoOpWhenModelHasNoContextPath() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
-    final ModelAndView modelAndView = new ModelAndView("operate/index");
+    final var modelAndView = new ModelAndView("operate/index");
 
     // when
     interceptor.postHandle(request, new MockHttpServletResponse(), new Object(), modelAndView);

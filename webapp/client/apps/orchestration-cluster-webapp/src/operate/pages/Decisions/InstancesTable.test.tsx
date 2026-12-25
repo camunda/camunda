@@ -179,6 +179,75 @@ describe('<InstancesTable />', () => {
 				.toMatchTextContent('10000+ instances selected for delete operation.');
 		});
 
+		it('should select all again with one click after every row was deselected', async ({worker}) => {
+			worker.use(
+				mockQueryDecisionInstancesEndpoint({
+					successResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [
+								createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+								createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+							],
+						}),
+					),
+				}),
+			);
+
+			const screen = await renderInstancesTable();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 2'}), {force: true});
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).not.toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).not.toBeChecked();
+
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select all rows'}), {force: true});
+
+			await expect.element(screen.getByText('2 items selected')).toBeVisible();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select all rows'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 1'})).toBeChecked();
+			await expect.element(screen.getByRole('checkbox', {name: 'Select row 2'})).toBeChecked();
+		});
+
+		it('should clear a capped selection before reselecting excluded rows', async ({worker}) => {
+			worker.use(
+				mockQueryDecisionInstancesEndpoint({
+					successResponse: HttpResponse.json(
+						createQueryDecisionInstancesResponse({
+							items: [
+								createDecisionInstance({decisionEvaluationInstanceKey: '1'}),
+								createDecisionInstance({decisionEvaluationInstanceKey: '2'}),
+							],
+							page: {totalItems: 2, hasMoreTotalItems: true},
+						}),
+					),
+				}),
+			);
+
+			const screen = await renderInstancesTable();
+			const header = screen.getByRole('checkbox', {name: 'Select all rows'});
+			const row = screen.getByRole('checkbox', {name: 'Select row 2'});
+			await userEvent.click(header, {force: true});
+			await userEvent.click(screen.getByRole('checkbox', {name: 'Select row 1'}), {force: true});
+			await userEvent.click(row, {force: true});
+			await expect.element(header).toBePartiallyChecked();
+
+			await userEvent.click(header, {force: true});
+			await expect.element(header).not.toBePartiallyChecked();
+			await expect.element(header).not.toBeChecked();
+			await expect.element(row).not.toBeChecked();
+
+			await userEvent.click(header, {force: true});
+			await expect.element(header).toBeChecked();
+			await expect.element(row).toBeChecked();
+			await expect.element(screen.getByText('2+ items selected')).toBeVisible();
+		});
+
 		it('should keep the truncation marker after exclusions reduce the counted selection to one', async () => {
 			const screen = await renderWithRouter(
 				() => (

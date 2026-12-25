@@ -69,7 +69,7 @@ class ZeebeUserTaskImportServiceTest {
     final long secondAssignTime = 2_000L;
     final long completeTime = 100_000L;
 
-    final List<ZeebeUserTaskRecordDto> records =
+    final var records =
         List.of(
             createRecord(CREATING, startTime, null),
             createRecord(ASSIGNED, firstAssignTime, USER_1),
@@ -106,7 +106,7 @@ class ZeebeUserTaskImportServiceTest {
     final long thirdAssignTime = 3_000L;
     final long completeTime = 100_000L;
 
-    final List<ZeebeUserTaskRecordDto> records =
+    final var records =
         List.of(
             createRecord(CREATING, startTime, null),
             createRecord(ASSIGNED, firstAssignTime, USER_1),
@@ -146,7 +146,7 @@ class ZeebeUserTaskImportServiceTest {
     final long unassignTime = 2_000L;
     final long completeTime = 100_000L;
 
-    final List<ZeebeUserTaskRecordDto> records =
+    final var records =
         List.of(
             createRecord(CREATING, startTime, null),
             createRecord(ASSIGNED, firstAssignTime, USER_1),
@@ -178,14 +178,14 @@ class ZeebeUserTaskImportServiceTest {
 
   private ZeebeUserTaskRecordDto createRecord(
       final UserTaskIntent intent, final long timestamp, final String assignee) {
-    final ZeebeUserTaskDataDto value = new ZeebeUserTaskDataDto();
+    final var value = new ZeebeUserTaskDataDto();
     value.setProcessInstanceKey(100L);
     value.setUserTaskKey(200L);
     value.setElementInstanceKey(300L);
     value.setBpmnProcessId("testProcess");
     value.setAssignee(assignee != null ? assignee : "");
 
-    final ZeebeUserTaskRecordDto record = new ZeebeUserTaskRecordDto();
+    final var record = new ZeebeUserTaskRecordDto();
     record.setKey(200L);
     record.setTimestamp(timestamp);
     record.setIntent(intent);

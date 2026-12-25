@@ -51,6 +51,7 @@ test.describe.serial('tenants CRUD', () => {
     }) => {
       await identityTenantsPage.createTenantButton.click();
       await identityTenantsPage.fillTenantId('invalid!!%');
+      await identityTenantsPage.tenantFieldId.blur();
       await expect(identityTenantsPage.createTenantModal).toContainText(
         'Please enter a valid Tenant ID',
       );

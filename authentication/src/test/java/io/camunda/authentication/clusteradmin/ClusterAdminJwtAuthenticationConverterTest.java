@@ -36,7 +36,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
     final var converter = converter(env(Map.of("...oidc.clients[0]", "ops-client")));
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken) converter.convert(jwt(Map.of("client_id", "ops-client")));
 
     // then
@@ -50,7 +50,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
     final var converter = converter(env(Map.of("...oidc.groups[0]", "camunda-admins")));
 
     // when — group matches even though the client id is not configured
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(
                 jwt(Map.of("client_id", "some-client", "groups", List.of("camunda-admins"))));
@@ -71,7 +71,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
                     "...oidc.claims[0].value", "cluster-admin")));
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(jwt(Map.of("sub", "svc", "roles", List.of("cluster-admin"))));
 
@@ -92,7 +92,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
                     "...oidc.claims[0].value", "cluster-admin")));
 
     // when — a valid token that matches no configured client, group, or claim
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(
                 jwt(
@@ -118,7 +118,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
                     "...oidc.claims[0].value", "cluster-admin")));
 
     // when — token has no client_id claim, matched by group-less generic claim
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(
                 jwt(Map.of("sub", "service-account", "roles", List.of("cluster-admin"))));
@@ -143,7 +143,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
     final var converter = new ClusterAdminJwtAuthenticationConverter(props, null, GROUPS_CLAIM);
 
     // when — a token carrying the matching generic claim but no client id
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(jwt(Map.of("sub", "svc", "roles", List.of("cluster-admin"))));
 
@@ -159,7 +159,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
     final var converter = converter(env(Map.of("...oidc.groups[0]", "camunda-admins")));
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(jwt(Map.of("client_id", "some-client", "groups", 123)));
 
@@ -181,7 +181,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
         new ClusterAdminJwtAuthenticationConverter(props, CLIENT_ID_CLAIM, groupsClaimPath);
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(
                 jwt(
@@ -203,7 +203,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
     final var converter = converter(env(Map.of("...oidc.clients[0]", "ops-client")));
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken) converter.convert(jwt(Map.of("client_id", 123, "sub", "svc")));
 
     // then — extraction fails safely; clientId treated as absent, name falls back to subject
@@ -224,7 +224,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
         new ClusterAdminJwtAuthenticationConverter(props, clientIdClaimPath, GROUPS_CLAIM);
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(jwt(Map.of("azp_details", Map.of("id", "ops-client"), "sub", "svc")));
 
@@ -246,7 +246,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
                     "...oidc.groups[0]", "camunda-admins")));
 
     // when
-    final JwtAuthenticationToken token =
+    final var token =
         (JwtAuthenticationToken)
             converter.convert(
                 jwt(Map.of("client_id", 123, "groups", List.of("camunda-admins"), "sub", "svc")));
@@ -265,7 +265,7 @@ class ClusterAdminJwtAuthenticationConverterTest {
   }
 
   private static MockEnvironment env(final Map<String, String> properties) {
-    final MockEnvironment env = new MockEnvironment();
+    final var env = new MockEnvironment();
     properties.forEach(
         (k, v) -> env.setProperty(k.replace("...", "camunda.security.cluster-admin."), v));
     return env;

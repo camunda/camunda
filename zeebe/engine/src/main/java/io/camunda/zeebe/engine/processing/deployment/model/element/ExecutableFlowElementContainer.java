@@ -74,4 +74,9 @@ public class ExecutableFlowElementContainer extends ExecutableActivity {
   public Collection<AbstractFlowElement> getChildElements() {
     return childElements.values();
   }
+
+  @Override
+  public boolean isStage() {
+    return getFlowScope() instanceof final ExecutableProcess process && process.isStage(getId());
+  }
 }

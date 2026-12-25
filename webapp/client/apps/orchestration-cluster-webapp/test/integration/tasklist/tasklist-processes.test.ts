@@ -38,7 +38,7 @@ import {createQueryVariablesByUserTaskResponse} from '#/shared-test-modules/api-
 
 function createProcessDefinitionsRequestSchema(filter: Record<string, z.ZodType> = {}) {
 	return z.strictObject({
-		filter: z.strictObject({isLatestVersion: z.literal(true), ...filter}),
+		filter: z.strictObject({isLatestVersion: z.literal(true), state: z.literal('ACTIVE'), ...filter}),
 		page: z.strictObject({limit: z.literal(12)}),
 	});
 }

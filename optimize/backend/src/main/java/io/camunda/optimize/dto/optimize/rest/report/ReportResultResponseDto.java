@@ -95,7 +95,7 @@ public class ReportResultResponseDto<T> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportResultResponseDto<?> that = (ReportResultResponseDto<?>) o;
+    final var that = (ReportResultResponseDto<?>) o;
     return instanceCount == that.instanceCount
         && instanceCountWithoutFilters == that.instanceCountWithoutFilters
         && Objects.equals(measures, that.measures)

@@ -21,7 +21,9 @@ import io.camunda.zeebe.protocol.record.intent.BatchOperationChunkIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationExecutionIntent;
 import io.camunda.zeebe.protocol.record.intent.BatchOperationIntent;
 import io.camunda.zeebe.protocol.record.intent.CaseIntent;
+import io.camunda.zeebe.protocol.record.intent.CaseStageIntent;
 import io.camunda.zeebe.protocol.record.intent.ClockIntent;
+import io.camunda.zeebe.protocol.record.intent.ClusterBehaviorIntent;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalEvaluationIntent;
 import io.camunda.zeebe.protocol.record.intent.ConditionalSubscriptionIntent;
@@ -86,7 +88,9 @@ import io.camunda.zeebe.protocol.record.value.BatchOperationInitializationRecord
 import io.camunda.zeebe.protocol.record.value.BatchOperationLifecycleManagementRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationPartitionLifecycleRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
+import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
 import io.camunda.zeebe.protocol.record.value.CompensationSubscriptionRecordValue;
@@ -556,6 +560,14 @@ public final class RecordingExporter implements Exporter {
     return caseRecords().withIntent(intent);
   }
 
+  public static CaseStageRecordStream caseStageRecords() {
+    return new CaseStageRecordStream(records(ValueType.CASE_STAGE, CaseStageRecordValue.class));
+  }
+
+  public static CaseStageRecordStream caseStageRecords(final CaseStageIntent intent) {
+    return caseStageRecords().withIntent(intent);
+  }
+
   public static TimerRecordStream timerRecords() {
     return new TimerRecordStream(records(ValueType.TIMER, TimerRecordValue.class));
   }
@@ -777,6 +789,16 @@ public final class RecordingExporter implements Exporter {
 
   public static ClockRecordStream clockRecords(final ClockIntent intent) {
     return clockRecords().withIntent(intent);
+  }
+
+  public static ClusterBehaviorRecordStream clusterBehaviorRecords() {
+    return new ClusterBehaviorRecordStream(
+        records(ValueType.CLUSTER_BEHAVIOR, ClusterBehaviorRecordValue.class));
+  }
+
+  public static ClusterBehaviorRecordStream clusterBehaviorRecords(
+      final ClusterBehaviorIntent intent) {
+    return clusterBehaviorRecords().withIntent(intent);
   }
 
   public static AuthorizationRecordStream authorizationRecords() {

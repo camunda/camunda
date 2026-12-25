@@ -31,7 +31,7 @@ public final class SupportedVersions {
   private static final String PROPERTIES_FILE = "testcontainer-versions.properties";
 
   static {
-    final Properties props = new Properties();
+    final var props = new Properties();
     try (final InputStream in =
         SupportedVersions.class.getClassLoader().getResourceAsStream(PROPERTIES_FILE)) {
       if (in != null) {
@@ -42,7 +42,7 @@ public final class SupportedVersions {
     } catch (final IOException e) {
       LOG.warn("Failed to load {}", PROPERTIES_FILE, e);
     }
-    TEST_ELASTICSEARCH_VERSION = resolve(props, "elasticsearch.version", "9.5.6");
+    TEST_ELASTICSEARCH_VERSION = resolve(props, "elasticsearch.version", "9.6.0");
     TEST_OPENSEARCH_VERSION = resolve(props, "opensearch.version", "2.19.6");
   }
 

@@ -8,7 +8,7 @@ networks:
 services:
 
   postgres:
-    image: postgres:${IMAGE_VERSION:-18-alpine}
+    image: postgres:${IMAGE_VERSION:-19-alpine}
     restart: always
     # set shared memory limit when using docker-compose
     shm_size: 128mb
@@ -111,7 +111,7 @@ services:
       start_period: 5s
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${IMAGE_VERSION:-9.5.6}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${IMAGE_VERSION:-9.6.0}
     container_name: elasticsearch
     environment:
       - discovery.type=single-node
@@ -121,6 +121,7 @@ services:
       - "ES_JAVA_OPTS=-Xms1024m -Xmx2048m"
       - path.repo=/usr/local/els-snapshots
       - action.destructive_requires_name=false
+      - cluster.max_shards_per_node=${MAX_SHARDS_PER_NODE:-1000}
     ulimits:
       memlock:
         soft: -1
@@ -135,7 +136,7 @@ services:
       - ./els-snapshots:/usr/local/els-snapshots
 
   elasticsearch-tenant:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${IMAGE_VERSION:-9.5.6}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${IMAGE_VERSION:-9.6.0}
     container_name: elasticsearch-tenant
     environment:
       - discovery.type=single-node
@@ -153,6 +154,14 @@ services:
     networks:
       - zeebe_network
     restart: always
+    # `up --wait` only waits for a running container when there is no healthcheck, so a tenant
+    # node that dies or never starts listening is otherwise noticed only once the tests hang.
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null" ]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 10s
 
   opensearch:
     image: opensearchproject/opensearch:${IMAGE_VERSION:-2.19.6}
@@ -168,6 +177,7 @@ services:
         # Disabling the security to make sure we can access without tls in our tests
         # https://opensearch.org/docs/latest/security/configuration/disable-enable-security/
       - knn.algo_param.index_thread_qty=4
+      - cluster.max_shards_per_node=${MAX_SHARDS_PER_NODE:-1000}
     ulimits:
       memlock:
         soft: -1
@@ -180,6 +190,7 @@ services:
       - 9605:9605 # required for Performance Analyzer
     networks:
       - zeebe_network
+    restart: always
 
   opensearch-tenant:
     image: opensearchproject/opensearch:${IMAGE_VERSION:-2.19.6}
@@ -206,6 +217,15 @@ services:
       - 9201:9200
     networks:
       - zeebe_network
+    restart: always
+    # `up --wait` only waits for a running container when there is no healthcheck, so a tenant
+    # node that dies or never starts listening is otherwise noticed only once the tests hang.
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null" ]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 10s
 
   postgres-primary:
     image: bitnamilegacy/postgresql:17

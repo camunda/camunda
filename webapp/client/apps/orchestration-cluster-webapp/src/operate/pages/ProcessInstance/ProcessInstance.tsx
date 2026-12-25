@@ -7,7 +7,7 @@
  */
 
 import {useEffect, useRef} from 'react';
-import {useNavigate} from '@tanstack/react-router';
+import {useNavigate, useRouterState} from '@tanstack/react-router';
 import {Modal} from '@carbon/react';
 import {useTranslation} from 'react-i18next';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
@@ -28,6 +28,7 @@ import {useModificationController} from './useProcessInstanceModification';
 import {useModificationLeaveBlocker} from './useModificationLeaveBlocker';
 import {ProcessInstanceHelperModal} from './ProcessInstanceHelperModal';
 import {useProcessInstance} from './processInstance.queries';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 import {
 	getProcessInstanceTabPath,
 	hasProcessInstanceSelection,
@@ -49,16 +50,20 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 	const {query, isUnauthorized, isNotFound, isGenericError} = useProcessInstance(processInstanceId);
 	const {data: processInstance, error, refetch} = query;
 	const {data: diagram, isPending: isDiagramPending} = useDiagramXml(processInstance?.processDefinitionKey);
+	const pathname = useRouterState({select: (state) => state.location.pathname});
+	const isVariablesTab = pathname.endsWith('/variables');
 	const modification = useModificationController(processInstanceId);
 	const {isModificationModeEnabled} = modification;
 	const blocker = useModificationLeaveBlocker({
 		processInstanceId,
 		disabled: !isModificationModeEnabled || isUnauthorized || isNotFound,
 	});
+	const isVariableHistoryOpen = ENABLE_VARIABLE_HISTORY && search.variableHistory !== undefined && isVariablesTab;
 	const previousSelection = useRef({
 		processInstanceId,
 		hasSelection: hasProcessInstanceSelection(search),
 		elementId: search.elementId,
+		isVariableHistoryOpen,
 	});
 	const {data: hierarchy} = useCallHierarchy(processInstanceId, {
 		enabled: processInstance !== undefined && error === null,
@@ -83,7 +88,7 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 		const hasSelection = hasProcessInstanceSelection(search);
 		const previous = previousSelection.current;
 		if (previous.processInstanceId !== processInstanceId) {
-			previousSelection.current = {processInstanceId, hasSelection, elementId: search.elementId};
+			previousSelection.current = {processInstanceId, hasSelection, elementId: search.elementId, isVariableHistoryOpen};
 			return;
 		}
 		if (!processInstance) {
@@ -98,8 +103,14 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 			hasSwitchedElement &&
 			search.elementId !== undefined &&
 			diagram?.businessObjects[search.elementId]?.$type === 'bpmn:CallActivity';
-		previousSelection.current = {processInstanceId, hasSelection, elementId: search.elementId};
-		if (!isModificationModeEnabled && (isFirstSelection || isSwitchingToCallActivity)) {
+		previousSelection.current = {processInstanceId, hasSelection, elementId: search.elementId, isVariableHistoryOpen};
+		const isHistorySuppressingSelectionNavigation =
+			isVariablesTab && (isVariableHistoryOpen || previous.isVariableHistoryOpen);
+		if (
+			!isModificationModeEnabled &&
+			!isHistorySuppressingSelectionNavigation &&
+			(isFirstSelection || isSwitchingToCallActivity)
+		) {
 			void navigate({
 				to: getProcessInstanceTabPath(processInstance.hasIncident ? 'incidents' : 'details'),
 				params: {processInstanceId},
@@ -107,7 +118,17 @@ const ProcessInstance: React.FC<Props> = ({processInstanceId, search, topPanel, 
 				replace: true,
 			});
 		}
-	}, [processInstance, diagram, isDiagramPending, search, processInstanceId, navigate, isModificationModeEnabled]);
+	}, [
+		processInstance,
+		diagram,
+		isDiagramPending,
+		search,
+		processInstanceId,
+		navigate,
+		isModificationModeEnabled,
+		isVariablesTab,
+		isVariableHistoryOpen,
+	]);
 
 	if (isUnauthorized) {
 		return (

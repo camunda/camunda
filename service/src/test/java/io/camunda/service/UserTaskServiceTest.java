@@ -29,6 +29,7 @@ import io.camunda.search.entities.FormEntity;
 import io.camunda.search.entities.UserTaskEntity;
 import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.exception.ResourceAccessDeniedException;
+import io.camunda.search.filter.Operation;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.search.query.UserTaskQuery;
 import io.camunda.search.query.VariableQuery;
@@ -58,6 +59,7 @@ import org.instancio.Instancio;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 public class UserTaskServiceTest {
 
@@ -448,6 +450,249 @@ public class UserTaskServiceTest {
       assertThat(result.items()).hasSize(2);
       assertThat(result.startCursor()).isNull();
       assertThat(result.endCursor()).isNull();
+    }
+  }
+
+  @Nested
+  class SearchWithIncludedVariables {
+
+    private UserTaskEntity task(
+        final long userTaskKey, final long processInstanceKey, final long elementInstanceKey) {
+      return Instancio.of(UserTaskEntity.class)
+          .set(field(UserTaskEntity::userTaskKey), userTaskKey)
+          .set(field(UserTaskEntity::processInstanceKey), processInstanceKey)
+          .set(field(UserTaskEntity::elementInstanceKey), elementInstanceKey)
+          .set(field(UserTaskEntity::variables), null)
+          .create();
+    }
+
+    private FlowNodeInstanceEntity elementInstance(final long key, final String treePath) {
+      return Instancio.of(FlowNodeInstanceEntity.class)
+          .set(field(FlowNodeInstanceEntity::flowNodeInstanceKey), key)
+          .set(field(FlowNodeInstanceEntity::treePath), treePath)
+          .create();
+    }
+
+    private VariableEntity variable(final String name, final String value, final long scopeKey) {
+      return new VariableEntity(
+          scopeKey * 1000 + name.hashCode(), name, value, null, false, scopeKey, 1L, 1L, "p", "t");
+    }
+
+    private void givenTasks(final UserTaskEntity... tasks) {
+      when(client.searchUserTasks(any())).thenReturn(SearchQueryResult.of(tasks));
+    }
+
+    private void givenElementInstances(final FlowNodeInstanceEntity... instances) {
+      when(elementInstanceServices.search(any(), any()))
+          .thenReturn(SearchQueryResult.of(instances));
+    }
+
+    private void givenVariables(final VariableEntity... variables) {
+      when(variableServices.search(any(), any())).thenReturn(SearchQueryResult.of(variables));
+    }
+
+    private SearchQueryResult<UserTaskEntity> searchWithVariables(final String... names) {
+      return services.search(
+          UserTaskQuery.of(q -> q.includeVariables(List.of(names))), authentication);
+    }
+
+    @Test
+    public void shouldNotReadVariablesWhenNoneAreRequested() {
+      // given
+      givenTasks(task(10L, 1L, 3L));
+
+      // when
+      final var result = searchWithVariables();
+
+      // then the tasks are returned as before, without variables
+      assertThat(result.items()).hasSize(1);
+      assertThat(result.items().getFirst().variables()).isEmpty();
+      verify(elementInstanceServices, never()).search(any(), any());
+      verify(variableServices, never()).search(any(), any());
+    }
+
+    @Test
+    public void shouldPreferTheTaskLocalVariableOverTheProcessVariable() {
+      // given a task nested in a sub-process: process instance 1 > sub-process 2 > task 3
+      givenTasks(task(10L, 1L, 3L));
+      givenElementInstances(elementInstance(3L, "1/2/3"));
+      givenVariables(
+          variable("city", "process", 1L),
+          variable("city", "sub-process", 2L),
+          variable("city", "task", 3L),
+          variable("amount", "process", 1L));
+
+      // when
+      final var result = searchWithVariables("city", "amount");
+
+      // then the innermost scope wins for each name
+      assertThat(result.items().getFirst().variables())
+          .extracting(VariableEntity::name, VariableEntity::value)
+          .containsExactlyInAnyOrder(tuple("city", "task"), tuple("amount", "process"));
+    }
+
+    @Test
+    public void shouldKeepTasksThatHaveNoneOfTheRequestedVariables() {
+      // given two tasks, only the first has the variable
+      givenTasks(task(10L, 1L, 3L), task(20L, 5L, 7L));
+      givenElementInstances(elementInstance(3L, "1/3"), elementInstance(7L, "5/7"));
+      givenVariables(variable("city", "Berlin", 1L));
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then no task is dropped; the second one has an empty list, not null
+      assertThat(result.items()).hasSize(2);
+      assertThat(result.items().get(0).variables())
+          .extracting(VariableEntity::value)
+          .containsExactly("Berlin");
+      assertThat(result.items().get(1).variables()).isEmpty();
+    }
+
+    @Test
+    public void shouldNotShareVariablesBetweenTasksOfDifferentProcessInstances() {
+      // given two tasks, each with its own value of the same name
+      givenTasks(task(10L, 1L, 3L), task(20L, 5L, 7L));
+      givenElementInstances(elementInstance(3L, "1/3"), elementInstance(7L, "5/7"));
+      givenVariables(variable("city", "Berlin", 1L), variable("city", "Paris", 5L));
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then
+      assertThat(result.items())
+          .extracting(t -> t.variables().getFirst().value())
+          .containsExactly("Berlin", "Paris");
+    }
+
+    @Test
+    public void shouldIgnoreVariablesOutsideTheScopesOfTheReturnedTasks() {
+      // given the store returns a variable of a scope that belongs to none of the tasks
+      givenTasks(task(10L, 1L, 3L));
+      givenElementInstances(elementInstance(3L, "1/3"));
+      givenVariables(variable("city", "other tenant", 99L));
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then
+      assertThat(result.items().getFirst().variables()).isEmpty();
+    }
+
+    @Test
+    public void shouldUseTheProcessInstanceAndTaskScopesWhenTheTreePathIsNotAvailable() {
+      // given the element instance is not exported yet
+      givenTasks(task(10L, 1L, 3L));
+      givenElementInstances();
+      givenVariables(variable("city", "Berlin", 1L));
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then
+      assertThat(result.items().getFirst().variables())
+          .extracting(VariableEntity::value)
+          .containsExactly("Berlin");
+    }
+
+    @Test
+    public void shouldUseTheFallbackScopesWhenTheTreePathIsNull() {
+      // given the element instance exists but has no tree path
+      givenTasks(task(10L, 1L, 3L));
+      givenElementInstances(elementInstance(3L, null));
+      givenVariables(variable("city", "Berlin", 1L));
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then
+      assertThat(result.items().getFirst().variables())
+          .extracting(VariableEntity::value)
+          .containsExactly("Berlin");
+    }
+
+    @Test
+    public void shouldUseTheFallbackScopesWhenTheTreePathIsNotMadeOfPlainKeys() {
+      // given a very deep path stored in the truncated, prefixed form, next to a normal task
+      givenTasks(task(10L, 1L, 3L), task(20L, 5L, 7L));
+      givenElementInstances(elementInstance(3L, "PI_1/FNI_3"), elementInstance(7L, "5/7"));
+      givenVariables(variable("city", "Berlin", 1L), variable("city", "Paris", 5L));
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then the unusable path does not fail the page, and both tasks are resolved
+      assertThat(result.items())
+          .extracting(t -> t.variables().getFirst().value())
+          .containsExactly("Berlin", "Paris");
+    }
+
+    @Test
+    public void shouldReturnAVariableOnceWhenItsNameIsRequestedTwice() {
+      // given
+      givenTasks(task(10L, 1L, 3L));
+      givenElementInstances(elementInstance(3L, "1/3"));
+      givenVariables(variable("city", "Berlin", 1L));
+
+      // when
+      final var result = searchWithVariables("city", "city");
+
+      // then
+      assertThat(result.items().getFirst().variables())
+          .extracting(VariableEntity::name)
+          .containsExactly("city");
+    }
+
+    @Test
+    public void shouldNotQueryTheStoreForVariablesWhenThePageIsEmpty() {
+      // given
+      givenTasks();
+
+      // when
+      final var result = searchWithVariables("city");
+
+      // then
+      assertThat(result.items()).isEmpty();
+      verify(elementInstanceServices, never()).search(any(), any());
+      verify(variableServices, never()).search(any(), any());
+    }
+
+    @Test
+    public void shouldQueryTheStoreOncePerPageWhateverTheNumberOfTasks() {
+      // given
+      givenTasks(task(10L, 1L, 3L), task(20L, 5L, 7L), task(30L, 8L, 9L));
+      givenElementInstances(
+          elementInstance(3L, "1/3"), elementInstance(7L, "5/7"), elementInstance(9L, "8/9"));
+      givenVariables();
+
+      // when
+      searchWithVariables("city");
+
+      // then one search for the tasks, one for the tree paths, one for the variables
+      verify(client).searchUserTasks(any());
+      verify(elementInstanceServices).search(any(), any());
+      verify(variableServices).search(any(), any());
+    }
+
+    @Test
+    public void shouldReadOnlyTheNamedVariablesOfThePageScopesAndOnlyTheirPreview() {
+      // given
+      givenTasks(task(10L, 1L, 3L), task(20L, 5L, 7L));
+      givenElementInstances(elementInstance(3L, "1/2/3"), elementInstance(7L, "5/7"));
+      givenVariables();
+
+      // when
+      searchWithVariables("city", "amount");
+
+      // then
+      final var query = ArgumentCaptor.forClass(VariableQuery.class);
+      verify(variableServices).search(query.capture(), any());
+      assertThat(query.getValue().filter().nameOperations())
+          .containsExactly(Operation.in(List.of("city", "amount")));
+      assertThat(query.getValue().filter().scopeKeyOperations()).hasSize(1);
+      assertThat(query.getValue().filter().scopeKeyOperations().getFirst().values())
+          .containsExactlyInAnyOrder(1L, 2L, 3L, 5L, 7L);
+      assertThat(query.getValue().resultConfig().includeFullValue()).isFalse();
     }
   }
 

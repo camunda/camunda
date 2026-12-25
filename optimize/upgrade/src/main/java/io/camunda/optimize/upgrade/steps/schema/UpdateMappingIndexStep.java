@@ -47,7 +47,7 @@ public class UpdateMappingIndexStep extends UpgradeStep {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UpdateMappingIndexStep that = (UpdateMappingIndexStep) o;
+    final var that = (UpdateMappingIndexStep) o;
     return Objects.equals(index, that.index);
   }
 }

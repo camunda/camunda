@@ -51,7 +51,7 @@ public class CsvExportServiceTest {
   @Test
   public void rawProcessReportCsvExport() {
     // given
-    final RawDataCommandResult rawDataReportResult =
+    final var rawDataReportResult =
         new RawDataCommandResult(
             RawDataHelper.getRawDataProcessInstanceDtos(), new ProcessReportDataDto());
     when(reportService.evaluateReport(any()))
@@ -65,7 +65,7 @@ public class CsvExportServiceTest {
     final byte[] csvContent =
         CSVExportService.getCsvBytesForEvaluatedReportResult("", "", ZoneId.of("+1"))
             .orElseThrow(() -> new OptimizeIntegrationTestException("Got no csv response"));
-    final String actualContent = new String(csvContent);
+    final var actualContent = new String(csvContent);
     final String expectedContent =
         FileReaderUtil.readFileWithWindowsLineSeparator("/csv/process/single/raw_process_data.csv");
 
@@ -77,7 +77,7 @@ public class CsvExportServiceTest {
   @Test
   public void rawDecisionReportCsvExport() {
     // given
-    final RawDataCommandResult rawDataReportResult =
+    final var rawDataReportResult =
         new RawDataCommandResult(
             RawDataHelper.getRawDataDecisionInstanceDtos(), new ProcessReportDataDto());
     when(reportService.evaluateReport(any()))
@@ -91,7 +91,7 @@ public class CsvExportServiceTest {
     final byte[] csvContent =
         CSVExportService.getCsvBytesForEvaluatedReportResult("", "", ZoneId.of("+1"))
             .orElseThrow(() -> new OptimizeIntegrationTestException("Got no csv response"));
-    final String actualContent = new String(csvContent);
+    final var actualContent = new String(csvContent);
     final String expectedContent =
         FileReaderUtil.readFileWithWindowsLineSeparator("/csv/decision/raw_decision_data.csv");
     // Added "\\s+" for fix failing on windows laptops

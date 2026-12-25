@@ -26,6 +26,7 @@ import io.camunda.optimize.service.security.SessionService;
 import io.camunda.optimize.service.security.UserIdMigrationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationServiceBuilder;
+import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.Either;
 import jakarta.servlet.Filter;
@@ -185,6 +186,13 @@ class CslChainIntegrationTest {
   }
 
   @Test
+  void shouldResolveClientIdOfClientTokenBehindPublicApiForCcsm() throws Exception {
+    // the process definition deletion endpoint attributes a request to this very value
+    assertClientIdResolvedBehindPublicApi(
+        ccsmRunner(), clientToken(CCSM_CLIENT_ID_CLAIM, CCSM_TOKEN_AUDIENCE, null), "client-1");
+  }
+
+  @Test
   void shouldRejectUserTokenOnPublicApiForCcsm() throws Exception {
     // a user's token with the very audience the former audience check accepted
     assertBearerRejectedOnPublicApi(
@@ -288,6 +296,14 @@ class CslChainIntegrationTest {
   }
 
   @Test
+  void shouldResolveClientIdOfClientTokenBehindPublicApiForCcsaas() throws Exception {
+    assertClientIdResolvedBehindPublicApi(
+        ccsaasRunner(),
+        clientToken(CCSAAS_CLIENT_ID_CLAIM, CCSAAS_TOKEN_AUDIENCE, "cluster-1"),
+        "client-1");
+  }
+
+  @Test
   void shouldRejectUserTokenOnPublicApiForCcsaas() throws Exception {
     // a user's token that carries this cluster's id, so only the client check can reject it
     assertBearerRejectedOnPublicApi(
@@ -369,8 +385,8 @@ class CslChainIntegrationTest {
 
               // when a browser navigates to a protected path
               final Filter proxy = resolveSecurityFilter(ctx);
-              final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
-              final MockHttpServletResponse response = new MockHttpServletResponse();
+              final var request = new MockHttpServletRequest("GET", "/");
+              final var response = new MockHttpServletResponse();
 
               proxy.doFilter(request, response, new MockFilterChain());
 
@@ -439,9 +455,9 @@ class CslChainIntegrationTest {
         .run(
             ctx -> {
               // given
-              final MockHttpServletRequest navigation = new MockHttpServletRequest("GET", "/");
+              final var navigation = new MockHttpServletRequest("GET", "/");
               navigation.setCookies(oauth2SessionCookie(ctx));
-              final MockHttpServletResponse response = new MockHttpServletResponse();
+              final var response = new MockHttpServletResponse();
 
               // when
               doFilterWithRequestContext(ctx, navigation, response, new MockFilterChain());
@@ -512,10 +528,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+          final var request = new MockHttpServletRequest("GET", "/");
           request.setCookies(authenticatedSessionCookie());
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -530,9 +546,9 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var request = new MockHttpServletRequest("GET", "/");
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -555,10 +571,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+          final var request = new MockHttpServletRequest("GET", "/");
           request.setCookies(unknownSessionCookie());
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -578,11 +594,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var request = new MockHttpServletRequest("GET", "/api/report/some-id");
           request.addHeader("Authorization", "Bearer " + token);
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -602,10 +617,9 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var request = new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -624,11 +638,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var request = new MockHttpServletRequest("GET", "/api/report/some-id");
           request.setCookies(unknownSessionCookie());
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -645,11 +658,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var request = new MockHttpServletRequest("GET", "/api/report/some-id");
           request.setCookies(authenticatedSessionCookie());
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -680,10 +692,10 @@ class CslChainIntegrationTest {
                   "/api/ingestion/variable",
                   "/api/p%75blic/collection",
                   "/api/ingestion/vari%61ble")) {
-            final MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            final var request = new MockHttpServletRequest("GET", path);
             request.setCookies(authenticatedSessionCookie());
-            final MockHttpServletResponse response = new MockHttpServletResponse();
-            final MockFilterChain downstream = new MockFilterChain();
+            final var response = new MockHttpServletResponse();
+            final var downstream = new MockFilterChain();
 
             proxy.doFilter(request, response, downstream);
 
@@ -704,11 +716,10 @@ class CslChainIntegrationTest {
       final WebApplicationContextRunner runner, final String token, final String description) {
     runner.run(
         ctx -> {
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/public/collection");
+          final var request = new MockHttpServletRequest("GET", "/api/public/collection");
           request.addHeader("Authorization", "Bearer " + token);
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           doFilterWithRequestContext(ctx, request, response, downstream);
 
@@ -727,11 +738,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/public/collection");
+          final var request = new MockHttpServletRequest("GET", "/api/public/collection");
           request.setCookies(authenticatedSessionCookie());
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -752,11 +762,10 @@ class CslChainIntegrationTest {
       final WebApplicationContextRunner runner, final String token) {
     runner.run(
         ctx -> {
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/public/collection");
+          final var request = new MockHttpServletRequest("GET", "/api/public/collection");
           request.addHeader("Authorization", "Bearer " + token);
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           doFilterWithRequestContext(ctx, request, response, downstream);
 
@@ -767,13 +776,48 @@ class CslChainIntegrationTest {
         });
   }
 
+  /**
+   * Reads the client id from the authentication provider while the request is inside the real
+   * chain, which is where a controller on the public API reads it.
+   */
+  private void assertClientIdResolvedBehindPublicApi(
+      final WebApplicationContextRunner runner, final String token, final String expectedClientId) {
+    runner.run(
+        ctx -> {
+          final var request =
+              new MockHttpServletRequest("DELETE", "/api/public/process-definition/123456789");
+          request.addHeader("Authorization", "Bearer " + token);
+          final var response = new MockHttpServletResponse();
+          final AtomicReference<String> resolvedClientId = new AtomicReference<>();
+          final var provider = ctx.getBean(CamundaAuthenticationProvider.class);
+          final var downstream =
+              new MockFilterChain(
+                  new jakarta.servlet.GenericServlet() {
+                    @Override
+                    public void service(
+                        final jakarta.servlet.ServletRequest req,
+                        final jakarta.servlet.ServletResponse res) {
+                      resolvedClientId.set(
+                          provider.getCamundaAuthentication().authenticatedClientId());
+                    }
+                  });
+
+          doFilterWithRequestContext(ctx, request, response, downstream);
+
+          assertThat(response.getStatus())
+              .as("client token on the public API, body: %s", response.getContentAsString())
+              .isEqualTo(200);
+          assertThat(resolvedClientId).hasValue(expectedClientId);
+        });
+  }
+
   private void assertUnprotectedPathPermitsAll(final WebApplicationContextRunner runner) {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/readyz");
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var request = new MockHttpServletRequest("GET", "/api/readyz");
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -794,11 +838,10 @@ class CslChainIntegrationTest {
           // callback stays on the webapp chain even though it is shaped like an API path, which is
           // exactly why OptimizeOidcAuthenticationEntryPoint returns 401 (not a 302 to the IdP) for
           // it — matching the AC's "not authenticated, returns 401" isolation claim precisely.
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/authentication/callback");
+          final var request = new MockHttpServletRequest("GET", "/api/authentication/callback");
           request.addHeader("Authorization", "Bearer " + token);
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -815,10 +858,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request = new MockHttpServletRequest("POST", "/");
+          final var request = new MockHttpServletRequest("POST", "/");
           request.setCookies(authenticatedSessionCookie());
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -851,9 +894,9 @@ class CslChainIntegrationTest {
           // authenticated GET both sets the X-CSRF-TOKEN cookie and echoes the same value as a
           // response header (see SecurityFilterChainSupport#csrfTokenResponseHeaderFilter), which
           // is exactly what the real SPA client relies on to CSRF-protect its next request.
-          final MockHttpServletRequest getRequest = new MockHttpServletRequest("GET", "/");
+          final var getRequest = new MockHttpServletRequest("GET", "/");
           getRequest.setCookies(sessionCookie);
-          final MockHttpServletResponse getResponse = new MockHttpServletResponse();
+          final var getResponse = new MockHttpServletResponse();
           proxy.doFilter(getRequest, getResponse, new MockFilterChain());
 
           assertThat(getResponse.getStatus()).isEqualTo(200);
@@ -862,11 +905,11 @@ class CslChainIntegrationTest {
           assertThat(csrfCookie).as("an authenticated GET must issue a CSRF cookie").isNotNull();
           assertThat(csrfHeader).as("an authenticated GET must issue a CSRF header").isNotNull();
 
-          final MockHttpServletRequest postRequest = new MockHttpServletRequest("POST", "/");
+          final var postRequest = new MockHttpServletRequest("POST", "/");
           postRequest.setCookies(sessionCookie, csrfCookie);
           postRequest.addHeader("X-CSRF-TOKEN", csrfHeader);
-          final MockHttpServletResponse postResponse = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var postResponse = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(postRequest, postResponse, downstream);
 
@@ -883,10 +926,9 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           final Filter proxy = resolveSecurityFilter(ctx);
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("POST", "/external/foo");
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var request = new MockHttpServletRequest("POST", "/external/foo");
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           proxy.doFilter(request, response, downstream);
 
@@ -904,10 +946,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           // given
-          final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+          final var request = new MockHttpServletRequest("GET", "/");
           request.setCookies(oauth2SessionCookie(ctx));
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           // when
           doFilterWithRequestContext(ctx, request, response, downstream);
@@ -928,11 +970,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           // given
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var request = new MockHttpServletRequest("GET", "/api/report/some-id");
           request.setCookies(oauth2SessionCookie(ctx));
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           // when
           doFilterWithRequestContext(ctx, request, response, downstream);
@@ -954,15 +995,14 @@ class CslChainIntegrationTest {
         ctx -> {
           // given
           final Cookie sessionCookie = oauth2SessionCookie(ctx);
-          final MockHttpServletRequest navigation = new MockHttpServletRequest("GET", "/");
+          final var navigation = new MockHttpServletRequest("GET", "/");
           navigation.setCookies(sessionCookie);
-          final MockHttpServletResponse navigationResponse = new MockHttpServletResponse();
-          final MockFilterChain navigationDownstream = new MockFilterChain();
-          final MockHttpServletRequest apiCall =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var navigationResponse = new MockHttpServletResponse();
+          final var navigationDownstream = new MockFilterChain();
+          final var apiCall = new MockHttpServletRequest("GET", "/api/report/some-id");
           apiCall.setCookies(sessionCookie);
-          final MockHttpServletResponse apiResponse = new MockHttpServletResponse();
-          final MockFilterChain apiDownstream = new MockFilterChain();
+          final var apiResponse = new MockHttpServletResponse();
+          final var apiDownstream = new MockFilterChain();
 
           // when
           doFilterWithRequestContext(ctx, navigation, navigationResponse, navigationDownstream);
@@ -992,11 +1032,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           // given
-          final MockHttpServletRequest request =
-              new MockHttpServletRequest("GET", "/api/report/some-id");
+          final var request = new MockHttpServletRequest("GET", "/api/report/some-id");
           request.addHeader("Authorization", "Bearer " + token);
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           // when
           doFilterWithRequestContext(ctx, request, response, downstream);
@@ -1017,11 +1056,11 @@ class CslChainIntegrationTest {
           // The file name of an export is the last path segment and the caller picks it. CSL's own
           // filter skips the check for a URI ending in a static-asset suffix or in /forbidden, so
           // such a name would be a way around it.
-          final MockHttpServletRequest request =
+          final var request =
               new MockHttpServletRequest("GET", "/api/export/csv/some-id/" + fileName);
           request.setCookies(oauth2SessionCookie(ctx));
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           // when
           doFilterWithRequestContext(ctx, request, response, downstream);
@@ -1043,10 +1082,10 @@ class CslChainIntegrationTest {
     runner.run(
         ctx -> {
           // given
-          final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/readyz");
+          final var request = new MockHttpServletRequest("GET", "/api/readyz");
           request.setCookies(oauth2SessionCookie(ctx));
-          final MockHttpServletResponse response = new MockHttpServletResponse();
-          final MockFilterChain downstream = new MockFilterChain();
+          final var response = new MockHttpServletResponse();
+          final var downstream = new MockFilterChain();
 
           // when
           doFilterWithRequestContext(ctx, request, response, downstream);

@@ -405,7 +405,7 @@ public class OpensearchEngineClient implements SearchEngineClient {
 
   @Override
   public void deleteIndex(final String indexName) {
-    final DeleteIndexRequest request = new DeleteIndexRequest.Builder().index(indexName).build();
+    final var request = new DeleteIndexRequest.Builder().index(indexName).build();
 
     try {
       client.indices().delete(request);
@@ -432,7 +432,7 @@ public class OpensearchEngineClient implements SearchEngineClient {
 
   @Override
   public void truncateIndex(final String indexName) {
-    final DeleteByQueryRequest request =
+    final var request =
         new DeleteByQueryRequest.Builder()
             .waitForCompletion(true)
             .slices(AUTO_SLICES)
@@ -544,7 +544,7 @@ public class OpensearchEngineClient implements SearchEngineClient {
 
   @Override
   public Map<String, Object> getDocument(final String indexName, final String documentId) {
-    final GetRequest request = GetRequest.of(g -> g.index(indexName).id(documentId));
+    final var request = GetRequest.of(g -> g.index(indexName).id(documentId));
     try {
       final GetResponse<Map> response = client.get(request, Map.class);
       if (response.found()) {
@@ -563,8 +563,7 @@ public class OpensearchEngineClient implements SearchEngineClient {
   @Override
   public void upsertDocument(
       final String indexName, final String documentId, final Map<String, Object> document) {
-    final IndexRequest<Map<String, Object>> request =
-        IndexRequest.of(i -> i.index(indexName).id(documentId).document(document));
+    final var request = IndexRequest.of(i -> i.index(indexName).id(documentId).document(document));
 
     try {
       client.index(request);
@@ -968,7 +967,7 @@ public class OpensearchEngineClient implements SearchEngineClient {
   }
 
   private <T> T deserializeJson(final JsonpDeserializer<T> deserializer, final InputStream json) {
-    final JsonbJsonpMapper mapper = new JsonbJsonpMapper();
+    final var mapper = new JsonbJsonpMapper();
 
     try (final var parser = mapper.jsonProvider().createParser(json)) {
       return deserializer.deserialize(parser, mapper);

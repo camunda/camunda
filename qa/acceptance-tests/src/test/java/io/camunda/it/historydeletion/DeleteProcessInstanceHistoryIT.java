@@ -12,8 +12,10 @@ import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
 import static io.camunda.it.util.TestHelper.startProcessInstance;
 import static io.camunda.it.util.TestHelper.waitForBatchOperationCompleted;
 import static io.camunda.it.util.TestHelper.waitForBatchOperationWithCorrectTotalCount;
+import static io.camunda.it.util.TestHelper.waitForElementInstances;
 import static io.camunda.it.util.TestHelper.waitForProcessInstances;
 import static io.camunda.it.util.TestHelper.waitForProcessInstancesToBeCompleted;
+import static io.camunda.qa.util.multidb.CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOfType;
 
@@ -21,7 +23,9 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.response.DeleteProcessInstanceResponse;
 import io.camunda.client.api.search.enums.BatchOperationState;
+import io.camunda.client.api.search.enums.CaseState;
 import io.camunda.client.api.search.filter.ProcessInstanceFilter;
+import io.camunda.client.api.search.response.Case;
 import io.camunda.client.api.search.response.ProcessInstance;
 import io.camunda.configuration.data.HistoryDeletion;
 import io.camunda.qa.util.multidb.MultiDbTest;
@@ -31,6 +35,7 @@ import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.test.util.Strings;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
@@ -72,7 +77,8 @@ public class DeleteProcessInstanceHistoryIT {
         processId + ".bpmn");
     final long piKey1 = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
     final long piKey2 = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
-    waitForProcessInstances(camundaClient, f -> f.processDefinitionId(processId), 2);
+    waitForCompletedProcessInstanceData(camundaClient, piKey1);
+    waitForCompletedProcessInstanceData(camundaClient, piKey2);
 
     // when - delete by process definition id
     final var batchResult =
@@ -126,6 +132,7 @@ public class DeleteProcessInstanceHistoryIT {
     final ProcessInstance subprocessInstance = subprocessSearchResult.items().getFirst();
     assertThat(subprocessInstance.getProcessInstanceKey()).isNotEqualTo(rootProcessInstanceKey);
     assertThat(subprocessInstance.getRootProcessInstanceKey()).isEqualTo(rootProcessInstanceKey);
+    waitForCompletedProcessInstanceData(camundaClient, subprocessInstance.getProcessInstanceKey());
 
     // when - delete by (sub) process definition id
     final var batchResult =
@@ -158,7 +165,8 @@ public class DeleteProcessInstanceHistoryIT {
         processId + ".bpmn");
     final long piKey1 = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
     final long piKey2 = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
-    waitForProcessInstances(camundaClient, f -> f.processDefinitionId(processId), 2);
+    waitForCompletedProcessInstanceData(camundaClient, piKey1);
+    waitForCompletedProcessInstanceData(camundaClient, piKey2);
 
     // when - delete only one by key
     final var batchResult =
@@ -241,7 +249,7 @@ public class DeleteProcessInstanceHistoryIT {
         Bpmn.createExecutableProcess(processId).startEvent().endEvent().done(),
         processId + ".bpmn");
     final long piKey = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
-    waitForProcessInstances(camundaClient, f -> f.processInstanceKey(piKey), 1);
+    waitForCompletedProcessInstanceData(camundaClient, piKey);
 
     // when - delete using singular deletion
     final DeleteProcessInstanceResponse result =
@@ -249,6 +257,71 @@ public class DeleteProcessInstanceHistoryIT {
 
     // then - deletion should be successful
     assertThat(result).isNotNull();
+    assertAllProcessInstanceDependantDataDeleted(camundaClient, piKey);
+  }
+
+  @Test
+  void shouldDeleteTheCaseOfADeletedProcessInstance() {
+    // given - a completed case
+    final var processId = Strings.newRandomValidBpmnId();
+    deployProcessAndWaitForIt(
+        camundaClient,
+        Bpmn.createExecutableProcess(processId)
+            .zeebeCase("=caseTitle")
+            .startEvent()
+            .subProcess("stage", s -> s.zeebeStage().embeddedSubProcess().startEvent().endEvent())
+            .endEvent()
+            .done(),
+        processId + ".bpmn");
+    final long piKey =
+        camundaClient
+            .newCreateInstanceCommand()
+            .bpmnProcessId(processId)
+            .latestVersion()
+            .variables(Map.of("caseTitle", "Case to delete"))
+            .execute()
+            .getProcessInstanceKey();
+    waitForProcessInstancesToBeCompleted(camundaClient, f -> f.processInstanceKey(piKey), 1);
+    final var completedCase = new AtomicReference<Case>();
+    Awaitility.await("case is completed")
+        .atMost(TIMEOUT_DATA_AVAILABILITY)
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> {
+              final var items =
+                  camundaClient
+                      .newCaseSearchRequest()
+                      .filter(f -> f.processInstanceKey(piKey))
+                      .send()
+                      .join()
+                      .items();
+              assertThat(items)
+                  .singleElement()
+                  .satisfies(c -> assertThat(c.getState()).isEqualTo(CaseState.COMPLETED));
+              completedCase.set(items.getFirst());
+            });
+
+    // when
+    camundaClient.newDeleteProcessInstanceCommand(piKey).send().join();
+
+    // then - the case is gone from search and get
+    Awaitility.await("case is deleted with its process instance")
+        .atMost(DELETION_TIMEOUT)
+        .ignoreExceptions()
+        .untilAsserted(
+            () ->
+                assertThat(
+                        camundaClient
+                            .newCaseSearchRequest()
+                            .filter(f -> f.processInstanceKey(piKey))
+                            .send()
+                            .join()
+                            .items())
+                    .isEmpty());
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(
+            () -> camundaClient.newCaseGetRequest(completedCase.get().getCaseKey()).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(404));
     assertAllProcessInstanceDependantDataDeleted(camundaClient, piKey);
   }
 
@@ -262,7 +335,8 @@ public class DeleteProcessInstanceHistoryIT {
         processId + ".bpmn");
     final long piKey1 = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
     final long piKey2 = startProcessInstance(camundaClient, processId).getProcessInstanceKey();
-    waitForProcessInstances(camundaClient, f -> f.processDefinitionId(processId), 2);
+    waitForCompletedProcessInstanceData(camundaClient, piKey1);
+    waitForCompletedProcessInstanceData(camundaClient, piKey2);
 
     // when - delete only one by key
     final DeleteProcessInstanceResponse result =
@@ -436,6 +510,29 @@ public class DeleteProcessInstanceHistoryIT {
                       .items();
               assertThat(elementInstances).isNotEmpty();
             });
+  }
+
+  /**
+   * Waits until a completed start-to-end process instance, both of its element instances and its
+   * sequence flow can be found in secondary storage. They are in separate indices, each with its
+   * own refresh, and the history deletion only deletes the documents it can find when it runs, so a
+   * document that becomes searchable only after that would be left behind.
+   */
+  private static void waitForCompletedProcessInstanceData(
+      final CamundaClient client, final long processInstanceKey) {
+    waitForProcessInstancesToBeCompleted(client, f -> f.processInstanceKey(processInstanceKey), 1);
+    waitForElementInstances(client, f -> f.processInstanceKey(processInstanceKey), 2);
+    Awaitility.await("should wait until the sequence flow is available")
+        .atMost(DELETION_TIMEOUT)
+        .ignoreExceptions()
+        .untilAsserted(
+            () ->
+                assertThat(
+                        client
+                            .newProcessInstanceSequenceFlowsRequest(processInstanceKey)
+                            .send()
+                            .join())
+                    .hasSize(1));
   }
 
   /**

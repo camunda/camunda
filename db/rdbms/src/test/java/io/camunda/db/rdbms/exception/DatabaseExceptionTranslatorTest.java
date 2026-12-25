@@ -63,7 +63,7 @@ class DatabaseExceptionTranslatorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"08001", "08006"})
+  @ValueSource(strings = {"08001", "08006", "57P01", "57P02", "57P03"})
   void shouldTranslateConnectionSqlStatesToConnectionFailed(final String sqlState) {
     // given
     final var cause = new SQLException("connection problem", sqlState);
@@ -77,6 +77,19 @@ class DatabaseExceptionTranslatorTest {
         .isInstanceOfSatisfying(
             CamundaSearchException.class,
             e -> assertThat(e.getReason()).isEqualTo(Reason.CONNECTION_FAILED));
+  }
+
+  @Test
+  void shouldReturnOriginalExceptionForQueryCanceledSqlState() {
+    // given – 57014 (query_canceled) shares class 57 with the server-terminated states but the
+    // connection stays usable, so it must not be reported as a connection failure
+    final var exception = new PersistenceException(new SQLException("canceled", "57014"));
+
+    // when
+    final var result = DatabaseExceptionTranslator.translateIfNeeded(exception);
+
+    // then
+    assertThat(result).isSameAs(exception);
   }
 
   @Test

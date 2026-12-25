@@ -270,7 +270,7 @@ public class AnalyticsExporterConfig {
     if (endpoint == null || endpoint.isBlank()) {
       throw new IllegalArgumentException("Analytics exporter endpoint is not configured");
     }
-    final URI uri = URI.create(endpoint);
+    final var uri = URI.create(endpoint);
     final String host = uri.getHost();
     final boolean isLocalhost =
         "localhost".equals(host)

@@ -31,6 +31,8 @@ import io.atomix.raft.storage.system.Configuration;
 import io.atomix.raft.utils.JointConsensusVoteQuorum;
 import io.atomix.raft.utils.SimpleVoteQuorum;
 import io.atomix.raft.utils.VoteQuorum;
+import io.camunda.zeebe.util.VisibleForTesting;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -38,13 +40,16 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,19 +57,35 @@ import org.slf4j.LoggerFactory;
 public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   private static final Logger LOGGER = LoggerFactory.getLogger(RaftClusterContext.class);
 
+  private static final SecureRandom INCARNATIONS = new SecureRandom();
   private final RaftContext raft;
   private final DefaultRaftMember localMember;
   private final Map<MemberId, RaftMemberContext> remoteMemberContexts = new HashMap<>();
   private final Set<RaftMemberContext> replicationTargets = new HashSet<>();
   private final Set<RaftMemberContext> remoteActiveMembers = new HashSet<>();
-  private boolean hasRemoteActiveMembers = false;
+  private volatile boolean hasRemoteActiveMembers = false;
   private Configuration configuration;
+  private Configuration committedConfiguration;
+  // Which life of the local member this server is: the incarnation that it stamps on its requests
+  // and responses, and that peers compare with the one their configuration has for it. It belongs
+  // to the data of this server and is kept in the meta store, next to the term and the vote. No
+  // configuration changes it: a configuration that has the member with another incarnation is about
+  // another life of the member. It is null only for a server without a stored one, until it starts.
+  private volatile Long localIncarnation;
+  // Until the server starts, it takes no part in Raft: see RaftContext#acceptRequest.
+  private volatile boolean started;
+  // True from the start without a configuration until a configuration has the member.
+  private volatile boolean startedWithoutConfiguration;
 
   public RaftClusterContext(final MemberId localMemberId, final RaftContext raft) {
     final Instant time = Instant.now();
     localMember =
         new DefaultRaftMember(localMemberId, RaftMember.Type.PASSIVE, time).setCluster(this);
     this.raft = checkNotNull(raft, "context cannot be null");
+    // read here and not at the start, so that what the server answers before the start already
+    // carries its incarnation and does not count for another one
+    final var stored = raft.getMetaStore().loadIncarnation();
+    localIncarnation = stored.isPresent() ? stored.getAsLong() : null;
   }
 
   @Override
@@ -74,6 +95,31 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
   @Override
   public CompletableFuture<Void> bootstrap(final Collection<MemberId> cluster) {
+    // An untyped bootstrap makes every member a voter, the local member included even if it is not
+    // part of the given members.
+    final var members = new HashMap<MemberId, Type>();
+    cluster.forEach(member -> members.put(member, Type.ACTIVE));
+    members.put(localMember.memberId(), Type.ACTIVE);
+    return bootstrap(members);
+  }
+
+  @Override
+  public CompletableFuture<Void> bootstrap(final Map<MemberId, Type> cluster) {
+    if (cluster.keySet().stream().anyMatch(Objects::isNull)
+        || cluster.values().stream().anyMatch(Objects::isNull)) {
+      return invalidBootstrap(cluster, "no member id or type may be null");
+    }
+    if (!cluster.containsKey(localMember.memberId())) {
+      return invalidBootstrap(
+          cluster, "the local member %s must be one of them".formatted(localMember.memberId()));
+    }
+    if (!Set.of(Type.ACTIVE, Type.PASSIVE).containsAll(cluster.values())) {
+      return invalidBootstrap(cluster, "every member must be ACTIVE or PASSIVE");
+    }
+    if (!cluster.containsValue(Type.ACTIVE)) {
+      return invalidBootstrap(cluster, "at least one member must be ACTIVE");
+    }
+    final var members = Map.copyOf(cluster);
     final var bootstrapFuture = new CompletableFuture<Void>();
     raft.getThreadContext()
         .execute(
@@ -83,16 +129,77 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
               // configurations take effect as soon as they are appended, so an appended but not
               // yet committed configuration must survive a restart. Only if neither source has a
               // configuration, configure the server with the user provided configuration.
-              reloadStoredConfiguration();
-              reloadConfigurationFromLog();
-              if (configuration == null) {
-                createInitialConfig(cluster);
+              try {
+                start(0);
+                reloadStoredConfiguration();
+                reloadConfigurationFromLog();
+                if (configuration == null) {
+                  createInitialConfig(members);
+                }
+                raft.transition(localMember.getType());
+                checkFencedByCommittedConfiguration();
+                completeStart();
+                bootstrapFuture.complete(null);
+              } catch (final Exception e) {
+                bootstrapFuture.completeExceptionally(e);
               }
-              raft.transition(localMember.getType());
-              bootstrapFuture.complete(null);
             });
 
     return bootstrapFuture;
+  }
+
+  /**
+   * Starts this server without a configuration, see {@code RaftServer#startWithoutConfiguration}.
+   *
+   * <p>Only a stored configuration can say that the server was admitted: it is stored once
+   * committed, and this server accepts only a configuration with its own incarnation. A
+   * configuration entry of the log can be one that the leader replicated from before this life,
+   * with an earlier incarnation of the member as a voter.
+   */
+  public CompletableFuture<Void> startWithoutConfiguration() {
+    final var started = new CompletableFuture<Void>();
+    raft.getThreadContext()
+        .execute(
+            () -> {
+              try {
+                start(newIncarnation());
+                reloadStoredConfiguration();
+                if (hasLocalMember(configuration)) {
+                  reloadConfigurationFromLog();
+                } else {
+                  localMember.update(Type.INACTIVE, Instant.now());
+                  startedWithoutConfiguration = true;
+                }
+                raft.transition(localMember.getType());
+                checkFencedByCommittedConfiguration();
+                completeStart();
+                started.complete(null);
+              } catch (final Exception e) {
+                started.completeExceptionally(e);
+              }
+            });
+    return started;
+  }
+
+  /** Never 0, the incarnation of the members that a cluster starts with. */
+  private static long newIncarnation() {
+    long incarnation;
+    do {
+      incarnation = INCARNATIONS.nextLong();
+    } while (incarnation == 0);
+    return incarnation;
+  }
+
+  /**
+   * Returns true if this server started without a configuration and has none with the member yet.
+   * Must be called on the Raft thread.
+   */
+  public boolean isAwaitingConfiguration() {
+    return startedWithoutConfiguration && !hasLocalMember(configuration);
+  }
+
+  private boolean hasLocalMember(final Configuration configuration) {
+    return configuration != null && configuration.hasMember(localMember.memberId());
   }
 
   @Override
@@ -118,6 +225,128 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return context != null ? context.getMember() : null;
   }
 
+  /**
+   * Returns true once the server is started: it has its incarnation and the configuration it starts
+   * with, and takes requests. It can be read from any thread.
+   */
+  public boolean isStarted() {
+    return started;
+  }
+
+  /**
+   * Returns the incarnation of the local member: the life of this member that a request or a
+   * response of this server stands for. It is 0 for a server without a stored one until it starts,
+   * when it only rejects requests. It can be read from any thread.
+   */
+  public long getLocalIncarnation() {
+    final var incarnation = localIncarnation;
+    return incarnation != null ? incarnation : 0;
+  }
+
+  /**
+   * Begins the start of the server, as the incarnation that its data has. A server without one,
+   * because it has no data or because a version that did not store the incarnation wrote it,
+   * becomes the given incarnation and stores it before it sends or answers anything, so that it is
+   * the same incarnation when it starts again. Must be called on the Raft thread, before anything
+   * else of the start.
+   *
+   * @param incarnationWithoutData the incarnation of a server that has none yet
+   */
+  public void start(final long incarnationWithoutData) {
+    raft.checkThread();
+    if (localIncarnation == null) {
+      raft.getMetaStore().storeIncarnation(incarnationWithoutData);
+      localIncarnation = incarnationWithoutData;
+    }
+  }
+
+  /**
+   * Lets the server take requests. Must be called on the Raft thread, once the server has the
+   * configuration it starts with: a start that failed to load it leaves the server closed.
+   */
+  public void completeStart() {
+    raft.checkThread();
+    started = true;
+  }
+
+  /** Replaces the incarnation of a running server, which only a test does. */
+  @VisibleForTesting
+  public void setLocalIncarnation(final long incarnation) {
+    localIncarnation = incarnation;
+  }
+
+  /**
+   * Returns the incarnation that the configuration has for a remote member, which is the one whose
+   * responses count. Empty if this server has no context for the member.
+   */
+  public OptionalLong getExpectedIncarnation(final MemberId id) {
+    final var context = remoteMemberContexts.get(id);
+    return context == null
+        ? OptionalLong.empty()
+        : OptionalLong.of(context.getMember().incarnation());
+  }
+
+  /**
+   * Returns true if the current or the committed configuration fences the member with this id and
+   * this incarnation. Another incarnation of the same member is not fenced. The committed one
+   * counts too, as a pending change that is not committed yet does not undo a committed fence.
+   */
+  public boolean isFenced(final MemberId id, final long incarnation) {
+    return fences(configuration, id, incarnation) || isCommittedFence(id, incarnation);
+  }
+
+  /** Returns true if the committed configuration fences the member with this id and incarnation. */
+  public boolean isCommittedFence(final MemberId id, final long incarnation) {
+    return fences(committedConfiguration, id, incarnation);
+  }
+
+  private static boolean fences(
+      final Configuration configuration, final MemberId id, final long incarnation) {
+    if (configuration == null) {
+      return false;
+    }
+    for (final var fenced : configuration.fenced()) {
+      if (fenced.incarnation() == incarnation && fenced.memberId().equals(id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the current configuration has been persisted as committed. */
+  public boolean isConfigurationCommitted() {
+    return configuration != null && configuration == committedConfiguration;
+  }
+
+  /**
+   * Returns the newest configuration that is committed in the view of this member: the current one
+   * if it is committed, else the stored one. Must be called on the Raft thread.
+   */
+  public Configuration getCommittedConfiguration() {
+    return committedConfiguration;
+  }
+
+  /**
+   * Returns true if the configuration has this server on its fence list with the current
+   * incarnation of this server.
+   */
+  public boolean fencesLocalMember(final Configuration other) {
+    return fences(other, localMember.memberId(), getLocalIncarnation());
+  }
+
+  /**
+   * Makes the server inactive and calls the fenced listeners if the committed configuration of the
+   * system partition fences this server: after the commit of a configuration, and after a start
+   * from a stored configuration. Must be called on the Raft thread.
+   */
+  void checkFencedByCommittedConfiguration() {
+    if (raft.isFencingEnabled() && fencesLocalMember(committedConfiguration)) {
+      raft.onFenced(
+          "the committed configuration at index %d fences it"
+              .formatted(committedConfiguration.index()));
+    }
+  }
+
   @Override
   public RaftMember getLocalMember() {
     return localMember;
@@ -128,25 +357,32 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     return configuration != null ? configuration.allMembers() : null;
   }
 
-  private void createInitialConfig(final Collection<MemberId> cluster) {
-    localMember.setType(Type.ACTIVE);
+  private void createInitialConfig(final Map<MemberId, Type> members) {
+    localMember.setType(members.get(localMember.memberId()));
 
-    // Create a set of active members.
-    final Set<RaftMember> activeMembers =
-        cluster.stream()
-            .filter(m -> !m.equals(localMember.memberId()))
-            .map(m -> new DefaultRaftMember(m, Type.ACTIVE, localMember.getLastUpdated()))
+    final Set<RaftMember> initialMembers =
+        members.entrySet().stream()
+            .map(
+                m ->
+                    m.getKey().equals(localMember.memberId())
+                        ? localMember
+                        : new DefaultRaftMember(
+                            m.getKey(), m.getValue(), localMember.getLastUpdated()))
             .collect(Collectors.toSet());
 
-    // Add the local member to the set of active members.
-    activeMembers.add(localMember);
-
     // Create a new configuration and store it on disk to ensure the cluster can fall back to the
-    // configuration.
+    // configuration. The types are part of the stored configuration, so a restart keeps them.
     final var initialConfiguration =
-        new Configuration(0, 0, localMember.getLastUpdated().toEpochMilli(), activeMembers);
+        new Configuration(0, 0, localMember.getLastUpdated().toEpochMilli(), initialMembers);
     configure(initialConfiguration);
     commitCurrentConfiguration();
+  }
+
+  private static CompletableFuture<Void> invalidBootstrap(
+      final Map<MemberId, Type> members, final String reason) {
+    return CompletableFuture.failedFuture(
+        new IllegalArgumentException(
+            "Cannot bootstrap with members %s: %s".formatted(members, reason)));
   }
 
   /** Returns the context for a given member. */
@@ -191,12 +427,14 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     // configuration.
     final var activeMembers =
         members.stream().filter(member -> member.getType() == Type.ACTIVE).toList();
-    final var includeLocalMemberInQuorum =
-        activeMembers.stream().anyMatch(member -> member.memberId().equals(localMember.memberId()));
+    final var includeLocalMemberInQuorum = activeMembers.stream().anyMatch(this::isThisServer);
+    // A set that has the local member with another life, as the new members of a joint
+    // configuration that replaces the leader, counts it as a member that was not reached, like a
+    // remote one.
     final var contexts =
         activeMembers.stream()
-            .filter(member -> !member.memberId().equals(localMember.memberId()))
-            .map(member -> remoteMemberContexts.get(member.memberId()))
+            .filter(Predicate.not(this::isThisServer))
+            .map(this::contextForQuorum)
             .collect(Collectors.toCollection(ArrayList::new));
 
     if (contexts.isEmpty()) {
@@ -215,10 +453,75 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
+   * Returns true if the voters of the configuration, or the old voters of a joint configuration,
+   * can never form a quorum: too many of them have another incarnation than the member that this
+   * server replicates to.
+   */
+  public boolean hasUnreachableQuorum() {
+    return Stream.of(configuration.newMembers(), configuration.oldMembers())
+        .anyMatch(this::cannotFormQuorum);
+  }
+
+  private boolean cannotFormQuorum(final Collection<RaftMember> members) {
+    final var voters = members.stream().filter(member -> member.getType() == Type.ACTIVE).toList();
+    final var reachable =
+        voters.stream()
+            .filter(
+                voter -> {
+                  final var context = remoteMemberContexts.get(voter.memberId());
+                  return isThisServer(voter)
+                      || (context != null && context.matchesIncarnation(voter));
+                })
+            .count();
+    return reachable < voters.size() / 2 + 1 && !voters.isEmpty();
+  }
+
+  /**
+   * The context whose values count for a member of a set. The context has what the member of the
+   * configuration's current incarnation reported. If the set has the member with a different
+   * incarnation, which happens to the old members of a joint configuration that replaces an
+   * incarnation, nothing that this incarnation reported counts for it: it counts as a member that
+   * was not reached.
+   */
+  private RaftMemberContext contextForQuorum(final RaftMember member) {
+    final var context = remoteMemberContexts.get(member.memberId());
+    if (context != null && context.matchesIncarnation(member)) {
+      return context;
+    }
+    return new RaftMemberContext(
+        new DefaultRaftMember(
+            member.memberId(), member.getType(), member.getLastUpdated(), member.incarnation()),
+        this,
+        raft.getMaxAppendsPerFollower());
+  }
+
+  /**
    * @return true if the cluster has no remote active members and only the local member is active.
    */
   public boolean isSingleMemberCluster() {
-    return !hasRemoteActiveMembers;
+    return !hasRemoteActiveMembers && !hasLocalVoterOfAnotherIncarnation();
+  }
+
+  // Such a voter is not this server, so this server cannot win or commit alone: the quorum
+  // calculations count it as a member that was not reached.
+  private boolean hasLocalVoterOfAnotherIncarnation() {
+    final var current = configuration;
+    return current != null
+        && Stream.concat(current.newMembers().stream(), current.oldMembers().stream())
+            .anyMatch(
+                member ->
+                    member.getType() == Type.ACTIVE
+                        && member.memberId().equals(localMember.memberId())
+                        && !isThisServer(member));
+  }
+
+  /**
+   * Returns true if the member is this server: the local member id with the incarnation of this
+   * server. The local member id with another incarnation is another life of the member.
+   */
+  private boolean isThisServer(final RaftMember member) {
+    return member.memberId().equals(localMember.memberId())
+        && member.incarnation() == getLocalIncarnation();
   }
 
   /**
@@ -274,12 +577,18 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
    * in different ways would never agree on its term, so every reconfiguration would be rejected as
    * stale forever. Both sides therefore derive the term from the configuration entry in their own
    * log, which is unambiguous, and only fall back to the stored term when that entry is not
-   * available - for the initial configuration, which has no entry, or before the entry arrived.
-   * Such a mismatch is still possible, but it is transient and the rejected request is safe to
-   * retry.
+   * available - before the entry arrived, or after compaction or a snapshot install removed it.
+   * Before the entry arrives, a mismatch is transient and the rejected request is safe to retry.
+   * After the entry was removed, no entry can correct the stored term.
+   *
+   * <p>The initial configuration at index 0 has no entry, and its term is always 0. Older versions
+   * can store another term for it, and no entry can correct that term. So this method returns 0.
    */
   public long getConfigurationTerm() {
     final var currentConfiguration = configuration;
+    if (currentConfiguration.index() == 0) {
+      return 0;
+    }
     try (final var reader = raft.getLog().openUncommittedReader()) {
       reader.seek(currentConfiguration.index());
       if (reader.hasNext()) {
@@ -307,27 +616,19 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     final VoteQuorum quorum;
     if (configuration.requiresJointConsensus()) {
       quorum =
-          new JointConsensusVoteQuorum(
+          JointConsensusVoteQuorum.ofMembers(
               callback,
-              configuration.oldMembers().stream()
-                  .filter(member -> member.getType() == Type.ACTIVE)
-                  .map(RaftMember::memberId)
-                  .collect(Collectors.toSet()),
-              configuration.newMembers().stream()
-                  .filter(member -> member.getType() == Type.ACTIVE)
-                  .map(RaftMember::memberId)
-                  .collect(Collectors.toSet()));
+              activeMembers(configuration.oldMembers()),
+              activeMembers(configuration.newMembers()));
     } else {
-      quorum =
-          new SimpleVoteQuorum(
-              callback,
-              configuration.newMembers().stream()
-                  .filter(member -> member.getType() == Type.ACTIVE)
-                  .map(RaftMember::memberId)
-                  .collect(Collectors.toSet()));
+      quorum = SimpleVoteQuorum.ofMembers(callback, activeMembers(configuration.newMembers()));
     }
-    quorum.succeed(localMember.memberId());
+    quorum.succeed(localMember.memberId(), getLocalIncarnation());
     return quorum;
+  }
+
+  private static Collection<RaftMember> activeMembers(final Collection<RaftMember> members) {
+    return members.stream().filter(member -> member.getType() == Type.ACTIVE).toList();
   }
 
   /**
@@ -357,10 +658,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   /**
-   * Applies the stored committed configuration if there is no configuration yet, or if the current
-   * one is newer and so not committed. The latter happens when the whole log was reset, for example
-   * to install a snapshot: no entry remains, so every configuration newer than the stored one has
-   * lost its entry, whatever its index is compared to the new first index of the log.
+   * Applies the stored committed configuration if there is no configuration yet, if the current one
+   * is older, or if the current one is newer and so not committed. A newer one remains when the
+   * whole log was reset, for example to install a snapshot: no entry remains, so every
+   * configuration newer than the stored one has lost its entry, whatever its index is compared to
+   * the new first index of the log.
    */
   public void reloadStoredConfiguration() {
     raft.checkThread();
@@ -368,8 +670,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     if (storedConfiguration == null) {
       return;
     }
-    if (configuration == null) {
+    if (configuration == null || configuration.index() < storedConfiguration.index()) {
       updateConfiguration(storedConfiguration);
+      committedConfiguration = storedConfiguration;
+      // the stored configuration is committed, so the members it removed are gone
+      pruneMembersNotInConfiguration();
     } else if (configuration.index() > storedConfiguration.index()) {
       revertConfiguration(storedConfiguration);
     }
@@ -435,7 +740,9 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
                   configurationEntry.timestamp(),
                   configurationEntry.newMembers(),
                   configurationEntry.oldMembers(),
-                  false);
+                  false,
+                  configurationEntry.fenced(),
+                  configurationEntry.membershipVersion());
         }
       }
       return Optional.ofNullable(newest);
@@ -540,7 +847,23 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     for (final var member : membersInNewConfiguration) {
       updateMemberContext(member, time);
     }
+    // A member that the joint configuration has in the old and in the new members, with different
+    // incarnations, has one context: it follows the new members.
+    configuration.oldMembers().forEach(this::followIncarnation);
+    configuration.newMembers().forEach(this::followIncarnation);
     this.configuration = configuration;
+  }
+
+  private void followIncarnation(final RaftMember member) {
+    final var context = remoteMemberContexts.get(member.memberId());
+    if (context != null && !context.matchesIncarnation(member)) {
+      // what the context knows of the replication, it knows of the previous life of the member
+      context.getMember().setIncarnation(member.incarnation());
+      context.resetState(raft.getLog());
+      // the new life has none of the configurations of the previous one
+      context.setConfigTerm(0);
+      context.setConfigIndex(0);
+    }
   }
 
   private void removeMemberContext(final RaftMember member) {
@@ -567,7 +890,7 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
             member.memberId(),
             memberId ->
                 new RaftMemberContext(
-                    new DefaultRaftMember(memberId, member.getType(), time),
+                    new DefaultRaftMember(memberId, member.getType(), time, member.incarnation()),
                     this,
                     raft.getMaxAppendsPerFollower()));
 
@@ -589,12 +912,53 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
     }
   }
 
+  /**
+   * Configure can arrive before its entry. A different leader can commit a no-op or another
+   * configuration at that index without truncating anything on this replica. Resolve the actual
+   * committed membership before persisting it or acting on a fence.
+   */
+  private void reconcileConfigurationAtCommit(final Configuration stored) {
+    final var index = configuration.index();
+    if (configuration.force()
+        || index == 0
+        || (stored != null && stored.index() >= index)
+        || index < raft.getLog().getFirstIndex()) {
+      return;
+    }
+    final var logged = newestConfigurationEntry(index, index);
+    if (logged.isPresent() && logged.get().term() == configuration.term()) {
+      return;
+    }
+
+    if (startedWithoutConfiguration || (stored == null && logged.isEmpty())) {
+      // The retained prefix can contain a voter from an earlier incarnation. Only a new
+      // passive admission can let this replica take part again.
+      configuration = null;
+      localMember.update(Type.INACTIVE, Instant.now());
+      return;
+    }
+    updateConfiguration(
+        logged.orElseGet(
+            () -> newestConfigurationEntry(stored.index() + 1, index - 1).orElse(stored)));
+  }
+
   /** Commit the current configuration to disk. */
   public void commitCurrentConfiguration() {
-    // If the local stored configuration is older than the committed configuration, overwrite it.
     final var storedConfiguration = raft.getMetaStore().loadConfiguration();
+    if (raft.isSystemPartition()) {
+      reconcileConfigurationAtCommit(storedConfiguration);
+      if (configuration == null) {
+        pruneMembersNotInConfiguration();
+        raft.transition(Type.INACTIVE);
+        return;
+      }
+    }
     if (storedConfiguration == null || storedConfiguration.index() < configuration.index()) {
       raft.getMetaStore().storeConfiguration(configuration);
+    }
+    committedConfiguration = configuration;
+    if (hasLocalMember(configuration)) {
+      startedWithoutConfiguration = false;
     }
 
     // Members kept alive as replication targets while the configuration was appended but not yet
@@ -607,10 +971,14 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
 
     // Apply the configuration to the local server state.
     raft.transition(localMember.getType());
+
+    // A committed entry that fences this incarnation ends it, whatever the type in the entry says.
+    checkFencedByCommittedConfiguration();
   }
 
   private void pruneMembersNotInConfiguration() {
-    final var membersInConfiguration = configuration.allMembers();
+    final var membersInConfiguration =
+        configuration == null ? Set.<RaftMember>of() : configuration.allMembers();
     final var membersToRemove =
         remoteMemberContexts.values().stream()
             .map(RaftMemberContext::getMember)

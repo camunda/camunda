@@ -74,6 +74,14 @@ export class Client {
     );
   }
 
+  // https://docs.camunda.io/docs/apis-tools/orchestration-cluster-api-rest/specifications/evaluate-decision/
+  decisionDefinitionEvaluation(decisionDefinitionId, variables = {}) {
+    return this.post("/v2/decision-definitions/evaluation", {
+      decisionDefinitionId: decisionDefinitionId,
+      variables: variables,
+    });
+  }
+
   // https://docs.camunda.io/docs/apis-tools/orchestration-cluster-api-rest/specifications/search-process-definitions/
   searchProcessDefinitions() {
     return this.post("/v2/process-definitions/search", {
@@ -106,6 +114,25 @@ export class Client {
   // https://docs.camunda.io/docs/next/apis-tools/orchestration-cluster-api-rest/specifications/get-topology/
   topology() {
     return this.get("/v2/topology");
+  }
+
+  // https://github.com/camunda/camunda/blob/main/zeebe/gateway-protocol/src/main/proto/v2/probes.yaml (createProbe: the API is alpha and has no docs page yet)
+  // `params.timeout` must exceed the probe's `requestTimeout` by at least 1 s, so that the engine's
+  // answer, not the client's own timeout, ends the request.
+  createProbe(probe, params) {
+    return this.post("/v2/probes", probe, params);
+  }
+
+  // https://github.com/camunda/camunda/blob/main/zeebe/gateway-protocol/src/main/proto/v2/probes.yaml (activateProbes)
+  activateProbes(activation, params) {
+    return this.post("/v2/probes/activation", activation, params);
+  }
+
+  // https://github.com/camunda/camunda/blob/main/zeebe/gateway-protocol/src/main/proto/v2/probes.yaml (answerProbe)
+  answerProbe(probeKey, answer) {
+    return this.post(`/v2/probes/${probeKey}/answer`, answer, {
+      tags: { name: "/v2/probes/{probeKey}/answer" },
+    });
   }
 
   /* Wait for Camunda to be ready. Intended to be called from `setup()`. */

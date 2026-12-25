@@ -1,0 +1,14 @@
+{
+  "evaluatedOutputs" : {
+    "type" : "list<object<EvaluatedOutputRecord>>",
+    "hasDefault" : true
+  },
+  "ruleId" : {
+    "type" : "string",
+    "hasDefault" : false
+  },
+  "ruleIndex" : {
+    "type" : "int",
+    "hasDefault" : false
+  }
+}

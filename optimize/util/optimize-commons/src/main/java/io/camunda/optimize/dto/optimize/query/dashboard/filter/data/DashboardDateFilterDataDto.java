@@ -38,7 +38,7 @@ public class DashboardDateFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardDateFilterDataDto that = (DashboardDateFilterDataDto) o;
+    final var that = (DashboardDateFilterDataDto) o;
     return Objects.equals(defaultValues, that.defaultValues);
   }
 

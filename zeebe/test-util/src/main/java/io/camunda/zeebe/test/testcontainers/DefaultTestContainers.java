@@ -40,7 +40,7 @@ public final class DefaultTestContainers {
    * #VERSIONS_FILE} from the {@code version.keycloak.container} property in {@code parent/pom.xml}.
    */
   private static String keycloakImage() {
-    final Properties properties = new Properties();
+    final var properties = new Properties();
     try (final InputStream in = DefaultTestContainers.class.getResourceAsStream(VERSIONS_FILE)) {
       if (in == null) {
         throw new IllegalStateException(VERSIONS_FILE + " is not on the classpath");

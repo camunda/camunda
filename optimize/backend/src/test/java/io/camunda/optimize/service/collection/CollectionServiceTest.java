@@ -62,7 +62,7 @@ public class CollectionServiceTest {
 
   @BeforeEach
   void setUp() {
-    final EntityConfiguration entityConfiguration = new EntityConfiguration();
+    final var entityConfiguration = new EntityConfiguration();
     entityConfiguration.setNameMaxLength(CONFIGURED_LIMIT);
     when(configurationService.getEntityConfiguration()).thenReturn(entityConfiguration);
     when(identityService.getEnabledAuthorizations())

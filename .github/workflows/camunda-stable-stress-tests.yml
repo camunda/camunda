@@ -83,38 +83,31 @@ jobs:
         # job in the Actions UI ("<label> / Soak"). Adding a leg also needs its "key:label" pair in
         # variant-order of the publish-results job below. When a new minor becomes stable, add
         # its legs here and a setup job in stress-load-test.yml.
-        # load-test-setup-helm-values only reaches 8.10, the older stable workflows lack that input.
         leg:
           - key: 88-grpc
             label: 8.8-gRPC
             branch: '8.8'
             storage: elasticsearch
-            setup-values: ''
           - key: 88-none
             label: 8.8-None-gRPC
             branch: '8.8'
             storage: none
-            setup-values: ''
           - key: 89-grpc
             label: 8.9-gRPC
             branch: '8.9'
             storage: elasticsearch
-            setup-values: ''
           - key: 89-none
             label: 8.9-None-gRPC
             branch: '8.9'
             storage: none
-            setup-values: ''
           - key: 810-grpc
             label: 8.10-gRPC
             branch: '8.10'
             storage: elasticsearch
-            setup-values: '--set elasticsearch.storage.requests=64Gi'
           - key: 810-none
             label: 8.10-None-gRPC
             branch: '8.10'
             storage: none
-            setup-values: ''
     uses: ./.github/workflows/stress-load-test.yml
     secrets: inherit
     with:
@@ -122,7 +115,6 @@ jobs:
       stable-branch: ${{ matrix.leg.branch }}
       secondary-storage-type: ${{ matrix.leg.storage }}
       load-test-load: '--set global.preferRest.enabled=false'
-      load-test-setup-helm-values: ${{ matrix.leg.setup-values }}
 
   publish-results:
     name: Publish results
@@ -170,7 +162,7 @@ jobs:
           secrets: |
             secret/data/products/camunda/ci/github-actions SLACK_ZEEBOT_RELIABILITY_TESTING_ALERTS_WEBHOOK_URL;
       - id: slack-notify
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.slack-secrets.outputs.SLACK_ZEEBOT_RELIABILITY_TESTING_ALERTS_WEBHOOK_URL }}
           webhook-type: incoming-webhook

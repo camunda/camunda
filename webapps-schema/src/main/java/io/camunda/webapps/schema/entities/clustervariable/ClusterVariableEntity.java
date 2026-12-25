@@ -134,7 +134,7 @@ public class ClusterVariableEntity implements ExporterEntity<ClusterVariableEnti
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ClusterVariableEntity that = (ClusterVariableEntity) o;
+    final var that = (ClusterVariableEntity) o;
     return isPreview == that.isPreview
         && Objects.equals(id, that.id)
         && Objects.equals(name, that.name)

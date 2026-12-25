@@ -45,9 +45,9 @@ public final class ExecutingFlowNodeFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final ExecutingFlowNodeFilterDataDto dataDto = new ExecutingFlowNodeFilterDataDto();
+    final var dataDto = new ExecutingFlowNodeFilterDataDto();
     dataDto.setValues(new ArrayList<>(values));
-    final ExecutingFlowNodeFilterDto executingFlowNodeFilterDto = new ExecutingFlowNodeFilterDto();
+    final var executingFlowNodeFilterDto = new ExecutingFlowNodeFilterDto();
     executingFlowNodeFilterDto.setData(dataDto);
     executingFlowNodeFilterDto.setFilterLevel(filterLevel);
     filterBuilder.addFilter(executingFlowNodeFilterDto);

@@ -1,0 +1,59 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": {
+        "type": "keyword"
+      },
+      "caseKey": {
+        "type": "long"
+      },
+      "processInstanceKey": {
+        "type": "long"
+      },
+      "rootProcessInstanceKey": {
+        "type": "long"
+      },
+      "processDefinitionId": {
+        "type": "keyword"
+      },
+      "tenantId": {
+        "type": "keyword"
+      },
+      "partitionId": {
+        "type": "integer"
+      },
+      "businessId": {
+        "type": "keyword"
+      },
+      "title": {
+        "type": "keyword"
+      },
+      "state": {
+        "type": "keyword"
+      },
+      "elementId": {
+        "type": "keyword"
+      },
+      "name": {
+        "type": "keyword"
+      },
+      "start": {
+        "type": "boolean"
+      },
+      "alternative": {
+        "type": "boolean"
+      },
+      "nextStageIds": {
+        "type": "keyword"
+      },
+      "join": {
+        "type": "join",
+        "eager_global_ordinals": true,
+        "relations": {
+          "case": ["stage"]
+        }
+      }
+    }
+  }
+}

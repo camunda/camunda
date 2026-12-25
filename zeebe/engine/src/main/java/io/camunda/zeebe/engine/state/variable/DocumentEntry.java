@@ -57,7 +57,7 @@ public final class DocumentEntry {
       return false;
     }
 
-    final DocumentEntry that = (DocumentEntry) o;
+    final var that = (DocumentEntry) o;
 
     if (!getName().equals(that.getName())) {
       return false;

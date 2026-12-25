@@ -54,7 +54,7 @@ class SemanticSimilarityConfigResolverTest {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("myAdapter", ADAPTER_A));
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.setThreshold(0.9);
 
     final Optional<SemanticSimilarityConfig> result =
@@ -85,7 +85,7 @@ class SemanticSimilarityConfigResolverTest {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("my-adapter", ADAPTER_A));
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getEmbeddingModel().setProvider("my-adapter");
 
     final Optional<SemanticSimilarityConfig> result =
@@ -100,7 +100,7 @@ class SemanticSimilarityConfigResolverTest {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("my-adapter", ADAPTER_A));
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getEmbeddingModel().setProvider("openai");
     config.getEmbeddingModel().setModel("text-embedding-3-small");
     config.getEmbeddingModel().setApiKey("sk-test");
@@ -117,7 +117,7 @@ class SemanticSimilarityConfigResolverTest {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("my-custom", ADAPTER_A, "another", ADAPTER_B));
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getEmbeddingModel().setProvider("my-custom");
 
     final Optional<SemanticSimilarityConfig> result =
@@ -132,7 +132,7 @@ class SemanticSimilarityConfigResolverTest {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("custom-a", ADAPTER_A, "custom-b", ADAPTER_B));
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getEmbeddingModel().setProvider("openai");
     config.getEmbeddingModel().setModel("text-embedding-3-small");
     config.getEmbeddingModel().setApiKey("sk-test");
@@ -160,7 +160,7 @@ class SemanticSimilarityConfigResolverTest {
   void shouldFallBackToSpiWhenNoBeansPresent() {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class)).thenReturn(Map.of());
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getEmbeddingModel().setProvider("openai");
     config.getEmbeddingModel().setModel("text-embedding-3-small");
     config.getEmbeddingModel().setApiKey("sk-test");
@@ -176,7 +176,7 @@ class SemanticSimilarityConfigResolverTest {
   void shouldThrowWhenProviderConfiguredButNotResolvable() {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class)).thenReturn(Map.of());
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getEmbeddingModel().setProvider("unknown-provider");
     config.getEmbeddingModel().setModel("some-model");
 
@@ -190,7 +190,7 @@ class SemanticSimilarityConfigResolverTest {
     when(applicationContext.getBeansOfType(EmbeddingModelAdapter.class))
         .thenReturn(Map.of("myAdapter", ADAPTER_A));
 
-    final SemanticSimilarityConfiguration config = new SemanticSimilarityConfiguration();
+    final var config = new SemanticSimilarityConfiguration();
     config.getPreprocessors().setDefaultsEnabled(false);
 
     final Optional<SemanticSimilarityConfig> result =

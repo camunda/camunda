@@ -38,7 +38,7 @@ public class DashboardProcessScopeFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DashboardProcessScopeFilterDataDto that = (DashboardProcessScopeFilterDataDto) o;
+    final var that = (DashboardProcessScopeFilterDataDto) o;
     return Objects.equals(defaultValues, that.defaultValues);
   }
 

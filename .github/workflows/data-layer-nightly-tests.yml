@@ -61,8 +61,8 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
-            secret/data/github.com/organizations/camunda NEXUS_USR;
-            secret/data/github.com/organizations/camunda NEXUS_PSW;
+            secret/data/products/camunda/ci/nexus USER | NEXUS_MIRROR_USER;
+            secret/data/products/camunda/ci/nexus PASSWORD | NEXUS_MIRROR_PASSWORD;
 
       - uses: ./.github/actions/setup-build
         with:
@@ -91,11 +91,11 @@ jobs:
           githubServer: false
           servers: |
             [{
-              "id": "camunda-nexus",
-              "username": "${{ steps.secrets.outputs.NEXUS_USR }}",
-              "password": "${{ steps.secrets.outputs.NEXUS_PSW }}"
+              "id": "nexus-mirror",
+              "username": "${{ steps.secrets.outputs.NEXUS_MIRROR_USER }}",
+              "password": "${{ steps.secrets.outputs.NEXUS_MIRROR_PASSWORD }}"
             }]
-          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "camunda-nexus", "mirrorOf": "*", "name": "camunda Nexus"}]'
+          mirrors: '[{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus-mirror", "mirrorOf": "*", "name": "camunda Nexus"}]'
 
       - uses: ./.github/actions/build-zeebe
         id: build-zeebe
@@ -244,7 +244,7 @@ jobs:
 
       - name: Send Slack notification
         if: ${{ !cancelled() && steps.detect-if-retry.outputs.should-retry != 'true' }}
-        uses: slackapi/slack-github-action@0d95c9a7becc1e6e297d76df9bc735c44f4cbcbc # v3.0.5
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ steps.secrets.outputs.DATA_ENGINE_CI_ALERT_WEBHOOK_URL }}
           webhook-type: incoming-webhook

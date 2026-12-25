@@ -282,7 +282,7 @@ public final class ExecutionPathSegment {
       return false;
     }
 
-    final ExecutionPathSegment that = (ExecutionPathSegment) o;
+    final var that = (ExecutionPathSegment) o;
 
     return scheduledSteps.equals(that.scheduledSteps);
   }

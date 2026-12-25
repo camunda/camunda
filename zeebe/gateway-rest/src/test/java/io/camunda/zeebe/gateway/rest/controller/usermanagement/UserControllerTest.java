@@ -343,6 +343,27 @@ public class UserControllerTest {
       verifyNoInteractions(userServices);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {".", ".."})
+    void shouldRejectUserCreationWithDotSegmentUsername(final String username) {
+      // given
+      final var request = userRequestWith(username, "zabraboof", "bar@baz.com");
+
+      // when then
+      assertRequestRejectedExceptionally(
+          request,
+          """
+            {
+              "type": "about:blank",
+              "status": 400,
+              "title": "INVALID_ARGUMENT",
+              "detail": "The provided username '%s' cannot be addressed in /v2/users/{username}. It must not contain '%%', ';', '\\\\', '//', a '.' or '..' path segment, or control and line-separator characters.",
+              "instance": "%s"
+            }"""
+              .formatted(username, USER_BASE_URL));
+      verifyNoInteractions(userServices);
+    }
+
     @Test
     void deleteUserShouldReturnNoContent() {
       // given
@@ -370,7 +391,7 @@ public class UserControllerTest {
     void updateUserShouldReturnOk() {
       // given
       final String username = "alice-test";
-      final UserDTO user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
+      final var user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
       when(userServices.updateUser(any(), any()))
           .thenReturn(
               CompletableFuture.completedFuture(
@@ -488,7 +509,7 @@ public class UserControllerTest {
     void shouldReturnErrorOnUpdate() {
       // given
       final String username = "alice-test";
-      final UserDTO user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
+      final var user = new UserDTO(username, "Alice", "test+alice@camunda.com", null);
       final var uri = USER_BASE_URL + "/" + username;
 
       // when/then

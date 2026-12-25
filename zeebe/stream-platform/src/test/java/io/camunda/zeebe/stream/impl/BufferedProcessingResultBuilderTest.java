@@ -15,6 +15,7 @@ import io.camunda.zeebe.protocol.impl.encoding.InternalOperationReference;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRecord;
 import io.camunda.zeebe.protocol.record.InternalOperationType;
+import io.camunda.zeebe.protocol.record.RecordMetadataEncoder;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -53,6 +54,38 @@ class BufferedProcessingResultBuilderTest {
     assertThat(entries).hasSize(1);
     final var entry = (RecordBatchEntry) entries.get(0);
     assertThat(entry.recordMetadata().getBatchOperationReference()).isEqualTo(12345L);
+  }
+
+  @Test
+  void shouldNotEnhanceMetadataOfIsolatedCommand() {
+    // given
+    final var builder =
+        new BufferedProcessingResultBuilder(
+            LARGE_BATCH_PREDICATE, metadata -> metadata.batchOperationReference(12345L));
+
+    // when
+    builder.appendRecordReturnEither(
+        1L,
+        new ProcessInstanceCreationRecord(),
+        new RecordMetadata()
+            .recordType(RecordType.COMMAND)
+            .intent(ProcessInstanceCreationIntent.CREATE));
+    builder.appendIsolatedCommand(
+        2L,
+        new ProcessInstanceCreationRecord(),
+        new RecordMetadata()
+            .recordType(RecordType.COMMAND)
+            .intent(ProcessInstanceCreationIntent.CREATE));
+
+    // then
+    final var result = builder.build();
+    final var entries = result.getRecordBatch().entries();
+    assertThat(entries)
+        .extracting(
+            entry -> ((RecordBatchEntry) entry).recordMetadata().getBatchOperationReference())
+        .containsExactly(12345L, RecordMetadataEncoder.batchOperationReferenceNullValue());
+    assertThat(result.isIsolatedCommand(0)).isFalse();
+    assertThat(result.isIsolatedCommand(1)).isTrue();
   }
 
   @Test
@@ -146,6 +179,33 @@ class BufferedProcessingResultBuilderTest {
     // then
     final var entry = (RecordBatchEntry) builder.build().getRecordBatch().entries().getFirst();
     assertThat(entry.recordMetadata().getInternalOperation()).isEqualTo(ownReference);
+  }
+
+  @RegressionTest("https://github.com/camunda/camunda/issues/68540")
+  void shouldKeepBatchOperationReferenceOfFollowUp() {
+    // given
+    final var builder = new BufferedProcessingResultBuilder(LARGE_BATCH_PREDICATE);
+    builder.appendBatchOperationReferenceToFollowUps(123L);
+
+    // when
+    builder.appendRecordReturnEither(
+        1L,
+        new ProcessInstanceCreationRecord(),
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .intent(ProcessInstanceCreationIntent.CREATED)
+            .batchOperationReference(456L));
+    builder.appendRecordReturnEither(
+        2L,
+        new ProcessInstanceCreationRecord(),
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .intent(ProcessInstanceCreationIntent.CREATED));
+
+    // then
+    assertThat(builder.build().getRecordBatch().entries())
+        .map(entry -> ((RecordBatchEntry) entry).recordMetadata().getBatchOperationReference())
+        .containsExactly(456L, 123L);
   }
 
   @RegressionTest("https://github.com/camunda/camunda/issues/69323")

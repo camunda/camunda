@@ -126,7 +126,7 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger calls = new AtomicInteger(0);
+    final var calls = new AtomicInteger(0);
 
     final ExporterRecordFilter nonVersionedFilter =
         r -> {
@@ -152,9 +152,9 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger calls = new AtomicInteger(0);
+    final var calls = new AtomicInteger(0);
 
-    final TestVersionedFilter versionedFilter =
+    final var versionedFilter =
         new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ false, calls);
 
     final var chain = new ExportRecordFilterChain(List.of(versionedFilter));
@@ -177,9 +177,9 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger calls = new AtomicInteger(0);
+    final var calls = new AtomicInteger(0);
 
-    final TestVersionedFilter versionedFilter =
+    final var versionedFilter =
         new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ false, calls);
 
     final var chain = new ExportRecordFilterChain(List.of(versionedFilter));
@@ -199,9 +199,9 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger calls = new AtomicInteger(0);
+    final var calls = new AtomicInteger(0);
 
-    final TestVersionedFilter versionedFilter =
+    final var versionedFilter =
         new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ false, calls);
 
     final var chain = new ExportRecordFilterChain(List.of(versionedFilter));
@@ -222,8 +222,8 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger firstCalls = new AtomicInteger(0);
-    final AtomicInteger secondCalls = new AtomicInteger(0);
+    final var firstCalls = new AtomicInteger(0);
+    final var secondCalls = new AtomicInteger(0);
 
     final ExporterRecordFilter firstFilter =
         r -> {
@@ -256,10 +256,10 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger versionedCalls = new AtomicInteger(0);
-    final AtomicInteger nonVersionedCalls = new AtomicInteger(0);
+    final var versionedCalls = new AtomicInteger(0);
+    final var nonVersionedCalls = new AtomicInteger(0);
 
-    final TestVersionedFilter versionedFilter =
+    final var versionedFilter =
         new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ true, versionedCalls);
 
     final ExporterRecordFilter nonVersionedFilter =
@@ -291,12 +291,12 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger firstCalls = new AtomicInteger(0);
-    final AtomicInteger secondCalls = new AtomicInteger(0);
+    final var firstCalls = new AtomicInteger(0);
+    final var secondCalls = new AtomicInteger(0);
 
-    final TestVersionedFilter firstVersioned =
+    final var firstVersioned =
         new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ true, firstCalls);
-    final TestVersionedFilter secondVersioned =
+    final var secondVersioned =
         new TestVersionedFilter(VERSION_8_8_0, /* acceptResult= */ false, secondCalls);
 
     final var chain = new ExportRecordFilterChain(List.of(firstVersioned, secondVersioned));
@@ -319,12 +319,12 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger firstCalls = new AtomicInteger(0);
-    final AtomicInteger secondCalls = new AtomicInteger(0);
+    final var firstCalls = new AtomicInteger(0);
+    final var secondCalls = new AtomicInteger(0);
 
-    final TestVersionedFilter firstVersioned =
+    final var firstVersioned =
         new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ true, firstCalls);
-    final TestVersionedFilter secondVersioned =
+    final var secondVersioned =
         new TestVersionedFilter(VERSION_8_10_0, /* acceptResult= */ false, secondCalls);
 
     final var chain = new ExportRecordFilterChain(List.of(firstVersioned, secondVersioned));
@@ -349,14 +349,12 @@ class ExportRecordFilterChainTest {
     when(record.getRecordType()).thenReturn(RecordType.EVENT);
     when(record.getValueType()).thenReturn(ValueType.VARIABLE);
 
-    final AtomicInteger v1Calls = new AtomicInteger(0);
-    final AtomicInteger v2Calls = new AtomicInteger(0);
-    final AtomicInteger nonVersionedCalls = new AtomicInteger(0);
+    final var v1Calls = new AtomicInteger(0);
+    final var v2Calls = new AtomicInteger(0);
+    final var nonVersionedCalls = new AtomicInteger(0);
 
-    final TestVersionedFilter v1 =
-        new TestVersionedFilter(VERSION_8_8_0, /* acceptResult= */ false, v1Calls);
-    final TestVersionedFilter v2 =
-        new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ false, v2Calls);
+    final var v1 = new TestVersionedFilter(VERSION_8_8_0, /* acceptResult= */ false, v1Calls);
+    final var v2 = new TestVersionedFilter(VERSION_8_9_0, /* acceptResult= */ false, v2Calls);
 
     final ExporterRecordFilter nonVersionedFilter =
         r -> {

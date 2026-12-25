@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.EnvironmentPropertiesConstants;
 import org.apache.catalina.connector.Connector;
+import org.apache.tomcat.util.buf.EncodedSolidusHandling;
 import org.apache.tomcat.util.net.SSLHostConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,7 +56,7 @@ public class OptimizeTomcatConfigTest {
 
     // verify HTTPS connector customizer is added with correct port
     verify(factory).addConnectorCustomizers(connectorCustomizerCaptor.capture());
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     final TomcatConnectorCustomizer connectorCustomizer = connectorCustomizerCaptor.getValue();
     connectorCustomizer.customize(httpsConnector);
     assertThat(httpsConnector.getPort()).isEqualTo(8091);
@@ -86,7 +87,7 @@ public class OptimizeTomcatConfigTest {
     verify(factory, never()).addAdditionalConnectors(any());
     // verify HTTPS connector customizer is added with correct port
     verify(factory).addConnectorCustomizers(connectorCustomizerCaptor.capture());
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     final TomcatConnectorCustomizer connectorCustomizer = connectorCustomizerCaptor.getValue();
     connectorCustomizer.customize(httpsConnector);
     assertThat(httpsConnector.getPort()).isEqualTo(8091);
@@ -96,13 +97,28 @@ public class OptimizeTomcatConfigTest {
   }
 
   @Test
+  public void shouldDecodeEncodedSlashes() {
+    // given
+    when(environment.getProperty(anyString())).thenReturn("property");
+    when(environment.getProperty(EnvironmentPropertiesConstants.HTTPS_PORT_KEY)).thenReturn("8091");
+
+    // when
+    final var httpsConnector = new Connector();
+    optimizeTomcatConfig.configureHttpsConnector(httpsConnector);
+
+    // then
+    assertThat(httpsConnector.getEncodedSolidusHandling())
+        .isEqualTo(EncodedSolidusHandling.DECODE.getValue());
+  }
+
+  @Test
   public void shouldNotSetHostNameOnSslHostConfig() {
     // given
     when(environment.getProperty(anyString())).thenReturn("property");
     when(environment.getProperty(EnvironmentPropertiesConstants.HTTPS_PORT_KEY)).thenReturn("8091");
 
     // when
-    final Connector httpsConnector = new Connector();
+    final var httpsConnector = new Connector();
     optimizeTomcatConfig.configureHttpsConnector(httpsConnector);
 
     // then - hostname on the SSLHostConfig should not be set to the container host

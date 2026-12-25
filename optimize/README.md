@@ -4,7 +4,7 @@ Camunda Optimize is an extension to Camunda Platform for enterprise customers,
 that provides continuous monitoring and insights about your deployed
 business processes.
 
-* [Issue Tracker](https://github.com/orgs/camunda/projects/101/views/1)
+* [Issue Tracker](https://github.com/orgs/camunda/projects/292)
 * [Documentation](https://docs.camunda.io/docs/components/optimize/what-is-optimize/)
 
 ## Building Optimize

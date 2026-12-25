@@ -7,8 +7,6 @@
  */
 package io.camunda.cluster;
 
-import org.jspecify.annotations.NullMarked;
-
 /**
  * Reports the readiness of a physical tenant's secondary storage, consulted for request-time
  * rejection and node readiness.
@@ -16,7 +14,6 @@ import org.jspecify.annotations.NullMarked;
  * <p>Ready means the tenant's secondary-storage schema has been initialized and the storage is
  * ready for use. It does <b>not</b> probe live storage connectivity.
  */
-@NullMarked
 public interface SecondaryStorageReadiness {
 
   /**

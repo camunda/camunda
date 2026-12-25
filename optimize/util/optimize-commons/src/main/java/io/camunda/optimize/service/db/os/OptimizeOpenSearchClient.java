@@ -177,7 +177,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   private static Optional<Integer> taskProgress(final GetTasksResponse taskResponse) {
     try {
       final Status status = taskResponse.task().status();
-      final int progress =
+      final var progress =
           (int)
               Math.round(
                   (status.updated() + status.deleted() + status.created() + status.noops())
@@ -193,7 +193,9 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   public static void validateTaskResponse(final GetTasksResponse taskResponse) {
     if (taskResponse.error() != null) {
       LOG.error("An Opensearch task failed with error: {}", taskResponse.error());
-      // ErrorCause has no toString() override; toJsonString() serializes every field.
+      // ErrorCause has no toString() override; toJsonString() serializes every field. The message
+      // is not sent to clients: waitUntilTaskIsFinished wraps it in a cause. The text must stay
+      // because ExceptionUtil detects a missing instance index from it.
       throw new OptimizeRuntimeException(taskResponse.error().toJsonString());
     }
 
@@ -201,7 +203,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
       final List<BulkByScrollFailure> failures = taskResponse.response().failures();
       if (failures != null && !failures.isEmpty()) {
         LOG.error("Opensearch task contains failures: {}", failures);
-        throw new OptimizeByQueryFailureException(failures.toString());
+        throw new OptimizeByQueryFailureException("An OpenSearch task contains failures");
       }
     }
   }
@@ -310,6 +312,14 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
     return richOpenSearchClient.doc().deleteByQuery(query, refresh, index);
   }
 
+  public long deleteByQuery(
+      final Query query,
+      final boolean refresh,
+      final boolean failOnVersionConflicts,
+      final String... index) {
+    return richOpenSearchClient.doc().deleteByQuery(query, refresh, failOnVersionConflicts, index);
+  }
+
   public long updateByQuery(final String index, final Query query, final Script script) {
     return richOpenSearchClient.doc().updateByQuery(index, query, script);
   }
@@ -347,7 +357,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
 
   @Override
   public Set<String> getAllIndicesForAlias(final String aliasName) {
-    final GetAliasRequest aliasesRequest = new GetAliasRequest.Builder().name(aliasName).build();
+    final var aliasesRequest = new GetAliasRequest.Builder().name(aliasName).build();
     try {
       return openSearchClient.indices().getAlias(aliasesRequest).result().keySet();
     } catch (final OpenSearchException e) {
@@ -369,7 +379,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
 
   @Override
   public boolean triggerRollover(final String indexAliasName, final int maxIndexSizeGB) {
-    final RolloverRequest rolloverRequest =
+    final var rolloverRequest =
         new RolloverRequest.Builder()
             .alias(convertToPrefixedAliasName(indexAliasName))
             .conditions(new RolloverConditions.Builder().maxSize(maxIndexSizeGB + GB_UNIT).build())
@@ -408,7 +418,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
 
   @Override
   public long countWithoutPrefix(final String unprefixedIndex) {
-    final CountRequest request = new CountRequest.Builder().index(unprefixedIndex).build();
+    final var request = new CountRequest.Builder().index(unprefixedIndex).build();
     final int maxNumberOfRetries = 10;
     final int waitIntervalMillis = 3000;
     try {
@@ -672,7 +682,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   }
 
   public final GetAliasResponse getAlias(final String indexNamePattern) throws IOException {
-    final GetAliasRequest getAliasesRequest =
+    final var getAliasesRequest =
         new GetAliasRequest.Builder().index(convertToPrefixedAliasName(indexNamePattern)).build();
     return getAlias(getAliasesRequest);
   }
@@ -1104,7 +1114,7 @@ public class OptimizeOpenSearchClient extends DatabaseClient {
   }
 
   public void waitUntilTaskIsFinished(final String taskId, final String taskItemIdentifier) {
-    final BackoffCalculator backoffCalculator = new BackoffCalculator(1000, 10);
+    final var backoffCalculator = new BackoffCalculator(1000, 10);
     boolean finished = false;
     int progress = -1;
     while (!finished) {

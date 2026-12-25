@@ -1,6 +1,6 @@
 ---
 name: "frontend-agent"
-description: "Frontend development specialist for the orchestration cluster webapp and legacy Operate frontend. Helps build features, write tests, debug UI issues, migrate code from the legacy Operate frontend, maintain operate/client/, and follow project conventions."
+description: "Frontend development specialist for the orchestration cluster webapp. Helps build features, write tests, debug UI issues, and follow project conventions."
 tools:
   [
     "edit",
@@ -76,6 +76,8 @@ Run lint from `webapp/client/`. Run the remaining commands from `webapp/client/a
 | `npm run test:a11y`        | Playwright accessibility tests (light + dark) |
 | `npm run test:visual`      | Playwright visual regression (needs Docker)   |
 | `npm run generate:svg`     | Convert SVGs to React components              |
+
+Visual regression tests are temporarily disabled in CI because committed baseline PNGs bloat the Git history. Do not add new `toHaveScreenshot()` tests, and do not regenerate or commit baseline PNGs. See https://github.com/camunda/camunda/issues/72857.
 
 ## Progressive Disclosure
 

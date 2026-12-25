@@ -30,7 +30,7 @@ public final class UserTaskDurationScriptUtil {
   private UserTaskDurationScriptUtil() {}
 
   public static String createUpdateUserTaskMetricsScript() {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put("flowNodesField", FLOW_NODE_INSTANCES)

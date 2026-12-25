@@ -41,7 +41,7 @@ class AzureOpenAiChatModelBuilderTest {
   @Test
   void shouldBuildChatModelWithApiKey() {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
 
     // when
     final ChatModel chatModel = AzureOpenAiChatModelBuilder.build(config);
@@ -53,7 +53,7 @@ class AzureOpenAiChatModelBuilderTest {
   @Test
   void shouldSetRequiredFieldsOnBuilder() {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
     final AzureOpenAiChatModel.Builder mockBuilder = mock(AzureOpenAiChatModel.Builder.class);
 
     // when
@@ -67,7 +67,7 @@ class AzureOpenAiChatModelBuilderTest {
   @Test
   void shouldApplyApiKeyToBuilder() {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
     final AzureOpenAiChatModel.Builder mockBuilder = mock(AzureOpenAiChatModel.Builder.class);
 
     // when
@@ -83,7 +83,7 @@ class AzureOpenAiChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldApplyDefaultCredentialsToBuilderWhenNoApiKey(final String apiKey) {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, apiKey);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, apiKey);
     final AzureOpenAiChatModel.Builder mockBuilder = mock(AzureOpenAiChatModel.Builder.class);
 
     // when
@@ -97,7 +97,7 @@ class AzureOpenAiChatModelBuilderTest {
   @Test
   void shouldApplyTimeoutToBuilder() {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
     config.setTimeout(Duration.ofSeconds(45));
     final AzureOpenAiChatModel.Builder mockBuilder = mock(AzureOpenAiChatModel.Builder.class);
 
@@ -112,7 +112,7 @@ class AzureOpenAiChatModelBuilderTest {
   @Test
   void shouldApplyTemperatureToBuilder() {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, API_KEY);
     config.setTemperature(0.7);
     final AzureOpenAiChatModel.Builder mockBuilder = mock(AzureOpenAiChatModel.Builder.class);
 
@@ -129,7 +129,7 @@ class AzureOpenAiChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenModelMissingOrBlank(final String model) {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(model, ENDPOINT, API_KEY);
+    final var config = new AzureOpenAiConfig(model, ENDPOINT, API_KEY);
 
     // when / then
     assertThatThrownBy(() -> AzureOpenAiChatModelBuilder.build(config))
@@ -143,7 +143,7 @@ class AzureOpenAiChatModelBuilderTest {
   @ValueSource(strings = {"  "})
   void shouldThrowWhenEndpointMissingOrBlank(final String endpoint) {
     // given
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, endpoint, API_KEY);
+    final var config = new AzureOpenAiConfig(MODEL, endpoint, API_KEY);
 
     // when / then
     assertThatThrownBy(() -> AzureOpenAiChatModelBuilder.build(config))
@@ -156,7 +156,7 @@ class AzureOpenAiChatModelBuilderTest {
   @ValueSource(strings = {"", "  "})
   void shouldFallbackToDefaultCredentialsWhenApiKeyBlank(final String apiKey) {
     // given — blank API key is treated as absent
-    final AzureOpenAiConfig config = new AzureOpenAiConfig(MODEL, ENDPOINT, apiKey);
+    final var config = new AzureOpenAiConfig(MODEL, ENDPOINT, apiKey);
 
     // when
     final ChatModel chatModel = AzureOpenAiChatModelBuilder.build(config);

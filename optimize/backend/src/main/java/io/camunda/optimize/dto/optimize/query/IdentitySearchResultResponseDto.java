@@ -47,7 +47,7 @@ public class IdentitySearchResultResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IdentitySearchResultResponseDto that = (IdentitySearchResultResponseDto) o;
+    final var that = (IdentitySearchResultResponseDto) o;
     return Objects.equals(result, that.result);
   }
 

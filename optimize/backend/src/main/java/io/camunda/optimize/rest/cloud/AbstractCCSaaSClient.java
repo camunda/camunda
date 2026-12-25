@@ -37,7 +37,7 @@ public abstract class AbstractCCSaaSClient {
       final ObjectMapper objectMapper, final ConfigurationService configurationService) {
     this.objectMapper = objectMapper;
     this.configurationService = configurationService;
-    final HttpClientBuilder builder = HttpClientBuilder.create();
+    final var builder = HttpClientBuilder.create();
 
     // Setting a general timeout for external requests to 5000 milliseconds, so that outgoing
     // requests don't block the

@@ -3,6 +3,7 @@ import buildlogic.artifactKind
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.spring-configuration-metadata-conventions")
 }
 
@@ -63,10 +64,8 @@ tasks.named<JavaCompile>("compileJava") { options.isIncremental = false }
 dependencies {
   implementation(libs.org.jspecify.jspecify)
   api(libs.org.springframework.boot.spring.boot)
-  annotationProcessor(libs.org.springframework.boot.spring.boot.configuration.processor)
   api(libs.org.springframework.spring.beans)
   api(libs.org.springframework.spring.context)
-  implementation(project(":operate-common"))
   implementation(project(":zeebe-gateway"))
   implementation(project(":zeebe-broker"))
   implementation(project(":zeebe-cluster-config-api"))
@@ -82,6 +81,8 @@ dependencies {
   implementation(project(":zeebe-exporter-config-support"))
   implementation(project(":dynamic-node-id-provider"))
   implementation(project(":zeebe-util"))
+  implementation(project(":zeebe-bpmn-model"))
+  implementation(libs.jakarta.annotation.jakarta.annotation.api)
   implementation(project(":camunda-search-domain"))
   implementation(project(":document-store"))
   implementation(project(":document-api"))
@@ -100,6 +101,8 @@ dependencies {
   api(libs.org.apache.commons.commons.text)
   testImplementation(project(":zeebe-atomix-utils"))
   testImplementation(libs.org.mockito.mockito.core)
+  testImplementation(libs.net.jqwik.jqwik)
+  testImplementation(libs.net.jqwik.jqwik.api)
   testImplementation(libs.org.springframework.spring.test)
   testImplementation(libs.org.springframework.boot.spring.boot.test)
   testImplementation(libs.org.apache.logging.log4j.log4j.core.test)

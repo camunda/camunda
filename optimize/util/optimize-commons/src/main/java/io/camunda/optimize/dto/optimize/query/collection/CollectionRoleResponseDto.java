@@ -24,7 +24,7 @@ public class CollectionRoleResponseDto implements Comparable<CollectionRoleRespo
 
   public CollectionRoleResponseDto(final CollectionRoleResponseDto oldRole) {
     if (oldRole.getIdentity().getType().equals(IdentityType.USER)) {
-      final UserDto oldUserDto = (UserDto) oldRole.getIdentity();
+      final var oldUserDto = (UserDto) oldRole.getIdentity();
       identity =
           new UserDto(
               oldUserDto.getId(),
@@ -32,7 +32,7 @@ public class CollectionRoleResponseDto implements Comparable<CollectionRoleRespo
               oldUserDto.getLastName(),
               oldUserDto.getEmail());
     } else {
-      final GroupDto oldGroupDto = (GroupDto) oldRole.getIdentity();
+      final var oldGroupDto = (GroupDto) oldRole.getIdentity();
       identity =
           new GroupDto(oldGroupDto.getId(), oldGroupDto.getName(), oldGroupDto.getMemberCount());
     }
@@ -111,7 +111,7 @@ public class CollectionRoleResponseDto implements Comparable<CollectionRoleRespo
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CollectionRoleResponseDto that = (CollectionRoleResponseDto) o;
+    final var that = (CollectionRoleResponseDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(identity, that.identity)
         && Objects.equals(role, that.role);

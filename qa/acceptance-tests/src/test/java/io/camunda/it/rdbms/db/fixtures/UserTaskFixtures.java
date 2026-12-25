@@ -37,6 +37,7 @@ public final class UserTaskFixtures extends CommonFixtures {
             .completionDate(NOW.plusDays(1))
             .assignee(generateRandomString("user"))
             .businessId(generateRandomString("businessId"))
+            .displayName(generateRandomString("displayName"))
             .state(UserTaskState.CREATED)
             .formKey(nextKey())
             .processDefinitionKey(nextKey())

@@ -29,7 +29,7 @@ public class ManualTaskBlockBuilder extends AbstractBlockBuilder {
 
   @Override
   public ExecutionPathSegment generateRandomExecutionPath(final ExecutionPathContext context) {
-    final ExecutionPathSegment result = new ExecutionPathSegment();
+    final var result = new ExecutionPathSegment();
     result.appendDirectSuccessor(new StepActivateBPMNElement(getElementId()));
     return result;
   }

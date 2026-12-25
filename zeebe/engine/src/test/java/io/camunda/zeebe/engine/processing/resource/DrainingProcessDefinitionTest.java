@@ -55,6 +55,7 @@ import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,7 @@ import org.mockito.Mockito;
 public class DrainingProcessDefinitionTest {
 
   private static final String JOB_TYPE = "task";
+  private static final String MESSAGE_START_NAME = "message-start";
 
   @Rule public final BrokerClassRuleHelper helper = new BrokerClassRuleHelper();
 
@@ -154,7 +156,7 @@ public class DrainingProcessDefinitionTest {
     assertThat(rejection)
         .hasRejectionType(RejectionType.NOT_FOUND)
         .hasRejectionReason(
-            "Expected to find process definition with process ID '%s', but none found"
+            "Expected to find process definition with process ID '%s', but no active definition was found"
                 .formatted(processId));
   }
 
@@ -265,7 +267,7 @@ public class DrainingProcessDefinitionTest {
     assertThat(rejection)
         .hasRejectionType(RejectionType.NOT_FOUND)
         .hasRejectionReason(
-            "Expected to find process definition with process ID '%s', but none found"
+            "Expected to find process definition with process ID '%s', but no active definition was found"
                 .formatted(processId));
   }
 
@@ -322,6 +324,43 @@ public class DrainingProcessDefinitionTest {
 
     // then
     assertCalledElementIncident(parentInstanceKey, child);
+  }
+
+  @Test
+  public void shouldCallLatestActiveVersionWhenLatestCalledVersionIsDraining() {
+    // given - child v1 is active and child v2 is draining
+    final var childId = helper.getBpmnProcessId() + "-child";
+    final var parentId = helper.getBpmnProcessId() + "-parent";
+    final long childV1Key = deployWithJob(childId, "end-v1").getProcessDefinitionKey();
+    final long childV2Key = deployWithJob(childId, "end-v2").getProcessDefinitionKey();
+    awaitJobCreated(engine.processInstance().ofBpmnProcessId(childId).withVersion(2).create());
+    drainViaDeletion(childV2Key);
+
+    // and - a parent calling the latest child version
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(parentId)
+                .startEvent()
+                .callActivity(
+                    "call",
+                    c -> c.zeebeProcessId(childId).zeebeBindingType(ZeebeBindingType.latest))
+                .endEvent()
+                .done())
+        .deploy();
+
+    // when
+    final long parentInstanceKey = engine.processInstance().ofBpmnProcessId(parentId).create();
+
+    // then - the active child v1 is called, like create-by-id does
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+                .withParentProcessInstanceKey(parentInstanceKey)
+                .withProcessDefinitionKey(childV1Key)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("the call activity must call the latest active child version v1")
+        .isTrue();
   }
 
   @Test
@@ -419,9 +458,8 @@ public class DrainingProcessDefinitionTest {
     assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CALLED_ELEMENT_ERROR);
     assertThat(incident.getValue().getErrorMessage())
         .isEqualTo(
-            "Expected to call process with BPMN process id '%s' and version %d (key %d), but it is being deleted."
-                .formatted(
-                    child.getBpmnProcessId(), child.getVersion(), child.getProcessDefinitionKey()));
+            ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING.formatted(
+                child.getBpmnProcessId(), child.getVersion(), child.getProcessDefinitionKey()));
   }
 
   @Test
@@ -580,10 +618,9 @@ public class DrainingProcessDefinitionTest {
   }
 
   @Test
-  public void shouldRejectActivateElementCommandForDrainingDefinition() {
+  public void shouldActivateAcceptedInstanceOfDrainingDefinition() {
     // given - a draining definition and a raw ACTIVATE_ELEMENT command for a fresh root process
-    // instance, mimicking a follow-up command that outlived the DRAINING mark. This bypasses the
-    // EventHandle guard to exercise the defensive ProcessInstanceStateTransitionGuard directly.
+    // instance, mimicking the follow-up command of a creation accepted before the DRAINING mark
     final var processId = helper.getBpmnProcessId();
     final var metadata = deploy(processId, null);
     injectDraining(metadata);
@@ -605,19 +642,14 @@ public class DrainingProcessDefinitionTest {
             .key(processInstanceKey)
             .processInstance(ProcessInstanceIntent.ACTIVATE_ELEMENT, record));
 
-    // then - the command is rejected and no instance is activated
-    final var rejection =
-        RecordingExporter.processInstanceRecords()
-            .withIntent(ProcessInstanceIntent.ACTIVATE_ELEMENT)
-            .onlyCommandRejections()
-            .withProcessDefinitionKey(metadata.getProcessDefinitionKey())
-            .getFirst();
-    assertThat(rejection)
-        .hasRejectionType(RejectionType.INVALID_STATE)
-        .hasRejectionReason(
-            ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_DRAINING.formatted(
-                processId, metadata.getVersion(), metadata.getProcessDefinitionKey()));
-    assertNoInstanceSpawned(metadata.getProcessDefinitionKey());
+    // then - the accepted instance is activated
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withProcessInstanceKey(processInstanceKey)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("an instance accepted before the drain started is activated")
+        .isTrue();
   }
 
   @Test
@@ -1044,6 +1076,53 @@ public class DrainingProcessDefinitionTest {
   }
 
   @Test
+  public void shouldCorrelateBufferedMessageToLatestActiveVersionWhenLatestIsDraining() {
+    // given - two versions with a message start event; v2 holds the subscription
+    final var processId = helper.getBpmnProcessId();
+    final long v1Key = deployWithMessageStartAndJob(processId, "task-v1").getProcessDefinitionKey();
+    final long v2Key = deployWithMessageStartAndJob(processId, "task-v2").getProcessDefinitionKey();
+
+    // and - a message starts a v2 instance with correlation key "key"
+    engine
+        .message()
+        .withName("start-message")
+        .withCorrelationKey("key")
+        .withTimeToLive(Duration.ofHours(1))
+        .publish();
+    final long v2InstanceKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessDefinitionKey(v2Key)
+            .withElementType(BpmnElementType.PROCESS)
+            .getFirst()
+            .getKey();
+    awaitJobCreated(v2InstanceKey);
+
+    // and - a second message with the same correlation key is buffered, because the v2 instance
+    // still holds the correlation key
+    engine
+        .message()
+        .withName("start-message")
+        .withCorrelationKey("key")
+        .withTimeToLive(Duration.ofHours(1))
+        .publish();
+
+    // and - v2 is draining, so its subscription is handed over to v1
+    drainViaDeletion(v2Key);
+
+    // when - the v2 instance completes and releases the correlation key
+    engine.job().ofInstance(v2InstanceKey).withType(JOB_TYPE).complete();
+
+    // then - the buffered message starts v1, which now holds the subscription
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+                .withProcessDefinitionKey(v1Key)
+                .withElementType(BpmnElementType.PROCESS)
+                .exists())
+        .describedAs("the buffered message must be correlated to the active v1")
+        .isTrue();
+  }
+
+  @Test
   public void shouldNotResubscribeStartEventsWhenNoActiveVersionRemainsBelow() {
     // given - two versions of the same message-start-event definition. Only the latest (v2) holds
     // the start-event subscription.
@@ -1342,6 +1421,93 @@ public class DrainingProcessDefinitionTest {
                         .exists()))
         .describedAs("the definition must stay draining after the repeated delete")
         .isFalse();
+  }
+
+  @Test
+  public void shouldKeepVersionActiveWhenDeletionFailsAfterMarkingItDraining() {
+    // given - v1 has a timer that stops evaluating once the clock passes its guard date, so
+    // deleting v2 fails when the timer of v1 is created after v2 is marked draining
+    final var processId = helper.getBpmnProcessId();
+    final var now = engine.getClock().getCurrentTime();
+    deployWithMessageAndTimerStart(
+        processId, guardedTimerDate(now.plus(Duration.ofHours(1)), now.plus(Duration.ofHours(3))));
+    final long v2Key =
+        deployWithMessageAndTimerStart(processId, "=\"2100-01-01T00:00:00Z\"")
+            .getProcessDefinitionKey();
+    engine.increaseTime(Duration.ofHours(2));
+
+    // when
+    final var rejection =
+        engine.resourceDeletion().withResourceKey(v2Key).expectRejection().delete();
+    engine.message().withName(MESSAGE_START_NAME).withCorrelationKey("key").publish();
+
+    // then - the rejection names the timer that failed and v2 still receives the message
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.PROCESSING_ERROR);
+    assertThat(rejection.getRejectionReason())
+        .startsWith(
+            "Expected to delete process definition `%d`, but failed to create a timer"
+                .formatted(v2Key))
+        .contains("but was 'NULL'");
+    assertThat(
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+                .withBpmnProcessId(processId)
+                .withElementType(BpmnElementType.PROCESS)
+                .getFirst()
+                .getValue()
+                .getProcessDefinitionKey())
+        .isEqualTo(v2Key);
+  }
+
+  @Test
+  public void shouldDeleteVersionOnRetryAfterFailedDeletion() {
+    // given - a deletion that failed after marking v2 draining
+    final var processId = helper.getBpmnProcessId();
+    final var now = engine.getClock().getCurrentTime();
+    deployWithMessageAndTimerStart(
+        processId, guardedTimerDate(now.plus(Duration.ofHours(1)), now.plus(Duration.ofHours(3))));
+    final long v2Key =
+        deployWithMessageAndTimerStart(processId, "=\"2100-01-01T00:00:00Z\"")
+            .getProcessDefinitionKey();
+    engine.increaseTime(Duration.ofHours(2));
+    engine.resourceDeletion().withResourceKey(v2Key).expectRejection().delete();
+
+    // when - the timer of v1 evaluates again and the deletion is retried
+    engine.getClock().setCurrentTime(now);
+    engine.resourceDeletion().withResourceKey(v2Key).delete();
+
+    // then - the retry is a new deletion, not a repeat that does nothing
+    assertThat(
+            RecordingExporter.processRecords()
+                .withIntent(ProcessIntent.DELETED)
+                .withProcessDefinitionKey(v2Key)
+                .exists())
+        .describedAs("the retried deletion deletes the version")
+        .isTrue();
+  }
+
+  private static String guardedTimerDate(final Instant guardDate, final Instant timerDate) {
+    return "=if now() < date and time(\"%s\") then date and time(\"%s\") else null"
+        .formatted(guardDate, timerDate);
+  }
+
+  private ProcessMetadataValue deployWithMessageAndTimerStart(
+      final String processId, final String timerDateExpression) {
+    return engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent("message-start")
+                .message(MESSAGE_START_NAME)
+                .endEvent()
+                .moveToProcess(processId)
+                .startEvent("timer-start")
+                .timerWithDateExpression(timerDateExpression)
+                .endEvent()
+                .done())
+        .deploy()
+        .getValue()
+        .getProcessesMetadata()
+        .getFirst();
   }
 
   private RecordToWrite drainReport(

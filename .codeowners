@@ -59,6 +59,7 @@ camunda.Dockerfile          @camunda/orchestration-cluster
 /gradle/                    @camunda/orchestration-cluster
 # Convention-plugin exceptions (domain team owns, last match wins)
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.sbe-conventions.gradle.kts              @camunda/zeebe-distributed-platform
+/gradle/build-logic/conventions/src/main/kotlin/buildlogic.allowed-dependencies-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.mutation-testing-conventions.gradle.kts              @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.netty-tcnative-runtime-conventions.gradle.kts @camunda/zeebe-distributed-platform
 /gradle/build-logic/conventions/src/main/kotlin/buildlogic.frontend-webjar-conventions.gradle.kts  @camunda/core-features
@@ -185,14 +186,20 @@ mwnw*                       @camunda/engineering-operations
 # Zeebe distributed system modules
 /zeebe/atomix/              @camunda/zeebe-distributed-platform
 /zeebe/backup/              @camunda/zeebe-distributed-platform
+/zeebe/backup-segment/      @camunda/zeebe-distributed-platform
 /zeebe/backup-stores/       @camunda/zeebe-distributed-platform
 /zeebe/broker/              @camunda/zeebe-distributed-platform
+/zeebe/docs/broker-cpu-capacity.md @camunda/zeebe-distributed-platform
 /zeebe/broker-client/       @camunda/zeebe-distributed-platform
+/zeebe/cluster-gossip/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-config/      @camunda/zeebe-distributed-platform
 /zeebe/dynamic-node-id-provider/ @camunda/zeebe-distributed-platform
 /zeebe/journal/             @camunda/zeebe-distributed-platform
+/zeebe/log-format/          @camunda/zeebe-distributed-platform
+/zeebe/log-records/         @camunda/zeebe-distributed-platform
 /zeebe/logstreams/          @camunda/zeebe-distributed-platform
 /zeebe/metadata-store/      @camunda/zeebe-distributed-platform
+/zeebe/msgpack-codegen/     @camunda/zeebe-distributed-platform
 /zeebe/rebalance/           @camunda/zeebe-distributed-platform
 /zeebe/restore/             @camunda/zeebe-distributed-platform
 /zeebe/restore-standalone/  @camunda/zeebe-distributed-platform
@@ -236,7 +243,7 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/feel-tagged-parameters/ @camunda/core-features
 /zeebe/exporter-api/        @camunda/core-features
 /zeebe/exporter-config-support/ @camunda/core-features
-/zeebe/cluster-behavior/ @camunda/core-features
+/zeebe/cluster-behavior/ @camunda/zeebe-distributed-platform
 
 # Engine-expert skill
 /.agents/skills/engine-expert/ @korthout @camunda/core-features
@@ -277,15 +284,10 @@ mwnw*                       @camunda/engineering-operations
 /zeebe/broker/src/main/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
 /zeebe/broker/src/test/java/io/camunda/zeebe/broker/engine/ @camunda/core-features
 
-# Operate
-/operate/                   @camunda/core-features
-/operate/common/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
-/operate/webapp/src/test/java/io/camunda/operate/OperateCoreFeaturesTestSuite.java @camunda/core-features
-
 # Optimize
-/optimize/                  @camunda/core-features
-/optimize-distro/           @camunda/core-features
-optimize.Dockerfile         @camunda/core-features
+/optimize/                  @camunda/optimize
+/optimize-distro/           @camunda/optimize
+optimize.Dockerfile         @camunda/optimize
 
 # Shared modules
 /document/                  @camunda/core-features
@@ -319,14 +321,12 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/execute-healthcheck-and-push-image/ @camunda/core-features
 /.github/actions/git-environment/ @camunda/core-features
 /.github/actions/run-maven/ @camunda/core-features
-/.github/optimize/scripts/ @camunda/core-features
+/.github/optimize/scripts/ @camunda/optimize
 /.github/workflows/assign-urgency-to-issue* @camunda/core-features
-/.github/workflows/operate-playwright.yml @camunda/core-features
-/.github/workflows/ci-operate.yml @camunda/core-features
 /.github/workflows/ci-webapp-client.yml @camunda/orchestration-cluster-webapps
 /.github/workflows/ci-webapp-run-ut-reuseable.yml @camunda/core-features
-/.github/workflows/ci-optimize.yml @camunda/core-features
-/.github/workflows/optimize-*.yml @camunda/core-features
+/.github/workflows/ci-optimize.yml @camunda/optimize
+/.github/workflows/optimize-*.yml @camunda/optimize
 /.github/workflows/ci-zeebe.yml @camunda/core-features
 /.github/workflows/zeebe* @camunda/core-features
 /.github/workflows/c8-orchestration-cluster-*.yml @camunda/core-features
@@ -357,6 +357,7 @@ optimize.Dockerfile         @camunda/core-features
 
 # Agents skills
 /.agents/skills/load-test-ops/ @camunda/reliability-testing
+/.agents/skills/rt-ext-contribution-review/ @camunda/reliability-testing
 /.agents/skills/mutation-testing/ @camunda/zeebe-distributed-platform
 
 ################################
@@ -379,16 +380,6 @@ optimize.Dockerfile         @camunda/core-features
 /zeebe/exporter-test/       @camunda/data-layer
 /zeebe/exporters/           @camunda/data-layer
 
-# Operate data processing
-/operate/archiver/          @camunda/data-layer
-/operate/importer/          @camunda/data-layer
-/operate/importer-8_6/      @camunda/data-layer
-/operate/importer-8_7/      @camunda/data-layer
-/operate/importer-common/   @camunda/data-layer
-/operate/schema/            @camunda/data-layer
-/operate/common/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-/operate/webapp/src/test/java/io/camunda/operate/OperateDataLayerTestSuite.java @camunda/data-layer
-
 # Acceptance tests
 # Note: trailing /* (wildcard) not trailing / (globstar) — ensures these override the broad
 # /qa/ rule regardless of codeowners-plus sort order. Add new subdirs explicitly as they appear.
@@ -405,8 +396,6 @@ optimize.Dockerfile         @camunda/core-features
 /.github/actions/setup-aws-opensearch-env/* @camunda/data-layer
 /.github/workflows/ci-database-integration-tests-reusable.yml @camunda/data-layer
 /.github/workflows/data-layer-nightly-tests.yml @camunda/data-layer
-/.github/workflows/operate-test-backup-restore.yml @camunda/data-layer
-/.github/workflows/operate-test-importer.yml @camunda/data-layer
 
 ################################
 ## @camunda/distribution
@@ -446,6 +435,10 @@ optimize.Dockerfile         @camunda/core-features
 # Tasklist frontend skills
 /.agents/skills/tasklist-frontend/ @camunda/employee-engagement-tasklist
 
+# Physical tenants load testing skills, owned by Distributed Systems until the epic is done
+/load-tests/skills/physical-tenants-load-test/ @camunda/zeebe-distributed-platform
+/load-tests/skills/noisy-neighbour-report/ @camunda/zeebe-distributed-platform
+
 /.github/workflows/zeebe-release-stable-dry-run.yml @camunda/engineering-operations
 /.github/workflows/c8-orchestration-cluster-e2e-nightly-close-stale-fix-prs.yml    @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-e2e-tests-on-demand.yml               @camunda/test-automation-team
@@ -462,6 +455,30 @@ optimize.Dockerfile         @camunda/core-features
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-es.yml                @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-api-rdbms.yml             @camunda/test-automation-team
 /.github/workflows/c8-orchestration-cluster-nightly-main-e2e.yml                   @camunda/test-automation-team
+# OC E2E suite AI agents: workflows, their scripts; prompts live in qa/c8-orchestration-cluster-e2e-test-suite/AGENTS.md
+/.github/workflows/c8-orchestration-cluster-e2e-nightly-fix.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-e2e-nightly-fix-agent.yml             @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-agent.yml                @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-unskip-verify-cell.yml                @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-fix.yml                     @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-agent.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-review-agent.yml                      @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-review-round.yml                      @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shards.yml                  @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shard.yml                   @camunda/test-automation-team
+/.github/workflows/c8-orchestration-cluster-flakiness-shard-run.yml               @camunda/test-automation-team
+/.github/scripts/oc-flakiness/                                                    @camunda/test-automation-team
+/.github/scripts/nightly-fix-*                                                    @camunda/test-automation-team
+/.github/scripts/unskip-*                                                         @camunda/test-automation-team
+/.github/scripts/test_unskip_*                                                    @camunda/test-automation-team
+/.github/scripts/agent-output-secret-scan.sh                                      @camunda/test-automation-team
+/.github/scripts/agent-text-defang.*                                              @camunda/test-automation-team
+/.github/scripts/test_agent_text_defang.py                                        @camunda/test-automation-team
+/.github/scripts/oc-agent-*                                                       @camunda/test-automation-team
+/.github/scripts/test_oc_agent_*                                                  @camunda/test-automation-team
+/.github/scripts/test_nightly_fix_*                                               @camunda/test-automation-team
+/.github/scripts/test_agent_output_*                                              @camunda/test-automation-team
 
 # Zeebe integration tests: zeebe-distributed-platform owns cluster/shared/util;
 # core-features owns everything else via /zeebe/qa/integration-tests/ above.
@@ -476,10 +493,6 @@ optimize.Dockerfile         @camunda/core-features
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/shared/*/*/*   @camunda/core-features @camunda/zeebe-distributed-platform
 /zeebe/qa/integration-tests/src/test/java/io/camunda/zeebe/it/util/*         @camunda/core-features @camunda/zeebe-distributed-platform
 
-# Operate frontend: overrides the broad /operate/ rule above, which predates the
-# operate-frontend/operate-backend team split.
-/operate/client/            @camunda/operate-admin-pod
-
 # Optimize frontend: overrides the broad /optimize/ rule above.
 /optimize/client/           @camunda/optimize
 
@@ -492,6 +505,7 @@ optimize.Dockerfile         @camunda/core-features
 # Unified webapp frontend: overrides the broad /webapp/ rule above, which covers
 # the Java BFF. Pod areas override the frontend default.
 /webapp/client/                                                       @camunda/orchestration-cluster-webapps
+/webapp/data-generator/                                               @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/routes/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/shared/          @camunda/orchestration-cluster-webapps
 /webapp/client/apps/orchestration-cluster-webapp/src/admin/                    @camunda/operate-admin-pod
@@ -519,3 +533,9 @@ optimize.Dockerfile         @camunda/core-features
 /.github/pr-review-agent/operate-admin.yml          @camunda/operate-admin-pod
 /.github/workflows/ai-pr-review-tasklist.yml        @camunda/employee-engagement-tasklist
 /.github/pr-review-agent/tasklist.yml               @camunda/employee-engagement-tasklist
+
+# Core Features owns the previous minor check (its script and test), not all of
+# zb-db. Overrides the broad /zeebe/zb-db/ rule above (Distributed Platform).
+# Uses /* instead of / so these reliably override it (see the note above).
+/zeebe/zb-db/src/previous-minor/* @camunda/core-features
+/zeebe/zb-db/src/test/java/io/camunda/zeebe/db/previousminor/* @camunda/core-features

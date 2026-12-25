@@ -9,12 +9,13 @@ package io.camunda.zeebe.msgpack.value;
 
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import java.nio.charset.StandardCharsets;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Base64;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
 public class BinaryValue extends BaseValue {
   private final MutableDirectBuffer data = new UnsafeBuffer(0, 0);
@@ -55,12 +56,18 @@ public class BinaryValue extends BaseValue {
 
   @Override
   public void writeJSON(final StringBuilder builder) {
-    final byte[] bytes = new byte[length];
-    data.getBytes(0, bytes);
+    writeJSON(builder, data);
+  }
 
-    builder.append("\"");
-    builder.append(new String(Base64.getEncoder().encode(bytes), StandardCharsets.UTF_8));
-    builder.append("\"");
+  public static void writeJSON(final StringBuilder builder, final @Nullable DirectBuffer value) {
+    if (value == null) {
+      builder.append("null");
+    } else {
+      builder
+          .append('"')
+          .append(Base64.getEncoder().encodeToString(BufferUtil.bufferAsArray(value)))
+          .append('"');
+    }
   }
 
   @Override
@@ -99,7 +106,7 @@ public class BinaryValue extends BaseValue {
       return false;
     }
 
-    final BinaryValue that = (BinaryValue) o;
+    final var that = (BinaryValue) o;
     return length == that.length && Objects.equals(data, that.data);
   }
 }

@@ -133,7 +133,7 @@ class ProcessGroupByFlowNodeInterpreterHelperTest {
     // given a modelled flow node that never appears as a bucket, but a view-level filter is set
     underTest = helper();
     stubFlowNodeNames("task-a", "Task A");
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     final ProcessFilterDto<?> viewFilter = mock(ProcessFilterDto.class);
     when(viewFilter.getFilterLevel()).thenReturn(FilterApplicationLevel.VIEW);
     reportData.setFilter(List.of(viewFilter));
@@ -167,14 +167,14 @@ class ProcessGroupByFlowNodeInterpreterHelperTest {
           </bpmn:process>
         </bpmn:definitions>
         """;
-    final ReportDataDefinitionDto firstDefinition = new ReportDataDefinitionDto("first-key");
-    final ReportDataDefinitionDto secondDefinition = new ReportDataDefinitionDto("second-key");
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var firstDefinition = new ReportDataDefinitionDto("first-key");
+    final var secondDefinition = new ReportDataDefinitionDto("second-key");
+    final var reportData = new ProcessReportDataDto();
     reportData.setDefinitions(List.of(firstDefinition, secondDefinition));
     when(context.getReportData()).thenReturn(reportData);
     when(context.getOrComputeAttribute(any(), any()))
         .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
-    final ProcessDefinitionOptimizeDto firstDefinitionDto = new ProcessDefinitionOptimizeDto();
+    final var firstDefinitionDto = new ProcessDefinitionOptimizeDto();
     firstDefinitionDto.setBpmn20Xml(firstDefinitionXml);
     when(definitionService.getDefinition(
             DefinitionType.PROCESS,
@@ -207,8 +207,7 @@ class ProcessGroupByFlowNodeInterpreterHelperTest {
     stubFlowNodeNames(
         "agent-task", "Agent Task", "ahsp", "AI Agent", "tool-a", "Tool A", "tool-b", "Tool B");
     when(context.getReportData()).thenReturn(new ProcessReportDataDto());
-    final AdHocSubProcessStructure structure =
-        new AdHocSubProcessStructure(Set.of("ahsp"), Set.of("tool-a", "tool-b"));
+    final var structure = new AdHocSubProcessStructure(Set.of("ahsp"), Set.of("tool-a", "tool-b"));
     final Function<String, List<DistributedByResult>> agentResultExtractor = mock(Function.class);
     when(agentResultExtractor.apply(any())).thenReturn(List.of());
     final Function<String, List<DistributedByResult>> innerToolResultExtractor =
@@ -248,8 +247,7 @@ class ProcessGroupByFlowNodeInterpreterHelperTest {
     underTest = helper();
     stubFlowNodeNames("ahsp", "AI Agent", "tool-a", "Tool A", "other", "Other Task");
     when(context.getReportData()).thenReturn(new ProcessReportDataDto());
-    final AdHocSubProcessStructure structure =
-        new AdHocSubProcessStructure(Set.of("ahsp"), Set.of("tool-a"));
+    final var structure = new AdHocSubProcessStructure(Set.of("ahsp"), Set.of("tool-a"));
     final Function<String, List<DistributedByResult>> innerToolResultExtractor =
         mock(Function.class);
     when(innerToolResultExtractor.apply(any())).thenReturn(List.of());
@@ -279,11 +277,11 @@ class ProcessGroupByFlowNodeInterpreterHelperTest {
     // given a distributed-by result with two view measures, each carrying the report's configured
     // (default AVERAGE) aggregation type, as produced by the TOOL_CALLS view's createEmptyResult
     underTest = helper();
-    final ViewMeasure measureA =
+    final var measureA =
         ViewMeasure.builder().aggregationType(new AggregationDto(AggregationType.AVERAGE)).build();
-    final ViewMeasure measureB =
+    final var measureB =
         ViewMeasure.builder().aggregationType(new AggregationDto(AggregationType.AVERAGE)).build();
-    final DistributedByResult result =
+    final var result =
         DistributedByResult.createDistributedByNoneResult(
             ViewResult.builder().viewMeasures(List.of(measureA, measureB)).build());
 
@@ -307,9 +305,8 @@ class ProcessGroupByFlowNodeInterpreterHelperTest {
   void shouldNotFailFrequencyResultWhenViewResultOrMeasuresAreNull() {
     // given distributed-by results with a null view result and a null measures list
     underTest = helper();
-    final DistributedByResult nullViewResult =
-        DistributedByResult.createDistributedByNoneResult(null);
-    final DistributedByResult nullMeasures =
+    final var nullViewResult = DistributedByResult.createDistributedByNoneResult(null);
+    final var nullMeasures =
         DistributedByResult.createDistributedByNoneResult(ViewResult.builder().build());
 
     // when / then no exception is raised and the same list is returned

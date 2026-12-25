@@ -34,12 +34,12 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
     final String variables = JsonUtil.toJson(Collections.singletonMap("key", "value"));
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setVariables(variables).build();
 
     // when
@@ -60,10 +60,10 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldConvertEmptyVariables() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setVariables("").build();
 
     // when
@@ -82,10 +82,10 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapBusinessId() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setBusinessId("biz-1").build();
 
     // when
@@ -102,11 +102,10 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldNotSetBusinessIdWhenAbsent() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final CompleteJobRequest request =
-        CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).build();
+    final var request = CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).build();
 
     // when
     final CompleteJobResponse response = client.completeJob(request);
@@ -122,12 +121,12 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithResultSetDeniedTrue() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult = JobResult.newBuilder().setDenied(true).build();
+    final var jobResult = JobResult.newBuilder().setDenied(true).build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -147,16 +146,16 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithResultWithDeniedTrueAndDeniedReason() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult =
+    final var jobResult =
         JobResult.newBuilder()
             .setDenied(true)
             .setDeniedReason("Reason to deny lifecycle transition")
             .build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -178,12 +177,12 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithResultSetDeniedFalse() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult = JobResult.newBuilder().setDenied(false).build();
+    final var jobResult = JobResult.newBuilder().setDenied(false).build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -204,12 +203,12 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithResultDeniedNotSet() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult = JobResult.newBuilder().build();
+    final var jobResult = JobResult.newBuilder().build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -242,10 +241,10 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithResultCorrectionsFullySet() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult =
+    final var jobResult =
         JobResult.newBuilder()
             .setCorrections(
                 io.camunda.zeebe.gateway.protocol.GatewayOuterClass.JobResultCorrections
@@ -261,7 +260,7 @@ public final class CompleteJobTest extends GatewayTest {
                     .build())
             .build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -284,7 +283,7 @@ public final class CompleteJobTest extends GatewayTest {
             .setCandidateGroupsList(List.of("Group A", "group B"))
             .setPriority(20);
 
-    final List<String> expectedCorrectedAttributes =
+    final var expectedCorrectedAttributes =
         List.of(
             UserTaskRecord.ASSIGNEE,
             UserTaskRecord.DUE_DATE,
@@ -300,10 +299,10 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithResultCorrectionsPartiallySet() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult =
+    final var jobResult =
         JobResult.newBuilder()
             .setCorrections(
                 io.camunda.zeebe.gateway.protocol.GatewayOuterClass.JobResultCorrections
@@ -315,7 +314,7 @@ public final class CompleteJobTest extends GatewayTest {
                     .build())
             .build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -329,7 +328,7 @@ public final class CompleteJobTest extends GatewayTest {
 
     final JobRecord brokerRequestValue = brokerRequest.getRequestWriter();
 
-    final List<String> expectedCorrectedAttributes =
+    final var expectedCorrectedAttributes =
         List.of(
             UserTaskRecord.ASSIGNEE,
             UserTaskRecord.DUE_DATE,
@@ -353,10 +352,10 @@ public final class CompleteJobTest extends GatewayTest {
   public void
       shouldMapRequestAndResponseWithResultDeniedTrueWithDeniedReasonWithResultCorrections() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
 
-    final JobResult jobResult =
+    final var jobResult =
         JobResult.newBuilder()
             .setDenied(true)
             .setDeniedReason("Reason to deny lifecycle transition")
@@ -367,7 +366,7 @@ public final class CompleteJobTest extends GatewayTest {
                     .build())
             .build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when
@@ -381,7 +380,7 @@ public final class CompleteJobTest extends GatewayTest {
 
     final JobRecord brokerRequestValue = brokerRequest.getRequestWriter();
 
-    final List<String> expectedCorrectedAttributes = List.of(UserTaskRecord.ASSIGNEE);
+    final var expectedCorrectedAttributes = List.of(UserTaskRecord.ASSIGNEE);
 
     final JobResultCorrections expectedCorrections =
         new JobResultCorrections()
@@ -403,12 +402,12 @@ public final class CompleteJobTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithAdHocSubProcessResult() {
     // given
-    final CompleteJobStub stub = new CompleteJobStub();
+    final var stub = new CompleteJobStub();
     stub.registerWith(brokerClient);
     final var variables1 = Collections.singletonMap("foo", "bar");
     final var variables2 = Collections.singletonMap("baz", "qux");
 
-    final JobResult jobResult =
+    final var jobResult =
         JobResult.newBuilder()
             .setType("adHocSubProcess")
             .addActivateElements(
@@ -425,7 +424,7 @@ public final class CompleteJobTest extends GatewayTest {
                 JobResultActivateElement.newBuilder().setElementId("elementId3").build())
             .build();
 
-    final CompleteJobRequest request =
+    final var request =
         CompleteJobRequest.newBuilder().setJobKey(stub.getKey()).setResult(jobResult).build();
 
     // when

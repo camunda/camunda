@@ -76,7 +76,7 @@ public final class BrokerBackupRequest extends BrokerRequest<BackupResponse> {
   @Override
   protected BrokerResponse<BackupResponse> readResponse() {
     if (response.getRecordType() == RecordType.COMMAND_REJECTION) {
-      final BrokerRejection brokerRejection =
+      final var brokerRejection =
           new BrokerRejection(
               CheckpointIntent.CREATE,
               request.getBackupId(),
@@ -94,7 +94,7 @@ public final class BrokerBackupRequest extends BrokerRequest<BackupResponse> {
 
   @Override
   protected BackupResponse toResponseDto(final DirectBuffer buffer) {
-    final CheckpointRecord responseDto = new CheckpointRecord();
+    final var responseDto = new CheckpointRecord();
     responseDto.wrap(buffer);
 
     return new BackupResponse(

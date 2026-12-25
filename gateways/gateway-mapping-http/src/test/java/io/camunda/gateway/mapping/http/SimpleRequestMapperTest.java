@@ -10,9 +10,10 @@ package io.camunda.gateway.mapping.http;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.gateway.protocol.model.simple.ProcessInstanceCreationInstruction;
+import io.camunda.gateway.protocol.model.simple.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.gateway.protocol.model.simple.ProcessInstanceCreationStartInstruction;
-import io.camunda.gateway.protocol.model.simple.ProcessInstanceCreationTerminateInstruction;
 import io.camunda.service.ProcessInstanceServices.ProcessInstanceCreateRequest;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.Either;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +98,7 @@ class SimpleRequestMapperTest {
                   List.of(new ProcessInstanceCreationStartInstruction().elementId("start-element")))
               .runtimeInstructions(
                   List.of(
-                      new ProcessInstanceCreationTerminateInstruction()
+                      new ProcessInstanceCreationRuntimeInstruction()
                           .afterElementId("after-element")
                           .type("TERMINATE_PROCESS_INSTANCE")))
               .awaitCompletion(false)
@@ -130,6 +131,32 @@ class SimpleRequestMapperTest {
       assertThat(mapped.requestTimeout()).isEqualTo(456L);
       assertThat(mapped.tags()).containsExactly("tag1");
       assertThat(mapped.businessId()).isEqualTo("business-1");
+    }
+
+    @Test
+    void shouldMapStubCallActivitiesRuntimeInstruction() {
+      // given
+      final var request =
+          new ProcessInstanceCreationInstruction()
+              .processDefinitionId("process-id")
+              .runtimeInstructions(
+                  List.of(
+                      new ProcessInstanceCreationRuntimeInstruction()
+                          .type("STUB_CALL_ACTIVITIES")
+                          .processDefinitionIds(List.of("child-a", "child-b"))));
+
+      // when
+      final Either<ProblemDetail, ProcessInstanceCreateRequest> result =
+          SimpleRequestMapper.toCreateProcessInstance(request, false);
+
+      // then
+      assertThat(result.isRight()).isTrue();
+      final var runtimeInstructions = result.get().runtimeInstructions();
+      assertThat(runtimeInstructions).hasSize(1);
+      assertThat(runtimeInstructions.getFirst().getType())
+          .isEqualTo(RuntimeInstructionType.STUB_CALL_ACTIVITIES);
+      assertThat(runtimeInstructions.getFirst().getBpmnProcessIds())
+          .containsExactly("child-a", "child-b");
     }
 
     @Test
@@ -224,7 +251,7 @@ class SimpleRequestMapperTest {
                   List.of(new ProcessInstanceCreationStartInstruction().elementId("start-element")))
               .runtimeInstructions(
                   List.of(
-                      new ProcessInstanceCreationTerminateInstruction()
+                      new ProcessInstanceCreationRuntimeInstruction()
                           .afterElementId("after-element")
                           .type("TERMINATE_PROCESS_INSTANCE")));
 
@@ -251,7 +278,7 @@ class SimpleRequestMapperTest {
                   List.of(new ProcessInstanceCreationStartInstruction().elementId("start-element")))
               .runtimeInstructions(
                   List.of(
-                      new ProcessInstanceCreationTerminateInstruction()
+                      new ProcessInstanceCreationRuntimeInstruction()
                           .afterElementId("after-element")
                           .type("TERMINATE_PROCESS_INSTANCE")));
 
@@ -323,7 +350,7 @@ class SimpleRequestMapperTest {
                   List.of(new ProcessInstanceCreationStartInstruction().elementId("start-element")))
               .runtimeInstructions(
                   List.of(
-                      new ProcessInstanceCreationTerminateInstruction()
+                      new ProcessInstanceCreationRuntimeInstruction()
                           .afterElementId("after-element")
                           .type("TERMINATE_PROCESS_INSTANCE")));
 

@@ -18,6 +18,7 @@ public interface SearchClientsProxy
         AuditLogSearchClient,
         AuthorizationSearchClient,
         BatchOperationSearchClient,
+        CaseSearchClient,
         DecisionDefinitionSearchClient,
         DecisionInstanceSearchClient,
         DecisionRequirementSearchClient,

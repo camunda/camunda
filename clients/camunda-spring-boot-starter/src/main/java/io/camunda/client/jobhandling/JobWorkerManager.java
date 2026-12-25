@@ -70,7 +70,7 @@ public class JobWorkerManager {
         managedJobWorkers.computeIfAbsent(
             new WorkerKey(client, type),
             key -> {
-              final InternalManagedJobWorker worker = new InternalManagedJobWorker();
+              final var worker = new InternalManagedJobWorker();
               worker.setSource(source);
               worker.setCurrent(jobWorkerValue);
               worker.setCamundaClient(client);

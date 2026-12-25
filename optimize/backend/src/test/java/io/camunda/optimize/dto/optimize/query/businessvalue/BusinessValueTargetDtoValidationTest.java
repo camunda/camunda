@@ -49,7 +49,7 @@ class BusinessValueTargetDtoValidationTest {
   @Test
   void shouldPassValidationForFullyPopulatedRequest() {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(8L, TargetValueUnit.HOURS, null), 85);
 
@@ -64,8 +64,7 @@ class BusinessValueTargetDtoValidationTest {
   @Test
   void shouldPassValidationForClearRequest() {
     // given — both fields null is a valid "clear both" upsert
-    final BusinessValueTargetUpsertRequestDto request =
-        new BusinessValueTargetUpsertRequestDto(null, null);
+    final var request = new BusinessValueTargetUpsertRequestDto(null, null);
 
     // when
     final Set<ConstraintViolation<BusinessValueTargetUpsertRequestDto>> violations =
@@ -81,8 +80,7 @@ class BusinessValueTargetDtoValidationTest {
   @ValueSource(ints = {0, 1, 50, 99, 100})
   void shouldPassValidationForAutomationRateWithinRange(final int pct) {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
-        new BusinessValueTargetUpsertRequestDto(null, pct);
+    final var request = new BusinessValueTargetUpsertRequestDto(null, pct);
 
     // when
     final Set<ConstraintViolation<BusinessValueTargetUpsertRequestDto>> violations =
@@ -96,8 +94,7 @@ class BusinessValueTargetDtoValidationTest {
   @ValueSource(ints = {-1, -100, 101, 200, Integer.MAX_VALUE, Integer.MIN_VALUE})
   void shouldRejectValidationForAutomationRateOutOfRange(final int pct) {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
-        new BusinessValueTargetUpsertRequestDto(null, pct);
+    final var request = new BusinessValueTargetUpsertRequestDto(null, pct);
 
     // when
     final Set<ConstraintViolation<BusinessValueTargetUpsertRequestDto>> violations =
@@ -115,7 +112,7 @@ class BusinessValueTargetDtoValidationTest {
   @ValueSource(longs = {0L, 1L, 24L, 999_999L, Long.MAX_VALUE})
   void shouldPassValidationForNonNegativeCycleTimeValue(final long value) {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(value, TargetValueUnit.HOURS, null), null);
 
@@ -131,7 +128,7 @@ class BusinessValueTargetDtoValidationTest {
   @ValueSource(longs = {-1L, -100L, Long.MIN_VALUE})
   void shouldRejectValidationForNegativeCycleTimeValue(final long value) {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(value, TargetValueUnit.HOURS, null), null);
 
@@ -150,8 +147,7 @@ class BusinessValueTargetDtoValidationTest {
   @Test
   void shouldPassValidationWhenCycleTimeTargetIsNull() {
     // given
-    final BusinessValueTargetUpsertRequestDto request =
-        new BusinessValueTargetUpsertRequestDto(null, 50);
+    final var request = new BusinessValueTargetUpsertRequestDto(null, 50);
 
     // when
     final Set<ConstraintViolation<BusinessValueTargetUpsertRequestDto>> violations =
@@ -166,7 +162,7 @@ class BusinessValueTargetDtoValidationTest {
   @Test
   void shouldSurfaceMultipleViolationsAtOnce() {
     // given — negative value + out-of-range pct
-    final BusinessValueTargetUpsertRequestDto request =
+    final var request =
         new BusinessValueTargetUpsertRequestDto(
             new CycleTimeTargetDto(-5L, TargetValueUnit.HOURS, null), 250);
 

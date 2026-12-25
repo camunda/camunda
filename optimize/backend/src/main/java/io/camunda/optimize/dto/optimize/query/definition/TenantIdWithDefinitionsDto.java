@@ -56,7 +56,7 @@ public class TenantIdWithDefinitionsDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TenantIdWithDefinitionsDto that = (TenantIdWithDefinitionsDto) o;
+    final var that = (TenantIdWithDefinitionsDto) o;
     return Objects.equals(id, that.id) && Objects.equals(definitions, that.definitions);
   }
 

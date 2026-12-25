@@ -105,7 +105,7 @@ final class RoutingInfoInitializationMigrationTest {
     final var mockProcessingState = mock(MutableProcessingState.class, Answers.RETURNS_DEEP_STUBS);
     final var context =
         new MigrationTaskContextImpl(new ClusterContextImpl(3), mockProcessingState);
-    final PersistedRoutingInfo persistedRoutingInfo = new PersistedRoutingInfo();
+    final var persistedRoutingInfo = new PersistedRoutingInfo();
     persistedRoutingInfo.setMessageCorrelation(new HashMod(3));
     persistedRoutingInfo.setPartitions(new TreeSet<>(Set.of(1, 2, 3)));
 

@@ -47,7 +47,7 @@ public final class BrokerTenantEntityRequest extends BrokerExecuteCommand<Tenant
 
   @Override
   protected TenantRecord toResponseDto(final DirectBuffer buffer) {
-    final TenantRecord response = new TenantRecord();
+    final var response = new TenantRecord();
     response.wrap(buffer);
     return response;
   }

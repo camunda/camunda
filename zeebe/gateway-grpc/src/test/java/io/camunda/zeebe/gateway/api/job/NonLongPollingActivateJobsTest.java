@@ -38,15 +38,15 @@ public final class NonLongPollingActivateJobsTest extends GatewayTest {
     final String jobType = "testJob";
     final String worker = "testWorker";
     final int maxJobsToActivate = 13;
-    final Duration timeout = Duration.ofMinutes(12);
+    final var timeout = Duration.ofMinutes(12);
     final List<String> fetchVariables = Arrays.asList("foo", "bar", "baz");
 
     // no jobs available
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(brokerClient);
     stub.addAvailableJobs(jobType, 0);
 
-    final ActivateJobsRequest request =
+    final var request =
         ActivateJobsRequest.newBuilder()
             .setType(jobType)
             .setWorker(worker)

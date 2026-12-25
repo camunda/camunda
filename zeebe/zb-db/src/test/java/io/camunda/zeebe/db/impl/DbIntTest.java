@@ -24,7 +24,7 @@ public final class DbIntTest {
     zbInt.wrapInt(234);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbInt.write(buffer, 0);
 
     // then
@@ -36,12 +36,12 @@ public final class DbIntTest {
   @Test
   public void shouldWrap() {
     // given
-    final ExpandableArrayBuffer intBuffer = new ExpandableArrayBuffer();
+    final var intBuffer = new ExpandableArrayBuffer();
     intBuffer.putInt(0, 234, ZB_DB_BYTE_ORDER);
     zbInt.wrap(intBuffer, 0, Integer.BYTES);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     zbInt.write(buffer, 0);
 
     // then

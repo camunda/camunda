@@ -22,6 +22,7 @@ import {endpoints} from '#/shared/http/endpoints';
 import {queries} from '#/shared/http/queries';
 import {patchListCaches, removeFromListCaches} from '#/shared/http/patchListCaches';
 import {waitUntilReady} from '#/shared/http/waitUntilReady';
+import {isDuplicateGlobalTaskListenerIdError} from './isDuplicateGlobalTaskListenerIdError';
 
 const LIST_QUERY_KEY_PREFIX = ['searchGlobalTaskListeners'];
 
@@ -135,9 +136,11 @@ function useGlobalTaskListenerMutations() {
 			}).then((ready) => reconcileGlobalTaskListeners(ready !== undefined));
 		},
 		onError: async (error) => {
-			toast.error(t('admin.globalTaskListeners.createGlobalTaskListenerError'), {
-				description: await getErrorMessage(error),
-			});
+			if (!isDuplicateGlobalTaskListenerIdError(error)) {
+				toast.error(t('admin.globalTaskListeners.createGlobalTaskListenerError'), {
+					description: await getErrorMessage(error),
+				});
+			}
 		},
 	});
 

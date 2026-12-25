@@ -242,7 +242,7 @@ paths:
       security:
         - bearerAuth: []
         - basicAuth: []
-      summary: Look up an active user task (alpha)
+      summary: Look up an active user task
       description: |
         Returns an active user task together with the variables visible to it, read from the
         engine's state instead of secondary storage. The task and its variables are read at the
@@ -262,9 +262,6 @@ paths:
         instance is banned: an instance that hit an unrecoverable error and can only be canceled.
 
         Each lookup is processed by the engine. Use it when a task is opened, not for polling.
-
-        This endpoint is an alpha feature and may be subject to change
-        in future releases.
       parameters:
         - name: userTaskKey
           in: path
@@ -627,6 +624,7 @@ components:
             - priority
             - name
             - businessId
+            - displayName
         order:
           $ref: 'search-models.yaml#/components/schemas/SortOrderEnum'
       required:
@@ -648,6 +646,29 @@ components:
           allOf:
             - $ref: '#/components/schemas/UserTaskFilter'
           description: The user task search filters.
+        includeVariables:
+          description: |
+            The names of the variables to return with each user task. It never filters
+            user tasks: every user task that matches the filter is returned, each with the named
+            variables it has, so a user task that has only some or none of them is still returned.
+            An empty array returns an empty `variables` array for every user task. A name repeated
+            in the array still counts toward the limit, and its variable is returned once.
+
+            The request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10
+            variables or if `page.limit` is greater than 100. An empty array is not limited.
+
+            Keep the values of the named variables small. The cost of a request grows with the size
+            of its page: user tasks × variables × characters per value. Naming short, known
+            variables (ids, statuses, amounts) keeps the search fast and does not affect other
+            requests served by the cluster; long values make each request heavier, and many of them
+            at the same time slow down every other search.
+          type: array
+          maxItems: 10
+          items:
+            type: string
+      x-properties-added-in-version:
+        - propertyName: includeVariables
+          addedInVersion: "8.11"
 
     UserTaskFilter:
       description: User task filter request.
@@ -730,6 +751,13 @@ components:
           description: >
             The task name. This only works for data created with 8.8 and onwards.
             Instances from prior versions don't contain this data and cannot be found.
+        displayName:
+          allOf:
+            - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
+          description: >
+            The display name of the user task. User tasks without a display name, because the model
+            defines none or its evaluation failed, and user tasks created before version 8.11 have
+            no value to match and cannot be found.
         candidateGroup:
           allOf:
             - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
@@ -784,6 +812,15 @@ components:
           allOf:
             - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKeyFilterProperty'
           description: The key of the process instance.
+        rootProcessInstanceKey:
+          description: >
+            The key of the root process instance. The root process instance is the top-level
+            ancestor in the process instance hierarchy. Filters user tasks belonging to a
+            specific call hierarchy, including user tasks of called process instances. User
+            tasks created before version 8.9 do not have a root process instance key and are
+            not matched by this filter.
+          allOf:
+            - $ref: 'keys.yaml#/components/schemas/ProcessInstanceKeyFilterProperty'
         elementInstanceKey:
           allOf:
             - $ref: 'keys.yaml#/components/schemas/ElementInstanceKey'
@@ -819,6 +856,10 @@ components:
           addedInVersion: "8.10"
         - propertyName: isSuspended
           addedInVersion: "8.11"
+        - propertyName: rootProcessInstanceKey
+          addedInVersion: "8.11"
+        - propertyName: displayName
+          addedInVersion: "8.11"
 
     UserTaskSearchQueryResult:
       description: User task search query response.
@@ -843,6 +884,7 @@ components:
         - processInstanceKey
         - rootProcessInstanceKey
         - businessId
+        - displayName
         - processDefinitionKey
         - elementInstanceKey
         - processDefinitionId
@@ -863,11 +905,21 @@ components:
         - followUpDate
         - processDefinitionVersion
         - formKey
+        - variables
       properties:
         name:
           nullable: true
           type: string
           description: The name for this user task.
+        displayName:
+          description: |
+            The display name of the user task, evaluated from the model when the user task was
+            created. This is `null` when the model defines no display name, when its evaluation
+            fails, and for user tasks created before version 8.11. An empty or failed evaluation
+            leaves the field empty.
+          nullable: true
+          type: string
+          maxLength: 256
         state:
           $ref: '#/components/schemas/UserTaskStateEnum'
         assignee:
@@ -982,6 +1034,24 @@ components:
             - $ref: 'keys.yaml#/components/schemas/FormKey'
         tags:
           $ref: 'identifiers.yaml#/components/schemas/TagSet'
+        variables:
+          description: |
+            The variables of this user task named in `includeVariables`, one entry per name
+            the user task has, with the value visible to the user task (the innermost scope wins).
+            An empty array when `includeVariables` is not set or is empty, or when the user task
+            has none of the named variables. Only Search user tasks reads `includeVariables`:
+            Get user task always returns an empty array.
+
+            Each `value` is the stored preview of the variable, at most 8,191 characters (4,000 on
+            Oracle), and `isTruncated` is `true` when the full value is longer. There is no
+            `truncateValues` parameter. A truncated object or array is not valid JSON, so do not
+            parse it; to get the full value, call Search user task effective variables
+            (`POST /v2/user-tasks/{userTaskKey}/effective-variables/search`) with
+            `truncateValues=false`, filtered on the `name` of the entry. That endpoint resolves the
+            innermost scope the same way.
+          type: array
+          items:
+            $ref: 'variables.yaml#/components/schemas/VariableSearchResult'
       x-properties-added-in-version:
         - propertyName: name
           addedInVersion: "8.8"
@@ -1035,6 +1105,10 @@ components:
           addedInVersion: "8.11"
         - propertyName: tags
           addedInVersion: "8.9"
+        - propertyName: displayName
+          addedInVersion: "8.11"
+        - propertyName: variables
+          addedInVersion: "8.11"
 
     UserTaskCompletionRequest:
       type: object
@@ -1241,6 +1315,7 @@ components:
 
     UserTaskLookupRequest:
       type: object
+      additionalProperties: false
       properties:
         fetchVariables:
           description: >
@@ -1276,6 +1351,7 @@ components:
         - priority
         - tags
         - businessId
+        - displayName
         - creationDate
         - variables
       properties:
@@ -1373,6 +1449,14 @@ components:
           nullable: true
           allOf:
             - $ref: 'identifiers.yaml#/components/schemas/BusinessId'
+        displayName:
+          description: |
+            The display name of the user task, evaluated from the model when the user task was
+            created. This is `null` when the model defines no display name or when its evaluation
+            fails. An empty or failed evaluation leaves the field empty.
+          nullable: true
+          type: string
+          maxLength: 256
         creationDate:
           type: string
           description: The creation date of the user task.

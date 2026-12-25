@@ -11,6 +11,8 @@ import static io.camunda.zeebe.protocol.record.ValueType.DECISION_EVALUATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -102,15 +104,37 @@ public class AuditLogCleanupHandlerTest {
   }
 
   @Test
+  void shouldNotReadIdentityWhenCleanupIsNotTriggered() {
+    // given
+    final Record<RecordValue> spiedRecord = spy(record);
+    // a supported record, so only the cleanup check can skip the identity
+    when(transformer.supports(any())).thenReturn(true);
+    when(transformer.triggersCleanUp(any())).thenReturn(false);
+
+    // when
+    final var handlesRecord = handler.handlesRecord(spiedRecord);
+
+    // then
+    assertThat(handlesRecord).isFalse();
+    verify(spiedRecord, never()).getAuthorizations();
+  }
+
+  @Test
   void shouldNotHandleRecordWhenEntityTypeIsDecision() {
+    // given
     final io.camunda.zeebe.protocol.record.Record<RecordValue> decisionRecord =
-        ImmutableRecord.builder().from(record).withValueType(DECISION_EVALUATION).build();
+        spy(ImmutableRecord.builder().from(record).withValueType(DECISION_EVALUATION).build());
 
     when(transformer.supports(any())).thenReturn(true);
     when(config.isEnabled(any())).thenReturn(true);
     when(transformer.triggersCleanUp(any())).thenReturn(true);
 
-    assertThat(handler.handlesRecord(decisionRecord)).isFalse();
+    // when
+    final var handlesRecord = handler.handlesRecord(decisionRecord);
+
+    // then
+    assertThat(handlesRecord).isFalse();
+    verify(decisionRecord, never()).getAuthorizations();
   }
 
   @Test

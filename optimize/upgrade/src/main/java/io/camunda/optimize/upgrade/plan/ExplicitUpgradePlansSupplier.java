@@ -47,7 +47,7 @@ public class ExplicitUpgradePlansSupplier implements Supplier<List<UpgradePlan>>
           .forEach(
               upgradePlanFactoryClass -> {
                 try {
-                  final UpgradePlanFactory planFactory =
+                  final var planFactory =
                       (UpgradePlanFactory)
                           upgradePlanFactoryClass.loadClass().getConstructor().newInstance();
                   final UpgradePlan upgradePlan =

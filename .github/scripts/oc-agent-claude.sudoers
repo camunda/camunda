@@ -1,0 +1,9 @@
+# Installed by oc-agent-sandbox-setup.sh as /etc/sudoers.d/oc-agent-claude,
+# with @RUNNER@ replaced by the runner user. Claude Code runs as oc-claude, and
+# the wrappers it calls need only these: oc-agent-exec and the cleanup of the
+# sandbox user's files as root, killing the sandbox user's processes, and
+# agent-git as the runner user, which owns .git.
+oc-claude ALL=(root) NOPASSWD: /usr/libexec/oc-agent/oc-agent-exec
+oc-claude ALL=(root) NOPASSWD: /usr/bin/find /tmp /var/tmp /dev/shm -xdev -mindepth 1 -user agent -delete
+oc-claude ALL=(agent) NOPASSWD: /usr/bin/kill -KILL -1
+oc-claude ALL=(@RUNNER@) NOPASSWD: /usr/libexec/oc-agent/agent-git

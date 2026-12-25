@@ -55,7 +55,7 @@ public class CamundaSecurityConfigurationTest {
 
     assertThatThrownBy(
             () -> {
-              final SpringApplication app = new SpringApplication(TestConfig.class);
+              final var app = new SpringApplication(TestConfig.class);
               app.setWebApplicationType(WebApplicationType.NONE);
               app.run();
             })
@@ -75,7 +75,7 @@ public class CamundaSecurityConfigurationTest {
 
     assertThatThrownBy(
             () -> {
-              final SpringApplication app = new SpringApplication(TestConfig.class);
+              final var app = new SpringApplication(TestConfig.class);
               app.setWebApplicationType(WebApplicationType.NONE);
               app.run();
             })
@@ -93,7 +93,7 @@ public class CamundaSecurityConfigurationTest {
 
     assertThatThrownBy(
             () -> {
-              final SpringApplication app = new SpringApplication(TestConfig.class);
+              final var app = new SpringApplication(TestConfig.class);
               app.setWebApplicationType(WebApplicationType.NONE);
               app.run();
             })

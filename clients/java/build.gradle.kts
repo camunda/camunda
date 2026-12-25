@@ -8,6 +8,7 @@ import buildlogic.projectVersionToken
 
 plugins {
   id("buildlogic.client-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.netty-tcnative-runtime-conventions")
   id("buildlogic.openapi-conventions")
 }
@@ -94,6 +95,7 @@ openApiGenerate {
       "AgentDefinitionKeyFilterProperty" to "BasicStringFilterProperty",
       "AuditLogEntityKeyFilterProperty" to "BasicStringFilterProperty",
       "AuditLogKeyFilterProperty" to "BasicStringFilterProperty",
+      "CaseKeyFilterProperty" to "BasicStringFilterProperty",
       "DecisionDefinitionKeyFilterProperty" to "BasicStringFilterProperty",
       "DecisionEvaluationInstanceKeyFilterProperty" to "BasicStringFilterProperty",
       "DecisionEvaluationKeyFilterProperty" to "BasicStringFilterProperty",

@@ -244,7 +244,7 @@ class BusinessValueTargetWriterTest {
   }
 
   private BusinessValueTargetDto validTarget() {
-    final BusinessValueTargetDto dto = new BusinessValueTargetDto();
+    final var dto = new BusinessValueTargetDto();
     dto.setProcessDefinitionKey("invoice-automation");
     dto.setTenantId(ZeebeConstants.ZEEBE_DEFAULT_TENANT_ID);
     dto.setCycleTimeTargetMillis(28_800_000L);

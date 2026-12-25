@@ -249,7 +249,7 @@ public class ConfigurationChangeCoordinatorImpl implements ConfigurationChangeCo
           // checkConcurrentModification only rejects overlapping scopes, not unrelated admissions
           // that bump the counter. The applied id is therefore read fresh, inside the same
           // single-threaded transaction that calls initPlan, so it is exact.
-          final MutableLong appliedChangeId = new MutableLong();
+          final var appliedChangeId = new MutableLong();
           clusterTopologyManager
               .updateMultiConfiguration(
                   config -> {

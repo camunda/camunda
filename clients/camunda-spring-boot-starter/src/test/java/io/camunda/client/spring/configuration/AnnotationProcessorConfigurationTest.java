@@ -155,7 +155,7 @@ public class AnnotationProcessorConfigurationTest {
 
     @Override
     public void configureFor(final BeanInfo beanInfo) {
-      final MockedBean bean = (MockedBean) beanInfo.getBeanSupplier().get();
+      final var bean = (MockedBean) beanInfo.getBeanSupplier().get();
       bean.setConfigured(true);
       mockedBean = bean;
     }

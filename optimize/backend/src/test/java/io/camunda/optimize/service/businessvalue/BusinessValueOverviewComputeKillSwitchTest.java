@@ -122,22 +122,21 @@ class BusinessValueOverviewComputeKillSwitchTest {
   }
 
   private static SingleProcessReportDefinitionRequestDto seededReport() {
-    final ProcessReportDataDto reportData =
+    final var reportData =
         ProcessReportDataDto.builder()
             .definitions(Collections.emptyList())
             .view(new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION))
             .groupBy(new ProcessDefinitionKeyGroupByDto())
             .build();
     reportData.setBusinessValueReport(true);
-    final SingleProcessReportDefinitionRequestDto report =
-        new SingleProcessReportDefinitionRequestDto();
+    final var report = new SingleProcessReportDefinitionRequestDto();
     report.setData(reportData);
     return report;
   }
 
   private static AuthorizedReportEvaluationResult emptyEvaluationResult() {
     final SingleProcessReportDefinitionRequestDto report = seededReport();
-    final MapCommandResult commandResult =
+    final var commandResult =
         new MapCommandResult(
             List.of(MeasureDto.of(List.<MapResultEntryDto>of())), report.getData());
     return new AuthorizedReportEvaluationResult(

@@ -10,8 +10,8 @@ package io.camunda.optimize;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.env.EnvironmentPostProcessor;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
@@ -37,7 +37,7 @@ public class SpringPropertiesPostProcessor implements EnvironmentPostProcessor {
   }
 
   private Map<String, Object> createSpringProperties() {
-    final ConfigurationService preAutowireConfigService = ConfigurationService.createDefault();
+    final var preAutowireConfigService = ConfigurationService.createDefault();
     return Map.of(
         SPRING_HTTP2_ENABLED_PROPERTY, preAutowireConfigService.getContainerHttp2Enabled());
   }

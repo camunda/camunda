@@ -1,4 +1,8 @@
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-module-conventions")
+  id("buildlogic.docker-image-test-conventions")
+}
 
 dependencies {
   implementation(project(":configuration"))

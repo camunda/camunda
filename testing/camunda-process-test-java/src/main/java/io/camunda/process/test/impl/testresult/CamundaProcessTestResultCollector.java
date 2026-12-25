@@ -22,6 +22,8 @@ import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.client.api.search.response.Incident;
 import io.camunda.client.api.search.response.MessageSubscription;
 import io.camunda.client.api.search.response.ProcessInstance;
+import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import java.util.HashMap;
 import java.util.List;
@@ -37,9 +39,9 @@ public class CamundaProcessTestResultCollector {
   }
 
   public ProcessTestResult collect() {
-    final ProcessTestResult result = new ProcessTestResult();
+    final ProcessTestResultImpl result = new ProcessTestResultImpl();
 
-    final List<ProcessInstanceResult> processInstanceResults =
+    final List<ProcessInstanceTestResult> processInstanceResults =
         dataSource.findProcessInstances().stream()
             .map(this::collectProcessInstanceResult)
             .collect(Collectors.toList());
@@ -48,9 +50,9 @@ public class CamundaProcessTestResultCollector {
     return result;
   }
 
-  private ProcessInstanceResult collectProcessInstanceResult(
+  private ProcessInstanceTestResult collectProcessInstanceResult(
       final ProcessInstance processInstance) {
-    final ProcessInstanceResult result = new ProcessInstanceResult();
+    final ProcessInstanceTestResultImpl result = new ProcessInstanceTestResultImpl();
 
     final long processInstanceKey = processInstance.getProcessInstanceKey();
 

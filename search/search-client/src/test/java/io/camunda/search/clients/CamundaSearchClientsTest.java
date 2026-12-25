@@ -421,7 +421,7 @@ class CamundaSearchClientsTest {
       when(readersA.processInstanceReader()).thenReturn(processInstanceReaderA);
       when(readersB.processInstanceReader()).thenReturn(processInstanceReaderB);
 
-      final CamundaSearchClients clients =
+      final var clients =
           new CamundaSearchClients(
               Map.of("default", readersDefault, PT_A, readersA, PT_B, readersB),
               Map.of("default", racDefault, PT_A, racA, PT_B, racB));

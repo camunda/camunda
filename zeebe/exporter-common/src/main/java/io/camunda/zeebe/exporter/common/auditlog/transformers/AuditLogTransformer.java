@@ -35,7 +35,7 @@ public interface AuditLogTransformer<R extends RecordValue> {
   Class<R> getRecordValueType();
 
   default AuditLogEntry create(final Record<R> record) {
-    final AuditLogEntry log = AuditLogEntry.of(record);
+    final var log = AuditLogEntry.of(record);
 
     try {
       transform(record, log);

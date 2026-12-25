@@ -55,9 +55,9 @@ public class CCSaaSNotificationClient extends AbstractCCSaaSClient {
     LOG.info(
         "Sending org notification [{}].", notificationRequestDto.getNotification().getUniqueId());
     try {
-      final HttpPost request =
+      final var request =
           new HttpPost(getSaaSNotificationApiUrl() + SEND_NOTIFICATION_TO_ALL_ORG_USERS_ENDPOINT);
-      final StringEntity notificationRequestBody =
+      final var notificationRequestBody =
           new StringEntity(
               objectMapper.writeValueAsString(notificationRequestDto),
               ContentType.APPLICATION_JSON);

@@ -17,9 +17,11 @@ import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.builder.AbstractUserTaskBuilder;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
+import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceMigrationIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.JobKind;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
@@ -244,6 +246,66 @@ public class MigrateCallActivityTest {
                 .map(ProcessInstanceRecordValue::getProcessInstanceKey))
         .describedAs("Expect that both the parent and child process instance terminated")
         .contains(childProcessInstanceKey, parentProcessInstanceKey);
+  }
+
+  @Test
+  public void shouldMigrateStubJobOfStubbedCallActivity() {
+    // given a call activity of a listed BPMN process id that parks a stub job
+    final String processId = helper.getBpmnProcessId() + "_source";
+    final String stubbedBpmnProcessId = helper.getBpmnProcessId() + "_stubbed";
+    final String targetProcessId = helper.getBpmnProcessId() + "_target";
+    final var deployment =
+        ENGINE
+            .deployment()
+            .withXmlResource(
+                Bpmn.createExecutableProcess(processId)
+                    .startEvent("start")
+                    .callActivity("A", c -> c.zeebeProcessId(stubbedBpmnProcessId))
+                    .endEvent("end")
+                    .done())
+            .withXmlResource(
+                Bpmn.createExecutableProcess(targetProcessId)
+                    .startEvent("start")
+                    .callActivity("B", c -> c.zeebeProcessId(stubbedBpmnProcessId))
+                    .endEvent("end")
+                    .done())
+            .deploy();
+    final long processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withRuntimeStubCallActivitiesInstruction(stubbedBpmnProcessId)
+            .create();
+    final var stubJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withJobKind(JobKind.CALL_ACTIVITY_STUB)
+            .getFirst();
+    final long targetProcessDefinitionKey =
+        extractProcessDefinitionKeyByProcessId(deployment, targetProcessId);
+
+    // when
+    ENGINE
+        .processInstance()
+        .withInstanceKey(processInstanceKey)
+        .migration()
+        .withTargetProcessDefinitionKey(targetProcessDefinitionKey)
+        .addMappingInstruction("A", "B")
+        .migrate();
+
+    // then
+    final var migratedJob =
+        RecordingExporter.jobRecords(JobIntent.MIGRATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(migratedJob.getKey()).isEqualTo(stubJob.getKey());
+    assertThat(migratedJob.getValue())
+        .describedAs("Expect that the job moves to the target element and keeps type and kind")
+        .hasProcessDefinitionKey(targetProcessDefinitionKey)
+        .hasBpmnProcessId(targetProcessId)
+        .hasElementId("B")
+        .hasType(stubJob.getValue().getType())
+        .hasJobKind(JobKind.CALL_ACTIVITY_STUB);
   }
 
   @Test

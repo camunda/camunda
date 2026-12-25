@@ -41,7 +41,7 @@ public final class ErrorResponseBuilder<R> {
    * ResponseController#unblockNextResponse()} is called.
    */
   public ResponseController registerControlled() {
-    final ResponseController controller = new ResponseController();
+    final var controller = new ResponseController();
     commandResponseWriter.beforeResponse(controller::waitForNextJoin);
     register();
     return controller;

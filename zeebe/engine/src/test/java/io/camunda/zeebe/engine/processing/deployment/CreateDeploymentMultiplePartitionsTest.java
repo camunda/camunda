@@ -886,7 +886,7 @@ public final class CreateDeploymentMultiplePartitionsTest {
   }
 
   private byte[] bpmnXml(final BpmnModelInstance definition) {
-    final ByteArrayOutputStream outStream = new ByteArrayOutputStream();
+    final var outStream = new ByteArrayOutputStream();
     Bpmn.writeModelToStream(outStream, definition);
     return outStream.toByteArray();
   }

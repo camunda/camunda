@@ -23,7 +23,7 @@ public record FollowUpCommandMetadata(
   }
 
   public static FollowUpCommandMetadata of(final Consumer<Builder> consumer) {
-    final Builder builder = new Builder();
+    final var builder = new Builder();
     consumer.accept(builder);
     return builder.build();
   }

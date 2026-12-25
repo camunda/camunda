@@ -919,7 +919,7 @@ public class ZeebeUserTaskImportIT extends AbstractCCSMIT {
 
   private FlowNodeInstanceDto createRunningUserTaskInstance(
       final ProcessInstanceEvent deployedInstance, final List<ZeebeUserTaskRecordDto> events) {
-    final FlowNodeInstanceDto flowNodeInstanceDto = new FlowNodeInstanceDto();
+    final var flowNodeInstanceDto = new FlowNodeInstanceDto();
     flowNodeInstanceDto.setFlowNodeInstanceId(
         String.valueOf(events.get(0).getValue().getElementInstanceKey()));
     flowNodeInstanceDto.setFlowNodeId(USER_TASK);
@@ -1039,7 +1039,7 @@ public class ZeebeUserTaskImportIT extends AbstractCCSMIT {
       final UserTaskIdentityOperationType userTaskIdentityOperationType,
       final String userId,
       final OffsetDateTime timestamp) {
-    final AssigneeOperationDto assigneeOperationDto = new AssigneeOperationDto();
+    final var assigneeOperationDto = new AssigneeOperationDto();
     assigneeOperationDto.setId(id);
     assigneeOperationDto.setOperationType(userTaskIdentityOperationType.toString());
     assigneeOperationDto.setUserId(userId);

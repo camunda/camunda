@@ -51,7 +51,7 @@ public class CreateIndexStep extends UpgradeStep {
     if (!super.equals(o)) {
       return false;
     }
-    final CreateIndexStep that = (CreateIndexStep) o;
+    final var that = (CreateIndexStep) o;
     return Objects.equals(readOnlyAliases, that.readOnlyAliases);
   }
 

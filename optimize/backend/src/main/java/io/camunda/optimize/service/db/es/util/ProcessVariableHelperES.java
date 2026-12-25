@@ -24,7 +24,7 @@ public final class ProcessVariableHelperES {
       final String variableName, final VariableType variableType) {
     final String variableTypeId = variableType.getId();
 
-    final BoolQuery.Builder builder = new BoolQuery.Builder();
+    final var builder = new BoolQuery.Builder();
     builder
         .should(
             s ->
@@ -99,7 +99,7 @@ public final class ProcessVariableHelperES {
   public static BoolQuery.Builder createExcludeUndefinedOrNullQueryFilterBuilder(
       final String variableName, final VariableType variableType) {
     final String variableTypeId = variableType.getId();
-    final BoolQuery.Builder builder = new BoolQuery.Builder();
+    final var builder = new BoolQuery.Builder();
     builder.must(
         m ->
             m.nested(

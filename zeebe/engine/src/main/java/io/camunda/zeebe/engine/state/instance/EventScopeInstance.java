@@ -106,7 +106,7 @@ public final class EventScopeInstance extends UnpackedObject implements DbValue 
     if (!(o instanceof EventScopeInstance)) {
       return false;
     }
-    final EventScopeInstance that = (EventScopeInstance) o;
+    final var that = (EventScopeInstance) o;
     return Objects.equals(acceptingProp, that.acceptingProp)
         && Objects.equals(interruptingElementIdsProp, that.interruptingElementIdsProp)
         && Objects.equals(boundaryElementIdsProp, that.boundaryElementIdsProp)

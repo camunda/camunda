@@ -439,7 +439,7 @@ public class DecisionDefinitionQueryControllerTest extends RestControllerTest {
   public void shouldGetDecisionDefinitionByKey() {
     // given
     final Long decisionDefinitionKey = 1L;
-    final DecisionDefinitionEntity decisionDefinitionEntity =
+    final var decisionDefinitionEntity =
         new DecisionDefinitionEntity(0L, "dId", "name", 1, "drId", 2L, "drN", 2, "t");
     when(decisionDefinitionServices.getByKey(eq(decisionDefinitionKey), any()))
         .thenReturn(decisionDefinitionEntity);

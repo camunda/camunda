@@ -9,8 +9,11 @@ package io.camunda.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.configuration.data.Exporter;
 import io.camunda.configuration.data.secondarystorage.SecondaryStorageDatabase;
 import io.camunda.security.api.model.config.KeystoreConfiguration;
+import io.camunda.security.api.model.config.client.OutboundBasicConfiguration;
+import io.camunda.security.api.model.config.client.OutboundOidcConfiguration;
 import io.camunda.security.api.model.config.initialization.ConfiguredUser;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.lang.reflect.Field;
@@ -19,6 +22,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,8 +43,40 @@ final class SecretReferencePropertiesTest {
           Secrets.AwsSecretsManagerStore.class, Set.of("containerSecretId"),
           Secrets.AzureKeyVaultStore.class, Set.of("containerSecretId"),
           Secrets.GcpSecretManagerStore.class, Set.of("containerSecretId"),
+          // where a credential is read from, never the credential itself
+          Secrets.HashiCorpVaultStore.class,
+              Set.of("secretIdFile", "secretIdEnv", "tokenFile", "tokenEnv"),
           KeystoreConfiguration.class, Set.of("keyAlias"),
-          OidcConfiguration.class, Set.of("idTokenAlgorithm", "tokenUri"));
+          OidcConfiguration.class, Set.of("idTokenAlgorithm", "tokenUri"),
+          OutboundOidcConfiguration.class, Set.of("tokenUri"));
+
+  /**
+   * Usernames that can't accept a reference: CSL binds the outbound clients itself, so the password
+   * next to it can't accept one either.
+   */
+  private static final Map<Class<?>, Set<String>> USERNAMES_WITHOUT_REFERENCE =
+      Map.of(OutboundBasicConfiguration.class, Set.of("username"));
+
+  @Test
+  void shouldMatchTheEntireExporterIdWhenItContainsTheArgumentSeparator() {
+    // given
+    final var camunda = new Camunda();
+    final var first = new Exporter();
+    first.setClassName("io.camunda.exporter.CamundaExporter");
+    final var second = new Exporter();
+    second.setClassName("io.camunda.zeebe.exporter.ElasticsearchExporter");
+    final var exporters = new LinkedHashMap<String, Exporter>();
+    exporters.put("foo", first);
+    exporters.put("foo.args.bar", second);
+    camunda.getData().setExporters(exporters);
+
+    // when
+    final var property = "data.exporters.foo.args.bar.args.authentication.password";
+
+    // then
+    assertThat(SecretReferenceProperties.acceptsReference(camunda, property)).isTrue();
+    assertThat(SecretReferenceProperties.isCredential(camunda, property)).isTrue();
+  }
 
   @Test
   void shouldMarkEveryFieldNamedLikeACredential() {
@@ -76,6 +112,7 @@ final class SecretReferencePropertiesTest {
             .filter(field -> USERNAME_NAME.matcher(field.getName()).matches())
             .filter(SecretReferencePropertiesTest::holdsText)
             .filter(field -> !SecretReferenceProperties.acceptsReference(field))
+            .filter(field -> !listed(USERNAMES_WITHOUT_REFERENCE, field))
             .map(SecretReferencePropertiesTest::name)
             .toList();
 

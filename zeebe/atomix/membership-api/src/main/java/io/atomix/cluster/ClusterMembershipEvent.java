@@ -55,7 +55,7 @@ public class ClusterMembershipEvent extends AbstractEvent<ClusterMembershipEvent
       return true;
     }
     if (obj instanceof ClusterMembershipEvent) {
-      final ClusterMembershipEvent other = (ClusterMembershipEvent) obj;
+      final var other = (ClusterMembershipEvent) obj;
       return Objects.equals(type(), other.type())
           && Objects.equals(subject(), other.subject())
           && Objects.equals(time(), other.time());

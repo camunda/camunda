@@ -1,0 +1,206 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.broker.backup.upload;
+
+import io.atomix.raft.storage.log.IndexedRaftLogEntry;
+import io.atomix.raft.storage.log.RaftLogReader;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
+import io.camunda.zeebe.backup.upload.PacedJournalReader;
+import io.camunda.zeebe.journal.JournalReader;
+import io.camunda.zeebe.journal.JournalRecord;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.util.Objects;
+import org.agrona.DirectBuffer;
+
+/**
+ * Adapts a committed {@link RaftLogReader} to the {@link JournalReader} contract used by {@link
+ * io.camunda.zeebe.backup.upload.LogUploader}, preserving exact on-disk {@code RecordData} bytes
+ * and CRC32C checksums while throttling only cold catch-up reads via {@link BackupReadRateLimiter}.
+ * Records borrow the mapped journal buffers from {@link IndexedRaftLogEntry#record()}; consume or
+ * copy them before the next reader operation, including {@link #hasNext()}.
+ *
+ * <p>Reads whose remaining distance to the committed tail ({@link #bytesUntilEnd()}) is at or below
+ * {@code hotTailBytes} (default 32 MiB, resident in OS page cache during steady state) bypass the
+ * rate limiter completely so low-lag uploads incur zero added latency. Distance to the tail is
+ * cached and decremented as entries are read, refreshing on seeks and every {@value
+ * #DISTANCE_REFRESH_BYTES} bytes read rather than measuring journal segments on every entry.
+ *
+ * <p>Cold bytes from {@link #next()} accumulate across seeks and hot reads until the uploader calls
+ * {@link #settlePacing()} outside the raw frame permit. Seeks read and verify the records they pass
+ * from the nearest journal index entry without charging them, so every ASQN they index or position
+ * on is checksummed; the distance probe measures the journal without reading records.
+ */
+public final class RaftJournalReaderAdapter implements PacedJournalReader {
+
+  static final long DEFAULT_HOT_TAIL_BYTES = 32L * 1024 * 1024;
+  static final long DISTANCE_REFRESH_BYTES = 4L * 1024 * 1024;
+
+  private final RaftLogReader reader;
+  private final BackupReadRateLimiter readRateLimiter;
+  private final long hotTailBytes;
+
+  private long nextIndex;
+  private long pendingColdBytes;
+  private long cachedBytesUntilEnd = -1L;
+  private long bytesReadSinceRefresh;
+
+  public RaftJournalReaderAdapter(
+      final RaftLogReader reader, final BackupReadRateLimiter readRateLimiter) {
+    this(reader, readRateLimiter, DEFAULT_HOT_TAIL_BYTES);
+  }
+
+  RaftJournalReaderAdapter(
+      final RaftLogReader reader,
+      final BackupReadRateLimiter readRateLimiter,
+      final long hotTailBytes) {
+    if (hotTailBytes < 0L) {
+      throw new IllegalArgumentException("Expected non-negative hotTailBytes, got " + hotTailBytes);
+    }
+    this.reader = Objects.requireNonNull(reader, "reader");
+    this.readRateLimiter = Objects.requireNonNull(readRateLimiter, "readRateLimiter");
+    this.hotTailBytes = hotTailBytes;
+    nextIndex = reader.reset();
+  }
+
+  @Override
+  public long seek(final long index) {
+    invalidateDistanceCache();
+    nextIndex = reader.seek(index);
+    return nextIndex;
+  }
+
+  @Override
+  public long seekToFirst() {
+    invalidateDistanceCache();
+    nextIndex = reader.reset();
+    return nextIndex;
+  }
+
+  @Override
+  public long seekToLast() {
+    invalidateDistanceCache();
+    nextIndex = reader.seekToLast();
+    return nextIndex;
+  }
+
+  @Override
+  public long seekToAsqn(final long asqn) {
+    invalidateDistanceCache();
+    nextIndex = reader.seekToAsqn(asqn);
+    return nextIndex;
+  }
+
+  @Override
+  public long seekToAsqn(final long asqn, final long indexUpperBound) {
+    throw new UnsupportedOperationException(
+        "Committed RaftLogReader does not support an explicit index upper bound");
+  }
+
+  @Override
+  public long getNextIndex() {
+    return nextIndex;
+  }
+
+  @Override
+  public long bytesUntilEnd() {
+    cachedBytesUntilEnd = remainingBytes();
+    bytesReadSinceRefresh = 0L;
+    return cachedBytesUntilEnd;
+  }
+
+  @Override
+  public boolean hasNext() {
+    return reader.hasNext();
+  }
+
+  @Override
+  public JournalRecord next() {
+    final boolean cold = preparePacingForNextRead();
+    final IndexedRaftLogEntry entry = reader.next();
+    nextIndex = entry.index() + 1L;
+    final var record = entry.record();
+    final var serialized = record.serializedRecord();
+    final var decoded = io.camunda.zeebe.log.format.JournalRecord.readFrom(serialized);
+
+    accountEntryRead(entry.size(), cold);
+
+    return new AdaptedRecord(
+        record.index(),
+        decoded.asqn(),
+        record.checksum(),
+        decoded.data(),
+        serialized,
+        entry.size());
+  }
+
+  @Override
+  public void close() {
+    // Dropped rather than charged so closing never blocks or throws on an interrupted thread.
+    pendingColdBytes = 0L;
+    reader.close();
+  }
+
+  private boolean preparePacingForNextRead() {
+    if (readRateLimiter.isUnlimited()) {
+      return false;
+    }
+    if (cachedBytesUntilEnd < 0L || bytesReadSinceRefresh >= DISTANCE_REFRESH_BYTES) {
+      cachedBytesUntilEnd = remainingBytes();
+      bytesReadSinceRefresh = 0L;
+    }
+    return cachedBytesUntilEnd > hotTailBytes;
+  }
+
+  private long remainingBytes() {
+    return reader.hasNext() ? Math.max(0L, reader.bytesUntilEnd()) : 0L;
+  }
+
+  private void accountEntryRead(final int entryBytes, final boolean cold) {
+    if (readRateLimiter.isUnlimited() || entryBytes <= 0) {
+      return;
+    }
+    cachedBytesUntilEnd = Math.max(0L, cachedBytesUntilEnd - entryBytes);
+    bytesReadSinceRefresh += entryBytes;
+    if (cold) {
+      pendingColdBytes += entryBytes;
+    }
+  }
+
+  private void invalidateDistanceCache() {
+    cachedBytesUntilEnd = -1L;
+    bytesReadSinceRefresh = 0L;
+  }
+
+  @Override
+  public void settlePacing() {
+    if (pendingColdBytes == 0L) {
+      return;
+    }
+    final long toCharge = pendingColdBytes;
+    pendingColdBytes = 0L;
+    try {
+      readRateLimiter.acquire(toCharge);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      final var interrupted =
+          new InterruptedIOException("Interrupted while rate-limiting cold journal read");
+      interrupted.initCause(e);
+      throw new UncheckedIOException(interrupted);
+    }
+  }
+
+  private record AdaptedRecord(
+      long index,
+      long asqn,
+      long checksum,
+      DirectBuffer data,
+      DirectBuffer serializedRecord,
+      int size)
+      implements JournalRecord {}
+}

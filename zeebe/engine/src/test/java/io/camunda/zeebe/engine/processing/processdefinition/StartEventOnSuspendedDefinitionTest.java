@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.builder.StartEventBuilder;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceCreationIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
@@ -20,6 +21,7 @@ import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.time.Duration;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.junit.Rule;
@@ -97,6 +99,79 @@ public final class StartEventOnSuspendedDefinitionTest {
         .extracting(instance -> instance.getProcessDefinitionKey())
         .containsExactlyInAnyOrder(suspendedKey, activeKey);
     assertThat(instancesCreated(suspendedId, resumedMarkerKey)).isEqualTo(1);
+  }
+
+  @Test
+  public void shouldCorrelateBufferedMessageToOwnerWhenLatestVersionIsSuspended() {
+    // given - v1 owns the message start event because v2 is suspended
+    final var processId = helper.getBpmnProcessId();
+    final var messageName = helper.getMessageName();
+    final long v1Key = deployMessageStartWithJob(processId, messageName, "task-v1");
+    final long v2Key = deployMessageStartWithJob(processId, messageName, "task-v2");
+    suspend(v2Key);
+
+    // and - the first message starts a v1 instance that holds the correlation key
+    publishStartMessage(messageName);
+    final long firstInstanceKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessDefinitionKey(v1Key)
+            .withElementType(BpmnElementType.PROCESS)
+            .getFirst()
+            .getKey();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(firstInstanceKey)
+        .await();
+
+    // and - a second message with the same correlation key is buffered
+    publishStartMessage(messageName);
+
+    // when - the first instance completes and releases the correlation key
+    engine.job().ofInstance(firstInstanceKey).withType(helper.getJobType()).complete();
+
+    // then - the buffered message starts another v1 instance, not one of the suspended v2
+    final long markerKey = completeMarkerInstance();
+    assertThat(
+            RecordingExporter.records()
+                .limit(
+                    r ->
+                        r.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETED
+                            && r.getKey() == markerKey)
+                .processInstanceRecords()
+                .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+                .withBpmnProcessId(processId)
+                .withElementType(BpmnElementType.PROCESS)
+                .toList())
+        .describedAs("the instances started from the two messages")
+        .extracting(r -> r.getValue().getProcessDefinitionKey())
+        .containsExactly(v1Key, v1Key);
+  }
+
+  private long deployMessageStartWithJob(
+      final String processId, final String messageName, final String taskId) {
+    final var process =
+        Bpmn.createExecutableProcess(processId)
+            .startEvent("start")
+            .message(messageName)
+            .serviceTask(taskId, t -> t.zeebeJobType(helper.getJobType()))
+            .endEvent()
+            .done();
+    return engine
+        .deployment()
+        .withXmlResource(process)
+        .deploy()
+        .getValue()
+        .getProcessesMetadata()
+        .getFirst()
+        .getProcessDefinitionKey();
+  }
+
+  private void publishStartMessage(final String messageName) {
+    engine
+        .message()
+        .withName(messageName)
+        .withCorrelationKey("key")
+        .withTimeToLive(Duration.ofHours(1))
+        .publish();
   }
 
   private long deploy(final String processId, final UnaryOperator<StartEventBuilder> startEvent) {

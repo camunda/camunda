@@ -21,8 +21,22 @@ import io.atomix.raft.RaftError;
 /** Configuration installation response. */
 public class ConfigureResponse extends AbstractRaftResponse {
 
+  // The term of the responder, to tell a leader of an earlier term that it is behind. 0 if the
+  // responder does not send it.
+  private final long term;
+
   public ConfigureResponse(final Status status, final RaftError error) {
+    this(status, error, 0L);
+  }
+
+  public ConfigureResponse(final Status status, final RaftError error, final long term) {
     super(status, error);
+    this.term = term;
+  }
+
+  /** Returns the term of the responding member, or 0 if the response does not carry it. */
+  public long term() {
+    return term;
   }
 
   /**
@@ -37,9 +51,22 @@ public class ConfigureResponse extends AbstractRaftResponse {
   /** Heartbeat response builder. */
   public static class Builder extends AbstractRaftResponse.Builder<Builder, ConfigureResponse> {
 
+    private long term;
+
+    /**
+     * Sets the term of the responding member.
+     *
+     * @param term the term of the responder
+     * @return the builder
+     */
+    public Builder withTerm(final long term) {
+      this.term = term;
+      return this;
+    }
+
     @Override
     public ConfigureResponse build() {
-      return new ConfigureResponse(status, error);
+      return new ConfigureResponse(status, error, term);
     }
   }
 }

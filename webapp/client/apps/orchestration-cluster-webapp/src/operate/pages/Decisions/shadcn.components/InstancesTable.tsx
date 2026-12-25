@@ -52,10 +52,15 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 	} = useDecisionInstancesSearch(search);
 
 	const isRefreshing = isFetching && !isFetchingPreviousPage && !isFetchingNextPage;
-	const selection = useInstancesSelection(totalCount);
+	const selection = useInstancesSelection(
+		totalCount,
+		hasMoreTotalItems,
+		decisionInstances.map(({decisionEvaluationInstanceKey}) => decisionEvaluationInstanceKey),
+	);
 
 	const bulkDelete = useBulkDelete({
 		selectedCount: selection.selectedCount,
+		isCountTruncated: selection.isCountTruncated,
 		includedIds: selection.includedIds,
 		excludedIds: selection.excludedIds,
 		filter,
@@ -215,7 +220,6 @@ const InstancesTable: React.FC<Props> = ({search}) => {
 					fetchNextPage,
 				}}
 				borderless
-				data-testid="decision-instances-table"
 			/>
 			<BulkDeleteDialog {...bulkDelete.dialogProps} />
 		</section>

@@ -9,27 +9,18 @@ package io.camunda.migration.es9;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.migration.es9.command.ExitCode;
+import io.camunda.migration.es9.command.Mode;
+import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
-import java.nio.file.Path;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 final class Es9MigratorAppTest {
-
-  @TempDir Path tempDir;
-
-  static Stream<Arguments> modes() {
-    return Stream.of(
-        Arguments.of((Object) new String[] {"prepare", "--termination-log=/dev/null"}),
-        Arguments.of((Object) new String[] {"migrate", "--group=oc"}),
-        Arguments.of((Object) new String[] {"migrate", "--group=optimize"}),
-        Arguments.of((Object) new String[] {"recover"}));
-  }
 
   static Stream<Arguments> failures() {
     return Stream.of(
@@ -37,26 +28,13 @@ final class Es9MigratorAppTest {
         Arguments.of(new ModeResult.NeedsHumanUnclean("some reason"), 20));
   }
 
-  @ParameterizedTest
-  @MethodSource("modes")
-  void shouldExitZeroForEveryStubMode(final String[] args) {
+  @Test
+  void shouldExitZeroForTheRecoverStub() {
     // when
-    final var exitCode = Es9MigratorApp.execute(args);
+    final var exitCode = Es9MigratorApp.execute("recover");
 
     // then
     assertThat(exitCode).isZero();
-  }
-
-  @Test
-  void shouldWriteEmptyGroupsTerminationMessageOnPrepare() {
-    // given
-    final var terminationLog = tempDir.resolve("termination-log");
-
-    // when
-    Es9MigratorApp.execute("prepare", "--termination-log=" + terminationLog);
-
-    // then
-    assertThat(terminationLog).hasContent("{\"groups\":[]}");
   }
 
   @Test
@@ -64,6 +42,7 @@ final class Es9MigratorAppTest {
     assertThat(ExitCode.of(new ModeResult.Done()).code()).isEqualTo(0);
     assertThat(ExitCode.of(new ModeResult.NeedsHumanClean("r")).code()).isEqualTo(10);
     assertThat(ExitCode.of(new ModeResult.NeedsHumanUnclean("r")).code()).isEqualTo(20);
+    assertThat(ExitCode.of(new ModeResult.Superseded("r")).code()).isEqualTo(75);
   }
 
   @Test
@@ -82,7 +61,8 @@ final class Es9MigratorAppTest {
         .isNotIn(
             ExitCode.DONE.code(),
             ExitCode.NEEDS_HUMAN_CLEAN.code(),
-            ExitCode.NEEDS_HUMAN_UNCLEAN.code());
+            ExitCode.NEEDS_HUMAN_UNCLEAN.code(),
+            ExitCode.SUPERSEDED.code());
   }
 
   @ParameterizedTest

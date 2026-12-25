@@ -35,6 +35,8 @@ import {useProcessInstanceElementSelection} from '../useProcessInstanceElementSe
 import {useProcessInstancePage} from '../useProcessInstancePage';
 import type {ProcessInstanceOperationsLogSearch} from '../processInstanceOperationsLog.schema';
 import {ProcessInstanceOperationsLogFilters} from './ProcessInstanceOperationsLogFilters';
+import {cn} from '#/shared/cn';
+import {STICKY_LAST_COLUMN_CLASS_NAME} from './stickyLastColumn';
 
 const DEFAULT_SORT = {field: 'timestamp', order: 'DESC'} as const;
 const sortSearchParamSchema = createSortSearchParamSchema(auditLogSortFieldEnum);
@@ -171,14 +173,11 @@ const ProcessInstanceOperationsLog: React.FC<{search: ProcessInstanceOperationsL
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="px-4">
-				<ProcessInstanceOperationsLogFilters search={search} />
-			</div>
-			<div className="min-h-0 flex-1">
+			<ProcessInstanceOperationsLogFilters search={search} />
+			<div className="min-h-0 flex-1 p-4">
 				<PaginatedSortableTable
 					ariaLabel={t('operate.processInstance.operationsLog.list')}
-					borderless
-					className="[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap"
+					className={cn('[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap', STICKY_LAST_COLUMN_CLASS_NAME)}
 					columns={columns}
 					rows={error === null && isScopeResolved ? auditLogs : []}
 					rowKey={(row) => row.auditLogKey}

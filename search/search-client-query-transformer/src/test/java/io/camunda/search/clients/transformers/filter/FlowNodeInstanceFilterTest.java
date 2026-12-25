@@ -486,7 +486,7 @@ public final class FlowNodeInstanceFilterTest extends AbstractTransformerTest {
     // then
     final var queryVariant = searchRequest.queryOption();
     assertThat(queryVariant).isInstanceOf(SearchBoolQuery.class);
-    final SearchBoolQuery outerBool = (SearchBoolQuery) queryVariant;
+    final var outerBool = (SearchBoolQuery) queryVariant;
 
     // top-level filter (processInstanceKey) plus the OR clause
     assertThat(outerBool.must()).hasSize(2);

@@ -39,7 +39,7 @@ public class ProcessDigestResponseDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessDigestResponseDto that = (ProcessDigestResponseDto) o;
+    final var that = (ProcessDigestResponseDto) o;
     return enabled == that.enabled;
   }
 

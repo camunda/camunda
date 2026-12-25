@@ -173,7 +173,7 @@ test('a kind/epic issue is never customer-facing either', () => {
   // given — "[EPIC]: Prepare 8.10 release for load testing" reached 8.9.19's
   // customer body under Documentation, via a `docs:` pull request
   // when
-  const kind = internalIssueKind(['kind/epic', 'component/load-tests']);
+  const kind = internalIssueKind(['kind/epic', 'component/load-test-setup']);
 
   // then
   assert.equal(kind, 'kind/epic');

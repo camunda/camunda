@@ -74,6 +74,7 @@ val openApiGenerateSimple =
         "AuditLogEntityKeyFilterProperty" to "String",
         "AuditLogKeyFilterProperty" to "String",
         "BasicStringFilterProperty" to "String",
+        "CaseKeyFilterProperty" to "String",
         "DecisionDefinitionKeyFilterProperty" to "String",
         "DecisionEvaluationInstanceKeyFilterProperty" to "String",
         "DecisionEvaluationKeyFilterProperty" to "String",
@@ -103,6 +104,8 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.BatchOperationStateEnum",
         "BatchOperationTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.BatchOperationTypeEnum",
+        "CaseStageStateFilterProperty" to "io.camunda.gateway.protocol.model.CaseStageStateEnum",
+        "CaseStateFilterProperty" to "io.camunda.gateway.protocol.model.CaseStateEnum",
         "CategoryFilterProperty" to "io.camunda.gateway.protocol.model.AuditLogCategoryEnum",
         "ClusterVariableScopeFilterProperty" to
           "io.camunda.gateway.protocol.model.ClusterVariableScopeEnum",
@@ -133,6 +136,9 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.VariableHistoryItemVariableOperationTypeEnum",
         "VariableHistoryItemActorTypeFilterProperty" to
           "io.camunda.gateway.protocol.model.VariableHistoryItemActorTypeEnum",
+        "WaitStateElementTypeFilterProperty" to
+          "io.camunda.gateway.protocol.model.WaitStateElementTypeEnum",
+        "WaitStateTypeFilterProperty" to "io.camunda.gateway.protocol.model.WaitStateTypeEnum",
         "AuditLogSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.AuditLogSearchQuerySortRequest",
         "AuthorizationSearchQuerySortRequest" to
@@ -153,6 +159,8 @@ val openApiGenerateSimple =
           "io.camunda.gateway.protocol.model.DecisionRequirementsSearchQuerySortRequest",
         "ElementInstanceSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.ElementInstanceSearchQuerySortRequest",
+        "ElementInstanceWaitStateQuerySortRequest" to
+          "io.camunda.gateway.protocol.model.ElementInstanceWaitStateQuerySortRequest",
         "GroupClientSearchQuerySortRequest" to
           "io.camunda.gateway.protocol.model.GroupClientSearchQuerySortRequest",
         "GroupSearchQuerySortRequest" to
@@ -257,7 +265,3 @@ dependencies {
 }
 
 description = "Camunda Gateway Model"
-
-extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
-  java { targetExclude("src/tool/**/*.java") }
-}

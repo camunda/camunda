@@ -64,7 +64,7 @@ public abstract class GatewayTest {
   }
 
   private static GatewayCfg applyGatewayCfg(final Consumer<GatewayCfg> modifier) {
-    final GatewayCfg config = new GatewayCfg();
+    final var config = new GatewayCfg();
     modifier.accept(config);
     return config;
   }

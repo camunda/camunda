@@ -11,6 +11,7 @@ import com.google.cloud.storage.BucketInfo;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup;
 import io.camunda.configuration.data.primarystorage.backup.Gcs;
+import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.gcs.GcsBackupConfig;
 import io.camunda.zeebe.backup.gcs.GcsBackupStore;
 import io.camunda.zeebe.test.testcontainers.GcsContainer;
@@ -27,14 +28,7 @@ final class GcsRestoreAcceptanceIT implements RestoreAcceptance {
 
   @BeforeAll
   static void setupBucket() throws Exception {
-    final var config =
-        new GcsBackupConfig.Builder()
-            .withoutAuthentication()
-            .withHost(GCS.externalEndpoint())
-            .withBucketName(BUCKET_NAME)
-            .build();
-
-    try (final var client = GcsBackupStore.buildClient(config)) {
+    try (final var client = GcsBackupStore.buildClient(storeConfig())) {
       client.create(BucketInfo.of(BUCKET_NAME));
     }
   }
@@ -48,5 +42,18 @@ final class GcsRestoreAcceptanceIT implements RestoreAcceptance {
     config.setAuth(Gcs.GcsBackupStoreAuth.NONE);
     config.setBucketName(BUCKET_NAME);
     config.setHost(GCS.externalEndpoint());
+  }
+
+  @Override
+  public BackupStore createBackupStore() {
+    return GcsBackupStore.of(storeConfig());
+  }
+
+  private static GcsBackupConfig storeConfig() {
+    return new GcsBackupConfig.Builder()
+        .withoutAuthentication()
+        .withHost(GCS.externalEndpoint())
+        .withBucketName(BUCKET_NAME)
+        .build();
   }
 }

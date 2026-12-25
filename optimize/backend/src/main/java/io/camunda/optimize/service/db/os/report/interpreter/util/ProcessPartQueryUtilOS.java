@@ -76,7 +76,7 @@ public final class ProcessPartQueryUtilOS extends AbstractProcessPartQueryUtil {
       final List<AggregationDto> aggregationTypes) {
     final Function<AggregationDto, Aggregation> buildScriptedMetricAgg =
         aggregationDto -> {
-          final Map<String, JsonData> params =
+          final var params =
               Map.of(
                   "startFlowNodeId", JsonData.of(startFlowNodeId),
                   "endFlowNodeId", JsonData.of(endFlowNodeId),
@@ -99,7 +99,7 @@ public final class ProcessPartQueryUtilOS extends AbstractProcessPartQueryUtil {
                     Pair.of(getScriptAggregationName(aggDto), buildScriptedMetricAgg.apply(aggDto)))
             .collect(MapUtil.pairCollector());
 
-    final Aggregation nestedFlowNodeAggregation =
+    final var nestedFlowNodeAggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(ProcessInstanceIndex.FLOW_NODE_INSTANCES))
             .aggregations(aggregations)
@@ -115,7 +115,7 @@ public final class ProcessPartQueryUtilOS extends AbstractProcessPartQueryUtil {
   }
 
   private static Script createMapScript() {
-    final StringSubstitutor substitutor =
+    final var substitutor =
         new StringSubstitutor(
             ImmutableMap.<String, String>builder()
                 .put(

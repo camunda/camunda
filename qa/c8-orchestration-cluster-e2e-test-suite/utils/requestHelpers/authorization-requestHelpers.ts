@@ -14,6 +14,7 @@ import {
   assertStatusCode,
   buildUrl,
   jsonHeaders,
+  encode,
 } from '../http';
 import {expect} from '@playwright/test';
 import {
@@ -21,7 +22,9 @@ import {
   authorizedComponentRequiredFields,
 } from '../beans/requestBeans';
 import {validateResponse} from 'json-body-assertions';
+import {createUser} from './user-requestHelpers';
 import {defaultAssertionOptions} from 'utils/constants';
+import {cleanupUsers} from '../usersCleanup';
 
 export interface Authorization {
   ownerId: string;
@@ -55,56 +58,33 @@ export async function createComponentAuthorization(
   return json.authorizationKey;
 }
 
-export async function grantUserResourceAuthorization(
-  request: APIRequestContext,
-  user: {username: string; password: string; name: string; email: string},
-) {
-  const USER_RESOURCE_AUTHORIZATION = {
-    ownerId: user.username,
-    ownerType: 'USER',
-    resourceId: '*',
-    resourceType: 'RESOURCE',
-    permissionTypes: ['READ'],
-  };
-
-  const authRes = await request.post(buildUrl('/authorizations'), {
-    headers: jsonHeaders(),
-    data: USER_RESOURCE_AUTHORIZATION,
-  });
-  expect(authRes.status()).toBe(201);
-  await validateResponse(
-    {
-      path: '/authorizations',
-      method: 'POST',
-      status: '201',
-    },
-    authRes,
-  );
-  const authBody = await authRes.json();
-
-  await expect(async () => {
-    const statusRes = await request.get(
-      buildUrl('/authorizations/{authorizationKey}', {
-        authorizationKey: authBody.authorizationKey,
-      }),
-      {
-        headers: jsonHeaders(),
-      },
-    );
-    await assertStatusCode(statusRes, 200);
-    await validateResponse(
-      {
-        path: '/authorizations/{authorizationKey}',
-        method: 'GET',
-        status: '200',
-      },
-      statusRes,
-    );
-  }).toPass(defaultAssertionOptions);
-  return {
-    authorizationKey: authBody.authorizationKey,
-  };
+/**
+ * Creates a user holding only READ on all resources, waits until the grant is
+ * visible, and returns the user with its basic-auth token. Deleting the user
+ * also deletes the grant. If the grant fails, the user is deleted here because
+ * the caller never receives the username.
+ */
+export async function createUserWithResourceGrant(request: APIRequestContext) {
+  const user = await createUser(request);
+  try {
+    const authorizationKey = await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId: '*',
+      resourceType: 'RESOURCE',
+      permissionTypes: ['READ'],
+    });
+    await expectAuthorizationCanBeFound(request, authorizationKey);
+  } catch (error) {
+    await cleanupUsers(request, [user.username]);
+    throw error;
+  }
+  return {...user, token: encode(`${user.username}:${user.password}`)};
 }
+
+export type UserWithToken = Awaited<
+  ReturnType<typeof createUserWithResourceGrant>
+>;
 
 export async function cleanupAuthorizations(
   request: APIRequestContext,
@@ -233,4 +213,47 @@ export async function grantUserTaskAuthorization(
     permissionTypes,
     ...target,
   });
+}
+
+/**
+ * Creates a user holding `permissionTypes` on one process definition id, or no
+ * grant at all when the list is empty, and returns it with its basic-auth token.
+ */
+export async function createUserWithProcessDefinitionGrant(
+  request: APIRequestContext,
+  resourceId: string,
+  permissionTypes: string[],
+): Promise<
+  [{username: string; name: string; email: string; password: string}, string]
+> {
+  const user = await createUser(request);
+  if (permissionTypes.length > 0) {
+    await createComponentAuthorization(request, {
+      ownerId: user.username,
+      ownerType: 'USER',
+      resourceId,
+      resourceType: 'PROCESS_DEFINITION',
+      permissionTypes,
+    });
+  }
+  return [user, encode(`${user.username}:${user.password}`)];
+}
+
+/**
+ * Waits until a new user can sign in with the given component access. A user
+ * and its grants take effect asynchronously, so a UI login right after
+ * creating them can be refused or land on the no-access page.
+ */
+export async function waitUntilUserHasComponentAccess(
+  request: APIRequestContext,
+  user: {username: string; password: string},
+  component = '*',
+): Promise<void> {
+  await expect(async () => {
+    const res = await request.get(buildUrl('/authentication/me'), {
+      headers: jsonHeaders(encode(`${user.username}:${user.password}`)),
+    });
+    await assertStatusCode(res, 200);
+    expect((await res.json()).authorizedComponents).toContain(component);
+  }).toPass(defaultAssertionOptions);
 }

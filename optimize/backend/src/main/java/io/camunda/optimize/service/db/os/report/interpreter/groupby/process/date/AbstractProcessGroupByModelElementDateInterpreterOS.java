@@ -65,7 +65,7 @@ public abstract class AbstractProcessGroupByModelElementDateInterpreterOS
                 getPathToElementField(),
                 getFilterBoolQuery(context));
 
-    final DateAggregationContextOS dateAggContext =
+    final var dateAggContext =
         DateAggregationContextOS.builder()
             .aggregateByDateUnit(unit)
             .dateField(getDateField())
@@ -124,13 +124,13 @@ public abstract class AbstractProcessGroupByModelElementDateInterpreterOS
       final ExecutionContext<ProcessReportDataDto, ?> context,
       final Pair<String, Aggregation> aggregationToWrap,
       final Map<String, Aggregation> distributedBySubAggregations) {
-    final Aggregation filteredElementsAggregation =
+    final var filteredElementsAggregation =
         new Aggregation.Builder()
             .filter(getFilterBoolQuery(context))
             .aggregations(MapUtil.createFromPair(aggregationToWrap))
             .build();
 
-    final Aggregation modelElementTypeFilterAggregation =
+    final var modelElementTypeFilterAggregation =
         new Aggregation.Builder()
             .filter(getModelElementTypeFilterQuery())
             .aggregations(
@@ -142,7 +142,7 @@ public abstract class AbstractProcessGroupByModelElementDateInterpreterOS
                     distributedBySubAggregations))
             .build();
 
-    final Aggregation aggregation =
+    final var aggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(getPathToElementField()))
             .aggregations(MODEL_ELEMENT_TYPE_FILTER_AGGREGATION, modelElementTypeFilterAggregation)

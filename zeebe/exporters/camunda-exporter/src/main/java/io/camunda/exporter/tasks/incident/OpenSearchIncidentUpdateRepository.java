@@ -102,7 +102,7 @@ public final class OpenSearchIncidentUpdateRepository extends OpensearchReposito
   public CompletionStage<Integer> getCountOfPendingIncidentUpdates(final long fromPosition) {
     final var query = createPendingIncidentsBatchQuery(fromPosition);
 
-    final CountRequest request =
+    final var request =
         new CountRequest.Builder()
             .index(pendingUpdateAlias)
             .query(query)

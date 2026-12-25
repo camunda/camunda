@@ -32,11 +32,14 @@ import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstan
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationStartInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
+import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
+import io.camunda.zeebe.protocol.record.value.VariableOperationType;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.TagUtil;
@@ -55,7 +58,7 @@ public class ProcessInstanceCreationHelper {
   private static final String ERROR_MESSAGE_NO_IDENTIFIER_SPECIFIED =
       "Expected at least a bpmnProcessId or a key greater than -1, but none given";
   private static final String ERROR_MESSAGE_NOT_FOUND_BY_PROCESS =
-      "Expected to find process definition with process ID '%s', but none found";
+      "Expected to find process definition with process ID '%s', but no active definition was found";
   private static final String ERROR_MESSAGE_NOT_FOUND_BY_PROCESS_AND_VERSION =
       "Expected to find process definition with process ID '%s' and version '%d', but none found";
   private static final String ERROR_MESSAGE_NOT_FOUND_BY_PROCESS_AND_VERSION_TAG =
@@ -101,7 +104,12 @@ public class ProcessInstanceCreationHelper {
     this.elementInstanceState = elementInstanceState;
     this.bannedInstanceState = bannedInstanceState;
     this.cslCheck = cslCheck;
-    variableBehavior = bpmnBehaviors.variableBehavior();
+    variableBehavior =
+        bpmnBehaviors
+            .variableBehavior()
+            .withVariableSource(
+                new VariableSourceRecord()
+                    .setType(VariableOperationType.PROCESS_INSTANCE_CREATION));
     elementActivationBehavior = bpmnBehaviors.elementActivationBehavior();
     this.storageOrdinalProvider = storageOrdinalProvider;
     this.businessIdUniquenessEnabled = businessIdUniquenessEnabled;
@@ -317,8 +325,7 @@ public class ProcessInstanceCreationHelper {
         .flatMap(valid -> validateTargetsSupportedElementType(process, startInstructions))
         .flatMap(
             valid -> validateElementNotBelongingToEventBasedGateway(process, startInstructions))
-        .flatMap(
-            valid -> validateRuntimeInstructionAfterElementsExist(process, runtimeInstructions))
+        .flatMap(valid -> validateRuntimeInstructions(process, runtimeInstructions))
         .flatMap(valid -> validateTags(tags))
         .flatMap(valid -> validateBusinessIdFormat(businessId))
         .flatMap(
@@ -331,7 +338,9 @@ public class ProcessInstanceCreationHelper {
   }
 
   public void updateCreationRecord(
-      final ProcessInstanceCreationRecord record, final ProcessInstanceRecord processInstance) {
+      final ProcessInstanceCreationRecord record,
+      final ProcessInstanceRecord processInstance,
+      final DeployedProcess deployedProcess) {
     record
         .setProcessInstanceKey(processInstance.getProcessInstanceKey())
         .setRootProcessInstanceKey(processInstance.getRootProcessInstanceKey())
@@ -339,6 +348,10 @@ public class ProcessInstanceCreationHelper {
         .setBpmnProcessId(processInstance.getBpmnProcessId())
         .setVersion(processInstance.getVersion())
         .setProcessDefinitionKey(processInstance.getProcessDefinitionKey());
+    final DirectBuffer processName = deployedProcess.getProcess().getName();
+    if (processName != null) {
+      record.setProcessName(processName);
+    }
   }
 
   public void setVariablesFromDocument(
@@ -487,12 +500,90 @@ public class ProcessInstanceCreationHelper {
         .orElse(VALID);
   }
 
+  private Either<Rejection, ?> validateRuntimeInstructions(
+      final ExecutableProcess process,
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+    return validateStubCallActivitiesInstructions(runtimeInstructions)
+        .flatMap(valid -> validateTerminateInstructionsHaveNoProcessIds(runtimeInstructions))
+        .flatMap(
+            valid -> validateRuntimeInstructionAfterElementsExist(process, runtimeInstructions));
+  }
+
+  private Either<Rejection, ?> validateStubCallActivitiesInstructions(
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+
+    final var stubInstructions =
+        runtimeInstructions.stream()
+            .filter(
+                instruction -> instruction.getType() == RuntimeInstructionType.STUB_CALL_ACTIVITIES)
+            .toList();
+
+    if (stubInstructions.size() > 1) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with at most one runtime instruction 'STUB_CALL_ACTIVITIES' but got %d."
+                  .formatted(stubInstructions.size())));
+    }
+
+    if (stubInstructions.isEmpty()) {
+      return VALID;
+    }
+
+    final var instruction = stubInstructions.getFirst();
+    final var processIds = instruction.getBpmnProcessIds();
+    final var afterElementId = instruction.getAfterElementId();
+
+    if (processIds.isEmpty()) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but no process ids were given."));
+    }
+    if (processIds.stream().anyMatch(String::isBlank)) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but a process id is blank."));
+    }
+    if (!afterElementId.isEmpty()) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'STUB_CALL_ACTIVITIES' but it must not have an after element id, got '%s'."
+                  .formatted(afterElementId)));
+    }
+    return VALID;
+  }
+
+  private Either<Rejection, ?> validateTerminateInstructionsHaveNoProcessIds(
+      final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
+
+    final var hasProcessIds =
+        runtimeInstructions.stream()
+            .filter(
+                instruction ->
+                    instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
+            .anyMatch(instruction -> !instruction.getBpmnProcessIds().isEmpty());
+
+    if (hasProcessIds) {
+      return Either.left(
+          new Rejection(
+              RejectionType.INVALID_ARGUMENT,
+              "Expected to create instance of process with runtime instruction 'TERMINATE_PROCESS_INSTANCE' but it must not have process ids."));
+    }
+    return VALID;
+  }
+
   private Either<Rejection, ?> validateRuntimeInstructionAfterElementsExist(
       final ExecutableProcess process,
       final ArrayProperty<ProcessInstanceCreationRuntimeInstruction> runtimeInstructions) {
 
     final var unknownIds =
         runtimeInstructions.stream()
+            .filter(
+                instruction ->
+                    instruction.getType() == RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE)
             .map(ProcessInstanceCreationRuntimeInstruction::getAfterElementId)
             .filter(elementId -> !isElementOfProcess(process, elementId))
             .distinct()

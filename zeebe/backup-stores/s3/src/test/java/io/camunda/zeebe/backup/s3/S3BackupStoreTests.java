@@ -23,6 +23,7 @@ import io.camunda.zeebe.backup.s3.manifest.CompletedBackupManifest;
 import io.camunda.zeebe.backup.s3.manifest.Manifest;
 import io.camunda.zeebe.backup.s3.util.S3TestBackupProvider;
 import io.camunda.zeebe.backup.testkit.BackupStoreTestKit;
+import io.camunda.zeebe.test.testcontainers.S3MockTestContainer;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
@@ -38,6 +39,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
@@ -45,6 +48,16 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 public interface S3BackupStoreTests extends BackupStoreTestKit {
+
+  static S3BackupConfig.Builder s3MockConfig(final S3MockTestContainer s3, final String bucket) {
+    return new S3BackupConfig.Builder()
+        .withBucketName(bucket)
+        .withDefaultsMode(S3BackupConfig.DefaultsMode.STANDARD)
+        .withEndpoint(s3.externalEndpoint())
+        .withRegion(s3.region())
+        .withCredentials(s3.accessKey(), s3.secretKey())
+        .forcePathStyleAccess(true);
+  }
 
   S3AsyncClient getClient();
 
@@ -285,8 +298,10 @@ public interface S3BackupStoreTests extends BackupStoreTestKit {
         .withRootCauseInstanceOf(BackupInInvalidStateException.class);
   }
 
-  @Test
-  default void shouldListBackupsForBothStructures() throws IOException {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(ints = 2)
+  default void shouldListBackupsForBothStructures(final Integer partitionId) throws IOException {
     // given
     final var legacyBackup =
         S3TestBackupProvider.simpleBackupWithId(new BackupIdentifierImpl(1, 2, 3), "8.8.0");
@@ -300,7 +315,9 @@ public interface S3BackupStoreTests extends BackupStoreTestKit {
     // when
     final var pattern =
         new BackupIdentifierWildcardImpl(
-            Optional.of(BrokerMemberId.from(1)), Optional.of(2), CheckpointPattern.any());
+            Optional.of(BrokerMemberId.from(1)),
+            Optional.ofNullable(partitionId),
+            CheckpointPattern.any());
     final var listedBackups = getStore().list(pattern).join();
 
     // then

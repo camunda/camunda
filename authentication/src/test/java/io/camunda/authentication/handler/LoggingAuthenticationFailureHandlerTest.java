@@ -30,6 +30,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureWebMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -116,11 +117,12 @@ class LoggingAuthenticationFailureHandlerTest {
             .accept(MediaType.APPLICATION_JSON)
             .header("Authorization", "Bearer " + accessToken)
             .exchange();
-    // Then:
-    assertThat(apiResult).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-    assertThat(capturedOutput.getOut())
-        .contains("A technical authentication problem occurred")
-        .doesNotContain("ERROR");
+    // Then: an unreachable JWK Set means the identity provider is unavailable, so the client is
+    // told to retry instead of getting a server error
+    assertThat(apiResult)
+        .hasStatus(HttpStatus.SERVICE_UNAVAILABLE)
+        .containsHeader(HttpHeaders.RETRY_AFTER);
+    assertThat(capturedOutput.getOut()).doesNotContain("ERROR");
   }
 
   private static String wellKnownResponse() {

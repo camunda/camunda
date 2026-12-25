@@ -8,6 +8,7 @@
 package io.camunda.zeebe.broker.partitioning.startup;
 
 import io.atomix.primitive.partition.PartitionMetadata;
+import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.partition.RaftPartition;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.partition.RaftStorageConfig;
@@ -26,14 +27,27 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 
 public final class RaftPartitionFactory {
   private static final Logger LOG = Loggers.SYSTEM_LOGGER;
   private final BrokerCfg brokerCfg;
+  private final RaftThreadContextFactory threadContextFactory;
 
   public RaftPartitionFactory(final BrokerCfg brokerCfg) {
+    this(brokerCfg, Optional::empty);
+  }
+
+  /**
+   * @param threadGroupSupplier queried for each Raft thread context; returns the thread group of
+   *     the physical tenant, or empty to inherit the creating thread's group
+   */
+  public RaftPartitionFactory(
+      final BrokerCfg brokerCfg, final Supplier<Optional<ThreadGroup>> threadGroupSupplier) {
     this.brokerCfg = brokerCfg;
+    threadContextFactory = new ThreadGroupRaftThreadContextFactory(threadGroupSupplier);
   }
 
   public RaftPartition createRaftPartition(
@@ -67,11 +81,31 @@ public final class RaftPartitionFactory {
       final PartitionMetadata partitionMetadata,
       final Path partitionDirectory,
       final MeterRegistry partitionMeterRegistry) {
+    return createRaftPartition(
+        partitionMetadata,
+        partitionDirectory,
+        partitionMeterRegistry,
+        new PartitionSettings(
+            brokerCfg.getData().getLogSegmentSizeInBytes(),
+            brokerCfg.getCluster().getElectionTimeout(),
+            brokerCfg.getCluster().getHeartbeatInterval(),
+            brokerCfg.getCluster().getRaft().isEnablePriorityElection()));
+  }
+
+  /**
+   * Creates a Raft partition whose log segment size and election settings differ from the ones of
+   * the data partitions. Every other setting is taken from the broker configuration.
+   */
+  public RaftPartition createRaftPartition(
+      final PartitionMetadata partitionMetadata,
+      final Path partitionDirectory,
+      final MeterRegistry partitionMeterRegistry,
+      final PartitionSettings settings) {
     final var storageConfig = new RaftStorageConfig();
     final var partitionConfig = new RaftPartitionConfig();
 
     final var maxMessageSize = brokerCfg.getNetwork().getMaxMessageSizeInBytes();
-    final var segmentSize = brokerCfg.getData().getLogSegmentSizeInBytes();
+    final var segmentSize = settings.logSegmentSize();
     if (segmentSize < maxMessageSize) {
       throw new IllegalArgumentException(
           String.format(
@@ -88,6 +122,7 @@ public final class RaftPartitionFactory {
     storageConfig.setJournalIndexDensity(brokerCfg.getData().getLogIndexDensity());
     storageConfig.setSegmentAllocator(
         brokerCfg.getExperimental().getRaft().getSegmentPreallocationStrategy().segmentAllocator());
+    storageConfig.setSlowFlushThreshold(brokerCfg.getData().getDisk().getSlowFlushThreshold());
 
     partitionConfig.setStorageConfig(storageConfig);
     partitionConfig.setEntryValidator(new ZeebeEntryValidator());
@@ -95,10 +130,10 @@ public final class RaftPartitionFactory {
         (int) brokerCfg.getExperimental().getMaxAppendBatchSizeInBytes());
     partitionConfig.setMaxAppendsPerFollower(
         brokerCfg.getExperimental().getMaxAppendsPerFollower());
-    partitionConfig.setPriorityElectionEnabled(
-        brokerCfg.getCluster().getRaft().isEnablePriorityElection());
-    partitionConfig.setElectionTimeout(brokerCfg.getCluster().getElectionTimeout());
-    partitionConfig.setHeartbeatInterval(brokerCfg.getCluster().getHeartbeatInterval());
+    partitionConfig.setPriorityElectionEnabled(settings.priorityElectionEnabled());
+    partitionConfig.setSystemPartition(settings.systemPartition());
+    partitionConfig.setElectionTimeout(settings.electionTimeout());
+    partitionConfig.setHeartbeatInterval(settings.heartbeatInterval());
     partitionConfig.setRequestTimeout(brokerCfg.getExperimental().getRaft().getRequestTimeout());
     partitionConfig.setSnapshotRequestTimeout(
         brokerCfg.getExperimental().getRaft().getSnapshotRequestTimeout());
@@ -127,7 +162,11 @@ public final class RaftPartitionFactory {
         brokerCfg.getExperimental().isReceiveOnLegacySubject());
 
     return new RaftPartition(
-        partitionMetadata, partitionConfig, partitionDirectory.toFile(), partitionMeterRegistry);
+        partitionMetadata,
+        partitionConfig,
+        partitionDirectory.toFile(),
+        partitionMeterRegistry,
+        threadContextFactory);
   }
 
   private RaftLogFlusher.Factory createFlusherFactory(
@@ -157,5 +196,22 @@ public final class RaftPartitionFactory {
           read the documentation regarding this feature.""");
 
     return RaftLogFlusher.Factory::noop;
+  }
+
+  /** The Raft settings that a partition can set apart from the other partitions of the broker. */
+  public record PartitionSettings(
+      long logSegmentSize,
+      Duration electionTimeout,
+      Duration heartbeatInterval,
+      boolean priorityElectionEnabled,
+      boolean systemPartition) {
+
+    public PartitionSettings(
+        final long logSegmentSize,
+        final Duration electionTimeout,
+        final Duration heartbeatInterval,
+        final boolean priorityElectionEnabled) {
+      this(logSegmentSize, electionTimeout, heartbeatInterval, priorityElectionEnabled, false);
+    }
   }
 }

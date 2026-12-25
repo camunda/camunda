@@ -3,7 +3,7 @@
 This component and its related validators are inspired by the original
 `DateRangeField` implementation used in Operate:
 
-https://github.com/camunda/camunda/tree/main/operate/client/src/modules/components/DateRangeField
+https://github.com/camunda/camunda/tree/efebdbbb6ac8307e7e64a7de41fd11b5e4ab28a3/operate/client/src/modules/components/DateRangeField
 
 The original implementation is built on top of **react-final-form**.
 This version adapts the same behavior and validation logic to work with

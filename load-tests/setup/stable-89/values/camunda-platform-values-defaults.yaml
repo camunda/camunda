@@ -143,13 +143,19 @@ orchestration:
           resourceId: "*"
           permissions:
             - CREATE
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: DECISION_DEFINITION
+          resourceId: "*"
+          permissions:
+            - CREATE_DECISION_INSTANCE
   # For simplicity of the deployment, we override the names to camunda
   # This means we will have pods like: camunda-0, camunda-1, camunda-2
   fullnameOverride: camunda
   image:
     registry: docker.io
     repository: camunda/camunda
-    tag: 8.9.29
+    tag: 8.9.31
   # Resources of the orchestration cluster
   # CUSTOMIZATION: cluster sizing baseline, 4 CPU and 4Gi with request = limit (a Guaranteed pod, as customers run it).
   # 3 CPU is throttled 50 to 90% and reaches about 450 PI/s, 4 CPU reaches about 695 PI/s (as fast as 6 CPU).
@@ -216,7 +222,7 @@ orchestration:
         zeebe.broker.experimental.consistencyChecks.enableForeignKeyChecks: "true"
 
     # This file is loaded after application.yml (higher priority). It is empty by default,
-    # but can be overridden via --set-file for specific scenarios (e.g. max) to change settings
+    # but can be overridden via --set-file for specific scenarios (e.g. stress) to change settings
     # like disabling consistency checks without duplicating the full application.yml content.
     - file: application-override.yml
       content: "# no overrides"

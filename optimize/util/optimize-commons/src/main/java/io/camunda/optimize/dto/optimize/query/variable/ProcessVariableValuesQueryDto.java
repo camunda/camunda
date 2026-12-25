@@ -153,7 +153,7 @@ public class ProcessVariableValuesQueryDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessVariableValuesQueryDto that = (ProcessVariableValuesQueryDto) o;
+    final var that = (ProcessVariableValuesQueryDto) o;
     return Objects.equals(processVariableSources, that.processVariableSources)
         && Objects.equals(name, that.name)
         && Objects.equals(type, that.type)

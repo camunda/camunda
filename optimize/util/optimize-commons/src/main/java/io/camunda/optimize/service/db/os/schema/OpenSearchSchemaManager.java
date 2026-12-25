@@ -23,6 +23,7 @@ import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.schema.index.AgentDefinitionIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.AgentRunIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.AlertIndexOS;
+import io.camunda.optimize.service.db.os.schema.index.AuthorizationIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.BusinessKeyIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.BusinessValueOverviewIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.BusinessValueTargetIndexOS;
@@ -31,12 +32,15 @@ import io.camunda.optimize.service.db.os.schema.index.DashboardIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.DashboardShareIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.DecisionDefinitionIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.ExternalProcessVariableIndexOS;
+import io.camunda.optimize.service.db.os.schema.index.GroupIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.InstantPreviewDashboardMetadataIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.JobRegistryIndexOS;
+import io.camunda.optimize.service.db.os.schema.index.MappingRuleIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.MetadataIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.ProcessDefinitionIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.ProcessOverviewIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.ReportShareIndexOS;
+import io.camunda.optimize.service.db.os.schema.index.RoleIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.SettingsIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.TenantIndexOS;
 import io.camunda.optimize.service.db.os.schema.index.TerminatedUserSessionIndexOS;
@@ -398,10 +402,9 @@ public class OpenSearchSchemaManager
 
   private Map<String, JsonData> convertToMap(final IndexSettings indexSettings) {
     try {
-      final JacksonJsonpMapper jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
-      final StringWriter writer = new StringWriter();
-      final JacksonJsonpGenerator generator =
-          new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
+      final var jsonpMapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
+      final var writer = new StringWriter();
+      final var generator = new JacksonJsonpGenerator(new JsonFactory().createGenerator(writer));
       indexSettings.serialize(generator, jsonpMapper);
       generator.flush();
 
@@ -420,7 +423,7 @@ public class OpenSearchSchemaManager
   }
 
   private TypeMapping getMappings(final String json) {
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final var objectMapper = new ObjectMapper();
     JsonNode indexAsJSONNode = null;
     final String jsonNew =
         "{\"mappings\": "
@@ -481,7 +484,7 @@ public class OpenSearchSchemaManager
       throw new OptimizeRuntimeException(errorMsg, e);
     }
     for (final String indexBlocked : indexesBlocked) {
-      final PutIndicesSettingsRequest indexUpdateRequest =
+      final var indexUpdateRequest =
           new PutIndicesSettingsRequest.Builder()
               .index(indexBlocked)
               .settings(
@@ -511,7 +514,7 @@ public class OpenSearchSchemaManager
     final String errorMsgTemplate = "Could not update [%s] for index [%s]. ";
     try {
       final IndexSettings indexSettings = buildDynamicSettings(configurationService);
-      final PutIndicesSettingsRequest indexUpdateRequest =
+      final var indexUpdateRequest =
           new PutIndicesSettingsRequest.Builder().index(indexName).settings(indexSettings).build();
       final PutIndicesSettingsResponse response =
           osClient.getOpenSearchClient().indices().putSettings(indexUpdateRequest);
@@ -571,6 +574,10 @@ public class OpenSearchSchemaManager
         new TerminatedUserSessionIndexOS(),
         new WebSessionIndexOS(),
         new TenantIndexOS(),
+        new RoleIndexOS(),
+        new GroupIndexOS(),
+        new MappingRuleIndexOS(),
+        new AuthorizationIndexOS(),
         new TimestampBasedImportIndexOS(),
         new PositionBasedImportIndexOS(),
         new CombinedReportIndexOS(),

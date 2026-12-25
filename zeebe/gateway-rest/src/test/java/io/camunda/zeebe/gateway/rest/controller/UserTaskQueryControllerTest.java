@@ -9,6 +9,7 @@ package io.camunda.zeebe.gateway.rest.controller;
 
 import static io.camunda.search.query.SearchQueryBuilders.auditLogSearchQuery;
 import static io.camunda.search.query.SearchQueryBuilders.variableSearchQuery;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -47,6 +48,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -68,6 +70,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "processInstanceKey": "1",
                         "rootProcessInstanceKey": "37",
                         "businessId": "biz-77",
+                        "displayName": "Review loan for Alice",
                         "processDefinitionKey": "2",
                         "processName": "ProcessName",
                         "elementInstanceKey": "3",
@@ -88,7 +91,8 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "customHeaders": {},
                         "priority": 50,
                         "isSuspended": false,
-                        "tags": []
+                        "tags": [],
+                        "variables": []
                     }
                 ],
                 "page": {
@@ -293,6 +297,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "processInstanceKey": "1",
                         "rootProcessInstanceKey": "37",
                         "businessId": "biz-77",
+                        "displayName": "Review loan for Alice",
                         "processDefinitionKey": "2",
                         "processName": "ProcessName",
                         "elementInstanceKey": "3",
@@ -313,7 +318,8 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                         "customHeaders": {},
                         "priority": 50,
                         "isSuspended": true,
-                        "tags": []
+                        "tags": [],
+                        "variables": []
             }
             """;
 
@@ -361,7 +367,9 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                       Collections.emptyMap(), // customHeaders
                       50, // priority
                       Set.of(), // tags
-                      false // suspended
+                      false, // suspended
+                      "Review loan for Alice", // displayName
+                      List.of() // variables
                       )))
           .startCursor("f")
           .endCursor("v")
@@ -459,7 +467,9 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                 Map.of(),
                 50,
                 Set.of(),
-                true));
+                true,
+                "Review loan for Alice",
+                List.of()));
     // Mock the behavior for an invalid userTaskKey to throw NotFoundException
     when(userTaskServices.getByKey(eq(INVALID_USER_TASK_KEY), any()))
         .thenThrow(
@@ -486,6 +496,248 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
         .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
 
     verify(userTaskServices).search(eq(new UserTaskQuery.Builder().build()), any());
+  }
+
+  @Test
+  void shouldSearchUserTasksWithIncludeVariables() {
+    // given
+    final var variable =
+        new VariableEntity(5L, "orderNumber", "\"A-1", null, true, 3L, 1L, 37L, "b", "t");
+    final var result =
+        new Builder<UserTaskEntity>()
+            .total(1L)
+            .items(List.of(SEARCH_QUERY_RESULT.items().getFirst().withVariables(List.of(variable))))
+            .build();
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(result);
+    final var request =
+        """
+        {
+          "includeVariables": ["orderNumber", "customerName"]
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            """
+            {
+              "items": [
+                {
+                  "userTaskKey": "0",
+                  "variables": [
+                    {
+                      "variableKey": "5",
+                      "name": "orderNumber",
+                      "value": "\\"A-1",
+                      "isTruncated": true,
+                      "scopeKey": "3",
+                      "processInstanceKey": "1",
+                      "rootProcessInstanceKey": "37",
+                      "tenantId": "t"
+                    }
+                  ]
+                }
+              ]
+            }""",
+            JsonCompareMode.LENIENT);
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .includeVariables(List.of("orderNumber", "customerName"))
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldAcceptIncludeVariablesAtTheLimits() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+        {
+          "includeVariables": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"],
+          "page": { "limit": 100 }
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+  }
+
+  @Test
+  void shouldRejectMoreThanTenIncludeVariables() {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"]
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .json(
+            """
+            {
+              "type": "about:blank",
+              "title": "INVALID_ARGUMENT",
+              "status": 400,
+              "detail": "includeVariables names 11 variables, but at most 10 are allowed.",
+              "instance": "%s"
+            }"""
+                .formatted(USER_TASKS_SEARCH_URL),
+            JsonCompareMode.STRICT);
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @Test
+  void shouldRejectNullIncludeVariable() {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["orderId", null]
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .json(
+            """
+            {
+              "type": "about:blank",
+              "title": "INVALID_ARGUMENT",
+              "status": 400,
+              "detail": "includeVariables must not contain null values.",
+              "instance": "%s"
+            }"""
+                .formatted(USER_TASKS_SEARCH_URL),
+            JsonCompareMode.STRICT);
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{ \"limit\": 101 }",
+        "{ \"from\": 0, \"limit\": 101 }",
+        "{ \"after\": \"cursor\", \"limit\": 101 }",
+        "{ \"before\": \"cursor\", \"limit\": 101 }"
+      })
+  void shouldRejectPageLimitAbove100WithIncludeVariables(final String page) {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["orderNumber"],
+          "page": %s
+        }
+        """
+            .formatted(page);
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo("page.limit is 101, but at most 100 are allowed when includeVariables is set.");
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @Test
+  void shouldReportBothIncludeVariablesViolationsTogether() {
+    // given
+    final var request =
+        """
+        {
+          "includeVariables": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"],
+          "page": { "limit": 150 }
+        }
+        """;
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "includeVariables names 11 variables, but at most 10 are allowed. "
+                + "page.limit is 150, but at most 100 are allowed when includeVariables is set.");
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "\"includeVariables\": [],"})
+  void shouldNotLimitPageWithoutIncludeVariables(final String includeVariables) {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+        {
+          %s
+          "page": { "limit": 200 }
+        }
+        """
+            .formatted(includeVariables);
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
   }
 
   @Test
@@ -559,6 +811,124 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                             .build())
                     .build()),
             any());
+  }
+
+  @Test
+  void shouldSearchUserTasksWithDisplayNameInOrFilter() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+            {
+              "filter":{
+                "$or": [
+                  { "displayName": "Review loan for Alice" },
+                  { "displayName": { "$like": "Review*" } }
+                ]
+              }
+            }""";
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .contentType(APPLICATION_JSON)
+        .expectBody()
+        .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .filter(
+                        new UserTaskFilter.Builder()
+                            .addOrOperation(
+                                new UserTaskFilter.Builder()
+                                    .displayNameOperations(Operation.eq("Review loan for Alice"))
+                                    .build())
+                            .addOrOperation(
+                                new UserTaskFilter.Builder()
+                                    .displayNameOperations(Operation.like("Review*"))
+                                    .build())
+                            .build())
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldSearchUserTasksByRootProcessInstanceKey() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+            {
+              "filter": {
+                "rootProcessInstanceKey": { "$in": ["37", "38"] },
+                "$or": [
+                  { "rootProcessInstanceKey": "39" }
+                ]
+              }
+            }""";
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .filter(
+                        new UserTaskFilter.Builder()
+                            .rootProcessInstanceKeyOperations(Operation.in(37L, 38L))
+                            .addOrOperation(
+                                new UserTaskFilter.Builder().rootProcessInstanceKeys(39L).build())
+                            .build())
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldReturnBadRequestForInvalidRootProcessInstanceKey() {
+    // given
+    final var request =
+        """
+            {
+              "filter": {
+                "rootProcessInstanceKey": "abc"
+              }
+            }""";
+
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .value(detail -> assertThat((String) detail).contains("rootProcessInstanceKey"));
+
+    verify(userTaskServices, never()).search(any(UserTaskQuery.class), any());
   }
 
   @Test
@@ -686,6 +1056,44 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
             eq(
                 new UserTaskQuery.Builder()
                     .sort(new UserTaskSort.Builder().businessId().asc().build())
+                    .build()),
+            any());
+  }
+
+  @Test
+  void shouldSearchUserTasksWithDisplayNameSorting() {
+    // given
+    when(userTaskServices.search(any(UserTaskQuery.class), any())).thenReturn(SEARCH_QUERY_RESULT);
+    final var request =
+        """
+                {
+                    "sort": [
+                        {
+                            "field": "displayName",
+                            "order": "desc"
+                        }
+                    ]
+                }""";
+    // when / then
+    webClient
+        .post()
+        .uri(USER_TASKS_SEARCH_URL)
+        .accept(APPLICATION_JSON)
+        .contentType(APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .contentType(APPLICATION_JSON)
+        .expectBody()
+        .json(EXPECTED_SEARCH_RESPONSE, JsonCompareMode.STRICT);
+
+    verify(userTaskServices)
+        .search(
+            eq(
+                new UserTaskQuery.Builder()
+                    .sort(new UserTaskSort.Builder().displayName().desc().build())
                     .build()),
             any());
   }
@@ -926,7 +1334,7 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
                           "type": "about:blank",
                           "title": "Bad Request",
                           "status": 400,
-                          "detail": "Unexpected value 'unknownField' for enum field 'field'. Use any of the following values: [creationDate, completionDate, followUpDate, dueDate, priority, name, businessId]",
+                          "detail": "Unexpected value 'unknownField' for enum field 'field'. Use any of the following values: [creationDate, completionDate, followUpDate, dueDate, priority, name, businessId, displayName]",
                           "instance": "%s"
                         }""",
             USER_TASKS_SEARCH_URL);
@@ -1305,6 +1713,10 @@ public class UserTaskQueryControllerTest extends RestControllerTest {
         streamBuilder,
         "businessId",
         ops -> new UserTaskFilter.Builder().businessIdOperations(ops).build());
+    stringOperationTestCases(
+        streamBuilder,
+        "displayName",
+        ops -> new UserTaskFilter.Builder().displayNameOperations(ops).build());
     stringOperationTestCases(
         streamBuilder,
         "tenantId",

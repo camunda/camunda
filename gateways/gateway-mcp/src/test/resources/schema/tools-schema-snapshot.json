@@ -29,6 +29,330 @@
       }
     },
     {
+      "name": "searchElementInstanceWaitStates",
+      "title": "searchElementInstanceWaitStates",
+      "description": "Find what active elements are waiting for and since when. Sort by startDate ascending for the oldest waits. Older waits may have a null startDate. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "object",
+            "properties": {
+              "elementId": {
+                "type": "string",
+                "description": "Filter by element ID."
+              },
+              "elementInstanceKey": {
+                "type": "string",
+                "description": "Filter by element instance key."
+              },
+              "elementType": {
+                "type": "string",
+                "enum": [
+                  "AD_HOC_SUB_PROCESS",
+                  "AD_HOC_SUB_PROCESS_INNER_INSTANCE",
+                  "BOUNDARY_EVENT",
+                  "BUSINESS_RULE_TASK",
+                  "CALL_ACTIVITY",
+                  "END_EVENT",
+                  "EVENT_BASED_GATEWAY",
+                  "EVENT_SUB_PROCESS",
+                  "EXCLUSIVE_GATEWAY",
+                  "INCLUSIVE_GATEWAY",
+                  "INTERMEDIATE_CATCH_EVENT",
+                  "INTERMEDIATE_THROW_EVENT",
+                  "MANUAL_TASK",
+                  "MULTI_INSTANCE_BODY",
+                  "PARALLEL_GATEWAY",
+                  "PROCESS",
+                  "RECEIVE_TASK",
+                  "SCRIPT_TASK",
+                  "SEND_TASK",
+                  "SEQUENCE_FLOW",
+                  "SERVICE_TASK",
+                  "START_EVENT",
+                  "SUB_PROCESS",
+                  "TASK",
+                  "UNKNOWN",
+                  "UNSPECIFIED",
+                  "USER_TASK"
+                ],
+                "description": "Filter by element type."
+              },
+              "processInstanceKey": {
+                "type": "string",
+                "description": "Filter by process instance key."
+              },
+              "rootProcessInstanceKey": {
+                "type": "string",
+                "description": "Filter by root process instance key."
+              },
+              "waitStateType": {
+                "type": "string",
+                "enum": [
+                  "JOB",
+                  "MESSAGE",
+                  "USER_TASK",
+                  "TIMER",
+                  "SIGNAL",
+                  "CONDITION"
+                ],
+                "description": "Filter by wait state type."
+              }
+            },
+            "description": "Filter criteria for the inspection."
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "after": {
+                "type": "string",
+                "description": "Use the `endCursor` value from the previous response to fetch the next page of results."
+              },
+              "before": {
+                "type": "string",
+                "description": "Use the `startCursor` value from the previous response to fetch the previous page of results."
+              },
+              "from": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The index of items to start searching from."
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The maximum number of items to return in one request."
+              }
+            },
+            "description": "Pagination criteria."
+          },
+          "sort": {
+            "description": "Sort field criteria.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "elementInstanceKey",
+                    "processInstanceKey",
+                    "rootProcessInstanceKey",
+                    "elementId",
+                    "startDate"
+                  ],
+                  "description": "The field to sort by."
+                },
+                "order": {
+                  "type": "string",
+                  "enum": [
+                    "ASC",
+                    "DESC"
+                  ]
+                }
+              },
+              "required": [
+                "field"
+              ]
+            }
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "searchElementInstances",
+      "title": "searchElementInstances",
+      "description": "Search active and finished element instances, including their start and end dates, state and incidents. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "object",
+            "properties": {
+              "elementId": {
+                "type": "string",
+                "description": "The element ID for this element instance."
+              },
+              "elementInstanceKey": {
+                "type": "string",
+                "description": "The assigned key, which acts as a unique identifier for this element instance."
+              },
+              "elementInstanceScopeKey": {
+                "type": "string",
+                "description": "The scope key of this element instance. If provided with a process instance key it will return element instances that are immediate children of the process instance. If provided with an element instance key it will return element instances that are immediate children of the element instance. "
+              },
+              "elementName": {
+                "type": "string",
+                "description": "The element name. This only works for data created with 8.8 and onwards. Instances from prior versions don't contain this data and cannot be found. "
+              },
+              "endDate": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Filter from this time (inclusive). RFC 3339 format (e.g., '2024-12-17T10:30:00Z' or '2024-12-17T10:30:00+01:00')."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Filter up to this time (exclusive). RFC 3339 format (e.g., '2024-12-17T10:30:00Z' or '2024-12-17T10:30:00+01:00')."
+                  }
+                },
+                "description": "The end date of this element instance."
+              },
+              "hasIncident": {
+                "type": "boolean",
+                "description": "Shows whether this element instance has an incident related to."
+              },
+              "incidentKey": {
+                "type": "string",
+                "description": "The key of incident if field incident is true."
+              },
+              "processDefinitionId": {
+                "type": "string",
+                "description": "The process definition ID associated to this element instance."
+              },
+              "processDefinitionKey": {
+                "type": "string",
+                "description": "The process definition key associated to this element instance."
+              },
+              "processInstanceKey": {
+                "type": "string",
+                "description": "The process instance key associated to this element instance."
+              },
+              "startDate": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Filter from this time (inclusive). RFC 3339 format (e.g., '2024-12-17T10:30:00Z' or '2024-12-17T10:30:00+01:00')."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Filter up to this time (exclusive). RFC 3339 format (e.g., '2024-12-17T10:30:00Z' or '2024-12-17T10:30:00+01:00')."
+                  }
+                },
+                "description": "The start date of this element instance."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ACTIVE",
+                  "COMPLETED",
+                  "TERMINATED"
+                ],
+                "description": "State of element instance as defined set of values."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "UNSPECIFIED",
+                  "PROCESS",
+                  "SUB_PROCESS",
+                  "EVENT_SUB_PROCESS",
+                  "AD_HOC_SUB_PROCESS",
+                  "AD_HOC_SUB_PROCESS_INNER_INSTANCE",
+                  "START_EVENT",
+                  "INTERMEDIATE_CATCH_EVENT",
+                  "INTERMEDIATE_THROW_EVENT",
+                  "BOUNDARY_EVENT",
+                  "END_EVENT",
+                  "SERVICE_TASK",
+                  "RECEIVE_TASK",
+                  "USER_TASK",
+                  "MANUAL_TASK",
+                  "TASK",
+                  "EXCLUSIVE_GATEWAY",
+                  "INCLUSIVE_GATEWAY",
+                  "PARALLEL_GATEWAY",
+                  "EVENT_BASED_GATEWAY",
+                  "SEQUENCE_FLOW",
+                  "MULTI_INSTANCE_BODY",
+                  "CALL_ACTIVITY",
+                  "BUSINESS_RULE_TASK",
+                  "SCRIPT_TASK",
+                  "SEND_TASK",
+                  "UNKNOWN"
+                ],
+                "description": "Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated and is never returned, because sequence flows are not element instances. Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to get sequence flows."
+              }
+            },
+            "description": "The element instance search filters."
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "after": {
+                "type": "string",
+                "description": "Use the `endCursor` value from the previous response to fetch the next page of results."
+              },
+              "before": {
+                "type": "string",
+                "description": "Use the `startCursor` value from the previous response to fetch the previous page of results."
+              },
+              "from": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The index of items to start searching from."
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The maximum number of items to return in one request."
+              }
+            },
+            "description": "Pagination criteria."
+          },
+          "sort": {
+            "description": "Sort field criteria.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "elementInstanceKey",
+                    "processInstanceKey",
+                    "processDefinitionKey",
+                    "processDefinitionId",
+                    "startDate",
+                    "endDate",
+                    "elementId",
+                    "elementName",
+                    "type",
+                    "state",
+                    "incidentKey",
+                    "tenantId"
+                  ],
+                  "description": "The field to sort by."
+                },
+                "order": {
+                  "type": "string",
+                  "enum": [
+                    "ASC",
+                    "DESC"
+                  ]
+                }
+              },
+              "required": [
+                "field"
+              ]
+            }
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "getIncident",
       "title": "getIncident",
       "description": "Get incident by key. Note: Results are eventually consistent and may not immediately reflect recent changes.",
@@ -730,7 +1054,7 @@
     {
       "name": "getUserTask",
       "title": "getUserTask",
-      "description": "Get user task by key. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "description": "Get user task by key. The `variables` list is always empty: use `searchUserTasks` with `includeVariables`, or `searchUserTaskVariables`. Note: Results are eventually consistent and may not immediately reflect recent changes.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -835,7 +1159,7 @@
     {
       "name": "searchUserTasks",
       "title": "searchUserTasks",
-      "description": "Search for user tasks. Variable values in filters need to be in serialized JSON format. Example string value: `\\\"myValue\\\"`. Example nested JSON value: `{\\\"myVar\\\":\\\"myValue\\\"}`. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "description": "Search for user tasks. Name variables in `includeVariables` to return them with each user task in `variables`. Each value is a preview: when `isTruncated` is true the value is cut and is not valid JSON; to get the full value, call `searchUserTaskVariables` with the `userTaskKey`, a `name` filter and `truncateValues` false. The variable value is returned in serialized JSON format. Variable values in filters need to be in serialized JSON format. Example string value: `\\\"myValue\\\"`. Example nested JSON value: `{\\\"myVar\\\":\\\"myValue\\\"}`. Note: Results are eventually consistent and may not immediately reflect recent changes.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -878,6 +1202,10 @@
                   }
                 },
                 "description": "The user task creation date."
+              },
+              "displayName": {
+                "type": "string",
+                "description": "The display name of the user task. User tasks without a display name, because the model defines none or its evaluation failed, and user tasks created before version 8.11 have no value to match and cannot be found. "
               },
               "dueDate": {
                 "type": "object",
@@ -982,6 +1310,10 @@
                   ]
                 }
               },
+              "rootProcessInstanceKey": {
+                "type": "string",
+                "description": "The key of the root process instance. The root process instance is the top-level ancestor in the process instance hierarchy. Filters user tasks belonging to a specific call hierarchy, including user tasks of called process instances. User tasks created before version 8.9 do not have a root process instance key and are not matched by this filter. "
+              },
               "state": {
                 "type": "string",
                 "enum": [
@@ -1010,6 +1342,13 @@
               }
             },
             "description": "The user task search filters."
+          },
+          "includeVariables": {
+            "description": "The names of the variables to return with each user task. It never filters user tasks: every user task that matches the filter is returned, each with the named variables it has, so a user task that has only some or none of them is still returned. An empty array returns an empty `variables` array for every user task. A name repeated in the array still counts toward the limit, and its variable is returned once.  The request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10 variables or if `page.limit` is greater than 100. An empty array is not limited.  Keep the values of the named variables small. The cost of a request grows with the size of its page: user tasks × variables × characters per value. Naming short, known variables (ids, statuses, amounts) keeps the search fast and does not affect other requests served by the cluster; long values make each request heavier, and many of them at the same time slow down every other search. ",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "page": {
             "type": "object",
@@ -1050,7 +1389,8 @@
                     "dueDate",
                     "priority",
                     "name",
-                    "businessId"
+                    "businessId",
+                    "displayName"
                   ],
                   "description": "The field to sort by."
                 },

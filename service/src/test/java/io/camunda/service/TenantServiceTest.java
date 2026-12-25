@@ -83,7 +83,7 @@ public class TenantServiceTest {
     final var result = mock(SearchQueryResult.class);
     when(client.searchTenants(any())).thenReturn(result);
 
-    final TenantFilter filter = new TenantFilter.Builder().build();
+    final var filter = new TenantFilter.Builder().build();
     final var searchQuery = SearchQueryBuilders.tenantSearchQuery((b) -> b.filter(filter));
 
     // when

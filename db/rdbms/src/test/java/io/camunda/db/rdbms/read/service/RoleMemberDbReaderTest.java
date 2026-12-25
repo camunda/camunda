@@ -30,8 +30,8 @@ class RoleMemberDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final RoleMemberQuery query = RoleMemberQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = RoleMemberQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.role().read())),
             TenantCheck.disabled());
@@ -42,8 +42,8 @@ class RoleMemberDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final RoleMemberQuery query = RoleMemberQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = RoleMemberQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var items = roleMemberDbReader.search(query, resourceAccessChecks).items();
@@ -54,8 +54,8 @@ class RoleMemberDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(roleMapper.countMembers(any())).thenReturn(21L);
 
-    final RoleMemberQuery query = RoleMemberQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = RoleMemberQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = roleMemberDbReader.search(query, resourceAccessChecks);

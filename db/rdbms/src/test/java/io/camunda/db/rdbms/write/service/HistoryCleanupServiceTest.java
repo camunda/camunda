@@ -156,6 +156,12 @@ class HistoryCleanupServiceTest {
     when(rdbmsWriters.getWaitStateWriter()).thenReturn(waitStateWriter);
     when(rdbmsWriters.getAgentInstanceWriter()).thenReturn(agentInstanceWriter);
     when(rdbmsWriters.getAgentHistoryWriter()).thenReturn(agentHistoryWriter);
+    final var caseWriter = mock(CaseWriter.class);
+    when(caseWriter.deleteRootProcessInstanceRelatedData(any(), anyInt())).thenReturn(0);
+    when(rdbmsWriters.getCaseWriter()).thenReturn(caseWriter);
+    final var variableHistoryWriter = mock(VariableHistoryWriter.class);
+    when(variableHistoryWriter.deleteRootProcessInstanceRelatedData(any(), anyInt())).thenReturn(0);
+    when(rdbmsWriters.getVariableHistoryWriter()).thenReturn(variableHistoryWriter);
 
     historyCleanupService = new HistoryCleanupService(config, rdbmsWriters, processInstanceReader);
   }
@@ -163,7 +169,7 @@ class HistoryCleanupServiceTest {
   @Test
   void testFirstCleanupHistory() {
     // given
-    final List<Long> expiredProcessInstanceKeys = java.util.List.of(1L, 2L, 3L);
+    final var expiredProcessInstanceKeys = java.util.List.of(1L, 2L, 3L);
     when(processInstanceReader.selectExpiredRootProcessInstances(anyInt(), any(), anyInt()))
         .thenReturn(expiredProcessInstanceKeys);
     // All child delete less than batch size, which means they were all deleted

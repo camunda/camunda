@@ -7,15 +7,20 @@
  */
 package io.camunda.zeebe.broker.partitioning;
 
+import com.google.errorprone.annotations.concurrent.GuardedBy;
+import io.camunda.zeebe.exporter.api.context.ScheduledExecutorFactory;
 import io.camunda.zeebe.scheduler.Actor;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
+import io.camunda.zeebe.scheduler.CpuBudgetScheduledThreadPoolExecutor;
 import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.util.CloseableSilently;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -41,12 +46,18 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
   private static final Duration STOP_TIMEOUT = Duration.ofSeconds(10);
 
   private final @Nullable ActorScheduler sharedScheduler;
-  private final @Nullable Function<String, ActorScheduler> schedulerFactory;
-  private final Map<String, ActorScheduler> dedicatedSchedulers = new ConcurrentHashMap<>();
+  private final @Nullable Function<String, TenantScheduler> schedulerFactory;
+
+  // Mutations and listener snapshots use the lifecycle monitor; existing pool lookups do not.
+  private final Map<String, TenantScheduler> dedicatedSchedulers = new ConcurrentHashMap<>();
+  private volatile boolean closed;
+
+  @GuardedBy("this")
+  private @Nullable PoolListener poolListener;
 
   private PhysicalTenantActorSchedulers(
       final @Nullable ActorScheduler sharedScheduler,
-      final @Nullable Function<String, ActorScheduler> schedulerFactory) {
+      final @Nullable Function<String, TenantScheduler> schedulerFactory) {
     this.sharedScheduler = sharedScheduler;
     this.schedulerFactory = schedulerFactory;
   }
@@ -62,8 +73,68 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
    * @param schedulerFactory builds, but does not start, the scheduler of the given tenant id
    */
   public static PhysicalTenantActorSchedulers dedicated(
-      final Function<String, ActorScheduler> schedulerFactory) {
+      final Function<String, TenantScheduler> schedulerFactory) {
     return new PhysicalTenantActorSchedulers(null, schedulerFactory);
+  }
+
+  /** Returns the active dedicated pool, if any. */
+  Optional<TenantScheduler> activePool(final String physicalTenantId) {
+    return Optional.ofNullable(dedicatedSchedulers.get(physicalTenantId));
+  }
+
+  /** Resolves the pool at executor creation time, after the partition actor is submitted. */
+  public ScheduledExecutorFactory scheduledExecutorFactory(final String physicalTenantId) {
+    if (sharedScheduler != null) {
+      return ScheduledExecutorFactory.UNGATED;
+    }
+
+    return (corePoolSize, threadFactory, handler) -> {
+      final var pool =
+          activePool(physicalTenantId)
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException(
+                          "No active actor scheduler for physical tenant '%s'"
+                              .formatted(physicalTenantId)));
+      return new CpuBudgetScheduledThreadPoolExecutor(
+          pool.threadGroup(),
+          pool.scheduler().cpuBudgetGate(),
+          corePoolSize,
+          ScheduledExecutorFactory.threadFactoryOrDefault(threadFactory),
+          ScheduledExecutorFactory.rejectionHandlerOrDefault(handler));
+    };
+  }
+
+  /** Returns the group of an active dedicated pool, if any. */
+  public Optional<ThreadGroup> threadGroupOf(final String physicalTenantId) {
+    return activePool(physicalTenantId).map(TenantScheduler::threadGroup);
+  }
+
+  /**
+   * Sets the single pool listener and notifies it of existing pools. Shared schedulers have no pool
+   * events. Notifications run outside the lifecycle lock and may arrive out of order; listeners
+   * should read the current pool with {@link #activePool(String)}.
+   */
+  public void setPoolListener(final PoolListener listener) {
+    final List<String> existingTenants;
+    synchronized (this) {
+      if (sharedScheduler != null) {
+        return;
+      }
+      if (poolListener != null) {
+        throw new IllegalStateException("A tenant pool listener is already registered");
+      }
+      poolListener = listener;
+      existingTenants = List.copyOf(dedicatedSchedulers.keySet());
+    }
+    existingTenants.forEach(id -> notifyPoolChanged(listener, id));
+  }
+
+  /** Clears the given listener. Notifications already in progress may still arrive. */
+  public synchronized void clearPoolListener(final PoolListener listener) {
+    if (poolListener == listener) {
+      poolListener = null;
+    }
   }
 
   /** Returns the service to submit the partition actors of the given tenant to. */
@@ -94,14 +165,21 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
    *     stopping failed or took longer than ten seconds; it never completes exceptionally
    */
   public CompletableFuture<Void> release(final String physicalTenantId) {
-    final var scheduler = dedicatedSchedulers.remove(physicalTenantId);
-    if (scheduler == null) {
+    final TenantScheduler pool;
+    final @Nullable PoolListener listener;
+    synchronized (this) {
+      pool = dedicatedSchedulers.remove(physicalTenantId);
+      listener = poolListener;
+    }
+    if (pool == null) {
       return CompletableFuture.completedFuture(null);
     }
 
+    notifyPoolChanged(listener, physicalTenantId);
+
     // stop() fails synchronously when the scheduler is not running, which thenCompose captures
     return CompletableFuture.<Void>completedFuture(null)
-        .thenCompose(ignored -> scheduler.stop())
+        .thenCompose(ignored -> pool.scheduler().stop())
         .orTimeout(STOP_TIMEOUT.toSeconds(), TimeUnit.SECONDS)
         .exceptionally(
             e -> {
@@ -110,19 +188,63 @@ public final class PhysicalTenantActorSchedulers implements CloseableSilently {
             });
   }
 
+  /** Stops the dedicated pools and rejects new dedicated submissions once shutdown starts. */
   @Override
   public void close() {
-    dedicatedSchedulers.keySet().forEach(id -> release(id).join());
+    final List<String> tenantIds;
+    synchronized (this) {
+      closed = true;
+      tenantIds = List.copyOf(dedicatedSchedulers.keySet());
+    }
+    tenantIds.forEach(id -> release(id).join());
   }
 
   private ActorScheduler schedulerOf(final String physicalTenantId) {
-    final var factory = Objects.requireNonNull(schedulerFactory);
-    return dedicatedSchedulers.computeIfAbsent(
-        physicalTenantId,
-        id -> {
-          final var scheduler = factory.apply(id);
-          scheduler.start();
-          return scheduler;
-        });
+    ensureOpen();
+    final var existing = dedicatedSchedulers.get(physicalTenantId);
+    if (existing != null) {
+      return existing.scheduler();
+    }
+
+    final TenantScheduler pool;
+    final @Nullable PoolListener listener;
+    synchronized (this) {
+      ensureOpen();
+      final var started = dedicatedSchedulers.get(physicalTenantId);
+      if (started != null) {
+        return started.scheduler();
+      }
+      pool = Objects.requireNonNull(schedulerFactory).apply(physicalTenantId);
+      pool.scheduler().start();
+      dedicatedSchedulers.put(physicalTenantId, pool);
+      listener = poolListener;
+    }
+    notifyPoolChanged(listener, physicalTenantId);
+    return pool.scheduler();
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new IllegalStateException("The dedicated tenant schedulers are closing or closed");
+    }
+  }
+
+  private static void notifyPoolChanged(
+      final @Nullable PoolListener listener, final String physicalTenantId) {
+    if (listener != null) {
+      try {
+        listener.onPoolChanged(physicalTenantId);
+      } catch (final RuntimeException e) {
+        LOGGER.warn("Failed to notify pool listener for physical tenant '{}'", physicalTenantId, e);
+      }
+    }
+  }
+
+  public record TenantScheduler(
+      ActorScheduler scheduler, ThreadGroup threadGroup, int workerCount) {}
+
+  @FunctionalInterface
+  public interface PoolListener {
+    void onPoolChanged(String physicalTenantId);
   }
 }

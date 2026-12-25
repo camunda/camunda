@@ -1076,6 +1076,45 @@ final class VariableBehaviorTest {
         .hasSource(VariableSourceRecord.none());
   }
 
+  @Test
+  void shouldSetLocalVariableWithSourcePerWrite() throws VariableValidationException {
+    // given
+    final long processDefinitionKey = 1;
+    final long parentScopeKey = 1;
+    final long childScopeKey = 2;
+    final long rootKey = 3;
+    final int storageOrdinal = 4;
+    final DirectBuffer bpmnProcessId = BufferUtil.wrapString("process");
+    final String tenantId = TenantOwned.DEFAULT_TENANT_IDENTIFIER;
+    final DirectBuffer variableValue = packString("buz");
+    final var source = jobCompletionSource();
+    state.createScope(parentScopeKey, VariableState.NO_PARENT);
+    state.createScope(childScopeKey, parentScopeKey);
+
+    // when
+    behavior.setLocalVariable(
+        childScopeKey,
+        processDefinitionKey,
+        parentScopeKey,
+        rootKey,
+        storageOrdinal,
+        bpmnProcessId,
+        tenantId,
+        BufferUtil.wrapString("baz"),
+        variableValue,
+        0,
+        variableValue.capacity(),
+        source);
+
+    // then
+    final List<RecordedEvent<VariableRecordValue>> events = getFollowUpEvents();
+    assertThat(events).hasSize(1);
+    VariableRecordValueAssert.assertThat(events.get(0).value)
+        .hasName("baz")
+        .hasScopeKey(childScopeKey)
+        .hasSource(source);
+  }
+
   private static VariableSourceRecord jobCompletionSource() {
     return new VariableSourceRecord()
         .setType(VariableOperationType.JOB_COMPLETION)

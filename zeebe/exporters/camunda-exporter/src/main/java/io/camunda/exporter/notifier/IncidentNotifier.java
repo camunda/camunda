@@ -141,7 +141,7 @@ public class IncidentNotifier implements CloseableSilently {
   private int notifyOnIncidents(final List<IncidentEntity> incidents, final String m2mToken)
       throws IOException, InterruptedException {
     final String payload = getIncidentsAsJSON(incidents);
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(URI.create(configuration.getWebhook()))
             .header("Content-Type", "application/json")

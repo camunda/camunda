@@ -105,7 +105,7 @@ class JsonMapperAutoConfigurationTest {
   @Test
   void shouldSerializeUtilDateAsIsoString() {
     // given
-    final Map<String, Object> variables = Map.of("date", new Date(EPOCH_MILLIS));
+    final var variables = Map.of("date", new Date(EPOCH_MILLIS));
 
     // when
     final String json = jsonMapper.toJson(variables);
@@ -131,7 +131,7 @@ class JsonMapperAutoConfigurationTest {
     @Test
     void shouldApplyPropertyNamingStrategy() {
       // given
-      final Order order = new Order("A-1");
+      final var order = new Order("A-1");
 
       // when
       final String json = jsonMapper.toJson(order);
@@ -144,7 +144,7 @@ class JsonMapperAutoConfigurationTest {
     @Test
     void shouldApplyPropertyInclusion() {
       // given
-      final NullableHolder holder = new NullableHolder();
+      final var holder = new NullableHolder();
 
       // when
       final String json = jsonMapper.toJson(holder);
@@ -192,7 +192,7 @@ class JsonMapperAutoConfigurationTest {
     @Test
     void shouldUseThatObjectMapper() {
       // given
-      final Order order = new Order("A-1");
+      final var order = new Order("A-1");
 
       // when
       final String json = jsonMapper.toJson(order);
@@ -225,7 +225,7 @@ class JsonMapperAutoConfigurationTest {
     @Test
     void shouldUseDefaultMapper() {
       // given
-      final Order order = new Order("A-1");
+      final var order = new Order("A-1");
 
       // when
       final String json = jsonMapper.toJson(order);
@@ -250,13 +250,79 @@ class JsonMapperAutoConfigurationTest {
     @Test
     void shouldUsePrimaryObjectMapper() {
       // given
-      final Order order = new Order("A-1");
+      final var order = new Order("A-1");
 
       // when
       final String json = jsonMapper.toJson(order);
 
       // then
       assertThat(json).isEqualTo("{\"order-id\":\"A-1\"}");
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {
+        // Spring Boot 3's Jackson 2 message converter fails on several primary ObjectMappers
+        WITHOUT_SPRING_OBJECT_MAPPER
+            + ",org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration",
+        "test.primary-library-object-mapper=true",
+        "test.second-primary-library-object-mapper=true"
+      })
+  class WithSeveralPrimaryObjectMappersFromLaterAutoConfiguration {
+
+    @Autowired JsonMapper jsonMapper;
+
+    @Test
+    void shouldUseDefaultMapper() {
+      // given
+      final var order = new Order("A-1");
+
+      // when
+      final String json = jsonMapper.toJson(order);
+
+      // then
+      assertThat(json).isEqualTo("{\"orderId\":\"A-1\"}");
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {WITHOUT_SPRING_OBJECT_MAPPER, "test.library-non-json-mapper=true"})
+  class WithNonJsonMapperFromLaterAutoConfiguration {
+
+    @Autowired JsonMapper jsonMapper;
+
+    @Test
+    void shouldUseDefaultMapper() {
+      // given
+      final var order = new Order("A-1");
+
+      // when
+      final String json = jsonMapper.toJson(order);
+
+      // then
+      assertThat(json).isEqualTo("{\"orderId\":\"A-1\"}");
+    }
+  }
+
+  @Nested
+  @TestPropertySource(
+      properties = {WITHOUT_SPRING_OBJECT_MAPPER, "test.library-non-copyable-object-mapper=true"})
+  class WithNonCopyableObjectMapperFromLaterAutoConfiguration {
+
+    @Autowired JsonMapper jsonMapper;
+
+    @Test
+    void shouldUseDefaultMapper() {
+      // given
+      final var variables = Map.of("date", new Date(EPOCH_MILLIS));
+
+      // when
+      final String json = jsonMapper.toJson(variables);
+
+      // then
+      assertThat(json).isEqualTo("{\"date\":" + EPOCH_MILLIS + "}");
     }
   }
 
@@ -269,7 +335,7 @@ class JsonMapperAutoConfigurationTest {
     @Test
     void shouldUseDefaultMapper() {
       // given
-      final Map<String, Object> variables = Map.of("date", new Date(EPOCH_MILLIS));
+      final var variables = Map.of("date", new Date(EPOCH_MILLIS));
 
       // when
       final String json = jsonMapper.toJson(variables);

@@ -78,7 +78,7 @@ const DeleteAuthorizationModal: React.FC<Props> = ({authorization, onClose}) => 
 						disabled={remove.isPending}
 						onClick={handleDelete}
 					>
-						{t('admin.authorizations.deleteButton')}
+						{t('admin.authorizations.deleteAuthorization')}
 					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>

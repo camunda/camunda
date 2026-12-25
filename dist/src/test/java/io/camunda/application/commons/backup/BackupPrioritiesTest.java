@@ -127,6 +127,7 @@ class BackupPrioritiesTest {
     assertThat(iterator.next().allIndices())
         .containsExactlyInAnyOrder(
             "camunda-agent-instance-8.10.0_",
+            "camunda-case-8.11.0_",
             "camunda-correlated-message-subscription-8.8.0_",
             "operate-batch-operation-1.0.0_",
             "operate-operation-8.4.1_",
@@ -146,6 +147,8 @@ class BackupPrioritiesTest {
         .containsExactlyInAnyOrder(
             "camunda-agent-instance-8.10.0_*",
             "-camunda-agent-instance-8.10.0_",
+            "camunda-case-8.11.0_*",
+            "-camunda-case-8.11.0_",
             "camunda-correlated-message-subscription-8.8.0_*",
             "-camunda-correlated-message-subscription-8.8.0_",
             "operate-batch-operation-1.0.0_*",

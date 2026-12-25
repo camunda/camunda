@@ -32,7 +32,7 @@ public class CamundaProcessTestRuntimeDefaults {
   public static final String DEFAULT_CAMUNDA_DOCKER_IMAGE_VERSION = "8.11-SNAPSHOT";
   public static final String DEFAULT_CONNECTORS_DOCKER_IMAGE_NAME = "camunda/connectors-bundle";
   public static final String DEFAULT_CONNECTORS_DOCKER_IMAGE_VERSION = "8.11-SNAPSHOT";
-  public static final String DEFAULT_ELASTICSEARCH_VERSION = "9.5.6";
+  public static final String DEFAULT_ELASTICSEARCH_VERSION = "9.6.0";
 
   public static final String DEFAULT_ELASTICSEARCH_DOCKER_IMAGE_NAME = "elasticsearch";
 
@@ -94,6 +94,9 @@ public class CamundaProcessTestRuntimeDefaults {
 
   public static final Duration REMOTE_RUNTIME_CONNECTION_TIMEOUT =
       PROPERTIES_UTIL.getRemoteRuntimeConnectionTimeout();
+
+  public static final String REMOTE_PHYSICAL_TENANT_ID =
+      PROPERTIES_UTIL.getRemotePhysicalTenantId();
 
   public static final CamundaClientBuilderFactory CAMUNDA_CLIENT_BUILDER_FACTORY =
       PROPERTIES_UTIL.getCamundaClientBuilderFactory();

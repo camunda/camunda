@@ -98,7 +98,7 @@ public class UIConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UIConfiguration that = (UIConfiguration) o;
+    final var that = (UIConfiguration) o;
     return logoutHidden == that.logoutHidden
         && maxNumDataSourcesForReport == that.maxNumDataSourcesForReport
         && userTaskAssigneeAnalyticsEnabled == that.userTaskAssigneeAnalyticsEnabled

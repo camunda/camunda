@@ -72,7 +72,7 @@ class PhysicalTenantContextTest {
   @Test
   void shouldReturnDefaultFromCurrentWhenRequestBoundButNoPtAttribute() {
     // given: request bound but no PT attribute set (non-prefixed /v2/... cluster request)
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
     // when / then
@@ -83,7 +83,7 @@ class PhysicalTenantContextTest {
   @Test
   void shouldReturnBoundValueFromCurrent() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenant-b");
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
@@ -115,7 +115,7 @@ class PhysicalTenantContextTest {
   @Test
   void shouldNotReturnDefaultFromCurrentWhenBoundAttributeIsNotAString() {
     // given
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     request.setAttribute(PhysicalTenantContext.REQUEST_ATTRIBUTE_PHYSICAL_TENANT_ID, 42);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 

@@ -9,19 +9,10 @@
 import {createFileRoute, isRedirect, redirect} from '@tanstack/react-router';
 import {z} from 'zod';
 import {queries} from '#/shared/http/queries';
-import {LegacyLoginPage} from '#/shared/pages/shadcn.components/LegacyLoginPage';
+import {LoginPage} from '#/shared/pages/shadcn.components/LoginPage';
 import {ThemeProvider} from '#/shared/theme/shadcn.components/ThemeProvider';
 import tailwindCss from '#/shared/theme/tailwind.css?url';
 
-// TODO(#64077): temporary DS reskin of the Carbon-hosted /operate/login route, following the
-// same "swap the visual now, cut the route over later" approach already used for the
-// header's C3Navigation. Operate is this route's only remaining consumer (Admin and
-// Tasklist already moved their logins under /_shadcn, and render the packaged
-// `LoginScreen` component via LoginPage.tsx). Operate keeps the hand-composed
-// LegacyLoginPage.tsx markup because it isn't migrated onto the design system yet,
-// so it can't adopt packaged DS components. Once Operate's own route-level shadcn
-// migration lands, delete this bridge and move the route under
-// /_shadcn/_auth/operate/login, rendering LoginPage.tsx like Admin and Tasklist.
 export const Route = createFileRoute('/_carbon/operate/login')({
 	validateSearch: z.object({
 		redirect: z
@@ -45,7 +36,7 @@ export const Route = createFileRoute('/_carbon/operate/login')({
 	}),
 	component: () => (
 		<ThemeProvider>
-			<LegacyLoginPage title="Operate" />
+			<LoginPage title="Operate" />
 		</ThemeProvider>
 	),
 });

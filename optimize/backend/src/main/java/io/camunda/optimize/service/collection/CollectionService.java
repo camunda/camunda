@@ -135,10 +135,10 @@ public class CollectionService {
 
     validateCollectionName(collectionUpdate.getName());
 
-    final CollectionDefinitionUpdateDto updateDto = new CollectionDefinitionUpdateDto();
+    final var updateDto = new CollectionDefinitionUpdateDto();
     updateDto.setName(collectionUpdate.getName());
     if (collectionUpdate.getData() != null) {
-      final PartialCollectionDataDto collectionDataDto = new PartialCollectionDataDto();
+      final var collectionDataDto = new PartialCollectionDataDto();
       collectionDataDto.setConfiguration(collectionUpdate.getData().getConfiguration());
       updateDto.setData(collectionDataDto);
     }
@@ -205,7 +205,7 @@ public class CollectionService {
             : ValidationHelper.clampGeneratedEntityName(
                 oldCollection.getDefinitionDto().getName() + " – Copy", getNameMaxLength());
 
-    final CollectionDefinitionDto newCollection =
+    final var newCollection =
         new CollectionDefinitionDto(
             oldCollection.getDefinitionDto().getData(),
             OffsetDateTime.now(),

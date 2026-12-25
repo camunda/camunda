@@ -110,7 +110,8 @@ Map path prefixes to component labels:
 | `document/`              | `component/document-handling`    |
 | `testing/`               | `component/camunda-process-test` |
 | `qa/`                    | `component/qa`                   |
-| `load-tests/`            | `component/load-tests`           |
+| `load-tests/load-tester/` | `component/load-tester`          |
+| `load-tests/`            | `component/load-test-setup`      |
 | `.github/` or `.agents/` | `component/build-pipeline`       |
 
 **Zeebe label split — use the conceptual layer, not the path:**

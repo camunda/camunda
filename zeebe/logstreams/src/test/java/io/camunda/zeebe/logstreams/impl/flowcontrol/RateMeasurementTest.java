@@ -18,7 +18,7 @@ class RateMeasurementTest {
   void shouldMeasureZeroWithoutObservations() {
     // given
     final var clock = new AtomicLong(0);
-    final RateMeasurement rateMeasurement =
+    final var rateMeasurement =
         new RateMeasurement(clock::get, Duration.ofMinutes(5), Duration.ofSeconds(10));
 
     // when
@@ -33,7 +33,7 @@ class RateMeasurementTest {
     // given
     final var clock = new AtomicLong(0);
     final var observationWindow = Duration.ofMinutes(5);
-    final RateMeasurement rateMeasurement =
+    final var rateMeasurement =
         new RateMeasurement(clock::get, observationWindow, Duration.ofSeconds(10));
 
     // when
@@ -50,7 +50,7 @@ class RateMeasurementTest {
     // given
     final var clock = new AtomicLong(0);
     final var observationWindow = Duration.ofMinutes(5);
-    final RateMeasurement rateMeasurement =
+    final var rateMeasurement =
         new RateMeasurement(clock::get, observationWindow, Duration.ofSeconds(1));
 
     // when

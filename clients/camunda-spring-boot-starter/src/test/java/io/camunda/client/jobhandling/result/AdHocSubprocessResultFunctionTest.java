@@ -29,7 +29,7 @@ public class AdHocSubprocessResultFunctionTest {
 
   @Test
   void shouldHaveVariables() {
-    final Map<String, Object> variables = Map.of("foo", "bar");
+    final var variables = Map.of("foo", "bar");
     final AdHocSubProcessResultFunction resultFunction =
         AdHocSubProcessResultFunction.withVariables(variables, r -> r.activateElement("test"));
     assertThat(resultFunction.getVariables()).isEqualTo(Map.of("foo", "bar"));

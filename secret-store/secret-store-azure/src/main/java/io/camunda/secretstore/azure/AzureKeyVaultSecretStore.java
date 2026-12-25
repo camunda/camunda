@@ -14,6 +14,7 @@ import com.azure.core.util.Configuration;
 import com.azure.core.util.HttpClientOptions;
 import com.azure.security.keyvault.secrets.SecretClient;
 import com.azure.security.keyvault.secrets.SecretClientBuilder;
+import io.camunda.secretstore.SecretListEntry;
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretStore;
 import io.camunda.secretstore.SecretStoreUnavailableException;
@@ -41,24 +42,37 @@ import org.jspecify.annotations.Nullable;
  * the vault through its own {@link SecretClient}, so two physical tenants never share an identity
  * or a cached token. No credential is read from the configuration.
  *
- * <p>In one-by-one mode, {@link #resolve} reads each reference's latest version from the vault;
- * container mode and {@link #list} are not implemented yet (camunda/camunda#67226): they report
- * every name as not found and list no names. The store keeps no cache: the registry wraps it in
- * {@link io.camunda.secretstore.CachingSecretStore} and, with a {@code max-concurrency} above 1,
+ * <p>{@link #resolve} reads the latest version from the vault: each reference's own secret in
+ * one-by-one mode, or the container secret once per call in container mode. In one-by-one mode,
+ * {@link #list} pages through the vault's secret properties, never a value, listing every secret
+ * under the path prefix whatever its state; in container mode it reads the container secret once
+ * and lists its top-level field names. {@link #listEntries} lists the same secrets, each with its
+ * state by the rule and clock resolution refuses a secret by: disabled wins over expired, which
+ * wins over not active yet. A state says whether the vault's current properties refuse the secret,
+ * not that its value resolves: a secret with an empty value, or in container mode a field whose
+ * value is not a string, is listed as active and still fails to resolve. In container mode every
+ * field has the container secret's state; a disabled or empty container secret lists no fields at
+ * all, as Key Vault does not return a disabled secret's value and an empty one has no fields, so
+ * container mode never lists a field as disabled. The store keeps no cache: the registry wraps it
+ * in {@link io.camunda.secretstore.CachingSecretStore} and, with a {@code max-concurrency} above 1,
  * {@link io.camunda.secretstore.ConcurrentSecretStore}, which fans a request out one name per call.
+ * Listing bypasses that cache, so a value cached before its secret was disabled or expired can keep
+ * resolving after a listing reports that state, until a read from the vault refuses it.
  *
- * <p>Each read of the vault is bounded by {@code callTimeout}, retries included: it runs on the
- * credential executor, and the caller stops waiting past that time and requests an interrupt, so a
- * slow vault cannot stall the IO thread resolution shares with the exporters
- * (camunda/camunda#62869) for longer than that ({@link CallTimeout}). Within it, each HTTP attempt
- * of the default HTTP client to the vault is bounded by {@code attemptTimeout}; one to Microsoft
- * Entra ID or IMDS connects within {@code attemptTimeout} but may wait up to {@code callTimeout}
- * for its answer, for a managed identity's slow first token (an injected client keeps its own
- * timeouts). The SDK retries up to {@code maxRetries} times on transient failures only: 408, 429,
- * 500, 502 to 504, network errors and timeouts, never a rejected sign-in ({@link
- * KeyVaultRetryStrategy}). The waits between retries, backoff and {@code Retry-After} alike, fit in
- * half of {@code callTimeout}, so a vault that keeps failing fast or throttling is reported with
- * its own answer rather than as a timeout; a retry whose wait would not fit is not made.
+ * <p>Each read of the vault is bounded by {@code callTimeout}, retries included, and a listing is
+ * bounded as a whole, every page included: it runs on the credential executor, and the caller stops
+ * waiting past that time and requests an interrupt, so a slow vault cannot stall the IO thread
+ * resolution shares with the exporters (camunda/camunda#62869) for longer than that ({@link
+ * CallTimeout}). Within it, each HTTP attempt of the default HTTP client to the vault is bounded by
+ * {@code attemptTimeout}; one to Microsoft Entra ID or IMDS connects within {@code attemptTimeout}
+ * but may wait up to {@code callTimeout} for its answer, for a managed identity's slow first token
+ * (an injected client keeps its own timeouts). The SDK retries up to {@code maxRetries} times on
+ * transient failures only: 408, 429, 500, 502 to 504, network errors and timeouts, never a rejected
+ * sign-in ({@link KeyVaultRetryStrategy}). The waits between retries, backoff and {@code
+ * Retry-After} alike, fit in half of {@code callTimeout}, so a vault that keeps failing fast or
+ * throttling is reported with its own answer rather than as a timeout; a retry whose wait would not
+ * fit is not made. That budget applies per request, so per page of a listing: a listing whose pages
+ * keep being throttled can still end as a timeout.
  *
  * <p>Key Vault's answers map to the shared error codes as follows ({@link AzureKeyVaultErrors}):
  *
@@ -79,6 +93,12 @@ import org.jspecify.annotations.Nullable;
  *       error), past {@code callTimeout}</td>
  *       <td>{@link io.camunda.secretstore.SecretStoreUnavailableException}</td></tr>
  * </table>
+ *
+ * <p>Any failure to list is reported as {@link
+ * io.camunda.secretstore.SecretStoreUnavailableException}, naming the missing permission on a 403:
+ * {@code list} in one-by-one mode, {@code get} in container mode. In container mode, a missing
+ * container secret (404) is a failure to list too, as in the AWS and GCP stores, while a disabled
+ * one (403 with inner error code {@code SecretDisabled}) and an empty one list no names instead.
  *
  * <p>A failure message carries Key Vault's own status, error code and message when the vault
  * answered, and the network error otherwise, never a value.
@@ -105,16 +125,23 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
   private final SecretClient client;
   private final ExecutorService credentialExecutor;
   private final SignInMonitor signInMonitor;
+  private final InstantSource clock;
 
+  /**
+   * @param clock what a listed secret's expiry and activation dates are compared with; the same as
+   *     the resolver's, so listing and resolution agree on a secret's state
+   */
   AzureKeyVaultSecretStore(
       final AzureSecretResolver resolver,
       final SecretClient client,
       final ExecutorService credentialExecutor,
-      final SignInMonitor signInMonitor) {
+      final SignInMonitor signInMonitor,
+      final InstantSource clock) {
     this.resolver = resolver;
     this.client = client;
     this.credentialExecutor = credentialExecutor;
     this.signInMonitor = signInMonitor;
+    this.clock = clock;
   }
 
   /**
@@ -201,7 +228,8 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
               resolver(config, client, clock, storeDescription, callTimeout),
               client,
               credentialExecutor,
-              signInMonitor);
+              signInMonitor,
+              clock);
     } catch (final RuntimeException e) {
       signInMonitor.close();
       credentialExecutor.shutdownNow();
@@ -230,7 +258,8 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
     if (containerSecretId == null) {
       return new OneByOneSecretResolver(client, pathPrefix, clock, storeDescription, callTimeout);
     }
-    return new ContainerSecretResolver(client, pathPrefix + containerSecretId);
+    return new ContainerSecretResolver(
+        client, pathPrefix + containerSecretId, clock, storeDescription, callTimeout);
   }
 
   /**
@@ -274,7 +303,7 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
         .buildClient();
   }
 
-  /** The client {@link #resolve} and {@link #list} read the vault with. */
+  /** The client {@link #resolve}, {@link #list} and {@link #listEntries} read the vault with. */
   SecretClient client() {
     return client;
   }
@@ -292,7 +321,18 @@ public final class AzureKeyVaultSecretStore implements SecretStore {
   @Override
   public List<String> list() {
     requireOpen("list its secrets");
-    return resolver.list();
+    return resolver.listSecrets().stream().map(ListedSecret::name).toList();
+  }
+
+  @Override
+  public List<SecretListEntry> listEntries() {
+    requireOpen("list its secrets");
+    final var listed = resolver.listSecrets();
+    // one instant for the whole listing, so it never mixes states read at different times
+    final var now = clock.instant();
+    return listed.stream()
+        .map(secret -> new SecretListEntry(secret.name(), secret.status(now)))
+        .toList();
   }
 
   private void requireOpen(final String what) {

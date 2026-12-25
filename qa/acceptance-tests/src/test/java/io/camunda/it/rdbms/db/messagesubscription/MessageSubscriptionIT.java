@@ -344,7 +344,7 @@ public class MessageSubscriptionIT {
     final var subscription3 =
         MessageSubscriptionFixtures.createAndSaveMessageSubscription(rdbmsWriters, b -> b);
 
-    final MessageSubscriptionQuery query =
+    final var query =
         MessageSubscriptionQuery.of(
             b ->
                 b.filter(
@@ -398,7 +398,7 @@ public class MessageSubscriptionIT {
     final var subscription3 =
         MessageSubscriptionFixtures.createAndSaveMessageSubscription(rdbmsWriters, b -> b);
 
-    final MessageSubscriptionQuery query =
+    final var query =
         MessageSubscriptionQuery.of(
             b ->
                 b.filter(

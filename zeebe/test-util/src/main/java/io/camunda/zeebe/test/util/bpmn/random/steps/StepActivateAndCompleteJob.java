@@ -70,7 +70,7 @@ public final class StepActivateAndCompleteJob extends AbstractExecutionStep {
       return false;
     }
 
-    final StepActivateAndCompleteJob that = (StepActivateAndCompleteJob) o;
+    final var that = (StepActivateAndCompleteJob) o;
 
     return jobType.equals(that.jobType);
   }

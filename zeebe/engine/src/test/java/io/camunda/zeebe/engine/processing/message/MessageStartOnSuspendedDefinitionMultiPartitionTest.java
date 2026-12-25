@@ -13,8 +13,8 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.impl.SubscriptionUtil;
 import io.camunda.zeebe.protocol.record.Record;
+import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
-import io.camunda.zeebe.protocol.record.intent.MessageCorrelationIntent;
 import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -99,8 +99,9 @@ public final class MessageStartOnSuspendedDefinitionMultiPartitionTest {
   }
 
   @Test
-  public void shouldAnswerNotCorrelatedWhenCrossPartitionStartTargetIsSuspended() {
-    // given - a suspended definition and a correlate whose business id belongs to another partition
+  public void shouldRejectCorrelateWhenOnlyVersionIsSuspendedAndBusinessIdIsOnOtherPartition() {
+    // given - the only version is suspended, so nothing holds the message start subscription, and
+    // the business id belongs to another partition than the correlation key
     final var processId = helper.getBpmnProcessId();
     final var messageName = helper.getMessageName();
     final long processDefinitionKey = deployMessageStartProcess(processId, messageName);
@@ -113,20 +114,24 @@ public final class MessageStartOnSuspendedDefinitionMultiPartitionTest {
             .suspend());
 
     // when
-    final var notCorrelated =
+    final var rejection =
         engine
             .messageCorrelation()
             .withName(messageName)
             .withCorrelationKey(correlationKey)
             .withBusinessId(businessId)
-            .expectNotCorrelated()
+            .expectRejection()
             .correlate();
 
-    // then - the deferred NO_SUBSCRIPTION reply ends the correlate instead of leaving it waiting
-    assertThat(notCorrelated.getIntent()).isEqualTo(MessageCorrelationIntent.NOT_CORRELATED);
+    // then - there is no subscription to delegate to, so the correlate is rejected right away
+    // instead of waiting for a deferred reply from the other partition
+    assertThat(rejection.getRejectionType()).isEqualTo(RejectionType.NOT_FOUND);
     assertThat(
             RecordingExporter.records()
-                .limit(r -> r.getIntent() == MessageCorrelationIntent.NOT_CORRELATED)
+                .limit(
+                    r ->
+                        r.getPartitionId() == rejection.getPartitionId()
+                            && r.getPosition() == rejection.getPosition())
                 .asList())
         .extracting(Record::getIntent)
         .doesNotContain(

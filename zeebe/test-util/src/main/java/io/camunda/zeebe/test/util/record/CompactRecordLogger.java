@@ -91,7 +91,9 @@ import io.camunda.zeebe.protocol.record.value.BatchOperationLifecycleManagementR
 import io.camunda.zeebe.protocol.record.value.BatchOperationPartitionLifecycleRecordValue;
 import io.camunda.zeebe.protocol.record.value.BufferedCommandRecordValue;
 import io.camunda.zeebe.protocol.record.value.CaseRecordValue;
+import io.camunda.zeebe.protocol.record.value.CaseStageRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClockRecordValue;
+import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterVariableRecordValue;
 import io.camunda.zeebe.protocol.record.value.CommandDistributionRecordValue;
 import io.camunda.zeebe.protocol.record.value.CompensationSubscriptionRecordValue;
@@ -320,6 +322,7 @@ public class CompactRecordLogger {
     valueLoggers.put(ValueType.USER_TASK, this::summarizeUserTask);
     valueLoggers.put(USER_TASK_LOOKUP, this::summarizeUserTaskLookup);
     valueLoggers.put(ValueType.CASE, this::summarizeCase);
+    valueLoggers.put(ValueType.CASE_STAGE, this::summarizeCaseStage);
     valueLoggers.put(ValueType.COMMAND_DISTRIBUTION, this::summarizeCommandDistribution);
     valueLoggers.put(ValueType.MESSAGE_CORRELATION, this::summarizeMessageCorrelation);
     valueLoggers.put(ValueType.CLOCK, this::summarizeClock);
@@ -494,7 +497,7 @@ public class CompactRecordLogger {
   }
 
   private StringBuilder summarizeRecord(final Record<?> record) {
-    final StringBuilder message = new StringBuilder();
+    final var message = new StringBuilder();
 
     message.append(summarizeTimestamp(record));
     message.append(summarizePartition(record));
@@ -733,9 +736,12 @@ public class CompactRecordLogger {
     return result.toString();
   }
 
-  private String summarizeClusterBehavior(final Record<?> record) {
-    // the record has no properties yet
-    return "";
+  String summarizeClusterBehavior(final Record<?> record) {
+    final var value = ((ClusterBehaviorRecordValue) record.getValue()).getClusterBehavior();
+    final var behaviorVersion =
+        value.getBehaviorVersion().isEmpty() ? "unknown" : value.getBehaviorVersion();
+    return "version:%s firstUnsupported:%d"
+        .formatted(behaviorVersion, value.getFirstUnsupportedCapability());
   }
 
   private String summarizeDocumentReference(final DocumentReferenceValue ref) {
@@ -1146,16 +1152,10 @@ public class CompactRecordLogger {
 
   String summarizeCase(final Record<?> record) {
     final var value = (CaseRecordValue) record.getValue();
-    final var result = new StringBuilder("title:").append(value.getTitle());
-    if (!value.getStages().isEmpty()) {
-      result
-          .append(" stages:")
-          .append(
-              value.getStages().stream()
-                  .map(stage -> stage.getElementId() + "=" + stage.getStatus())
-                  .collect(Collectors.joining(", ", "[", "]")));
-    }
-    return result
+    return new StringBuilder("title:")
+        .append(value.getTitle())
+        .append(" state:")
+        .append(value.getState())
         .append(
             summarizeProcessInformation(
                 value.getBpmnProcessId(), value.getProcessInstanceKey(), value.getBusinessId()))
@@ -1163,8 +1163,20 @@ public class CompactRecordLogger {
         .toString();
   }
 
+  String summarizeCaseStage(final Record<?> record) {
+    final var value = (CaseStageRecordValue) record.getValue();
+    return "element:"
+        + formatId(value.getElementId())
+        + (value.getName().isEmpty() ? "" : " name:" + value.getName())
+        + " state:"
+        + value.getState()
+        + " of case:"
+        + shortenKey(value.getCaseKey())
+        + formatTenant(value);
+  }
+
   private String summarizeTreePath(final ProcessInstanceRecordValue value) {
-    final StringBuilder result = new StringBuilder();
+    final var result = new StringBuilder();
     if (!value.getElementInstancePath().isEmpty()) {
       result
           .append(" EI:")
@@ -1452,7 +1464,7 @@ public class CompactRecordLogger {
   }
 
   private String summarizeProcessEvent(final Record<?> record) {
-    final ProcessEventRecordValue value = (ProcessEventRecordValue) record.getValue();
+    final var value = (ProcessEventRecordValue) record.getValue();
     return summarizeElementInformation(value.getTargetElementId(), value.getScopeKey())
         + summarizeProcessInformation(
             value.getProcessDefinitionKey(), value.getProcessInstanceKey())
@@ -1602,9 +1614,18 @@ public class CompactRecordLogger {
     final var intent = (CommandDistributionIntent) record.getIntent();
     final var targetPartitionWord =
         switch (intent) {
-          case STARTED, FINISH, FINISHED, CONTINUATION_REQUESTED, CONTINUE, CONTINUED -> "on";
+          case STARTED,
+              FINISH,
+              FINISHED,
+              COMPLETED,
+              CONTINUATION_REQUESTED,
+              CONTINUE,
+              CONTINUED,
+              COMPLETION_DEFERRED,
+              DEFERRAL_COMPLETED ->
+              "on";
           case DISTRIBUTING, ENQUEUED -> "to";
-          case ACKNOWLEDGE, ACKNOWLEDGED -> "for";
+          case ACKNOWLEDGE, ACKNOWLEDGED, COMPLETE_PARTITION, PARTITION_COMPLETED -> "for";
         };
 
     return stringBuilder
@@ -1653,7 +1674,7 @@ public class CompactRecordLogger {
   }
 
   private String summarizeRole(final RoleRecordValue value) {
-    final StringJoiner joiner = new StringJoiner(", ", "Role[", "]");
+    final var joiner = new StringJoiner(", ", "Role[", "]");
 
     if (value.getRoleKey() != -1) {
       joiner.add("Key=" + shortenKey(value.getRoleKey()));
@@ -1684,7 +1705,7 @@ public class CompactRecordLogger {
   }
 
   private String summarizeTenant(final TenantRecordValue value) {
-    final StringJoiner joiner = new StringJoiner(", ", "Tenant[", "]");
+    final var joiner = new StringJoiner(", ", "Tenant[", "]");
 
     if (value.getTenantKey() != -1) {
       joiner.add("Key=" + shortenKey(value.getTenantKey()));
@@ -1707,7 +1728,7 @@ public class CompactRecordLogger {
   private String summarizeGroup(final Record<?> record) {
     final var value = (GroupRecordValue) record.getValue();
 
-    final StringJoiner joiner = new StringJoiner(", ", "Group[", "]");
+    final var joiner = new StringJoiner(", ", "Group[", "]");
 
     if (value.getGroupKey() != -1) {
       joiner.add("Key=" + shortenKey(value.getGroupKey()));
@@ -1739,7 +1760,7 @@ public class CompactRecordLogger {
 
   private String summarizeMappingRule(final MappingRuleRecordValue value) {
 
-    final StringJoiner joiner = new StringJoiner(", ", "MappingRule[", "]");
+    final var joiner = new StringJoiner(", ", "MappingRule[", "]");
 
     if (value.getMappingRuleKey() != -1) {
       joiner.add("Key=" + shortenKey(value.getMappingRuleKey()));
@@ -1770,7 +1791,7 @@ public class CompactRecordLogger {
   }
 
   private String summarizeUser(final UserRecordValue value, final boolean includeUserKey) {
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
     if (includeUserKey) {
       builder.append(shortenKey(value.getUserKey())).append(" ");
     }
@@ -2005,7 +2026,7 @@ public class CompactRecordLogger {
   private String summarizeEscalation(final Record<?> record) {
     final var value = (EscalationRecordValue) record.getValue();
 
-    final StringBuilder summary = new StringBuilder();
+    final var summary = new StringBuilder();
     summary
         .append(formatId(value.getEscalationCode()))
         .append(" (thrown by ")
@@ -2022,7 +2043,7 @@ public class CompactRecordLogger {
   private String summarizeIdentitySetup(final Record<?> record) {
     final var value = (IdentitySetupRecordValue) record.getValue();
 
-    final StringBuilder summary = new StringBuilder();
+    final var summary = new StringBuilder();
 
     if (!value.getRoles().isEmpty()) {
       summary.append(
@@ -2094,7 +2115,7 @@ public class CompactRecordLogger {
   private String summarizeScale(final Record<?> record) {
     final var value = (ScaleRecordValue) record.getValue();
 
-    final StringBuilder summary = new StringBuilder();
+    final var summary = new StringBuilder();
 
     switch (record.getIntent()) {
       case ScaleIntent.SCALE_UP, ScaleIntent.SCALING_UP ->
@@ -2153,7 +2174,7 @@ public class CompactRecordLogger {
   private String summarizeProcessInstanceMigration(final Record<?> record) {
     final var value = (ProcessInstanceMigrationRecordValue) record.getValue();
 
-    final StringBuilder summary = new StringBuilder();
+    final var summary = new StringBuilder();
 
     summary.append(shortenKey(value.getProcessInstanceKey()));
     summary.append("->");
@@ -2166,7 +2187,7 @@ public class CompactRecordLogger {
       if (value.getMappingInstructions().isEmpty()) {
         summary.append(" (missing mapping)");
       } else {
-        final StringJoiner mapping = new StringJoiner(", ", " (mapping: ", ")");
+        final var mapping = new StringJoiner(", ", " (mapping: ", ")");
         for (final var instruction : value.getMappingInstructions()) {
           mapping.add(
               formatId(instruction.getSourceElementId())
@@ -2220,7 +2241,7 @@ public class CompactRecordLogger {
 
   private String summarizeGlobalListenerBatch(final Record<?> record) {
     final var value = (GlobalListenerBatchRecordValue) record.getValue();
-    final StringBuilder summary = new StringBuilder();
+    final var summary = new StringBuilder();
 
     if (!value.getCreatedListenerKeys().isEmpty()) {
       summary.append(
@@ -2276,7 +2297,7 @@ public class CompactRecordLogger {
       final String versionTag,
       final boolean duplicate) {
 
-    final StringBuilder result = new StringBuilder();
+    final var result = new StringBuilder();
 
     result
         .append(resourceName)
@@ -2574,7 +2595,7 @@ public class CompactRecordLogger {
   // omit the date part if it's the same as right now
   private String shortenDateTime(final ZonedDateTime time) {
     final ZonedDateTime now = ZonedDateTime.now();
-    final StringBuilder builder = new StringBuilder();
+    final var builder = new StringBuilder();
 
     if (!now.toLocalDate().isEqual(time.toLocalDate())) {
       builder.append(DateTimeFormatter.ISO_LOCAL_DATE.format(time));

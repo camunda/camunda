@@ -16,10 +16,26 @@ public class RdbmsMetrics {
   public static final Duration DEFAULT_TABLE_ROW_COUNT_CACHE_DURATION = Duration.ofMinutes(5);
 
   /**
+   * Whether the table row count metric ({@code zeebe.rdbms.table.row.count}) is registered. It is
+   * disabled by default because it queries the database catalog for every table, physical tenant
+   * and node on each cache refresh. This is a single global switch and cannot be overridden per
+   * physical tenant.
+   */
+  private boolean tableRowCountEnabled = false;
+
+  /**
    * The duration for which the table row count metrics are cached before being refreshed from the
    * database. This helps avoid performance impact on the database.
    */
   private Duration tableRowCountCacheDuration = DEFAULT_TABLE_ROW_COUNT_CACHE_DURATION;
+
+  public boolean isTableRowCountEnabled() {
+    return tableRowCountEnabled;
+  }
+
+  public void setTableRowCountEnabled(final boolean tableRowCountEnabled) {
+    this.tableRowCountEnabled = tableRowCountEnabled;
+  }
 
   public Duration getTableRowCountCacheDuration() {
     return tableRowCountCacheDuration;

@@ -83,7 +83,7 @@ public class JobControllerRoundRobinTest extends RestControllerTest {
   @Test
   void shouldActivateJobsImmediatelyIfAvailable() {
     // given
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     // calculate the expected partition ID to build the assertion key for (other test methods can
@@ -202,7 +202,7 @@ public class JobControllerRoundRobinTest extends RestControllerTest {
   @Test
   void shouldReturnNoJobsImmediatelyOnActivationIfNoneAvailable() {
     // given
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     final var request =
@@ -243,7 +243,7 @@ public class JobControllerRoundRobinTest extends RestControllerTest {
   @Test
   void shouldActivateJobsRoundRobin() {
     // given
-    final ActivateJobsStub stub = new ActivateJobsStub();
+    final var stub = new ActivateJobsStub();
     stub.registerWith(stubbedBrokerClient);
 
     final var request =
@@ -291,7 +291,7 @@ public class JobControllerRoundRobinTest extends RestControllerTest {
   @Test
   void shouldSendRejectionOnActivationWithoutRetrying() {
     // given
-    final AtomicInteger callCounter = new AtomicInteger();
+    final var callCounter = new AtomicInteger();
     stubbedBrokerClient.registerHandler(
         BrokerActivateJobsRequest.class,
         request -> {

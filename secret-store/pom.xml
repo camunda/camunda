@@ -27,6 +27,7 @@
     <module>secret-store-gcp</module>
     <module>secret-store-env</module>
     <module>secret-store-azure</module>
+    <module>secret-store-hashicorp-vault</module>
   </modules>
 
 </project>

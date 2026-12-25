@@ -1,6 +1,6 @@
 ---
 name: create-rt-issue
-description: Create a GitHub issue in camunda/camunda for load-test/Reliability Testing (RT) work, extending create-issue with the component/load-tests label and an rt/foundation, rt/coverage, or rt/enablement classification. Use when asked to create, file, or open an RT/load-test issue.
+description: Create a GitHub issue in camunda/camunda for load-test/Reliability Testing (RT) work, extending create-issue with a component/load-tester or component/load-test-setup label and an rt/foundation, rt/coverage, or rt/enablement classification. Use when asked to create, file, or open an RT/load-test issue.
 ---
 
 # Create RT Issue
@@ -15,9 +15,14 @@ Invoke the `create-issue` skill and follow its procedure, with these two overrid
 
 ### Override 1 — Component label (replaces `create-issue` Step 3)
 
-Skip `create-issue`'s component auto-detection entirely. Always apply `component/load-tests`,
-regardless of which files are touched or what the issue is about — this skill is only invoked for
-RT/load-test work.
+Skip `create-issue`'s component auto-detection entirely. This skill is only invoked for
+RT/load-test work, so always apply exactly one of these two labels, chosen by the area the issue
+affects:
+
+- `component/load-tester`: the Java load tester app (`load-tests/load-tester/`), for example its
+  workers, starters, metrics or client usage.
+- `component/load-test-setup`: everything else, such as the Helm chart, workflows, k6, `loadtestctl`
+  and cluster tooling. Use it when the area is unclear.
 
 ### Override 2 — RT focus-area label (new step, alongside `create-issue` Step 2's field inference)
 
@@ -47,5 +52,5 @@ leave it off if the description doesn't say so.
 ### Labels passed at creation
 
 Pass all applicable labels explicitly on `gh issue create` (unlike plain `create-issue`, where most
-labels come from the body labeler): `kind/<type>`, `component/load-tests`, the chosen `rt/*` label,
-`discovered-by/load-tests` if applicable, and the `area/*` labels from `create-issue` Step 3b if any fit.
+labels come from the body labeler): `kind/<type>`, the chosen `component/load-test*` label,
+the chosen `rt/*` label, `discovered-by/load-tests` if applicable, and the `area/*` labels from `create-issue` Step 3b if any fit.

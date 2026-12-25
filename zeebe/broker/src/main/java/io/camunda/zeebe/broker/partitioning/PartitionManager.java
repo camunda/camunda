@@ -14,9 +14,11 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.broker.bootstrap.BrokerStartupContext;
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
+import io.camunda.zeebe.broker.system.partitions.impl.steps.TenantBackupStore;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -61,6 +63,15 @@ public interface PartitionManager {
   /** Stops partitions managed by this partition manager. */
   ActorFuture<Void> stop();
 
+  /**
+   * Restarts the given exporter with new arguments on every partition, keeping its position.
+   * Partitions that start it later use the new arguments too.
+   *
+   * @return completed once every partition has closed the current exporter; failed if the exporter
+   *     is unknown or rejects the arguments
+   */
+  ActorFuture<Void> restartExporter(String exporterId, Map<String, Object> args);
+
   static boolean isDefaultPhysicalTenant(final String physicalTenantId) {
     return PartitionManagerImpl.DEFAULT_GROUP_NAME.equals(physicalTenantId);
   }
@@ -85,7 +96,7 @@ public interface PartitionManager {
     return new PartitionManagerImpl(
         physicalTenantId,
         brokerStartupContext.getConcurrencyControl(),
-        brokerStartupContext.getPhysicalTenantActorSchedulers().schedulingService(physicalTenantId),
+        brokerStartupContext.getPhysicalTenantActorSchedulers(),
         // Use the physicalTenantConfig which contains both the shared broker-wide properties and
         // the properties overridden for the physical tenant.
         physicalTenantContext.config(),
@@ -100,14 +111,21 @@ public interface PartitionManager {
         jobStreamService.jobStreamer(),
         brokerStartupContext.getClusterConfigurationService(),
         brokerStartupContext.getMeterRegistry(),
+        brokerStartupContext.getOpenTelemetry(),
         brokerStartupContext.getBrokerClient(),
         brokerStartupContext.getRocksDbResources(),
+        new TenantBackupStore(brokerStartupContext.getBackupReadRateLimiter()),
+        brokerStartupContext.getBackupCompressionBudget(),
+        brokerStartupContext.getBackupReadRateLimiter(),
+        PartitionManagerImpl.DEFAULT_BACKUP_CLEANUP_TIMEOUT,
         physicalTenantContext.securityConfig(),
         brokerStartupContext.getSearchClientsProxy(),
         physicalTenantContext.authorizationConverter(),
         physicalTenantContext.featureFlags(),
         physicalTenantContext.secretStoreRegistry(),
+        brokerStartupContext.getClusterBehaviorTracker(),
         physicalTenantContext.engineFactory(),
+        physicalTenantContext.hubFanoutFactory(),
         topologyManager);
   }
 

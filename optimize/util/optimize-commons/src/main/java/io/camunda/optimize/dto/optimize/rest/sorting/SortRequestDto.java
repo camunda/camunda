@@ -52,7 +52,7 @@ public class SortRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final SortRequestDto that = (SortRequestDto) o;
+    final var that = (SortRequestDto) o;
     return Objects.equals(sortBy, that.sortBy) && sortOrder == that.sortOrder;
   }
 

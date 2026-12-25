@@ -12,9 +12,9 @@ applyTo: "load-tests/**,.github/workflows/*load-test*,.github/workflows/*load_te
   no REST API, so REST and data availability changes do not apply to it), and the PR description
   must say so. A skipped backport turns the next backport of the same files into a conflict.
 - `load-tests/setup/**`: never backport. Update the versioned `stable-*` folder on `main` instead.
-- `.github/workflows/` on stable branches (thin wrappers that sparse-checkout
-  `load-tests/setup/stable-8X` from `main`): backport only when the wrapper shell itself changes,
-  not when setup values change.
+- `.github/workflows/` on stable branches (thin wrappers that build their images and deploy
+  through `camunda-load-test-deploy.yml@main`): backport only when the wrapper shell itself
+  changes, not when setup values change.
 
 ## Configuration policy: test what we ship
 
@@ -60,7 +60,7 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
 4. **Makefile flag precedence**: a flag added with `+=` to
    `additional_load_test_setup_configuration` or `additional_load_test_configuration` in a
    `load-tests/setup/*/Makefile` is silently dropped when CI passes the same variable on the `make`
-   command line, as `camunda-load-test.yml` always does. GNU Make ignores later `+=` once a variable
+   command line, as `.github/scripts/load-test-install-camunda-platform.sh` always does. GNU Make ignores later `+=` once a variable
    has command-line origin, even when the value is empty. Route computed defaults through a
    dedicated accumulator (see `_load_test_setup_flags` in `load-tests/setup/common.mk`) and verify with
    `make -n <target> ... additional_load_test_setup_configuration="--set foo=bar"`. A plain
@@ -71,6 +71,22 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
 6. **Scheduled release load tests**: `camunda-scheduled-release-load-tests.yml` hardcodes release
    tags per stable branch. Patch releases need no update. A PR that creates a new minor version or
    deprecates a stable branch must update this workflow.
+7. **New load test mode**: a PR that adds a new deployment topology, secondary storage type or input
+   of `camunda-load-test.yml` (dual region, physical tenants) needs the following. A PR that only
+   combines existing inputs or tweaks the values of an existing scenario does not.
+   - **A manual run of the head commit**: `gh workflow run camunda-load-test.yml --ref <pr-branch>
+     --field ref=<pr-branch> --field name=<unique-name>`. `--ref` picks the workflow file, so new inputs
+     exist, `ref` what is built (it defaults to `main`), `name` is required and becomes the namespace. The PR links the run and what was observed (cluster healthy,
+     workload stable, the new feature working). A green smoke run does not count, it never starts the mode.
+   - **Daily or weekly integration in the same PR**: weekly (`camunda-weekly-load-tests.yml`) for
+     long-running reliability, a new job calling `camunda-load-test.yml`. Daily
+     (`camunda-daily-load-tests.yml`) for stress, regression and performance, always at max load: a new
+     matrix variant with its `variant-order` pair, with new inputs passed through `stress-load-test.yml`.
+     The stable legs call each stable branch's own copy of the workflow, so stable coverage needs the
+     mode backported first. If it cannot be integrated yet, link a follow-up issue that says why.
+   - **Fit**: it follows the setup's conventions, reuses existing mechanisms instead of a parallel one, and
+     updates `load-tests/setup/README.md` and the matching skill: `load-test-ops`, or
+     `physical-tenants-load-test` for anything specific to the physical tenants mode.
 
 ## Scripts and k6
 

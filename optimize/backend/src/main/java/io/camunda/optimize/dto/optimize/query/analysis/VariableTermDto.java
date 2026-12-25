@@ -92,7 +92,7 @@ public class VariableTermDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableTermDto that = (VariableTermDto) o;
+    final var that = (VariableTermDto) o;
     return Objects.equals(variableName, that.variableName)
         && Objects.equals(variableTerm, that.variableTerm)
         && Objects.equals(instanceCount, that.instanceCount)

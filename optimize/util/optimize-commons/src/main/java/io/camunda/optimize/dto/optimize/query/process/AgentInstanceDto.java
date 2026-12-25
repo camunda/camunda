@@ -132,7 +132,7 @@ public class AgentInstanceDto implements Serializable, OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AgentInstanceDto that = (AgentInstanceDto) o;
+    final var that = (AgentInstanceDto) o;
     return Objects.equals(agentInstanceId, that.agentInstanceId)
         && Objects.equals(flowNodeId, that.flowNodeId)
         && Objects.equals(flowNodeInstanceId, that.flowNodeInstanceId)
@@ -274,7 +274,7 @@ public class AgentInstanceDto implements Serializable, OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentMetricsDto that = (AgentMetricsDto) o;
+      final var that = (AgentMetricsDto) o;
       return inputTokens == that.inputTokens
           && outputTokens == that.outputTokens
           && cacheReadTokenCount == that.cacheReadTokenCount
@@ -342,7 +342,7 @@ public class AgentInstanceDto implements Serializable, OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentToolDto that = (AgentToolDto) o;
+      final var that = (AgentToolDto) o;
       return Objects.equals(name, that.name);
     }
 
@@ -391,7 +391,7 @@ public class AgentInstanceDto implements Serializable, OptimizeDto {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final AgentDefinitionDto that = (AgentDefinitionDto) o;
+      final var that = (AgentDefinitionDto) o;
       return Objects.equals(model, that.model) && Objects.equals(provider, that.provider);
     }
 

@@ -36,7 +36,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.group.AggregateByDat
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.InstanceEndDateFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.InstanceStartDateFilterDto;
 import io.camunda.optimize.service.db.os.report.context.DateAggregationContextOS;
-import io.camunda.optimize.service.db.os.report.filter.ProcessQueryFilterEnhancerOS;
+import io.camunda.optimize.service.db.os.report.filter.InstanceDateQueryFilterEnhancerOS;
 import io.camunda.optimize.service.db.report.service.DateAggregationService;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.util.configuration.condition.OpenSearchCondition;
@@ -339,7 +339,7 @@ public class DateAggregationServiceOS extends DateAggregationService {
       // the last bucket
       final ZonedDateTime end = isLast ? nextStart.plus(1, ChronoUnit.MILLIS) : nextStart;
 
-      final DateRangeExpression range =
+      final var range =
           new DateRangeExpression.Builder()
               .key(dateTimeFormatter.format(start))
               .from(fieldDateMath(dateTimeFormatter.format(start)))
@@ -351,7 +351,7 @@ public class DateAggregationServiceOS extends DateAggregationService {
     } while (start.isBefore(max));
 
     final String aggregationName = context.getDateAggregationName().orElse(DATE_AGGREGATION);
-    final Aggregation rangeAgg =
+    final var rangeAgg =
         new Aggregation.Builder()
             .aggregations(context.getSubAggregations())
             .dateRange(
@@ -386,8 +386,8 @@ public class DateAggregationServiceOS extends DateAggregationService {
   private Consumer<DateHistogramAggregation.Builder> extendBoundsConsumer(
       final DateAggregationContextOS context) {
     return (final DateHistogramAggregation.Builder builder) -> {
-      final ProcessQueryFilterEnhancerOS queryFilterEnhancer =
-          context.getProcessQueryFilterEnhancer();
+      final InstanceDateQueryFilterEnhancerOS queryFilterEnhancer =
+          context.getInstanceDateQueryFilterEnhancer();
       final List<DateFilterDataDto<?>> dateFilters =
           context.isStartDateAggregation()
               ? queryFilterEnhancer.extractInstanceFilters(
@@ -403,8 +403,8 @@ public class DateAggregationServiceOS extends DateAggregationService {
 
   private static Query createProcessDateHistogramLimitingFilterQuery(
       final DateAggregationContextOS context) {
-    final ProcessQueryFilterEnhancerOS queryFilterEnhancer =
-        context.getProcessQueryFilterEnhancer();
+    final InstanceDateQueryFilterEnhancerOS queryFilterEnhancer =
+        context.getInstanceDateQueryFilterEnhancer();
     final List<DateFilterDataDto<?>> startDateFilters =
         queryFilterEnhancer.extractInstanceFilters(
             context.getProcessFilters(), InstanceStartDateFilterDto.class);

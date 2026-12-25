@@ -323,7 +323,7 @@ public class ProcessInstanceMigrationCatchEventBehavior {
               BufferUtil.bufferAsString(timerInstance.getHandlerNodeId());
           final var targetCatchEventId = sourceElementIdToTargetElementId.get(sourceCatchEventId);
 
-          final TimerRecord timerRecord = new TimerRecord();
+          final var timerRecord = new TimerRecord();
           timerRecord.setElementInstanceKey(timerInstance.getElementInstanceKey());
           timerRecord.setProcessInstanceKey(timerInstance.getProcessInstanceKey());
           timerRecord.setDueDate(timerInstance.getDueDate());

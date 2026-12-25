@@ -163,6 +163,89 @@ public class UserTaskIT {
   }
 
   @TestTemplate
+  public void shouldFindUserTasksByRootProcessInstanceKey(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final long rootProcessInstanceKey = nextKey();
+    final var inRoot =
+        UserTaskFixtures.createRandomized(
+            b ->
+                b.processInstanceKey(rootProcessInstanceKey)
+                    .rootProcessInstanceKey(rootProcessInstanceKey));
+    final var inCalledProcess =
+        UserTaskFixtures.createRandomized(
+            b -> b.processInstanceKey(nextKey()).rootProcessInstanceKey(rootProcessInstanceKey));
+    final var inOtherRoot =
+        UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(nextKey()));
+    createAndSaveUserTask(rdbmsService, inRoot);
+    createAndSaveUserTask(rdbmsService, inCalledProcess);
+    createAndSaveUserTask(rdbmsService, inOtherRoot);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .rootProcessInstanceKeys(rootProcessInstanceKey)
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactlyInAnyOrder(inRoot.userTaskKey(), inCalledProcess.userTaskKey());
+  }
+
+  @TestTemplate
+  public void shouldNotMatchUserTasksWithoutRootProcessInstanceKeyByNegatedOperators(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given - a task exported before 8.9 has no root process instance key
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final long rootA = nextKey();
+    final long rootB = nextKey();
+    final var inRootA = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(rootA));
+    final var inRootB = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(rootB));
+    final var withoutRoot = UserTaskFixtures.createRandomized(b -> b.rootProcessInstanceKey(null));
+    createAndSaveUserTask(rdbmsService, inRootA);
+    createAndSaveUserTask(rdbmsService, inRootB);
+    createAndSaveUserTask(rdbmsService, withoutRoot);
+    final var keys =
+        new Long[] {inRootA.userTaskKey(), inRootB.userTaskKey(), withoutRoot.userTaskKey()};
+
+    // when
+    final var notEquals = searchRootKeyOperations(rdbmsService, keys, Operation.neq(rootA));
+    final var notIn = searchRootKeyOperations(rdbmsService, keys, Operation.notIn(rootB));
+    final var notExists = searchRootKeyOperations(rdbmsService, keys, Operation.exists(false));
+
+    // then - NULL never matches != or NOT IN; $exists: false finds it
+    assertThat(notEquals).containsExactly(inRootB.userTaskKey());
+    assertThat(notIn).containsExactly(inRootA.userTaskKey());
+    assertThat(notExists).containsExactly(withoutRoot.userTaskKey());
+  }
+
+  private static java.util.List<Long> searchRootKeyOperations(
+      final RdbmsService rdbmsService, final Long[] userTaskKeys, final Operation<Long> operation) {
+    return rdbmsService
+        .getUserTaskReader()
+        .search(
+            new UserTaskQuery(
+                new UserTaskFilter.Builder()
+                    .userTaskKeys(userTaskKeys)
+                    .rootProcessInstanceKeyOperations(operation)
+                    .build(),
+                UserTaskSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(10))))
+        .items()
+        .stream()
+        .map(UserTaskEntity::userTaskKey)
+        .toList();
+  }
+
+  @TestTemplate
   public void shouldMarkAndClearUserTaskSuspension(
       final CamundaRdbmsTestApplication testApplication) {
     // given
@@ -463,6 +546,87 @@ public class UserTaskIT {
     assertThat(searchResult.total()).isEqualTo(1);
     assertThat(searchResult.items()).hasSize(1);
     assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindUserTaskByDisplayNameEq(final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final String displayName = generateRandomString("displayName");
+    final UserTaskDbModel userTask =
+        UserTaskFixtures.createRandomized(b -> b.displayName(displayName));
+    createAndSaveUserTask(rdbmsService, userTask);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .displayNameOperations(Operation.eq(displayName))
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.total()).isEqualTo(1);
+    assertThat(searchResult.items()).hasSize(1);
+    assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindUserTaskByDisplayNameLike(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final String prefix = generateRandomString("display-name");
+    final UserTaskDbModel userTask =
+        UserTaskFixtures.createRandomized(b -> b.displayName(prefix + "-v1"));
+    createAndSaveUserTask(rdbmsService, userTask);
+
+    // when
+    final var searchResult =
+        rdbmsService
+            .getUserTaskReader()
+            .search(
+                new UserTaskQuery(
+                    new UserTaskFilter.Builder()
+                        .displayNameOperations(Operation.like(prefix + "*"))
+                        .build(),
+                    UserTaskSort.of(b -> b),
+                    SearchQueryPage.of(b -> b.from(0).size(10))));
+
+    // then
+    assertThat(searchResult.total()).isEqualTo(1);
+    assertThat(searchResult.items()).hasSize(1);
+    assertUserTaskEntity(searchResult.items().getFirst(), userTask);
+  }
+
+  @TestTemplate
+  public void shouldFindUserTaskByDisplayNameExists(
+      final CamundaRdbmsTestApplication testApplication) {
+    // given
+    final RdbmsService rdbmsService = testApplication.getRdbmsService();
+    final UserTaskDbModel withDisplayName = UserTaskFixtures.createRandomized();
+    final UserTaskDbModel withoutDisplayName =
+        UserTaskFixtures.createRandomized(b -> b.displayName(null));
+    createAndSaveUserTask(rdbmsService, withDisplayName);
+    createAndSaveUserTask(rdbmsService, withoutDisplayName);
+    final Long[] userTaskKeys =
+        new Long[] {withDisplayName.userTaskKey(), withoutDisplayName.userTaskKey()};
+
+    // when
+    final var existing = searchUserTasksByDisplayNameExists(rdbmsService, userTaskKeys, true);
+    final var missing = searchUserTasksByDisplayNameExists(rdbmsService, userTaskKeys, false);
+
+    // then
+    assertThat(existing.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactly(withDisplayName.userTaskKey());
+    assertThat(missing.items())
+        .extracting(UserTaskEntity::userTaskKey)
+        .containsExactly(withoutDisplayName.userTaskKey());
   }
 
   @TestTemplate
@@ -1873,6 +2037,7 @@ public class UserTaskIT {
                     .elementIds(userTask.elementId())
                     .assignees(userTask.assignee())
                     .businessIds(userTask.businessId())
+                    .displayNames(userTask.displayName())
                     .states(userTask.state().name())
                     .processInstanceKeys(userTask.processInstanceKey())
                     .processDefinitionKeys(userTask.processDefinitionKey())
@@ -1966,6 +2131,20 @@ public class UserTaskIT {
     return suspended;
   }
 
+  private static SearchQueryResult<UserTaskEntity> searchUserTasksByDisplayNameExists(
+      final RdbmsService rdbmsService, final Long[] userTaskKeys, final boolean exists) {
+    return rdbmsService
+        .getUserTaskReader()
+        .search(
+            new UserTaskQuery(
+                new UserTaskFilter.Builder()
+                    .userTaskKeys(userTaskKeys)
+                    .displayNameOperations(Operation.exists(exists))
+                    .build(),
+                UserTaskSort.of(b -> b),
+                SearchQueryPage.of(b -> b.from(0).size(10))));
+  }
+
   private static SearchQueryResult<UserTaskEntity> searchUserTasksByIsSuspended(
       final RdbmsService rdbmsService, final long processInstanceKey, final boolean isSuspended) {
     return rdbmsService
@@ -1994,7 +2173,9 @@ public class UserTaskIT {
             "candidateUsers",
             "processName",
             "candidateGroups",
-            "tags")
+            "tags",
+            // read from another index by UserTaskServices, not stored on the user task
+            "variables")
         .isEqualTo(userTask);
     assertThat(instance.creationDate())
         .isCloseTo(userTask.creationDate(), new TemporalUnitWithinOffset(1, ChronoUnit.MILLIS));

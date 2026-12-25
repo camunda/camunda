@@ -25,8 +25,8 @@ class ForceConfigureQuorumTest {
   @Test
   void shouldSucceedWhenAllAck() {
     // given
-    final AtomicBoolean success = new AtomicBoolean();
-    final ForceConfigureQuorum quorum = new ForceConfigureQuorum(success::set, members);
+    final var success = new AtomicBoolean();
+    final var quorum = new ForceConfigureQuorum(success::set, members);
 
     // when
     members.forEach(quorum::succeed);
@@ -38,8 +38,8 @@ class ForceConfigureQuorumTest {
   @Test
   void shouldFailWhenOneFails() {
     // given
-    final AtomicBoolean success = new AtomicBoolean();
-    final ForceConfigureQuorum quorum = new ForceConfigureQuorum(success::set, members);
+    final var success = new AtomicBoolean();
+    final var quorum = new ForceConfigureQuorum(success::set, members);
 
     // when
     quorum.succeed(id0);
@@ -54,7 +54,7 @@ class ForceConfigureQuorumTest {
   void shouldCallbackImmediatelyIfOneFailed() {
     // given
     final CompletableFuture<Boolean> quorumFuture = new CompletableFuture<>();
-    final ForceConfigureQuorum quorum = new ForceConfigureQuorum(quorumFuture::complete, members);
+    final var quorum = new ForceConfigureQuorum(quorumFuture::complete, members);
 
     // when
     quorum.fail(id2);

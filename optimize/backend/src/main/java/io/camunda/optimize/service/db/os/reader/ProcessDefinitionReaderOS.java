@@ -51,7 +51,7 @@ public class ProcessDefinitionReaderOS implements ProcessDefinitionReader {
   @Override
   public Optional<ProcessDefinitionOptimizeDto> getProcessDefinition(
       final String definitionId, final boolean includeXml) {
-    final BoolQuery query =
+    final var query =
         new BoolQuery.Builder()
             .must(QueryDSL.matchAll())
             .must(QueryDSL.term(PROCESS_DEFINITION_ID, definitionId))

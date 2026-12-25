@@ -40,9 +40,10 @@ import org.springframework.core.env.Environment;
  * what a tenant declares) or a deliberate uniform-cluster policy call (see {@link
  * io.camunda.configuration.Camunda}). It is a flat enumeration rather than broader subtrees plus
  * carve-outs: the overridable properties ({@code cluster.partition-count}, {@code
- * system.clock-controlled}, and the actor-pool CPU and IO thread counts) are exceptions to denied
- * parents. Matching is by ancestor, so listing a parent (e.g. {@code cluster.network}) also forbids
- * all of its descendants unless the property is an explicit per-tenant exception.
+ * system.clock-controlled}, the actor-pool CPU and IO thread counts, and {@code
+ * system.cpu-allocation.share}) are exceptions to denied parents. Matching is by ancestor, so
+ * listing a parent (e.g. {@code cluster.network}) also forbids all of its descendants unless the
+ * property is an explicit per-tenant exception.
  *
  * <p>{@code cluster.raft.*} is denied even though {@code RaftPartitionFactory} builds each
  * partition from the per-tenant {@code BrokerCfg} and would honor a per-tenant value correctly —
@@ -61,7 +62,10 @@ final class PhysicalTenantOverridePolicyValidation {
    * each tenant's broker configuration consumes its own value.
    */
   private static final List<ConfigurationPropertyName> PER_TENANT_OVERRIDES =
-      Stream.of("system.actor-pool.cpu-thread-count", "system.actor-pool.io-thread-count")
+      Stream.of(
+              "system.actor-pool.cpu-thread-count",
+              "system.actor-pool.io-thread-count",
+              "system.cpu-allocation.share")
           .map(ConfigurationPropertyName::of)
           .toList();
 
@@ -70,8 +74,8 @@ final class PhysicalTenantOverridePolicyValidation {
    * Enumerated from {@code camunda.cluster.*}, {@code camunda.system.*}, {@code camunda.license.*},
    * the identity-security subtrees of {@code camunda.security.*}, and the {@code BrokerCfg}
    * sections denied by the #56648 review. The cluster partition count and clock-controlled setting
-   * are not included; actor-pool thread counts are explicit exceptions in {@link
-   * #PER_TENANT_OVERRIDES}.
+   * are not included; actor-pool thread counts and the CPU allocation share are explicit exceptions
+   * in {@link #PER_TENANT_OVERRIDES}.
    */
   private static final List<ConfigurationPropertyName> NON_OVERRIDABLE =
       Stream.of(
@@ -100,15 +104,21 @@ final class PhysicalTenantOverridePolicyValidation {
               // StaticConfigurationGenerator resolves it from the root BrokerCfg only, unlike
               // its partition-count sibling.
               "cluster.replication-factor",
+              // the system partition is one Raft partition shared by every broker and belongs to
+              // no physical tenant, so only the root settings apply to it
+              "cluster.system-partition",
               // camunda.system.* — system / process-wide settings
               "system.cpu-thread-count",
               "system.io-thread-count",
               "system.actor",
               "system.actor-pool",
+              "system.cpu-allocation",
               "system.upgrade",
               "system.restore",
               // camunda.license.* — one license per installation
               "license.key",
+              // a policy of the whole node, which the static configuration of every tenant follows
+              "secrets.reject-literal-credentials",
               // camunda.api.* — a broker process has exactly one embedded gateway; a per-tenant
               // override of whether it runs at all, or of its bind address/port/SSL/long-polling
               // settings, is silently ignored (#56648): BrokerStartupProcess reads
@@ -120,6 +130,8 @@ final class PhysicalTenantOverridePolicyValidation {
               "api.long-polling",
               // camunda.data.* cluster wide
               "data.secondary-storage.rdbms.max-varchar-field-length",
+              // the table row count metric is registered once for all physical tenants
+              "data.secondary-storage.rdbms.metrics.table-row-count-enabled",
               // #56648: a per-tenant override of the partition data directory is not allowed,
               // because this directory refers to the root directory shared by all partitions and
               // physical tenants. The root directory also consists of shared data such as
@@ -141,6 +153,10 @@ final class PhysicalTenantOverridePolicyValidation {
               // safety cap on the same shared memory pool as memory-fraction above, not a
               // per-partition setting
               "data.primary-storage.rocks-db.max-memory-fraction",
+              // caps the backup reads of the whole broker on the shared data disk: one limiter is
+              // built from the root config at broker startup, so a per-tenant override would be
+              // silently ignored
+              "data.primary-storage.backup.max-read-rate",
               // uniform-policy call, not a technical constraint: all tenants share one heap, so a
               // tenant with soft values disabled would push GC reclamation onto the others. Bound a
               // single tenant's cache with the overridable process-cache-capacity instead
@@ -148,11 +164,20 @@ final class PhysicalTenantOverridePolicyValidation {
               // same shared heap as the process caches above: one tenant's TTL would decide how
               // long every tenant's deployed resources stay in memory
               "processing.engine.caches.deployment-cache-ttl",
+              // camunda.hub.* — one Hub per cluster, read by one fan-out client; hub.managed and
+              // hub.target stay overridable, as they describe each physical tenant
+              "hub.base-url",
+              "hub.fanout",
               // camunda.security.* — identity-security settings that must apply uniformly
               "security.authentication.method",
               "security.authentication.unprotected-api",
               "security.authentication.webapp-enabled",
               "security.authentication.catch-all-unhandled-paths-enabled",
+              // BPMN parsing is a JVM-wide switch that Bpmn reads from a system property
+              "security.bpmn",
+              // outbound clients are named per target, so a name already selects the credentials
+              // of a physical tenant
+              "security.client",
               "security.csrf",
               "security.http-headers",
               // forward declaration — property lands with #54898

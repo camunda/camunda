@@ -124,12 +124,12 @@ class AuditLogConfigurationTest {
   }
 
   @Test
-  void shouldDisableVariableHistoryByDefault() {
+  void shouldEnableVariableHistoryByDefault() {
     // when
     final var config = new AuditLogConfiguration();
 
     // then
-    assertThat(config.isVariableHistoryEnabled()).isFalse();
+    assertThat(config.isVariableHistoryEnabled()).isTrue();
   }
 
   @Test

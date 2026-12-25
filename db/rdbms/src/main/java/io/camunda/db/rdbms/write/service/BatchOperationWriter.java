@@ -292,7 +292,7 @@ public class BatchOperationWriter implements RdbmsWriter {
   }
 
   void insertErrors(final String batchOperationKey, final BatchOperationErrorsDto errors) {
-    final BatchOperationErrorsDto truncatedErrors =
+    final var truncatedErrors =
         new BatchOperationErrorsDto(
             batchOperationKey,
             errors.errors().stream()

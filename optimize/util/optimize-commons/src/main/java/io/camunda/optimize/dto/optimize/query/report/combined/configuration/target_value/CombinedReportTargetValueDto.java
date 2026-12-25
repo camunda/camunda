@@ -31,7 +31,7 @@ public class CombinedReportTargetValueDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedReportTargetValueDto that = (CombinedReportTargetValueDto) o;
+    final var that = (CombinedReportTargetValueDto) o;
     return Objects.equals(countChart, that.countChart)
         && Objects.equals(active, that.active)
         && Objects.equals(durationChart, that.durationChart);

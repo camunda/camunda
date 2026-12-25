@@ -47,9 +47,7 @@ public class AuditLogExportHandler<R extends RecordValue> implements RdbmsExport
 
   @Override
   public boolean canExport(final Record<R> record) {
-    final var info = AuditLogInfo.of(record);
-
-    return transformer.supports(record) && configuration.isEnabled(info);
+    return transformer.supports(record) && configuration.isEnabled(AuditLogInfo.of(record));
   }
 
   @Override

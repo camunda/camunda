@@ -12,6 +12,7 @@ import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.Nullable;
 
 public class PackedValue extends BaseValue {
   private final DirectBuffer buffer = new UnsafeBuffer(0, 0);
@@ -40,6 +41,14 @@ public class PackedValue extends BaseValue {
 
   @Override
   public void writeJSON(final StringBuilder builder) {
+    writeJSON(builder, length);
+  }
+
+  public static void writeJSON(final StringBuilder builder, final @Nullable DirectBuffer value) {
+    writeJSON(builder, value == null ? 0 : value.capacity());
+  }
+
+  public static void writeJSON(final StringBuilder builder, final int length) {
     builder.append("\"[packed value (length=");
     builder.append(length);
     builder.append(")]\"");
@@ -79,7 +88,7 @@ public class PackedValue extends BaseValue {
       return false;
     }
 
-    final PackedValue that = (PackedValue) o;
+    final var that = (PackedValue) o;
     return length == that.length && Objects.equals(buffer, that.buffer);
   }
 }

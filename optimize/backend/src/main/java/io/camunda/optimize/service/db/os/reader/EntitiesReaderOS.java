@@ -16,6 +16,7 @@ import static io.camunda.optimize.service.db.DatabaseConstants.SINGLE_PROCESS_RE
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.term;
 import static io.camunda.optimize.service.db.os.client.dsl.QueryDSL.terms;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.AGENTIC_CONTROL_DASHBOARD;
+import static io.camunda.optimize.service.db.schema.index.DashboardIndex.AGENT_INSIGHTS_DASHBOARD;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.BUSINESS_VALUE_DASHBOARD;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.INSTANT_PREVIEW_DASHBOARD;
 import static io.camunda.optimize.service.db.schema.index.DashboardIndex.MANAGEMENT_DASHBOARD;
@@ -109,6 +110,7 @@ public class EntitiesReaderOS implements EntitiesReader {
             .mustNot(QueryDSL.exists(COLLECTION_ID))
             .mustNot(term(AGENTIC_CONTROL_DASHBOARD, true))
             .mustNot(term(BUSINESS_VALUE_DASHBOARD, true))
+            .mustNot(term(AGENT_INSIGHTS_DASHBOARD, true))
             .must(
                 new BoolQuery.Builder()
                     .minimumShouldMatch("1")
@@ -140,10 +142,10 @@ public class EntitiesReaderOS implements EntitiesReader {
       query.must(term(OWNER, ownerId));
     }
 
-    final SourceFilter filter =
+    final var filter =
         new SourceFilter.Builder().excludes(Arrays.asList(ENTITY_LIST_EXCLUDES)).build();
 
-    final SourceConfig sourceConfig = new SourceConfig.Builder().filter(filter).build();
+    final var sourceConfig = new SourceConfig.Builder().filter(filter).build();
 
     final SearchRequest.Builder requestBuilder =
         createReportAndDashboardSearchRequest()
@@ -185,7 +187,7 @@ public class EntitiesReaderOS implements EntitiesReader {
                 collectionId -> {
                   final Aggregation termsAggregation =
                       new TermsAggregation.Builder().field(INDEX_FIELD).build().toAggregation();
-                  final Aggregation aggregation =
+                  final var aggregation =
                       new Aggregation.Builder()
                           .filter(term(COLLECTION_ID, collectionId))
                           .aggregations(Map.of(AGG_BY_INDEX_COUNT, termsAggregation))
@@ -247,7 +249,7 @@ public class EntitiesReaderOS implements EntitiesReader {
       return Optional.empty();
     }
 
-    final EntityNameResponseDto result = new EntityNameResponseDto();
+    final var result = new EntityNameResponseDto();
     for (final MultiGetResponseItem<CollectionEntity> itemResponse : multiGetItemResponse.docs()) {
       if (itemResponse.isResult()) {
         final Optional<CollectionEntity> optionalResponse =

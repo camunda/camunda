@@ -13,8 +13,12 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceLifecycle;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBusinessRuleTask;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEvent;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableJobWorkerElement;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableScriptTask;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableStartEvent;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedCommandWriter;
@@ -298,9 +302,13 @@ public class EventTriggerBehavior {
 
   /**
    * Returns the source of an event payload that the given element caught, with that element as the
-   * causing element. A job worker element with a job type gives {@code JOB_COMPLETION}, any other
-   * element gives {@code UNKNOWN}. The returned record is reused by the next call, so write the
-   * variables before you derive another source.
+   * causing element. An error catch event gives {@code JOB_ERROR}, a message catch element gives
+   * {@code MESSAGE_CORRELATION}, a conditional catch event gives {@code CONDITIONAL_EVALUATION}, a
+   * FEEL script task gives {@code SCRIPT_RESULT}, a business rule task with a called decision gives
+   * {@code DECISION_RESULT}, a call activity gives {@code CALL_ACTIVITY_OUTPUT}, a job worker
+   * element with a job type gives {@code JOB_COMPLETION}, any other element gives {@code UNKNOWN}.
+   * The returned record is reused by the next call, so write the variables before you derive
+   * another source.
    */
   public VariableSourceRecord eventPayloadSource(
       final ExecutableFlowElement catchingElement, final long catchingElementInstanceKey) {
@@ -311,8 +319,36 @@ public class EventTriggerBehavior {
   }
 
   private static VariableOperationType eventPayloadType(final ExecutableFlowElement element) {
-    // Task headers alone create job worker properties, for example on a FEEL script task. Only a
-    // job type tells that a job completed the payload.
+    // Only a job sends variables with an error. An error end event throws without variables.
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isError()) {
+      return VariableOperationType.JOB_ERROR;
+    }
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isMessage()) {
+      return VariableOperationType.MESSAGE_CORRELATION;
+    }
+    // Only an evaluate conditional request sends variables. A variable change that triggers a
+    // conditional catch event sends none.
+    if (element instanceof final ExecutableCatchEvent catchEvent && catchEvent.isConditional()) {
+      return VariableOperationType.CONDITIONAL_EVALUATION;
+    }
+    // A script task with an expression stores its result as the payload. A script task with a job
+    // type has no expression, so it still gives JOB_COMPLETION below.
+    if (element instanceof final ExecutableScriptTask scriptTask
+        && scriptTask.getExpression() != null) {
+      return VariableOperationType.SCRIPT_RESULT;
+    }
+    // A business rule task with a called decision stores its result as the payload. One with a job
+    // type has no decision id, so it still gives JOB_COMPLETION below.
+    if (element instanceof final ExecutableBusinessRuleTask businessRuleTask
+        && businessRuleTask.getDecisionId() != null) {
+      return VariableOperationType.DECISION_RESULT;
+    }
+    // A call activity holds the variables of its completed child as its own trigger.
+    if (element instanceof ExecutableCallActivity) {
+      return VariableOperationType.CALL_ACTIVITY_OUTPUT;
+    }
+    // Task headers alone create job worker properties. Only a job type tells that a job completed
+    // the payload.
     if (element instanceof final ExecutableJobWorkerElement jobWorker
         && jobWorker.getJobWorkerProperties() != null
         && jobWorker.getJobWorkerProperties().getType() != null) {

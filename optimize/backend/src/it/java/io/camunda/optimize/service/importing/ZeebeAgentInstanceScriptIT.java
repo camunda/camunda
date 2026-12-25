@@ -204,7 +204,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // when: UPDATED batch with new status, metrics, tools
     final ProcessInstanceDto updated = buildBaseInstance();
-    final AgentInstanceDto updatedAgent = new AgentInstanceDto();
+    final var updatedAgent = new AgentInstanceDto();
     updatedAgent.setAgentInstanceId(AGENT_ID);
     updatedAgent.setFlowNodeId("agentTask");
     updatedAgent.setStatus("THINKING");
@@ -249,7 +249,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // when: UPDATED batch carries cache tokens
     final ProcessInstanceDto updated = buildBaseInstance();
-    final AgentInstanceDto updatedAgent = new AgentInstanceDto();
+    final var updatedAgent = new AgentInstanceDto();
     updatedAgent.setAgentInstanceId(AGENT_ID);
     updatedAgent.setFlowNodeId("agentTask");
     updatedAgent.setStatus("THINKING");
@@ -318,7 +318,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
     // COMPLETED's lastUpdatedDate. The timestamp branch alone would let the write through; only
     // the terminal-status guard should block it.
     final ProcessInstanceDto updated = buildBaseInstance();
-    final AgentInstanceDto updatedAgent = new AgentInstanceDto();
+    final var updatedAgent = new AgentInstanceDto();
     updatedAgent.setAgentInstanceId(AGENT_ID);
     updatedAgent.setFlowNodeId("agentTask");
     updatedAgent.setStatus("THINKING");
@@ -350,7 +350,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // when: stale UPDATED arrives with lastUpdatedDate 09:59:00 (older) and INITIALIZING status
     final ProcessInstanceDto stale = buildBaseInstance();
-    final AgentInstanceDto staleAgent = new AgentInstanceDto();
+    final var staleAgent = new AgentInstanceDto();
     staleAgent.setAgentInstanceId(AGENT_ID);
     staleAgent.setFlowNodeId("agentTask");
     staleAgent.setStatus("INITIALIZING");
@@ -500,7 +500,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private ProcessInstanceDto buildBaseInstance() {
-    final ProcessInstanceDto dto = new ProcessInstanceDto();
+    final var dto = new ProcessInstanceDto();
     dto.setProcessInstanceId(INSTANCE_ID);
     dto.setProcessDefinitionKey(PROCESS_KEY);
     dto.setProcessDefinitionId("1");
@@ -510,7 +510,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private AgentInstanceDto createdAgent(final String agentId) {
-    final AgentInstanceDto dto = new AgentInstanceDto();
+    final var dto = new AgentInstanceDto();
     dto.setAgentInstanceId(agentId);
     dto.setFlowNodeId("agentTask");
     dto.setStartDate(START_TIME);
@@ -522,8 +522,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private AgentInstanceDto createdAgentWithDefinition(final String agentId) {
     final AgentInstanceDto dto = createdAgent(agentId);
-    final AgentInstanceDto.AgentDefinitionDto definition =
-        new AgentInstanceDto.AgentDefinitionDto();
+    final var definition = new AgentInstanceDto.AgentDefinitionDto();
     definition.setModel("gpt-4o");
     definition.setProvider("openai");
     dto.setDefinition(definition);
@@ -531,7 +530,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private AgentInstanceDto completedAgent(final String agentId) {
-    final AgentInstanceDto dto = new AgentInstanceDto();
+    final var dto = new AgentInstanceDto();
     dto.setAgentInstanceId(agentId);
     dto.setFlowNodeId("agentTask");
     dto.setStatus("COMPLETED");
@@ -543,7 +542,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private AgentMetricsDto metrics() {
-    final AgentMetricsDto m = new AgentMetricsDto();
+    final var m = new AgentMetricsDto();
     m.setInputTokens(100L);
     m.setOutputTokens(200L);
     m.setModelCalls(3L);
@@ -552,7 +551,7 @@ class ZeebeAgentInstanceScriptIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   private List<AgentToolDto> tools() {
-    final AgentToolDto tool = new AgentToolDto();
+    final var tool = new AgentToolDto();
     tool.setName("search");
     return List.of(tool);
   }

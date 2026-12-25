@@ -34,8 +34,8 @@ public class URLRedirectFilter implements Filter {
   public void doFilter(
       final ServletRequest request, final ServletResponse response, final FilterChain chain)
       throws IOException, ServletException {
-    final HttpServletRequest httpRequest = (HttpServletRequest) request;
-    final HttpServletResponse httpResponse = (HttpServletResponse) response;
+    final var httpRequest = (HttpServletRequest) request;
+    final var httpResponse = (HttpServletResponse) response;
 
     String requestURI = httpRequest.getRequestURI();
     final String originalRequestURI = requestURI;

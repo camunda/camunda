@@ -37,14 +37,30 @@ to merge to `main`, gate it behind a feature flag.
 
 ### Creating a flag
 
-Export a boolean `const` from
+Add the flag name to `runtimeFeatureSchema` in
+`src/shared/runtime-feature.ts`, then export a boolean `const` from
 `src/shared/feature-flags.ts`. Use `SCREAMING_SNAKE_CASE` and
-default to `false`.
+initialize it with `isRuntimeFeatureEnabled`, which is `false` unless
+the flag is switched on at runtime.
 
 ```ts
 // src/shared/feature-flags.ts
-export const ENABLE_PROCESS_MIGRATION = false;
+const ENABLE_PROCESS_MIGRATION = isRuntimeFeatureEnabled("processMigration");
 ```
+
+### Enabling a flag at runtime
+
+Runtime flags are an opt-in for previews and demos, not access
+control. The backend must still enforce permissions.
+
+- **URL:** add `?enable<FlagName>=true` to any app URL, for example
+  `?enableProcessMigration=true`. `=false` switches it off.
+- **Console:** run `window.toggleFeature("processMigration")`. It
+  flips the flag and reloads the page.
+
+Both store the flag in `sessionStorage`, so it stays on across in-app
+navigation, reloads and the login redirect until the tab is closed.
+The flag constants are read once when the app loads.
 
 ### Using a flag
 

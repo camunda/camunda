@@ -134,8 +134,8 @@ public class RecoverProcessDefinitionsMultiDbIT {
       args.add("--connect-password=" + connectConfiguration.getPassword());
     }
 
-    final StringWriter out = new StringWriter();
-    final StringWriter err = new StringWriter();
+    final var out = new StringWriter();
+    final var err = new StringWriter();
     final int exitCode;
     try (final PrintWriter outWriter = new PrintWriter(out);
         final PrintWriter errWriter = new PrintWriter(err)) {
@@ -165,7 +165,7 @@ public class RecoverProcessDefinitionsMultiDbIT {
   }
 
   private String takePartitionOneSnapshot() {
-    final PartitionsActuator partitions = PartitionsActuator.of(BROKER);
+    final var partitions = PartitionsActuator.of(BROKER);
     partitions.takeSnapshot();
     return Awaitility.await("until a partition-1 snapshot exists")
         .atMost(Duration.ofSeconds(TIMEOUT))

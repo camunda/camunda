@@ -38,7 +38,7 @@ public class BrokerCreateGlobalListenerRequest extends BrokerExecuteCommand<Glob
 
   @Override
   protected GlobalListenerRecord toResponseDto(final DirectBuffer buffer) {
-    final GlobalListenerRecord responseDto = new GlobalListenerRecord();
+    final var responseDto = new GlobalListenerRecord();
     responseDto.wrap(buffer);
     return responseDto;
   }

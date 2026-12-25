@@ -11,7 +11,10 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
+import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
+import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.SnapshotCopyUtil;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
 import io.camunda.zeebe.snapshots.SnapshotFileInfoProvider;
@@ -34,6 +37,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.CRC32C;
 import org.junit.Before;
 import org.junit.Rule;
@@ -96,6 +100,34 @@ public class FileBasedSnapshotStoreTest {
 
     // then
     assertThat(snapshotsDir).doesNotExist();
+  }
+
+  @Test
+  public void shouldContinueRunningWhenCpuBudgetIsExhausted() throws Exception {
+    // given - Raft's thread blocks on snapshot store calls while receiving a snapshot, so the
+    // store must keep running even when the tenant's CPU budget is exhausted
+    final var exhaustedRoot = temporaryFolder.newFolder("exhausted-snapshots").toPath();
+    try (final var exhaustedScheduler = ActorScheduler.newActorScheduler().build()) {
+      exhaustedScheduler.start();
+      exhaustedScheduler.cpuBudgetGate().setExhausted(true);
+      final var store =
+          new FileBasedSnapshotStore(
+              0,
+              PARTITION_ID,
+              exhaustedRoot,
+              snapshotPath -> SnapshotFilesInfo.none(),
+              meterRegistry);
+      assertThat(exhaustedScheduler.submitActor(store)).succeedsWithin(Duration.ofSeconds(5));
+
+      // when
+      final var received = store.newReceivedSnapshot("1-1-1-1-1");
+      assertThat(received).succeedsWithin(Duration.ofSeconds(5));
+      final var aborted = received.join().abort();
+
+      // then
+      assertThat(aborted).succeedsWithin(Duration.ofSeconds(5));
+      assertThat(store.closeAsync()).succeedsWithin(Duration.ofSeconds(5));
+    }
   }
 
   @Test
@@ -456,6 +488,22 @@ public class FileBasedSnapshotStoreTest {
   }
 
   @Test
+  public void shouldReturnImmutableSnapshotCopyFromGetAvailableSnapshots() {
+    // given
+    final var firstSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var captured = snapshotStore.getAvailableSnapshots().join();
+    assertThat(captured).containsExactly(firstSnapshot);
+
+    // when - mutate the store by persisting a newer snapshot (which purges the unreserved first
+    // one)
+    final var secondSnapshot = takeTransientSnapshot(2, snapshotStore).persist().join();
+
+    // then - previously returned set is unaffected and safe to iterate from another thread
+    assertThat(captured).containsExactly(firstSnapshot);
+    assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(secondSnapshot);
+  }
+
+  @Test
   public void shouldNotReserveDeletedSnapshot() throws IOException {
     // given
     final var snapshotToReserve = takeTransientSnapshot(1, snapshotStore).persist().join();
@@ -504,6 +552,53 @@ public class FileBasedSnapshotStoreTest {
         .containsExactlyInAnyOrder(reservedSnashot, newSnapshot);
     assertThat(reservedSnashot.getPath()).exists();
     assertThat(newSnapshot.getPath()).exists();
+  }
+
+  @Test
+  public void shouldDeleteSupersededSnapshotWhenItsLastReservationIsReleased() {
+    // given - a snapshot superseded while reserved survives the newer snapshot's cleanup
+    final var reservedSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var reservation = reservedSnapshot.reserve().join();
+    final var newSnapshot = takeTransientSnapshot(2, snapshotStore).persist().join();
+    assertThat(reservedSnapshot.getPath()).exists();
+    final var compactionBoundChanges = new AtomicInteger();
+    final var listener =
+        new PersistedSnapshotListener() {
+          @Override
+          public void onNewSnapshot(final PersistedSnapshot newPersistedSnapshot) {}
+
+          @Override
+          public void onCompactionBoundChanged() {
+            compactionBoundChanges.incrementAndGet();
+            snapshotStore.removeSnapshotListener(this);
+          }
+        };
+    snapshotStore.addSnapshotListener(listener).join();
+    assertThat(snapshotStore.getCompactionBound().join()).isEqualTo(1L);
+
+    // when
+    reservation.release().join();
+
+    // then - even on an idle partition the release moves the bound and notifies Raft
+    assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(newSnapshot);
+    assertThat(reservedSnapshot.getPath()).doesNotExist();
+    assertThat(compactionBoundChanges).hasValue(1);
+    assertThat(snapshotStore.removeSnapshotListener(listener).join()).isFalse();
+    assertThat(snapshotStore.getCompactionBound().join()).isEqualTo(newSnapshot.getIndex());
+  }
+
+  @Test
+  public void shouldKeepLatestSnapshotWhenItsLastReservationIsReleased() {
+    // given
+    final var latestSnapshot = takeTransientSnapshot(1, snapshotStore).persist().join();
+    final var reservation = latestSnapshot.reserve().join();
+
+    // when
+    reservation.release().join();
+
+    // then
+    assertThat(snapshotStore.getAvailableSnapshots().join()).containsExactly(latestSnapshot);
+    assertThat(latestSnapshot.getPath()).exists();
   }
 
   @Test

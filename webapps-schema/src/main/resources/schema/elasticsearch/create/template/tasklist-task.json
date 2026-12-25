@@ -135,6 +135,9 @@
       },
       "isSuspended": {
         "type": "boolean"
+      },
+      "displayName": {
+        "type": "keyword"
       }
     }
   }

@@ -29,12 +29,13 @@ tasks.register<PrintGradleProjectInventoryTask>("printGradleProjectInventory") {
 
 tasks.register("buildDistball") {
   group = "distribution"
-  description = "Builds the distribution tar (-Pdist.tar.gzip=true: tar.gz), with frontend assets."
+  description =
+    "Builds the distribution tar (-Pdist.tar.gzip=true: tar.gz; -Pskip.fe.build=false: include frontend)."
   dependsOn(":camunda-zeebe:distTar")
 }
 
 tasks.register("buildDistballZip") {
   group = "distribution"
-  description = "Builds the distribution zip, including frontend assets."
+  description = "Builds the distribution zip (-Pskip.fe.build=false: include frontend)."
   dependsOn(":camunda-zeebe:distZip")
 }

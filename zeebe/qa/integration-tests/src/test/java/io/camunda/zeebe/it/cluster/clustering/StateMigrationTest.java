@@ -66,7 +66,7 @@ public class StateMigrationTest {
 
     final var jobKey = activateResponse.getJobs().getFirst().getKey();
 
-    final Duration backoffTimeout = Duration.ofDays(1);
+    final var backoffTimeout = Duration.ofDays(1);
     clientRule
         .getClient()
         .newFailCommand(jobKey)

@@ -34,16 +34,14 @@ public final class RelativeFlowNodeDateFilterBuilder {
 
   public static RelativeFlowNodeDateFilterBuilder startDate(
       final ProcessFilterBuilder filterBuilder) {
-    final RelativeFlowNodeDateFilterBuilder builder =
-        new RelativeFlowNodeDateFilterBuilder(filterBuilder);
+    final var builder = new RelativeFlowNodeDateFilterBuilder(filterBuilder);
     builder.type = FLOW_NODE_START_DATE;
     return builder;
   }
 
   public static RelativeFlowNodeDateFilterBuilder endDate(
       final ProcessFilterBuilder filterBuilder) {
-    final RelativeFlowNodeDateFilterBuilder builder =
-        new RelativeFlowNodeDateFilterBuilder(filterBuilder);
+    final var builder = new RelativeFlowNodeDateFilterBuilder(filterBuilder);
     builder.type = FLOW_NODE_END_DATE;
     return builder;
   }

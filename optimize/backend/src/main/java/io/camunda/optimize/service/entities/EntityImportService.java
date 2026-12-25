@@ -24,6 +24,7 @@ import io.camunda.optimize.dto.optimize.rest.export.dashboard.DashboardDefinitio
 import io.camunda.optimize.dto.optimize.rest.export.report.CombinedProcessReportDefinitionExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.report.ReportDefinitionExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.report.SingleProcessReportDefinitionExportDto;
+import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.service.collection.CollectionService;
 import io.camunda.optimize.service.entities.dashboard.DashboardImportService;
 import io.camunda.optimize.service.entities.report.ReportImportService;
@@ -42,10 +43,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EntityImportService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(EntityImportService.class);
 
   private final ReportImportService reportImportService;
   private final DashboardImportService dashboardImportService;
@@ -69,6 +74,8 @@ public class EntityImportService {
     validateNoInstantPreviewEntities(entitiesToImport);
     validateNoAgenticControlEntities(entitiesToImport);
     validateNoBusinessValueEntities(entitiesToImport);
+    validateNoAgentInsightsEntities(entitiesToImport);
+    validateNoAgentRunReports(entitiesToImport);
     return importValidatedEntities(collectionId, entitiesToImport);
   }
 
@@ -107,6 +114,8 @@ public class EntityImportService {
     final CollectionDefinitionDto collection =
         getAndValidateCollectionExistsAndIsAccessibleOrFail(userId, collectionId);
     validateCompletenessOrFail(entitiesToImport);
+    validateNoAgentInsightsEntities(entitiesToImport);
+    validateNoAgentRunReports(entitiesToImport);
 
     final List<ReportDefinitionExportDto> reportsToImport =
         retrieveAllReportsToImport(entitiesToImport);
@@ -154,10 +163,9 @@ public class EntityImportService {
       }
       return exportDtos;
     } catch (final JsonProcessingException e) {
+      LOG.debug("Could not parse the provided import file", e);
       throw new OptimizeImportFileInvalidException(
-          "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos."
-              + " Error:"
-              + e.getMessage());
+          "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos.");
     }
   }
 
@@ -262,6 +270,37 @@ public class EntityImportService {
                 (DASHBOARD.equals(exportDto.getExportEntityType())
                     && ((DashboardDefinitionExportDto) exportDto).isBusinessValueDashboard()))) {
       throw new OptimizeValidationException("Cannot import business value dashboards.");
+    }
+  }
+
+  private void validateNoAgentInsightsEntities(
+      final Set<OptimizeEntityExportDto> entitiesToImport) {
+    if (entitiesToImport.stream()
+        .anyMatch(
+            exportDto ->
+                (DASHBOARD.equals(exportDto.getExportEntityType())
+                    && ((DashboardDefinitionExportDto) exportDto).isAgentInsightsDashboard()))) {
+      throw new OptimizeValidationException("Cannot import agent insights dashboards.");
+    }
+  }
+
+  private void validateNoAgentRunReports(final Set<OptimizeEntityExportDto> entitiesToImport) {
+    final List<String> rejectedReports =
+        entitiesToImport.stream()
+            .filter(exportDto -> SINGLE_PROCESS_REPORT.equals(exportDto.getExportEntityType()))
+            .map(SingleProcessReportDefinitionExportDto.class::cast)
+            .filter(exportDto -> !exportDto.getData().getAgentRunOnlyParts().isEmpty())
+            .map(
+                exportDto ->
+                    exportDto.getId()
+                        + " ("
+                        + String.join(", ", exportDto.getData().getAgentRunOnlyParts())
+                        + ")")
+            .toList();
+    if (!rejectedReports.isEmpty()) {
+      throw new BadRequestException(
+          "Cannot import reports that use parts only the agent insights reports may use: "
+              + String.join("; ", rejectedReports));
     }
   }
 }

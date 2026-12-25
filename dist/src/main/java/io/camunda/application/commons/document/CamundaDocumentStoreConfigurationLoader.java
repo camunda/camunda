@@ -158,24 +158,15 @@ public final class CamundaDocumentStoreConfigurationLoader
       final String unifiedField,
       final String propertyKey,
       final Object unifiedValue) {
-    if (unifiedValue != null) {
-      UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
-          PREFIX + storeType + "." + storeId + "." + unifiedField,
-          String.valueOf(unifiedValue),
-          String.class,
-          BackwardsCompatibilityMode.SUPPORTED,
-          Set.of(LEGACY_STORE_PREFIX + storeId.toUpperCase() + "_" + propertyKey));
-      properties.put(propertyKey, String.valueOf(unifiedValue));
-      return;
-    }
-
-    final String resolved =
-        UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(
+    final String configuredValue = unifiedValue == null ? null : String.valueOf(unifiedValue);
+    final String validatedValue =
+        UnifiedConfigurationHelper.validateSensitiveLegacyConfiguration(
             PREFIX + storeType + "." + storeId + "." + unifiedField,
-            null,
+            configuredValue,
             String.class,
             BackwardsCompatibilityMode.SUPPORTED,
             Set.of(LEGACY_STORE_PREFIX + storeId.toUpperCase() + "_" + propertyKey));
+    final String resolved = configuredValue != null ? configuredValue : validatedValue;
     if (resolved != null) {
       properties.put(propertyKey, resolved);
     }

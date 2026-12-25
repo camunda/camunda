@@ -1,0 +1,6 @@
+{
+  "clusterBehavior" : {
+    "type" : "object<ClusterBehaviorValue>",
+    "hasDefault" : true
+  }
+}

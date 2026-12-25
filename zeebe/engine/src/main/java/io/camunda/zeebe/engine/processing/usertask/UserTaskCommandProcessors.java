@@ -41,7 +41,7 @@ public final class UserTaskCommandProcessors {
       final AsyncRequestBehavior asyncRequestBehavior,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck) {
-    final EventHandle eventHandle =
+    final var eventHandle =
         new EventHandle(
             keyGenerator,
             processingState.getEventScopeInstanceState(),
@@ -49,7 +49,8 @@ public final class UserTaskCommandProcessors {
             processingState.getProcessState(),
             bpmnBehaviors.eventTriggerBehavior(),
             bpmnBehaviors.stateBehavior(),
-            bpmnBehaviors.storageOrdinalProvider());
+            bpmnBehaviors.storageOrdinalProvider(),
+            bpmnBehaviors.caseBehavior());
 
     final var userTaskAuth = new UserTaskAuthorizationCheck(cslCheck);
 

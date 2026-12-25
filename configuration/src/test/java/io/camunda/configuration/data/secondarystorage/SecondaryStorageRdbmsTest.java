@@ -17,7 +17,6 @@ import io.camunda.configuration.beanoverrides.SearchEngineConnectPropertiesOverr
 import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.beans.SearchEngineConnectProperties;
 import io.camunda.exporter.rdbms.ExporterConfiguration;
-import io.camunda.operate.OperatePropertiesOverride;
 import io.camunda.search.connect.configuration.DatabaseType;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.ValidatorsCfg;
@@ -37,11 +36,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
-@ActiveProfiles({"broker", "operate"})
+@ActiveProfiles({"broker"})
 @SpringJUnitConfig({
   UnifiedConfiguration.class,
   UnifiedConfigurationHelper.class,
-  OperatePropertiesOverride.class,
   BrokerBasedPropertiesOverride.class,
   SearchEngineConnectPropertiesOverride.class,
 })
@@ -304,10 +302,10 @@ public class SecondaryStorageRdbmsTest {
     void shouldIgnoreRdbmsExporterConfiguredPerPhysicalTenant() {
       // the per-tenant path goes through BrokerBasedPropertiesOverride.convert (invoked per tenant
       // by SystemContextLoader), which runs the same reserved-exporter handling
-      final MockEnvironment environment = new MockEnvironment();
+      final var environment = new MockEnvironment();
       environment.setProperty("camunda.data.secondary-storage.type", "rdbms");
       environment.setProperty("camunda.data.exporters.rdbms.args.queue-size", "0");
-      final Camunda perTenant = new Camunda();
+      final var perTenant = new Camunda();
       Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(perTenant));
 
       final BrokerBasedProperties props;

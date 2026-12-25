@@ -12,6 +12,7 @@ import static java.util.Objects.requireNonNull;
 import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.logstreams.log.LogStream;
+import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
 import io.camunda.zeebe.stream.api.EventFilter;
@@ -21,10 +22,12 @@ import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
 import io.camunda.zeebe.stream.api.StreamProcessorLifecycleAware;
 import io.camunda.zeebe.stream.api.scheduling.ScheduledCommandCache.NoopScheduledCommandCache;
 import io.camunda.zeebe.stream.api.scheduling.ScheduledCommandCache.StageableScheduledCommandCache;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 public final class StreamProcessorBuilder {
@@ -86,6 +89,21 @@ public final class StreamProcessorBuilder {
   public StreamProcessorBuilder partitionCommandSender(
       final InterPartitionCommandSender interPartitionCommandSender) {
     streamProcessorContext.partitionCommandSender(interPartitionCommandSender);
+    return this;
+  }
+
+  /**
+   * Invoked, in {@link StreamProcessorMode#PROCESSING} and {@link StreamProcessorMode#REPLAY} mode
+   * alike, when the processor stops because it met a record written by a newer broker version.
+   * Instead of reporting the processor as dead, which stops the whole partition, it is reported
+   * unhealthy. The owner is expected to make sure this broker does not lead the partition until it
+   * is upgraded. It receives the broker version of the record, which is the oldest version that can
+   * process it. Defaults to doing nothing. Runs on the stream processor's actor, so it must not
+   * block.
+   */
+  public StreamProcessorBuilder onRecordFromNewerVersion(
+      final Consumer<VersionInfo> onRecordFromNewerVersion) {
+    streamProcessorContext.onRecordFromNewerVersion(onRecordFromNewerVersion);
     return this;
   }
 
@@ -186,6 +204,15 @@ public final class StreamProcessorBuilder {
   public StreamProcessorBuilder meterRegistry(
       final io.micrometer.core.instrument.MeterRegistry meterRegistry) {
     streamProcessorContext.meterRegistry(meterRegistry);
+    return this;
+  }
+
+  /**
+   * Enables continuing traces carried in {@code RecordMetadata}; without it the stream processor
+   * creates no spans.
+   */
+  public StreamProcessorBuilder openTelemetry(final OpenTelemetry openTelemetry) {
+    streamProcessorContext.openTelemetry(openTelemetry);
     return this;
   }
 

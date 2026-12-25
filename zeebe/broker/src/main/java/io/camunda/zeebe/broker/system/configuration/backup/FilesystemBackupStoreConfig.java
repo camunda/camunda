@@ -40,7 +40,7 @@ public class FilesystemBackupStoreConfig implements ConfigurationEntry {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final FilesystemBackupStoreConfig that = (FilesystemBackupStoreConfig) o;
+    final var that = (FilesystemBackupStoreConfig) o;
     return Objects.equals(basePath, that.basePath);
   }
 

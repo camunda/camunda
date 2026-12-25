@@ -333,7 +333,7 @@ public class AtomixCluster implements BootstrapService, Managed<Void> {
       final GroupMembershipProtocol membershipProtocol,
       final Version version) {
     // If the local node has not be configured, create a default node.
-    final Member localMember =
+    final var localMember =
         Member.builder()
             .withId(config.getNodeConfig().getId())
             .withNodeVersion(config.getNodeConfig().getNodeVersion())

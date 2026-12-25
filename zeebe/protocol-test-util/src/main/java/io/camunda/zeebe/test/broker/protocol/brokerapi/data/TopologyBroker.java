@@ -59,7 +59,7 @@ public final class TopologyBroker {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TopologyBroker that = (TopologyBroker) o;
+    final var that = (TopologyBroker) o;
     return nodeId == that.nodeId;
   }
 

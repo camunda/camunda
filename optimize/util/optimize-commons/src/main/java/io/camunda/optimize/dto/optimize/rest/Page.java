@@ -102,7 +102,7 @@ public class Page<T> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final Page<?> page = (Page<?>) o;
+    final var page = (Page<?>) o;
     return Objects.equals(offset, page.offset)
         && Objects.equals(limit, page.limit)
         && Objects.equals(total, page.total)

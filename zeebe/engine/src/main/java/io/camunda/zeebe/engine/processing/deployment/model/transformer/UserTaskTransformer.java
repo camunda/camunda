@@ -20,6 +20,7 @@ import io.camunda.zeebe.engine.processing.deployment.model.transformation.Transf
 import io.camunda.zeebe.model.bpmn.instance.FlowNode;
 import io.camunda.zeebe.model.bpmn.instance.UserTask;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeFormDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeHeader;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebePriorityDefinition;
@@ -72,6 +73,7 @@ public final class UserTaskTransformer implements ModelElementTransformer<UserTa
     if (isZeebeUserTask) {
       transformExternalReference(element, userTaskProperties);
       transformTaskPriority(element, userTaskProperties);
+      transformDisplayName(element, userTaskProperties);
       userTask.setUserTaskProperties(userTaskProperties);
       transformTaskListeners(element, userTask, userTaskProperties);
     } else {
@@ -294,6 +296,18 @@ public final class UserTaskTransformer implements ModelElementTransformer<UserTa
     }
   }
 
+  private void transformDisplayName(
+      final UserTask element, final UserTaskProperties userTaskProperties) {
+    final var displayNameDefinition =
+        element.getSingleExtensionElement(ZeebeDisplayNameDefinition.class);
+    if (displayNameDefinition != null) {
+      final var displayName = displayNameDefinition.getDisplayName();
+      if (displayName != null && !displayName.isBlank()) {
+        userTaskProperties.setDisplayName(expressionLanguage.parseExpression(displayName));
+      }
+    }
+  }
+
   private void transformTaskListeners(
       final FlowNode element,
       final ExecutableUserTask userTask,
@@ -312,10 +326,10 @@ public final class UserTaskTransformer implements ModelElementTransformer<UserTa
       final String jobType,
       final String jobRetries,
       final UserTaskProperties userTaskProperties) {
-    final TaskListener listener = new TaskListener();
+    final var listener = new TaskListener();
     listener.setEventType(eventType.resolve());
 
-    final JobWorkerProperties jobProperties = new JobWorkerProperties();
+    final var jobProperties = new JobWorkerProperties();
     jobProperties.wrap(userTaskProperties);
     jobProperties.setType(expressionLanguage.parseExpression(jobType));
     jobProperties.setRetries(expressionLanguage.parseExpression(jobRetries));

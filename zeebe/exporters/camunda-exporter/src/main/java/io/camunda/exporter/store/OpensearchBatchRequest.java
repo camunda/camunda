@@ -219,8 +219,8 @@ public class OpensearchBatchRequest implements BatchRequest {
 
   private void addIndexOp(
       final TargetIndex index, final String id, final String routing, final ExporterEntity entity) {
-    final BinaryData binaryDoc = BinaryData.of(entity, jsonpMapper);
-    final IndexOperation<BinaryData> indexOp =
+    final var binaryDoc = BinaryData.of(entity, jsonpMapper);
+    final var indexOp =
         IndexOperation.of(i -> i.index(index.name()).id(id).routing(routing).document(binaryDoc));
     addOperation(BulkOperation.of(b -> b.index(indexOp)), binaryDoc.size());
   }
@@ -230,7 +230,7 @@ public class OpensearchBatchRequest implements BatchRequest {
       final String id,
       final String routing,
       final Consumer<BinaryUpdateOperationWrapper> wrapperConfigurer) {
-    final BinaryUpdateOperationWrapper wrapper = new BinaryUpdateOperationWrapper(jsonpMapper);
+    final var wrapper = new BinaryUpdateOperationWrapper(jsonpMapper);
     wrapperConfigurer.accept(wrapper);
     final UpdateOperation<BinaryData> updateOp =
         wrapper.build(index.name(), id, routing, UPDATE_RETRY_COUNT);
@@ -238,7 +238,7 @@ public class OpensearchBatchRequest implements BatchRequest {
   }
 
   private void addDeleteOp(final TargetIndex index, final String id, final String routing) {
-    final BulkOperation op =
+    final var op =
         BulkOperation.of(b -> b.delete(d -> d.index(index.name()).id(id).routing(routing)));
     addOperation(op, 0L);
   }
@@ -350,7 +350,7 @@ public class OpensearchBatchRequest implements BatchRequest {
             metrics.recordFlushFailureType(item.error().type());
           }
           if (errorHandlers != null) {
-            final Error error = new Error(message, item.error().type(), item.status());
+            final var error = new Error(message, item.error().type(), item.status());
             errorHandlers.accept(item.index(), error);
           } else {
             throw new PersistenceException(message);

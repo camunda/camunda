@@ -96,6 +96,9 @@
             },
             "businessId": {
               "type": "keyword"
+            },
+            "displayName": {
+              "type": "keyword"
             }
           }
         }

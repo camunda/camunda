@@ -20,7 +20,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.filter.data.date.Dat
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.InstanceEndDateFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.InstanceStartDateFilterDto;
 import io.camunda.optimize.service.db.es.filter.DecisionQueryFilterEnhancerES;
-import io.camunda.optimize.service.db.es.filter.ProcessQueryFilterEnhancerES;
+import io.camunda.optimize.service.db.es.filter.InstanceDateQueryFilterEnhancerES;
 import io.camunda.optimize.service.db.es.filter.QueryFilterES;
 import io.camunda.optimize.service.db.es.report.context.DateAggregationContextES;
 import io.camunda.optimize.service.db.filter.FilterContext;
@@ -36,7 +36,7 @@ public final class DateHistogramFilterUtilES {
   public static BoolQuery.Builder createModelElementDateHistogramLimitingFilterFor(
       final DateAggregationContextES context, final DateTimeFormatter dateTimeFormatter) {
 
-    final BoolQuery.Builder queryDate = new BoolQuery.Builder();
+    final var queryDate = new BoolQuery.Builder();
     queryDate.filter(
         f ->
             f.range(
@@ -92,8 +92,8 @@ public final class DateHistogramFilterUtilES {
       final DateAggregationContextES context,
       final DateTimeFormatter dateTimeFormatter) {
 
-    final ProcessQueryFilterEnhancerES queryFilterEnhancer =
-        context.getProcessQueryFilterEnhancer();
+    final InstanceDateQueryFilterEnhancerES queryFilterEnhancer =
+        context.getInstanceDateQueryFilterEnhancer();
 
     final List<DateFilterDataDto<?>> startDateFilters =
         queryFilterEnhancer.extractInstanceFilters(
@@ -129,8 +129,8 @@ public final class DateHistogramFilterUtilES {
       final DateAggregationContextES context,
       final DateTimeFormatter dateTimeFormatter) {
 
-    final ProcessQueryFilterEnhancerES queryFilterEnhancer =
-        context.getProcessQueryFilterEnhancer();
+    final InstanceDateQueryFilterEnhancerES queryFilterEnhancer =
+        context.getInstanceDateQueryFilterEnhancer();
 
     final List<DateFilterDataDto<?>> startDateFilters =
         queryFilterEnhancer.extractInstanceFilters(
@@ -168,7 +168,7 @@ public final class DateHistogramFilterUtilES {
       final List<DateFilterDataDto<?>> filters,
       final QueryFilterES<DateFilterDataDto<?>> queryFilter,
       final FilterContext filterContext) {
-    final BoolQuery.Builder limitFilterQuery = new BoolQuery.Builder();
+    final var limitFilterQuery = new BoolQuery.Builder();
     queryFilter.addFilters(limitFilterQuery, filters, filterContext);
     return limitFilterQuery;
   }

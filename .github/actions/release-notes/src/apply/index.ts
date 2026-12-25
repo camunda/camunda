@@ -302,7 +302,7 @@ function describeState(state: IssueState | undefined): string {
   return state.stateReason === 'NOT_PLANNED' ? 'closed as not planned' : state.stateReason === 'DUPLICATE' ? 'closed as duplicate' : 'closed';
 }
 
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 /** Markdown for the job summary. Everything interpolated is escaped: the
  *  version and the comment text come from files, not from this code. */
@@ -427,6 +427,80 @@ function describeComments(plan: ApplyPlan): string {
     `Comment on ${plural(comments.length, 'issue')}: ${closing} "Released in" and ${comments.length - closing} "Partially delivered".` +
     (skipped.length > 0 ? ` Skipped issues: ${skipped.join(', ')}.` : '')
   );
+}
+
+/** Failed items listed in a real apply's summary; apply-result.json holds them all. */
+export const FAILED_LABEL_LIST_CAP = 100;
+
+/** Version of apply-result.json, the record of what a real apply wrote. */
+export const APPLY_RESULT_SCHEMA_VERSION = '1.0.0';
+
+export interface LabelFailure {
+  readonly target: 'issue' | 'pull_request';
+  readonly number: number;
+  readonly error: string;
+}
+
+/** What a real apply did, written to apply-result.json. */
+export interface WriteResult {
+  readonly schemaVersion: string;
+  readonly version: string;
+  readonly label: string;
+  readonly labelCreated: boolean;
+  readonly applied: { readonly issues: readonly number[]; readonly pullRequests: readonly number[] };
+  readonly alreadyLabelled: { readonly issues: readonly number[]; readonly pullRequests: readonly number[] };
+  readonly failed: readonly LabelFailure[];
+  /** False when the items already carrying the label could not be read: every item was
+   *  then written, so `applied` may include items that already carried it. */
+  readonly existingLabelsRead: boolean;
+  /** Retries after rate limits or transient errors, and the total wait before them. */
+  readonly throttling: { readonly retries: number; readonly waitedSeconds: number };
+  /** Problems that did not stop the run, e.g. the existing labels could not be read. */
+  readonly warnings: readonly string[];
+}
+
+/** Markdown for the job summary of a real apply. Failures are listed so they
+ *  can be found and retried; the rest are counts. With `repository`
+ *  ("owner/repo") each failed number links to its issue or pull request. */
+export function renderWriteReport(result: WriteResult, repository?: string): string {
+  const label = inlineCode(result.label);
+  const applied = result.applied.issues.length + result.applied.pullRequests.length;
+  const already = result.alreadyLabelled.issues.length + result.alreadyLabelled.pullRequests.length;
+  const lines = [
+    `### Release-notes apply: ${escapeHtml(result.version)}`,
+    '',
+    `Added ${label} to ${plural(result.applied.issues.length, 'issue')} and ${plural(result.applied.pullRequests.length, 'pull request')}` +
+      `${result.labelCreated ? ' (label created)' : ''}` +
+      (result.existingLabelsRead
+        ? `. ${already} already carried it. ${result.failed.length} failed.`
+        : `; the existing labels could not be read, so some of them may already have carried it. ${result.failed.length} failed.`),
+    '',
+    'Comments are not posted here; the weekly release-comments workflow still posts them.',
+    '',
+    ...result.warnings.flatMap((warning) => [`⚠ ${escapeHtml(warning)}`, '']),
+    ...(result.throttling.retries > 0
+      ? [`${result.throttling.retries} ${result.throttling.retries === 1 ? 'retry' : 'retries'} after rate limits or transient errors, with ${result.throttling.waitedSeconds} s of waiting in total.`, '']
+      : []),
+  ];
+  if (result.failed.length > 0) {
+    const shown = result.failed.slice(0, FAILED_LABEL_LIST_CAP);
+    const reference = (failure: LabelFailure): string =>
+      repository ? `[#${failure.number}](https://github.com/${repository}/${failure.target === 'issue' ? 'issues' : 'pull'}/${failure.number})` : `#${failure.number}`;
+    lines.push(
+      `#### Not labelled (${result.failed.length}): these do not carry ${label}`,
+      '',
+      'A re-run labels only what is still missing.',
+      '',
+      ...shown.map((failure) => `- ${reference(failure)} (${failure.target === 'issue' ? 'issue' : 'pull request'}) · ${escapeHtml(failure.error)}`),
+    );
+    if (result.failed.length > shown.length) lines.push(`- +${result.failed.length - shown.length} more, see apply-result.json in the run artifacts`);
+    lines.push('');
+  }
+  // An empty labels.json is already one of the warnings above, so it gets no line of its own here.
+  if (applied + already + result.failed.length > 0 && applied === 0 && result.failed.length === 0) {
+    lines.push('Nothing to add: a re-run, or every item already carried the label.', '');
+  }
+  return lines.join('\n');
 }
 
 /** A fence longer than any backtick run inside, so the content cannot close it. */

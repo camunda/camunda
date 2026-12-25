@@ -302,7 +302,7 @@ public class CheckpointScheduleTest {
     actorScheduler.submitActor(checkpointScheduler);
     actorScheduler.workUntilDone();
     final var latestBackupCheckpoint = initTime.toEpochMilli();
-    final AtomicInteger callCount = new AtomicInteger(0);
+    final var callCount = new AtomicInteger(0);
 
     when(backupRequestHandler.getCheckpointState(DEFAULT_PHYSICAL_TENANT_ID))
         .thenAnswer(

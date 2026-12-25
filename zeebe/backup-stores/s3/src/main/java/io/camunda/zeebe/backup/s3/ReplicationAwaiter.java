@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.model.ReplicationStatus;
 
@@ -43,9 +44,15 @@ interface ReplicationAwaiter {
         }
       };
 
-  static ReplicationAwaiter of(final S3AsyncClient client, final S3BackupConfig config) {
-    return config.waitForReplication() ? new PollingReplicationAwaiter(client, config) : NONE;
+  static ReplicationAwaiter of(
+      final S3AsyncClient client, final S3BackupConfig config, final Executor executor) {
+    return config.waitForReplication()
+        ? new PollingReplicationAwaiter(client, config, executor)
+        : NONE;
   }
+
+  /** Ends outstanding waits before the store stops its executor. */
+  default void close() {}
 
   /** Returns the point in time after which {@link #awaitReplication} gives up. */
   Instant deadline();

@@ -172,7 +172,7 @@ class PhysicalTenantExporterAssignedValidationTest {
   void shouldValidateExplicitlyDeclaredDefaultLikeAnyOtherTenant() {
     final Map<String, Camunda> resolved =
         tenants(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID, camundaWithExporters("es"));
-    final Set<String> explicitlyDeclared = Set.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
+    final var explicitlyDeclared = Set.of(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID);
     assertThatExceptionOfType(UnifiedConfigurationException.class)
         .isThrownBy(() -> validate(resolved, explicitlyDeclared))
         .withMessageContaining(PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
@@ -202,10 +202,10 @@ class PhysicalTenantExporterAssignedValidationTest {
   }
 
   private static Camunda camundaWithExporters(final String... exporterIds) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final Map<String, Exporter> exporters = new LinkedHashMap<>();
     for (final String id : exporterIds) {
-      final Exporter exporter = new Exporter();
+      final var exporter = new Exporter();
       exporter.setClassName("com.acme." + id);
       exporters.put(id, exporter);
     }

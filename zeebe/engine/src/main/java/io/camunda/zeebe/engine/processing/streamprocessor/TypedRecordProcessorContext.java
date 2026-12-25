@@ -46,4 +46,10 @@ public interface TypedRecordProcessorContext {
   MeterRegistry getMeterRegistry();
 
   SuspensionMetrics getSuspensionMetrics();
+
+  /**
+   * Returns the gate that answers whether a capability is enabled on this partition. The same
+   * instance serves the whole engine of the partition.
+   */
+  EngineCapabilityGate getCapabilityGate();
 }

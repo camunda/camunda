@@ -73,18 +73,20 @@ public class Grpc implements Cloneable {
 
   /**
    * Sets the maximum age of a gRPC connection before the gateway proactively closes it (via
-   * GOAWAY), forcing the client to reconnect. Defaults to 5 minutes. Set to unset to disable,
-   * keeping grpc-java's own default of an unbounded connection age.
+   * GOAWAY), forcing the client to reconnect. Defaults to unset, i.e. disabled, keeping grpc-java's
+   * own default of an unbounded connection age. Job streams never end on their own, so every stream
+   * on a connection is force-closed once the grace period elapses; streaming workers see a gap in
+   * job delivery at each rotation.
    */
-  private @Nullable Duration maxConnectionAge = Duration.ofMinutes(5);
+  private @Nullable Duration maxConnectionAge;
 
   /**
    * Sets the grace period, after the maximum connection age elapses, during which existing calls on
    * the connection may finish before it is forcibly terminated. Only takes effect when the maximum
-   * connection age is set. Defaults to 1 minute. Set to unset to disable, keeping grpc-java's own
-   * default of an infinite grace period.
+   * connection age is set. Defaults to unset, i.e. disabled, keeping grpc-java's own default of an
+   * infinite grace period.
    */
-  private @Nullable Duration maxConnectionAgeGrace = Duration.ofMinutes(1);
+  private @Nullable Duration maxConnectionAgeGrace;
 
   public String getAddress() {
     return UnifiedConfigurationHelper.validateLegacyConfigurationUnsafe(

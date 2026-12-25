@@ -15,6 +15,7 @@ import type {ProcessInstance} from '@camunda/camunda-api-zod-schemas/8.11';
 import {it} from '#/vitest-modules/test-extend';
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
 import {createProcessInstance} from '#/shared-test-modules/api-mocks/process-instances';
+import {createProblemDetails} from '#/shared-test-modules/api-mocks/shared';
 import {createSystemConfiguration} from '#/shared-test-modules/api-mocks/system-configuration';
 import {
 	mockCancelProcessInstanceEndpoint,
@@ -89,7 +90,7 @@ const FORBIDDEN = {
 const RETRY_FAILED = {
 	title: "Couldn't create operation",
 	kind: 'error',
-	subtitle: undefined,
+	subtitle: 'Command failed',
 } as const;
 const CANCEL_FAILED = {
 	title: 'Failed to cancel process instance',
@@ -215,6 +216,7 @@ describe('<ProcessInstanceOperations />', () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		notificationsStore.reset();
 		authenticationStore.reset();
@@ -354,6 +356,7 @@ describe('<ProcessInstanceOperations />', () => {
 		'should surface $action failures with HTTP status $status and recover',
 		async ({action, status, title, kind, subtitle}, {worker}) => {
 			mockViewport(false);
+			vi.useFakeTimers();
 			const {state, mock} = ACTION_BY_NAME[action];
 			const instance = createInstance(state);
 			worker.use(
@@ -366,6 +369,7 @@ describe('<ProcessInstanceOperations />', () => {
 			expect(notificationsStore.notifications[0]?.kind).toBe(kind);
 			expect(notificationsStore.notifications[0]?.subtitle).toBe(subtitle);
 			await expect.element(screen.getByText('Failed', {exact: true})).toBeVisible();
+			await vi.advanceTimersByTimeAsync(2000);
 			await expect
 				.element(screen.getByRole('button', {name: `${action} Instance ${instance.processInstanceKey}`}))
 				.toBeEnabled();
@@ -376,6 +380,7 @@ describe('<ProcessInstanceOperations />', () => {
 		'should surface $action network failures and recover',
 		async ({action, title, subtitle}, {worker}) => {
 			mockViewport(false);
+			vi.useFakeTimers();
 			const {state, mock} = ACTION_BY_NAME[action];
 			const instance = createInstance(state);
 			worker.use(
@@ -388,6 +393,7 @@ describe('<ProcessInstanceOperations />', () => {
 			expect(notificationsStore.notifications[0]?.kind).toBe('error');
 			expect(notificationsStore.notifications[0]?.subtitle).toBe(subtitle);
 			await expect.element(screen.getByText('Failed', {exact: true})).toBeVisible();
+			await vi.advanceTimersByTimeAsync(2000);
 			await expect
 				.element(screen.getByRole('button', {name: `${action} Instance ${instance.processInstanceKey}`}))
 				.toBeEnabled();
@@ -410,6 +416,74 @@ describe('<ProcessInstanceOperations />', () => {
 		await expect.element(screen.getByText('Failed to suspend process instance')).toBeVisible();
 		await expect.element(screen.getByText('Command failed')).toBeVisible();
 	});
+
+	it.for([
+		{action: 'Retry', title: "Couldn't create operation"},
+		{action: 'Cancel', title: 'Failed to cancel process instance'},
+		{action: 'Suspend', title: 'Failed to suspend process instance'},
+	] as const)(
+		'should show the API problem detail when $action is rejected with a 409',
+		async ({action, title}, {worker}) => {
+			mockViewport(false);
+			const {state, mock} = ACTION_BY_NAME[action];
+			const instance = createInstance(state);
+			worker.use(
+				mock({
+					successResponse: HttpResponse.json(
+						createProblemDetails({status: 409, detail: 'Instance is in an invalid state for this command'}),
+						{status: 409},
+					),
+				}),
+				mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}),
+			);
+			const screen = await renderOperations(instance);
+
+			await execute(screen, action, instance.processInstanceKey);
+
+			await expect.element(screen.getByText(title)).toBeVisible();
+			await expect.element(screen.getByText('Instance is in an invalid state for this command')).toBeVisible();
+		},
+	);
+
+	it('should fall back to the status text when the rejection body is not a problem detail', async ({worker}) => {
+		mockViewport(false);
+		const instance = createInstance('ACTIVE');
+		worker.use(
+			mockCancelProcessInstanceEndpoint({
+				successResponse: new HttpResponse('<html>Bad gateway</html>', {status: 502, statusText: 'Bad Gateway'}),
+			}),
+			mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}),
+		);
+		const screen = await renderOperations(instance);
+
+		await execute(screen, 'Cancel', instance.processInstanceKey);
+
+		await expect.element(screen.getByText('Failed to cancel process instance')).toBeVisible();
+		await expect.element(screen.getByText('Bad Gateway')).toBeVisible();
+	});
+
+	it.for(['', '   '])(
+		'should fall back to the status text when the problem detail is blank (%j)',
+		async (detail, {worker}) => {
+			mockViewport(false);
+			const instance = createInstance('ACTIVE');
+			worker.use(
+				mockCancelProcessInstanceEndpoint({
+					successResponse: HttpResponse.json(createProblemDetails({status: 409, detail}), {
+						status: 409,
+						statusText: 'Conflict',
+					}),
+				}),
+				mockGetProcessInstanceCallHierarchyEndpoint({successResponse: HttpResponse.json([])}),
+			);
+			const screen = await renderOperations(instance);
+
+			await execute(screen, 'Cancel', instance.processInstanceKey);
+
+			await expect.element(screen.getByText('Failed to cancel process instance')).toBeVisible();
+			await expect.element(screen.getByText('Conflict')).toBeVisible();
+		},
+	);
 
 	it.for(ACTIONS)('should expire the session when $action is unauthorized', async ({action, state, mock}, {worker}) => {
 		mockViewport(false);

@@ -46,12 +46,12 @@ jobs:
           with:
             url: ${{ secrets.VAULT_ADDR }}
             method: jwt
-            role: ${{ secrets.VAULT_JWT_ROLE }}
+            role: smx-gha-c8run
             path: ${{ secrets.VAULT_JWT_PATH }}
             jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
             secrets: |
-              secret/data/products/distribution/ci GH_APP_ID_DISTRO_CI;
-              secret/data/products/distribution/ci GH_APP_PRIVATE_KEY_DISTRO_CI;
+              secret/data/products/smx/ci/github-app-distro-ci GH_APP_ID_DISTRO_CI;
+              secret/data/products/smx/ci/github-app-distro-ci GH_APP_PRIVATE_KEY_DISTRO_CI;
             exportEnv: true
 
         - name: Generate GitHub token

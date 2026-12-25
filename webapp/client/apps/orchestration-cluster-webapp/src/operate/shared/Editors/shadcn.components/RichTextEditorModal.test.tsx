@@ -82,12 +82,13 @@ describe('Editors (design system)', () => {
 			await userEvent.click(screen.getByRole('button', {name: 'Edit', exact: true}));
 			await expect.element(screen.getByRole('heading', {name: 'Edit value'})).toBeVisible();
 			await userEvent.click(screen.getByText('true', {exact: true}));
-			await userEvent.keyboard('{End}x');
+			await userEvent.keyboard('{End}{Backspace}');
+			await expect.element(screen.getByText('tru', {exact: true})).toBeVisible();
 
 			await userEvent.click(screen.getByRole('button', {name: 'View', exact: true}));
 
 			await expect.element(screen.getByText('true', {exact: true})).toBeVisible();
-			await expect.element(screen.getByText('truex')).not.toBeInTheDocument();
+			await expect.element(screen.getByText('tru', {exact: true})).not.toBeInTheDocument();
 		});
 
 		it('should copy the variable key with its value', async () => {

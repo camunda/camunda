@@ -30,8 +30,10 @@ import java.util.concurrent.TimeUnit;
 import org.agrona.CloseHelper;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 import org.testcontainers.junit.jupiter.Container;
@@ -46,10 +48,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * href="https://github.com/camunda-community-hub/zeebe-test-container/issues/322">this issue</a> is
  * complete.
  */
+@Tag("container")
 @Testcontainers
 final class DiskSpaceRecoveryIT {
   private final CamundaVolume volume = createVolume();
-  private CamundaClient client;
+  @AutoClose private CamundaClient client;
 
   @AfterEach
   void afterEach() {

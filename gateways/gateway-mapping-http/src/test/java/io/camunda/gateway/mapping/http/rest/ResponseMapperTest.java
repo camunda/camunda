@@ -83,7 +83,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecordWithRootProcessInstanceKey(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -123,7 +123,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -164,7 +164,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -200,7 +200,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -237,7 +237,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -273,7 +273,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -400,7 +400,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -434,7 +434,7 @@ class ResponseMapperTest {
       jobRecord.setVariables(new UnsafeBuffer(emptyVariables));
 
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "riskproduction");
 
       // when
@@ -444,6 +444,37 @@ class ResponseMapperTest {
       assertThat(result.getActivateJobsResponse().getJobs())
           .singleElement()
           .satisfies(job -> assertThat(job.getPhysicalTenantId()).isEqualTo("riskproduction"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(JobKind.class)
+    void shouldMapActivatedJobWithAllJobKinds(final JobKind jobKind) {
+      // given
+      final JobRecord jobRecord =
+          new JobRecord()
+              .setJobKind(jobKind)
+              .setType("test-type")
+              .setBpmnProcessId("procId")
+              .setElementId("elementId")
+              .setProcessInstanceKey(456L)
+              .setProcessDefinitionVersion(1)
+              .setProcessDefinitionKey(123L)
+              .setElementInstanceKey(555L)
+              .setWorker("worker")
+              .setRetries(3)
+              .setDeadline(0L)
+              .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+      final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
+      final var activationResponse =
+          new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
+
+      // when
+      final var result = ResponseMapper.toActivateJobsResponse(activationResponse);
+
+      // then
+      assertThat(result.getActivateJobsResponse().getJobs())
+          .singleElement()
+          .satisfies(job -> assertThat(job.getKind().getValue()).isEqualTo(jobKind.name()));
     }
 
     static Stream<ActivatedJobWithUserTaskPropsCase> activatedJobWithUserTaskPropsCases() {
@@ -545,7 +576,7 @@ class ResponseMapperTest {
       final JobRecord jobRecord = buildJobRecord(testCase);
       final JobBatchRecord batchRecord = buildJobBatchRecord(jobRecord);
 
-      final JobActivationResponse activationResponse =
+      final var activationResponse =
           new JobActivationResponse(123L, batchRecord, 1024 * 1024L, "default");
 
       // when
@@ -589,7 +620,7 @@ class ResponseMapperTest {
     }
 
     private static JobBatchRecord buildJobBatchRecord(final JobRecord jobRecord) {
-      final JobBatchRecord batchRecord = new JobBatchRecord();
+      final var batchRecord = new JobBatchRecord();
 
       // Set required properties on the batch record
       batchRecord.setType(jobRecord.getType());
@@ -632,7 +663,7 @@ class ResponseMapperTest {
 
     private static JobBatchRecord buildJobBatchRecordWithRootProcessInstanceKey(
         final JobRecord jobRecord) {
-      final JobBatchRecord batchRecord = new JobBatchRecord();
+      final var batchRecord = new JobBatchRecord();
 
       // Set required properties on the batch record
       batchRecord.setType(jobRecord.getType());
@@ -988,6 +1019,7 @@ class ResponseMapperTest {
                       .setPriority(80)
                       .setTags(Set.of("urgent"))
                       .setBusinessId("loan-42")
+                      .setDisplayName("Review loan for Alice")
                       .setCreationTimestamp(Instant.parse("2026-11-02T10:00:00Z").toEpochMilli())
                       .setVariables(
                           new UnsafeBuffer(
@@ -1019,6 +1051,7 @@ class ResponseMapperTest {
       assertThat(result.getPriority()).isEqualTo(80);
       assertThat(result.getTags()).containsExactly("urgent");
       assertThat(result.getBusinessId()).isEqualTo("loan-42");
+      assertThat(result.getDisplayName()).isEqualTo("Review loan for Alice");
       assertThat(result.getCreationDate()).isEqualTo("2026-11-02T10:00:00.000Z");
       assertThat(result.getVariables()).containsExactly(Map.entry("recommendation", "recommended"));
     }
@@ -1042,6 +1075,7 @@ class ResponseMapperTest {
       assertThat(result.getFormKey()).isNull();
       assertThat(result.getExternalFormReference()).isNull();
       assertThat(result.getBusinessId()).isNull();
+      assertThat(result.getDisplayName()).isNull();
       assertThat(result.getCandidateGroups()).isEmpty();
       assertThat(result.getCandidateUsers()).isEmpty();
       assertThat(result.getVariables()).isEmpty();

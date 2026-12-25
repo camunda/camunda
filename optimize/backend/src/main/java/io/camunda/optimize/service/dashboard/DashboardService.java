@@ -150,8 +150,7 @@ public class DashboardService implements ReportReferencingService, CollectionRef
                 () -> new NotFoundException("Report with id [" + reportId + "] does not exist"));
     if (existingReport
         instanceof final SingleProcessReportDefinitionRequestDto existingReportDefinition) {
-      final SingleProcessReportDefinitionRequestDto updateReportDefinition =
-          (SingleProcessReportDefinitionRequestDto) updateDefinition;
+      final var updateReportDefinition = (SingleProcessReportDefinitionRequestDto) updateDefinition;
       final List<ProcessVariableNameResponseDto> availableVariableNamesForExistingReport =
           processVariableService.getVariableNamesForReportDefinitions(
               Collections.singletonList(existingReportDefinition));
@@ -277,7 +276,7 @@ public class DashboardService implements ReportReferencingService, CollectionRef
     final String newDashboardName = name != null ? name : dashboardDefinition.getName() + " – Copy";
     // clamped rather than rejected: this may be Optimize's own " – Copy" variant of a stored name,
     // which the user cannot correct
-    final DashboardDefinitionRestDto newDashboardDefinitionDto = new DashboardDefinitionRestDto();
+    final var newDashboardDefinitionDto = new DashboardDefinitionRestDto();
     newDashboardDefinitionDto.setCollectionId(collectionId);
     newDashboardDefinitionDto.setName(
         ValidationHelper.clampGeneratedEntityName(newDashboardName, getNameMaxLength()));
@@ -343,7 +342,7 @@ public class DashboardService implements ReportReferencingService, CollectionRef
                           variableFilter -> {
                             final DashboardVariableFilterDataDto filterData =
                                 variableFilter.getData();
-                            final ProcessVariableNameResponseDto processVariableForFilter =
+                            final var processVariableForFilter =
                                 new ProcessVariableNameResponseDto(
                                     filterData.getName(), filterData.getType(), null);
                             return !varNamesForReportsToRemain.contains(processVariableForFilter)
@@ -391,6 +390,12 @@ public class DashboardService implements ReportReferencingService, CollectionRef
   public AuthorizedDashboardDefinitionResponseDto getBusinessValueDashboard() {
     final DashboardDefinitionRestDto dashboard =
         getDashboardDefinitionAsService(BusinessValueDashboardService.BUSINESS_VALUE_DASHBOARD_ID);
+    return new AuthorizedDashboardDefinitionResponseDto(RoleType.VIEWER, dashboard);
+  }
+
+  public AuthorizedDashboardDefinitionResponseDto getAgentInsightsDashboard() {
+    final DashboardDefinitionRestDto dashboard =
+        getDashboardDefinitionAsService(AgentInsightsDashboardService.AGENT_INSIGHTS_DASHBOARD_ID);
     return new AuthorizedDashboardDefinitionResponseDto(RoleType.VIEWER, dashboard);
   }
 
@@ -621,8 +626,7 @@ public class DashboardService implements ReportReferencingService, CollectionRef
     if (variableFilters != null) {
       variableFilters.forEach(
           variableFilter -> {
-            final DashboardVariableFilterDataDto filterData =
-                (DashboardVariableFilterDataDto) variableFilter.getData();
+            final var filterData = (DashboardVariableFilterDataDto) variableFilter.getData();
             if (filterData == null) {
               throw new BadRequestException("Variable dashboard filters require additional data");
             }
@@ -749,7 +753,7 @@ public class DashboardService implements ReportReferencingService, CollectionRef
 
   private DashboardDefinitionUpdateDto convertToUpdateDto(
       final DashboardDefinitionRestDto updatedDashboard) {
-    final DashboardDefinitionUpdateDto updateDto = new DashboardDefinitionUpdateDto();
+    final var updateDto = new DashboardDefinitionUpdateDto();
     updateDto.setName(updatedDashboard.getName());
     updateDto.setDescription(updatedDashboard.getDescription());
     updateDto.setTiles(updatedDashboard.getTiles());

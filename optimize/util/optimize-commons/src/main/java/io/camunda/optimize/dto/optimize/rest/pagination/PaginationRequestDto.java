@@ -58,7 +58,7 @@ public class PaginationRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final PaginationRequestDto that = (PaginationRequestDto) o;
+    final var that = (PaginationRequestDto) o;
     return Objects.equals(limit, that.limit) && Objects.equals(offset, that.offset);
   }
 

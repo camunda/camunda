@@ -13,27 +13,26 @@ import type {Mutator} from 'final-form';
 import {useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from 'react-i18next';
 import {notificationsStore} from '#/shared/notifications/notifications.store';
-import {requestErrorSchema} from '#/shared/http/request';
 import {isValidJSON} from '#/shared/json/isValidJSON';
 import {useProcessInstancePage} from './useProcessInstancePage';
 import {useProcessInstanceModification} from './useProcessInstanceModification';
 import {getAddVariableModifications} from './modifications/modificationSelectors';
 import {variableQueryKeys} from './variables.queries';
 import {saveVariable} from './saveVariable';
+import {getVariableSaveError} from './getVariableSaveError';
 import {hasScopeVariable} from './hasScopeVariable';
 import {VariablesFormContent} from './VariablesFormContent';
-import type {VariableFormValues} from './variableFormValues';
+import {keepValueRegisteredBetweenEditors, type VariableFormValues} from './variableFormValues';
 
-type Props = {
-	scopeKey: string;
-	status: 'loading' | 'empty' | 'variables';
-};
+type Props = {scopeKey: string} & (
+	{status: 'loading' | 'empty' | 'variables'; children?: never} | {status?: never; children: React.ReactNode}
+);
 
 const triggerValidation: Mutator<VariableFormValues> = ([fieldName], state, {changeValue}) => {
 	changeValue(state, fieldName, (value) => value);
 };
 
-const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
+const VariablesForm: React.FC<Props> = ({scopeKey, status, children}) => {
 	const {t} = useTranslation();
 	const queryClient = useQueryClient();
 	const {processInstanceId} = useProcessInstancePage();
@@ -45,9 +44,16 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 
 	return (
 		<Form<VariableFormValues>
+			decorators={keepValueRegisteredBetweenEditors}
 			mutators={{...arrayMutators, triggerValidation}}
 			initialValues={initialValues}
-			render={({handleSubmit}) => <VariablesFormContent onSubmit={handleSubmit} scopeKey={scopeKey} status={status} />}
+			render={({handleSubmit}) =>
+				status === undefined ? (
+					children
+				) : (
+					<VariablesFormContent onSubmit={handleSubmit} scopeKey={scopeKey} status={status} />
+				)
+			}
 			onSubmit={async ({name, value}, form) => {
 				const {initialValues: submittedInitialValues} = form.getState();
 
@@ -67,7 +73,7 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 						processInstanceKey: processInstanceId,
 						scopeKey,
 						name,
-						value: JSON.stringify(JSON.parse(value)),
+						value,
 						variableKey: submittedInitialValues?.variableKey,
 					});
 					notificationsStore.displayNotification({
@@ -80,22 +86,11 @@ const VariablesForm: React.FC<Props> = ({scopeKey, status}) => {
 						isDismissable: true,
 					});
 				} catch (error) {
-					const response = requestErrorSchema.safeParse(error).data?.response ?? null;
-					notificationsStore.displayNotification(
-						response?.status === 403
-							? {
-									kind: 'warning',
-									title: t('operate.shared.operations.forbiddenTitle'),
-									subtitle: t('operate.shared.operations.forbiddenSubtitle'),
-									isDismissable: true,
-								}
-							: {
-									kind: 'error',
-									title: t('operate.processInstance.variables.saveFailed'),
-									subtitle: response?.statusText,
-									isDismissable: true,
-								},
-					);
+					const failure = getVariableSaveError(error, t);
+					if ('value' in failure) {
+						return failure;
+					}
+					notificationsStore.displayNotification({...failure, isDismissable: true});
 				}
 
 				form.reset({});

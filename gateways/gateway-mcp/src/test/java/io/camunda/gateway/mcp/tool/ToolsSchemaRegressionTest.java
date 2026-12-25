@@ -9,6 +9,7 @@ package io.camunda.gateway.mcp.tool;
 
 import io.camunda.gateway.mcp.OperationalToolsTest;
 import io.camunda.gateway.mcp.tool.cluster.ClusterTools;
+import io.camunda.gateway.mcp.tool.element.instance.ElementInstanceTools;
 import io.camunda.gateway.mcp.tool.incident.IncidentTools;
 import io.camunda.gateway.mcp.tool.process.definition.ProcessDefinitionTools;
 import io.camunda.gateway.mcp.tool.process.instance.ProcessInstanceTools;
@@ -61,6 +62,7 @@ import tools.jackson.databind.node.ObjectNode;
 @ContextConfiguration(
     classes = {
       ClusterTools.class,
+      ElementInstanceTools.class,
       IncidentTools.class,
       ProcessDefinitionTools.class,
       ProcessInstanceTools.class,
@@ -139,7 +141,7 @@ class ToolsSchemaRegressionTest extends OperationalToolsTest {
                 + ". Create it at src/test/resources/"
                 + SNAPSHOT_PATH);
       }
-      final ObjectNode snapshotNode = (ObjectNode) OBJECT_MAPPER.readTree(is);
+      final var snapshotNode = (ObjectNode) OBJECT_MAPPER.readTree(is);
       return StreamSupport.stream(snapshotNode.get("tools").spliterator(), false)
           .map(ObjectNode.class::cast)
           .collect(Collectors.toMap(n -> n.get("name").asText(), n -> n));

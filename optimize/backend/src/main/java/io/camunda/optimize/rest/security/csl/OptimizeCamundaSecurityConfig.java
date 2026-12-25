@@ -7,13 +7,25 @@
  */
 package io.camunda.optimize.rest.security.csl;
 
+import io.camunda.optimize.service.db.repository.AuthorizationRepository;
+import io.camunda.optimize.service.db.repository.GroupRepository;
+import io.camunda.optimize.service.db.repository.MappingRuleRepository;
+import io.camunda.optimize.service.db.repository.RoleRepository;
+import io.camunda.optimize.service.db.repository.TenantRepository;
+import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
+import io.camunda.optimize.service.security.access.StoreAuthorizationScopeAdapter;
+import io.camunda.optimize.service.security.access.StoreMembershipAdapter;
+import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
 import io.camunda.optimize.tomcat.CCSMRequestAdjustmentFilter;
 import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
+import io.camunda.security.core.port.out.AuthorizationScopeRepositoryPort;
 import io.camunda.security.core.port.out.MembershipPort;
 import io.camunda.security.core.port.out.SecurityPathPort;
 import io.camunda.security.spring.CamundaSecurityAutoConfiguration;
+import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.converter.OidcTokenAuthenticationConverter;
 import io.camunda.security.spring.converter.OidcUserAuthenticationConverter;
 import io.camunda.security.spring.oidc.LazyClientRegistrationRepository;
@@ -29,13 +41,16 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 /**
  * Default configuration that adopts CSL for Optimize. See <a
@@ -59,6 +74,9 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
  * camunda.security.session.persistent.enabled}, so without that property CSL keeps its in-memory
  * sessions and nothing here changes.
  *
+ * <p>{@link OptimizePrivateKeyJwtConfiguration} adds {@code private_key_jwt} support. CSL leaves
+ * the signing of the login code exchange and the token refresh to the host.
+ *
  * <p>Required application config (with {@code optimize.security.csl.enabled} left at its default of
  * {@code true}):
  *
@@ -74,7 +92,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
     havingValue = "true",
     matchIfMissing = true)
 @ImportAutoConfiguration(CamundaSecurityAutoConfiguration.class)
-@Import(WebSessionConfiguration.class)
+@Import({WebSessionConfiguration.class, OptimizePrivateKeyJwtConfiguration.class})
 public class OptimizeCamundaSecurityConfig {
 
   private static final Logger LOG = LoggerFactory.getLogger(OptimizeCamundaSecurityConfig.class);
@@ -85,11 +103,61 @@ public class OptimizeCamundaSecurityConfig {
   }
 
   /**
-   * Stub membership port CSL's claim converters depend on; see {@link OptimizeMembershipAdapter}.
+   * Lets {@code %2F} through Spring Security's firewall, which rejects it by default, so an admin
+   * API path can carry a group id with a {@code /}. Tomcat decodes it (see {@code
+   * OptimizeTomcatConfig}). Same as the Orchestration Cluster's {@code
+   * WebSecurityConfig.encodedSlashFirewallCustomizer()}.
    */
   @Bean
-  public MembershipPort membershipPort() {
+  public WebSecurityCustomizer encodedSlashFirewallCustomizer() {
+    final var firewall = new StrictHttpFirewall();
+    firewall.setAllowUrlEncodedSlash(true);
+    return web -> web.httpFirewall(firewall);
+  }
+
+  /*
+   * The membership port CSL's claim converters depend on. Exactly one of the next three beans
+   * exists: the stub in SaaS and while Management Identity decides, the store adapter otherwise
+   * (the complement, as CslAccessStoreCondition is Self-Managed with Management Identity off).
+   */
+
+  /** SaaS resolves no memberships; see {@link OptimizeMembershipAdapter}. */
+  @Bean
+  @Conditional(CCSaaSCondition.class)
+  public MembershipPort saasMembershipPort() {
     return new OptimizeMembershipAdapter();
+  }
+
+  /** Management Identity decides access, so no memberships are resolved here. */
+  @Bean
+  @Conditional(CslManagementIdentityCondition.class)
+  public MembershipPort managementIdentityMembershipPort() {
+    return new OptimizeMembershipAdapter();
+  }
+
+  /** Memberships read from Optimize's access store when the store decides access. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public MembershipPort storeMembershipPort(
+      final MappingRuleRepository mappingRuleRepository,
+      final GroupRepository groupRepository,
+      final RoleRepository roleRepository,
+      final TenantRepository tenantRepository,
+      final CamundaSecurityLibraryProperties securityProperties) {
+    return new StoreMembershipAdapter(
+        mappingRuleRepository,
+        groupRepository,
+        roleRepository,
+        tenantRepository,
+        securityProperties);
+  }
+
+  /** The grants CSL checks against, read from Optimize's access store when the store decides. */
+  @Bean
+  @Conditional(CslAccessStoreCondition.class)
+  public AuthorizationScopeRepositoryPort authorizationScopeRepositoryPort(
+      final AuthorizationRepository authorizationRepository) {
+    return new StoreAuthorizationScopeAdapter(authorizationRepository);
   }
 
   /**

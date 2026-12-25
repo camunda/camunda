@@ -34,6 +34,7 @@ import io.camunda.zeebe.backup.api.ListOptions;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.common.Manifest.InProgressManifest;
+import io.camunda.zeebe.backup.common.Manifest.StatusCode;
 import io.camunda.zeebe.backup.common.PagedReads;
 import io.camunda.zeebe.backup.common.SemaphoreLeasedScheduler;
 import io.camunda.zeebe.util.retry.RetryConfiguration;
@@ -114,17 +115,37 @@ public final class ManifestManager {
   }
 
   void completeManifest(final PersistedManifest persistedManifest) {
-    final var generation = persistedManifest.generation();
-    final var completed = persistedManifest.manifest().complete();
+    writeIfGenerationMatches(
+        persistedManifest.manifest().complete(), persistedManifest.generation());
+  }
+
+  void completeInProgressManifest(final Backup backup) {
+    final var blob = client.get(manifestBlobInfo(backup.id()).getBlobId());
+    if (blob == null) {
+      throw new UnexpectedManifestState("Manifest does not exist for backup " + backup.id());
+    }
+    final Manifest existing;
+    try {
+      existing = MAPPER.readValue(blob.getContent(), Manifest.class);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    writeIfGenerationMatches(existing.asInProgress().complete(backup), blob.getGeneration());
+  }
+
+  /**
+   * Writes the completed {@code manifest} only if its blob is still at {@code generation}, so a
+   * manifest modified since it was read is never overwritten.
+   */
+  private void writeIfGenerationMatches(final Manifest manifest, final long generation) {
     try {
       client.create(
-          manifestBlobInfoWithMetadata(completed.id(), completed),
-          MAPPER.writeValueAsBytes(completed),
+          manifestBlobInfoWithMetadata(manifest.id(), manifest),
+          MAPPER.writeValueAsBytes(manifest),
           BlobTargetOption.generationMatch(generation));
     } catch (final StorageException e) {
       if (e.getCode() == PRECONDITION_FAILED) { // blob must have changed
-        throw new UnexpectedManifestState(
-            ERROR_MSG_MANIFEST_MODIFICATION.formatted(completed.id()));
+        throw new UnexpectedManifestState(ERROR_MSG_MANIFEST_MODIFICATION.formatted(manifest.id()));
       }
       throw e;
     } catch (final JsonProcessingException e) {
@@ -182,6 +203,47 @@ public final class ManifestManager {
       } catch (final JsonProcessingException e) {
         throw new RuntimeException(e);
       }
+    }
+  }
+
+  /**
+   * Marks the backup as failed only if its manifest is still {@code IN_PROGRESS}, with a write
+   * conditional on the generation it was read at, so a manifest completed, failed, or deleted in
+   * the meantime is left as it is.
+   */
+  void markAsFailedIfInProgress(final BackupIdentifier id, final String failureReason) {
+    final var blob = client.get(manifestBlobInfo(id).getBlobId());
+    if (blob == null) {
+      return;
+    }
+    final byte[] content;
+    try {
+      content = blob.getContent();
+    } catch (final StorageException e) {
+      if (e.getCode() != NOT_FOUND) {
+        throw e;
+      }
+      LOG.debug("Manifest of backup {} was deleted before it was read", id);
+      return;
+    }
+    final Manifest existing;
+    try {
+      existing = MAPPER.readValue(content, Manifest.class);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    if (existing.statusCode() != StatusCode.IN_PROGRESS) {
+      return;
+    }
+    try {
+      writeIfGenerationMatches(existing.asInProgress().fail(failureReason), blob.getGeneration());
+    } catch (final UnexpectedManifestState e) {
+      LOG.debug("Manifest of backup {} changed after it was read as IN_PROGRESS, leaving it", id);
+    } catch (final StorageException e) {
+      if (e.getCode() != NOT_FOUND) {
+        throw e;
+      }
+      LOG.debug("Manifest of backup {} was deleted after it was read as IN_PROGRESS", id);
     }
   }
 

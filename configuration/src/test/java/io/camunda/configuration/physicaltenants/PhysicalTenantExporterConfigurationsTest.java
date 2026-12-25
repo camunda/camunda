@@ -64,7 +64,7 @@ class PhysicalTenantExporterConfigurationsTest {
 
   private Camunda resolveTenantA() {
     environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     Binder.get(environment).bind(Camunda.PREFIX, Bindable.ofInstance(camunda));
     return PhysicalTenantResolver.of(environment, camunda).forPhysicalTenant(TENANT);
   }
@@ -123,6 +123,59 @@ class PhysicalTenantExporterConfigurationsTest {
     // (whole-map replace: root args are not merged in)
     assertThat(resolved.getClassName()).isEqualTo("com.acme.CustomExporter");
     assertThat(resolved.getArgs()).containsOnlyKeys("b").containsEntry("b", 99);
+  }
+
+  @Test
+  void shouldKeepTheRootsCredentialArgumentsWhenTheTenantOverridesTheArgs() {
+    // given
+    properties.put("camunda.data.exporters.custom.class-name", "com.acme.CustomExporter");
+    properties.put("camunda.data.exporters.custom.credential-arguments[0]", "token");
+    properties.put("camunda.data.exporters.custom.args.token", "root-token");
+    properties.put("camunda.physical-tenants.tenanta.data.exporters.custom.args.token", "own");
+    properties.put("camunda.physical-tenants.tenanta.data.exporters-assigned[0]", "custom");
+
+    // when
+    final Exporter resolved = resolveTenantA().getData().getExporters().get("custom");
+
+    // then
+    assertThat(resolved.getCredentialArguments()).containsExactly("token");
+  }
+
+  @Test
+  void shouldClearTheRootsCredentialArgumentsWhenTheTenantSetsAnEmptyList() {
+    // given
+    properties.put("camunda.data.exporters.custom.class-name", "com.acme.CustomExporter");
+    properties.put("camunda.data.exporters.custom.credential-arguments[0]", "token");
+    properties.put("camunda.data.exporters.custom.args.token", "root-token");
+    properties.put("camunda.physical-tenants.tenanta.data.exporters-assigned[0]", "custom");
+    properties.put(
+        "camunda.physical-tenants.tenanta.data.exporters.custom.credential-arguments", "");
+
+    // when
+    final Exporter resolved = resolveTenantA().getData().getExporters().get("custom");
+
+    // then
+    assertThat(resolved.getCredentialArguments()).isEmpty();
+    assertThat(resolved.getArgs()).containsExactly(Map.entry("token", "root-token"));
+  }
+
+  @Test
+  void shouldTakeTheTenantsOwnCredentialArguments() {
+    // given
+    properties.put("camunda.data.exporters.custom.class-name", "com.acme.CustomExporter");
+    properties.put("camunda.data.exporters.custom.credential-arguments[0]", "token");
+    properties.put("camunda.data.exporters.custom.args.token", "root-token");
+    properties.put(
+        "camunda.physical-tenants.tenanta.data.exporters.custom.credential-arguments[0]",
+        "auth.password");
+    properties.put("camunda.physical-tenants.tenanta.data.exporters-assigned[0]", "custom");
+
+    // when
+    final Exporter resolved = resolveTenantA().getData().getExporters().get("custom");
+
+    // then
+    assertThat(resolved.getCredentialArguments()).containsExactly("auth.password");
+    assertThat(resolved.getArgs()).containsExactly(Map.entry("token", "root-token"));
   }
 
   @Test
@@ -371,10 +424,10 @@ class PhysicalTenantExporterConfigurationsTest {
   }
 
   private static Camunda camundaWithExporters(final String... exporterIds) {
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     final Map<String, Exporter> exporters = new HashMap<>();
     for (final String id : exporterIds) {
-      final Exporter exporter = new Exporter();
+      final var exporter = new Exporter();
       exporter.setClassName("com.acme." + id);
       exporters.put(id, exporter);
     }

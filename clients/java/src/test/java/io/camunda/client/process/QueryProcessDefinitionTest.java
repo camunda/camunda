@@ -25,10 +25,12 @@ import io.camunda.client.impl.search.request.SearchRequestSort;
 import io.camunda.client.impl.search.request.SearchRequestSortMapper;
 import io.camunda.client.protocol.rest.FormResult;
 import io.camunda.client.protocol.rest.ProcessDefinitionFilter;
+import io.camunda.client.protocol.rest.ProcessDefinitionFilterFields;
 import io.camunda.client.protocol.rest.ProcessDefinitionResult;
 import io.camunda.client.protocol.rest.ProcessDefinitionSearchQuery;
 import io.camunda.client.protocol.rest.SortOrderEnum;
 import io.camunda.client.util.ClientRestTest;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import org.instancio.Instancio;
@@ -125,6 +127,39 @@ public class QueryProcessDefinitionTest extends ClientRestTest {
     assertThat(filter.getProcessDefinitionId().get$Eq()).isEqualTo("orderProcess");
     assertThat(filter.getTenantId()).isEqualTo("<default>");
     assertThat(filter.getState()).isEqualTo(ProcessDefinitionFilter.StateEnum.DELETED);
+  }
+
+  @Test
+  void shouldSearchProcessDefinitionWithOrFilters() {
+    // when
+    client
+        .newProcessDefinitionSearchRequest()
+        .filter(
+            f ->
+                f.isLatestVersion(true)
+                    .tenantId("<default>")
+                    .orFilters(
+                        Arrays.asList(
+                            or -> or.processDefinitionId(sp -> sp.like("*invoice*")),
+                            or ->
+                                or.name(sp -> sp.like("*invoice*"))
+                                    .version(2)
+                                    .state(ProcessDefinitionState.ACTIVE))))
+        .send()
+        .join();
+
+    // then
+    final ProcessDefinitionFilter filter =
+        gatewayService.getLastRequest(ProcessDefinitionSearchQuery.class).getFilter();
+    assertThat(filter).isNotNull();
+    assertThat(filter.getIsLatestVersion()).isTrue();
+    assertThat(filter.getTenantId()).isEqualTo("<default>");
+    assertThat(filter.get$Or()).hasSize(2);
+    assertThat(filter.get$Or().get(0).getProcessDefinitionId().get$Like()).isEqualTo("*invoice*");
+    assertThat(filter.get$Or().get(1).getName().get$Like()).isEqualTo("*invoice*");
+    assertThat(filter.get$Or().get(1).getVersion()).isEqualTo(2);
+    assertThat(filter.get$Or().get(1).getState())
+        .isEqualTo(ProcessDefinitionFilterFields.StateEnum.ACTIVE);
   }
 
   @Test

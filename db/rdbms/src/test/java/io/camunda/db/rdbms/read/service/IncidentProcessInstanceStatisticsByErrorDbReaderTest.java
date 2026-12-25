@@ -33,9 +33,8 @@ class IncidentProcessInstanceStatisticsByErrorDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedResourceIdsIsNull() {
-    final IncidentProcessInstanceStatisticsByErrorQuery query =
-        IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(
                 RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance())),
@@ -51,9 +50,8 @@ class IncidentProcessInstanceStatisticsByErrorDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final IncidentProcessInstanceStatisticsByErrorQuery query =
-        IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var result = reader.aggregate(query, resourceAccessChecks);
@@ -68,9 +66,8 @@ class IncidentProcessInstanceStatisticsByErrorDbReaderTest {
   void shouldReturnEmptyPageWhenPageSizeIsZero() {
     when(incidentMapper.processInstanceStatisticsByErrorCount(any())).thenReturn(21L);
 
-    final IncidentProcessInstanceStatisticsByErrorQuery query =
-        IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b.page(p -> p.size(0)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b.page(p -> p.size(0)));
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = reader.aggregate(query, resourceAccessChecks);
@@ -87,9 +84,9 @@ class IncidentProcessInstanceStatisticsByErrorDbReaderTest {
     when(incidentMapper.processInstanceStatisticsByErrorCount(any())).thenReturn(1L);
     when(incidentMapper.processInstanceStatisticsByError(any())).thenReturn(entities);
 
-    final IncidentProcessInstanceStatisticsByErrorQuery query =
+    final var query =
         IncidentProcessInstanceStatisticsByErrorQuery.of(b -> b.page(p -> p.size(10)));
-    final ResourceAccessChecks resourceAccessChecks =
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.disabled());
 
     final var result = reader.aggregate(query, resourceAccessChecks);

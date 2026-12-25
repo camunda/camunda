@@ -36,6 +36,7 @@ import io.camunda.zeebe.restore.RestoreApp.PostRestoreActionContext;
 import io.camunda.zeebe.restore.RestoreApp.PreRestoreAction;
 import io.camunda.zeebe.restore.RestoreApp.PreRestoreActionResult;
 import io.camunda.zeebe.restore.validation.PostRestoreValidator;
+import io.camunda.zeebe.util.VisibleForTesting;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
@@ -133,8 +134,9 @@ public class RestoreNodeIdProviderConfiguration {
     };
   }
 
-  private static void validateAfterRestore(
-      final BrokerBasedProperties brokerCfg,
+  @VisibleForTesting
+  static void validateAfterRestore(
+      final BrokerCfg brokerCfg,
       final PhysicalTenantBrokerConfigurations physicalTenantConfigurations,
       final PostRestoreActionContext context) {
     final var postRestore =
@@ -145,17 +147,12 @@ public class RestoreNodeIdProviderConfiguration {
             context.restoredPartitionCounts(),
             context.recreatedTopology());
     if (!postRestore.verifyRestore()) {
-      final String message;
+      var message =
+          "Expected to find restored data on node %s, but validation failed."
+              .formatted(localMemberOf(brokerCfg).id());
       if (context.skippedRestore()) {
-        message =
-            String.format(
-                "Expected to find restored data on node %d, but validation failed. Possible root cause: Restore is skipped because node is marked as restored in the s3 bucket, but node started with empty directory. Try restoring the cluster after deleting the s3 bucket configured for node id provider.",
-                context.nodeId());
-      } else {
-        message =
-            String.format(
-                "Expected to find restored data on node %d, but validation failed.",
-                context.nodeId());
+        message +=
+            " Possible root cause: Restore is skipped because node is marked as restored in the s3 bucket, but node started with empty directory. Try restoring the cluster after deleting the s3 bucket configured for node id provider.";
       }
       throw new IllegalStateException(message);
     }
@@ -222,14 +219,14 @@ public class RestoreNodeIdProviderConfiguration {
    * <p>The partitions to check come from {@link ClusterRestore#localPartitionsOf}, the same static
    * configuration the restore itself used to decide which partitions this broker replicates.
    */
-  private static PostRestoreValidator createPostRestoreValidator(
+  @VisibleForTesting
+  static PostRestoreValidator createPostRestoreValidator(
       final BrokerCfg brokerCfg,
       final PhysicalTenantBrokerConfigurations physicalTenantConfigurations,
       final Set<String> restoredPhysicalTenantIds,
       final Map<String, Integer> restoredPartitionCounts,
       final boolean recreatedTopology) {
-    final var cluster = brokerCfg.getCluster();
-    final var localMember = MemberId.from(cluster.getZone(), cluster.getNodeId());
+    final var localMember = localMemberOf(brokerCfg);
     final var dataDir = brokerCfg.getData().getDirectory();
 
     final var partitionDirectories = new HashMap<PartitionMetadata, Path>();
@@ -257,11 +254,17 @@ public class RestoreNodeIdProviderConfiguration {
                       RaftPartitionFactory.getPartitionDirectory(partitionMetadata.id(), dataDir)));
     }
 
-    // Only a restore covering every configured tenant writes the topology file; a partial one
-    // leaves it to the tenants that still depend on it, so its absence is not a failure here.
-    final var clusterWide =
-        restoredPhysicalTenantIds.containsAll(physicalTenantConfigurations.physicalTenantIds());
+    final var expectTopologyFile =
+        recreatedTopology
+            && localMember.equals(
+                ClusterRestore.coordinatorOf(
+                    brokerCfg, physicalTenantConfigurations.configurations()));
     return new PostRestoreValidator(
-        localMember, partitionDirectories, Path.of(dataDir), clusterWide);
+        localMember, partitionDirectories, Path.of(dataDir), expectTopologyFile);
+  }
+
+  private static MemberId localMemberOf(final BrokerCfg brokerCfg) {
+    final var cluster = brokerCfg.getCluster();
+    return MemberId.from(cluster.getZone(), cluster.getNodeId());
   }
 }

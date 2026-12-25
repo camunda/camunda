@@ -53,7 +53,7 @@ public class ClusterPurgeMultiDbIT {
 
   @AfterEach
   void tearDown() {
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     final var planChangeResponse = actuator.purge(false);
     assertThatChangesAreApplied(planChangeResponse);
   }
@@ -61,7 +61,7 @@ public class ClusterPurgeMultiDbIT {
   @Test
   void shouldPurgeProcessDefinitions() {
     // GIVEN
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     final var processModel =
         Bpmn.createExecutableProcess("test-process").startEvent().endEvent().done();
     final var processDefinitionKey = deployProcessModel(processModel);
@@ -80,7 +80,7 @@ public class ClusterPurgeMultiDbIT {
   @Test
   void shouldPurgeProcessInstances() {
     // GIVEN
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     final var processModel =
         Bpmn.createExecutableProcess("test-process")
             .startEvent()
@@ -103,7 +103,7 @@ public class ClusterPurgeMultiDbIT {
   @Test
   void shouldPurgeServiceTask() {
     // GIVEN
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     final var processModel =
         Bpmn.createExecutableProcess("test-process")
             .startEvent()
@@ -135,7 +135,7 @@ public class ClusterPurgeMultiDbIT {
   @Test
   void shouldPurgeUserTask() {
     // GIVEN
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     final var processModel =
         Bpmn.createExecutableProcess("test-process")
             .startEvent()
@@ -186,7 +186,7 @@ public class ClusterPurgeMultiDbIT {
   @RegressionTest("https://github.com/camunda/camunda/issues/29733")
   void shouldPurgeProcessCache() {
     // GIVEN
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     final var processDefinitionKey1 =
         deployProcessModel(
             Bpmn.createExecutableProcess("test-process1")
@@ -266,7 +266,7 @@ public class ClusterPurgeMultiDbIT {
   @Test
   void clusterShouldBeReusableAfterPurge() {
     // GIVEN
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     deployProcessModel(Bpmn.createExecutableProcess("any-process").startEvent().endEvent().done());
 
     // WHEN
@@ -374,7 +374,7 @@ public class ClusterPurgeMultiDbIT {
   }
 
   private void assertThatChangesAreApplied(final PlannedOperationsResponse planChangeResponse) {
-    final ClusterActuator actuator = ClusterActuator.of(APPLICATION);
+    final var actuator = ClusterActuator.of(APPLICATION);
     Awaitility.await("until cluster purge completes")
         .atMost(TIMEOUT_DATA_AVAILABILITY)
         .untilAsserted(

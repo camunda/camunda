@@ -42,7 +42,7 @@ final class FixedDistributionMember {
       return false;
     }
 
-    final FixedDistributionMember member = (FixedDistributionMember) o;
+    final var member = (FixedDistributionMember) o;
     return id.equals(member.id);
   }
 

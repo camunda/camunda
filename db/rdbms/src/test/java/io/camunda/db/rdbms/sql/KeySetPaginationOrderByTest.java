@@ -15,8 +15,11 @@ import io.camunda.db.rdbms.read.domain.DbQueryPage.KeySetPaginationFieldEntry;
 import io.camunda.db.rdbms.read.domain.DbQueryPage.Operator;
 import io.camunda.db.rdbms.read.domain.DbQuerySorting;
 import io.camunda.db.rdbms.read.domain.IncidentDbQuery;
+import io.camunda.db.rdbms.read.domain.WaitStateDbQuery;
 import io.camunda.db.rdbms.sql.columns.IncidentSearchColumn;
+import io.camunda.db.rdbms.sql.columns.WaitStateSearchColumn;
 import io.camunda.search.entities.IncidentEntity;
+import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.sort.SortOrder;
 import java.io.File;
 import java.io.FileInputStream;
@@ -37,7 +40,7 @@ class KeySetPaginationOrderByTest {
 
   private static final String MAPPER_DIRECTORY = "src/main/resources/mapper";
   private static final List<String> REQUIRED_MAPPER_FILES =
-      List.of("Commons.xml", "IncidentMapper.xml");
+      List.of("Commons.xml", "IncidentMapper.xml", "WaitStateMapper.xml");
   private static final String SEARCH_STATEMENT = "io.camunda.db.rdbms.sql.IncidentMapper.search";
 
   private static final DbQuerySorting<IncidentEntity> SORT =
@@ -87,11 +90,68 @@ class KeySetPaginationOrderByTest {
         .isEqualTo("ORDER BY CREATION_DATE ASC NULLS FIRST, INCIDENT_KEY DESC NULLS LAST");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"oracle", "postgresql"})
+  void shouldReverseOnlyTheWaitStateDateNullPlacement(final String databaseId) throws Exception {
+    // given
+    final var configuration = mapperConfiguration(databaseId);
+
+    // when / then
+    assertThat(waitStateOrderBy(configuration, SortOrder.ASC, false))
+        .isEqualTo("ORDER BY START_DATE ASC NULLS LAST, WAIT_STATE_KEY ASC NULLS FIRST");
+    assertThat(waitStateOrderBy(configuration, SortOrder.ASC, true))
+        .isEqualTo("ORDER BY START_DATE DESC NULLS FIRST, WAIT_STATE_KEY DESC NULLS LAST");
+    assertThat(waitStateOrderBy(configuration, SortOrder.DESC, false))
+        .isEqualTo("ORDER BY START_DATE DESC NULLS LAST, WAIT_STATE_KEY ASC NULLS FIRST");
+    assertThat(waitStateOrderBy(configuration, SortOrder.DESC, true))
+        .isEqualTo("ORDER BY START_DATE ASC NULLS FIRST, WAIT_STATE_KEY DESC NULLS LAST");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"h2", "mysql", "mariadb", "mssql"})
+  void shouldRankMissingWaitStateDatesOnlyForAscendingSort(final String databaseId)
+      throws Exception {
+    // given
+    final var configuration = mapperConfiguration(databaseId);
+
+    // when / then
+    assertThat(waitStateOrderBy(configuration, SortOrder.ASC, false))
+        .isEqualTo(
+            "ORDER BY CASE WHEN START_DATE IS NULL THEN 1 ELSE 0 END ASC, START_DATE ASC, WAIT_STATE_KEY ASC");
+    assertThat(waitStateOrderBy(configuration, SortOrder.ASC, true))
+        .isEqualTo(
+            "ORDER BY CASE WHEN START_DATE IS NULL THEN 1 ELSE 0 END DESC, START_DATE DESC, WAIT_STATE_KEY DESC");
+    assertThat(waitStateOrderBy(configuration, SortOrder.DESC, false))
+        .isEqualTo("ORDER BY START_DATE DESC, WAIT_STATE_KEY ASC");
+    assertThat(waitStateOrderBy(configuration, SortOrder.DESC, true))
+        .isEqualTo("ORDER BY START_DATE ASC, WAIT_STATE_KEY DESC");
+  }
+
+  private static String waitStateOrderBy(
+      final Configuration configuration, final SortOrder order, final boolean searchBefore) {
+    final DbQuerySorting<WaitStateEntity> sort =
+        DbQuerySorting.of(
+            s ->
+                s.addEntry(WaitStateSearchColumn.START_DATE, order)
+                    .addEntry(WaitStateSearchColumn.WAIT_STATE_KEY, SortOrder.ASC));
+    final var query =
+        WaitStateDbQuery.of(b -> b.sort(sort).page(page(searchBefore, "WAIT_STATE_KEY")));
+    return orderByClause(
+        configuration
+            .getMappedStatement("io.camunda.db.rdbms.sql.WaitStateMapper.search")
+            .getBoundSql(query)
+            .getSql());
+  }
+
   private static DbQueryPage page(final boolean searchBefore) {
+    return page(searchBefore, "INCIDENT_KEY");
+  }
+
+  private static DbQueryPage page(final boolean searchBefore, final String key) {
     final var keySetPagination =
         List.of(
             new KeySetPagination(
-                List.of(new KeySetPaginationFieldEntry("INCIDENT_KEY", Operator.GREATER, 42L))));
+                List.of(new KeySetPaginationFieldEntry(key, Operator.GREATER, 42L))));
     return new DbQueryPage(5, 0, 1000, keySetPagination, searchBefore);
   }
 

@@ -29,7 +29,7 @@ public class ResponseSecurityHeaderFilter implements Filter {
   public void doFilter(
       final ServletRequest request, final ServletResponse response, final FilterChain chain)
       throws IOException, ServletException {
-    final HttpServletResponse httpResponse = (HttpServletResponse) response;
+    final var httpResponse = (HttpServletResponse) response;
 
     final Map<String, String> headers =
         configurationService.getSecurityConfiguration().getResponseHeaders().getHeadersWithValues();

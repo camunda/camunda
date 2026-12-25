@@ -27,8 +27,8 @@ class UsageMetricsDbReaderTest {
 
   @Test
   void shouldReturnEmptyListWhenAuthorizedTenantIdsIsNull() {
-    final UsageMetricsQuery query = UsageMetricsQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UsageMetricsQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(AuthorizationCheck.disabled(), TenantCheck.enabled(List.of()));
 
     final var statistics = usageMetricsDbReader.usageMetricStatistics(query, resourceAccessChecks);
@@ -41,8 +41,8 @@ class UsageMetricsDbReaderTest {
   @Test
   void shouldReturnEmptyResultWithoutUsageMetricPermission() {
     // given
-    final UsageMetricsQuery query = UsageMetricsQuery.of(b -> b);
-    final ResourceAccessChecks resourceAccessChecks =
+    final var query = UsageMetricsQuery.of(b -> b);
+    final var resourceAccessChecks =
         ResourceAccessChecks.of(
             AuthorizationCheck.enabled(RequiredAuthorization.of(a -> a.system().readUsageMetric())),
             TenantCheck.disabled());

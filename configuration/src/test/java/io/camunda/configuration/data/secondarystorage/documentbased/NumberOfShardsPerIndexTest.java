@@ -133,6 +133,27 @@ class NumberOfShardsPerIndexTest {
               Map.entry("post-importer-queue", 1),
               Map.entry("variable-history", 4));
     }
+
+    @Test
+    void shouldBindTheCaseIndexKeyToTheCaseIndexName() {
+      // given — case is a Java keyword, so the property is case-index but the index is case
+      final var properties = Map.<String, Object>of("shards.case-index", "4");
+      final var environment =
+          new SystemEnvironmentPropertySource(
+              StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+              Map.of("SHARDS_CASEINDEX", "5"));
+
+      // when
+      final var fromYaml = bind(properties);
+      final var fromEnvironment =
+          new Binder(ConfigurationPropertySources.from(environment))
+              .bind("shards", NumberOfShardsPerIndex.class)
+              .orElseGet(NumberOfShardsPerIndex::new);
+
+      // then
+      assertThat(fromYaml.toIndexNameMap()).containsOnly(Map.entry("case", 4));
+      assertThat(fromEnvironment.toIndexNameMap()).containsOnly(Map.entry("case", 5));
+    }
   }
 
   @Nested
@@ -150,6 +171,22 @@ class NumberOfShardsPerIndexTest {
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessage(
               "camunda.data.secondary-storage.elasticsearch.number-of-shards-per-index.list-view"
+                  + " must be a positive value, but was 0");
+    }
+
+    @Test
+    void shouldNameTheCaseIndexSettingInTheValidationError() {
+      // given
+      final var shards = new NumberOfShardsPerIndex();
+      shards.setCaseIndex(0);
+      final var elasticsearch = new Elasticsearch();
+      elasticsearch.setNumberOfShardsPerIndex(shards);
+
+      // when / then
+      assertThatThrownBy(elasticsearch::getNumberOfShardsPerIndex)
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage(
+              "camunda.data.secondary-storage.elasticsearch.number-of-shards-per-index.case-index"
                   + " must be a positive value, but was 0");
     }
 

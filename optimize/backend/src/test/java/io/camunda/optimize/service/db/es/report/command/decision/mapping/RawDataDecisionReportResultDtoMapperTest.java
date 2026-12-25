@@ -33,7 +33,7 @@ public class RawDataDecisionReportResultDtoMapperTest {
   public void testMapFromSearchResponseHitCountNotEqualTotalCount() {
     // given
     final int rawDataLimit = 2;
-    final RawDecisionDataResultDtoMapper mapper = new RawDecisionDataResultDtoMapper();
+    final var mapper = new RawDecisionDataResultDtoMapper();
     final List<DecisionInstanceDto> decisionInstanceDtos = generateInstanceList(rawDataLimit);
 
     // when
@@ -47,7 +47,7 @@ public class RawDataDecisionReportResultDtoMapperTest {
   @Test
   public void testMapFromSearchResponseAdditionalVariablesAddedToResults() {
     // given
-    final RawDecisionDataResultDtoMapper mapper = new RawDecisionDataResultDtoMapper();
+    final var mapper = new RawDecisionDataResultDtoMapper();
     final List<DecisionInstanceDto> decisionInstanceDtos =
         generateInstanceList(5).stream()
             .peek(

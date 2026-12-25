@@ -89,7 +89,7 @@ public final class GlobalListenerBatchRecord extends UnifiedRecordValue
   public boolean isSameConfiguration(final GlobalListenerBatchRecord other) {
     final UnaryOperator<GlobalListenerRecord> makeComparable =
         listener -> {
-          final GlobalListenerRecord copy = new GlobalListenerRecord();
+          final var copy = new GlobalListenerRecord();
           copy.copyFrom(listener);
           copy.setGlobalListenerKey(-1L); // ignore keys when comparing listeners
           return copy;

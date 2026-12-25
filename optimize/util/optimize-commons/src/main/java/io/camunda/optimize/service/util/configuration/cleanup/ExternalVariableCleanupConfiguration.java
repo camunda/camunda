@@ -46,7 +46,7 @@ public class ExternalVariableCleanupConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExternalVariableCleanupConfiguration that = (ExternalVariableCleanupConfiguration) o;
+    final var that = (ExternalVariableCleanupConfiguration) o;
     return enabled == that.enabled;
   }
 

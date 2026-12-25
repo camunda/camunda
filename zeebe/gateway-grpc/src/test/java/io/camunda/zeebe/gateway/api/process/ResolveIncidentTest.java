@@ -22,10 +22,10 @@ public final class ResolveIncidentTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final ResolveIncidentStub stub = new ResolveIncidentStub();
+    final var stub = new ResolveIncidentStub();
     stub.registerWith(brokerClient);
 
-    final ResolveIncidentRequest request =
+    final var request =
         ResolveIncidentRequest.newBuilder().setIncidentKey(stub.getIncidentKey()).build();
 
     // when

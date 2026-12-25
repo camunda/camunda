@@ -195,6 +195,8 @@ internal fun VersionCatalogBuilder.catalogPlatformLibraries() {
       "log4j-core-test",
     )
     .withoutVersion()
+  library("org-apache-logging-log4j-log4j-jul", "org.apache.logging.log4j", "log4j-jul")
+    .withoutVersion()
   library(
       "org-apache-logging-log4j-log4j-layout-template-json",
       "org.apache.logging.log4j",

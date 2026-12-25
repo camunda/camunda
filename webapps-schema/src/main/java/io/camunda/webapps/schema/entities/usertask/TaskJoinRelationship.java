@@ -58,7 +58,7 @@ public class TaskJoinRelationship {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TaskJoinRelationship that = (TaskJoinRelationship) o;
+    final var that = (TaskJoinRelationship) o;
     return Objects.equals(name, that.name) && Objects.equals(parent, that.parent);
   }
 

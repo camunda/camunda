@@ -29,7 +29,7 @@ final class ExporterIsolationValidationTest {
     exporters.put("elasticsearch", exporterCfg("io.camunda.zeebe.exporter.ElasticsearchExporter"));
     exporters.put("camundaexporter", exporterCfg("io.camunda.exporter.CamundaExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.zeebe.exporter.ElasticsearchExporter",
@@ -53,7 +53,7 @@ final class ExporterIsolationValidationTest {
     exporters.put("elasticsearch", exporterCfg("io.camunda.zeebe.exporter.ElasticsearchExporter"));
     exporters.put("camundaexporter", exporterCfg("io.camunda.exporter.CamundaExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.zeebe.exporter.ElasticsearchExporter",
@@ -79,7 +79,7 @@ final class ExporterIsolationValidationTest {
     exporters.put("external", exporterCfg("com.example.CustomExporter"));
     exporters.put("camundaexporter", exporterCfg("io.camunda.exporter.CamundaExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.exporter.CamundaExporter",
@@ -96,7 +96,7 @@ final class ExporterIsolationValidationTest {
   @Test
   void shouldFindCollisionWhenGenericExporterSharesLifecyclePolicyWithSecondaryStorage() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
     camunda.getData().getSecondaryStorage().getRetention().setEnabled(true);
     final String policyName =
@@ -105,7 +105,7 @@ final class ExporterIsolationValidationTest {
     final Map<String, ExporterCfg> exporters = new LinkedHashMap<>();
     exporters.put("elasticsearch", exporterCfg("io.camunda.zeebe.exporter.ElasticsearchExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.zeebe.exporter.ElasticsearchExporter",
@@ -133,7 +133,7 @@ final class ExporterIsolationValidationTest {
   void
       shouldFindCollisionWhenGenericExporterSharesUsageMetricsLifecyclePolicyWithSecondaryStorage() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
     camunda.getData().getSecondaryStorage().getRetention().setEnabled(true);
     final String usageMetricsPolicyName =
@@ -147,7 +147,7 @@ final class ExporterIsolationValidationTest {
     final Map<String, ExporterCfg> exporters = new LinkedHashMap<>();
     exporters.put("elasticsearch", exporterCfg("io.camunda.zeebe.exporter.ElasticsearchExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.zeebe.exporter.ElasticsearchExporter",
@@ -175,7 +175,7 @@ final class ExporterIsolationValidationTest {
   void shouldFindCollisionWhenExporterNamedSecondaryStorageSharesItsLifecyclePolicy() {
     // given - an exporter id that collides, string-for-string, with the synthetic secondary
     // storage owner: this must not be mistaken for the same owner and skip the check
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
     camunda.getData().getSecondaryStorage().getRetention().setEnabled(true);
     final String policyName =
@@ -185,7 +185,7 @@ final class ExporterIsolationValidationTest {
     exporters.put(
         "secondary-storage", exporterCfg("io.camunda.zeebe.exporter.ElasticsearchExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.zeebe.exporter.ElasticsearchExporter",
@@ -210,14 +210,14 @@ final class ExporterIsolationValidationTest {
   @Test
   void shouldFindNoCollisionWhenSecondaryStorageRetentionIsDisabled() {
     // given
-    final Camunda camunda = new Camunda();
+    final var camunda = new Camunda();
     camunda.getData().getSecondaryStorage().setType(SecondaryStorageType.elasticsearch);
     // retention is disabled by default: the secondary storage creates no lifecycle policy at all
 
     final Map<String, ExporterCfg> exporters = new LinkedHashMap<>();
     exporters.put("elasticsearch", exporterCfg("io.camunda.zeebe.exporter.ElasticsearchExporter"));
 
-    final List<ExporterConfigMerger> mergers =
+    final var mergers =
         List.of(
             merger(
                 "io.camunda.zeebe.exporter.ElasticsearchExporter",
@@ -240,7 +240,7 @@ final class ExporterIsolationValidationTest {
   }
 
   private static ExporterCfg exporterCfg(final String className) {
-    final ExporterCfg cfg = new ExporterCfg();
+    final var cfg = new ExporterCfg();
     cfg.setClassName(className);
     cfg.setArgs(Map.of());
     return cfg;

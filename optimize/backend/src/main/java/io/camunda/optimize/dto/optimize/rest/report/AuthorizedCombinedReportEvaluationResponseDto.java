@@ -55,8 +55,7 @@ public class AuthorizedCombinedReportEvaluationResponseDto<T>
     if (!super.equals(o)) {
       return false;
     }
-    final AuthorizedCombinedReportEvaluationResponseDto<?> that =
-        (AuthorizedCombinedReportEvaluationResponseDto<?>) o;
+    final var that = (AuthorizedCombinedReportEvaluationResponseDto<?>) o;
     return Objects.equals(result, that.result);
   }
 

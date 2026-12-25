@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.processinstance;
 
+import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.state.immutable.AsyncRequestState;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
@@ -20,17 +21,24 @@ import org.jspecify.annotations.NullMarked;
  * that started the resume. {@code RESUMED} is often written by a later command, like a drained
  * command or a worker's job completion, that doesn't carry them; without the batch reference a
  * batch resume item would never complete.
+ *
+ * <p>For the root of a case it also writes {@code CASE.RESUMED} in the same step, so every {@code
+ * RESUMED} of a case has a {@code CASE.RESUMED}.
  */
 @NullMarked
 public final class ProcessInstanceResumedWriter {
 
   private final StateWriter stateWriter;
   private final AsyncRequestState asyncRequestState;
+  private final CaseBehavior caseBehavior;
 
   public ProcessInstanceResumedWriter(
-      final StateWriter stateWriter, final AsyncRequestState asyncRequestState) {
+      final StateWriter stateWriter,
+      final AsyncRequestState asyncRequestState,
+      final CaseBehavior caseBehavior) {
     this.stateWriter = stateWriter;
     this.asyncRequestState = asyncRequestState;
+    this.caseBehavior = caseBehavior;
   }
 
   public void writeResumed(final long processInstanceKey, final ProcessInstanceRecord value) {
@@ -52,5 +60,6 @@ public final class ProcessInstanceResumedWriter {
             () ->
                 stateWriter.appendFollowUpEvent(
                     processInstanceKey, ProcessInstanceIntent.RESUMED, value));
+    caseBehavior.resumeCase(processInstanceKey);
   }
 }

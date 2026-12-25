@@ -8,11 +8,17 @@
 package io.camunda.exporter.tasks;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.exporter.ExporterMetadata;
 import io.camunda.exporter.config.ExporterConfiguration;
+import io.camunda.exporter.index.TargetIndexLocator;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
 import io.camunda.exporter.tasks.archiver.ApplyRolloverPeriodJob;
 import io.camunda.exporter.tasks.archiver.AuditLogArchiverJob;
@@ -24,6 +30,7 @@ import io.camunda.exporter.tasks.archiver.StandaloneDecisionArchiverJob;
 import io.camunda.exporter.tasks.archiver.UsageMetricArchiverJob;
 import io.camunda.exporter.tasks.archiver.UsageMetricTUArchiverJob;
 import io.camunda.exporter.tasks.batchoperations.BatchOperationUpdateTask;
+import io.camunda.exporter.tasks.deletion.ProcessInstanceDeleterJob;
 import io.camunda.exporter.tasks.historydeletion.HistoryDeletionJob;
 import io.camunda.exporter.tasks.incident.IncidentUpdateTask;
 import io.camunda.exporter.tasks.incident.PendingIncidentUpdateCountTask;
@@ -32,11 +39,15 @@ import io.camunda.zeebe.exporter.common.cache.ExporterEntityCacheImpl;
 import io.camunda.zeebe.exporter.common.tasks.BackgroundTask;
 import io.camunda.zeebe.exporter.common.tasks.ReschedulingTask;
 import io.camunda.zeebe.exporter.common.tasks.RunnableTask;
+import io.camunda.zeebe.exporter.test.ExporterTestContext;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 
 class CamundaCamundaBackgroundTaskManagerFactoryTest {
@@ -44,23 +55,29 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
   private static final int PARTITION_ID = 1;
   private static final String EXPORTER_ID = "test-exporter";
 
+  private final ExporterTestContext context = spy(new ExporterTestContext());
   private CamundaBackgroundTaskManagerFactory factory;
   private final ExporterConfiguration config = new ExporterConfiguration();
 
   @BeforeEach
   void setUp() {
-    factory =
-        new CamundaBackgroundTaskManagerFactory(
-            PARTITION_ID,
-            EXPORTER_ID,
-            config,
-            new TestExporterResourceProvider("", true),
-            new CamundaExporterMetrics(new SimpleMeterRegistry()),
-            LoggerFactory.getLogger(CamundaCamundaBackgroundTaskManagerFactoryTest.class),
-            mock(ExporterMetadata.class),
-            new ObjectMapper(),
-            mock(ExporterEntityCacheImpl.class),
-            InstantSource.system());
+    factory = createFactory(PARTITION_ID);
+  }
+
+  private CamundaBackgroundTaskManagerFactory createFactory(final int partitionId) {
+    return new CamundaBackgroundTaskManagerFactory(
+        partitionId,
+        EXPORTER_ID,
+        config,
+        new TestExporterResourceProvider("", true),
+        new TargetIndexLocator(),
+        new CamundaExporterMetrics(new SimpleMeterRegistry()),
+        LoggerFactory.getLogger(CamundaCamundaBackgroundTaskManagerFactoryTest.class),
+        mock(ExporterMetadata.class),
+        new ObjectMapper(),
+        mock(ExporterEntityCacheImpl.class),
+        InstantSource.system(),
+        context);
   }
 
   @Test
@@ -188,6 +205,90 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
   }
 
   @Test
+  void shouldScheduleProcessInstanceDeleterJobWhenRetentionAndProcessInstanceHistoryEnabled() {
+    // given
+    config.getHistory().setProcessInstanceEnabled(true);
+    config.getHistory().getRetention().setEnabled(true);
+
+    // when
+    final var taskManager = factory.build();
+
+    // then
+    final var tasks = getTasksFromManager(taskManager);
+    assertThat(tasks)
+        .as("Should schedule ProcessInstanceDeleterJob when retention is enabled")
+        .anyMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class));
+  }
+
+  @Test
+  void shouldNotScheduleProcessInstanceDeleterJobWhenRetentionDisabled() {
+    // given
+    config.getHistory().setProcessInstanceEnabled(true);
+    config.getHistory().getRetention().setEnabled(false);
+
+    // when
+    final var taskManager = factory.build();
+
+    // then
+    final var tasks = getTasksFromManager(taskManager);
+    assertThat(tasks)
+        .as("Should not schedule ProcessInstanceDeleterJob when retention is disabled")
+        .noneMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class));
+  }
+
+  @Test
+  void shouldNotScheduleProcessInstanceDeleterJobWhenProcessInstanceHistoryDisabled() {
+    // given
+    config.getHistory().setProcessInstanceEnabled(false);
+    config.getHistory().getRetention().setEnabled(true);
+
+    // when
+    final var taskManager = factory.build();
+
+    // then
+    final var tasks = getTasksFromManager(taskManager);
+    assertThat(tasks)
+        .as(
+            "Should not schedule ProcessInstanceDeleterJob when process instance history is disabled")
+        .noneMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class));
+  }
+
+  @Test
+  void shouldScheduleProcessInstanceDeleterJobOnEveryPartition() {
+    // given
+    config.getHistory().setProcessInstanceEnabled(true);
+    config.getHistory().getRetention().setEnabled(true);
+    final var otherPartitionFactory = createFactory(PARTITION_ID + 1);
+
+    // when
+    final var taskManager = otherPartitionFactory.build();
+
+    // then
+    final var tasks = getTasksFromManager(taskManager);
+    assertThat(tasks)
+        .as("Should schedule ProcessInstanceDeleterJob on partitions other than the first")
+        .anyMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class))
+        .noneMatch(task -> isTaskOfType(task, ApplyRolloverPeriodJob.class));
+  }
+
+  @Test
+  void shouldScheduleProcessInstanceDeleterJobAlongsideArchiver() {
+    // given
+    config.getHistory().setProcessInstanceEnabled(true);
+    config.getHistory().getRetention().setEnabled(true);
+
+    // when
+    final var taskManager = factory.build();
+
+    // then
+    final var tasks = getTasksFromManager(taskManager);
+    assertThat(tasks)
+        .as("Should schedule both the PI archiver and deleter when both are enabled")
+        .anyMatch(task -> isProcessInstanceArchiverTask(task))
+        .anyMatch(task -> isTaskOfType(task, ProcessInstanceDeleterJob.class));
+  }
+
+  @Test
   void shouldNotScheduleApplyRolloverPeriodJobWhenRetentionDisabled() {
     // given
     config.getHistory().getRetention().setEnabled(false);
@@ -215,8 +316,28 @@ class CamundaCamundaBackgroundTaskManagerFactoryTest {
     final var tasks = getTasksFromManager(taskManager);
     assertThat(tasks)
         .as("Should schedule ApplyRolloverPeriodJob when retention is enabled")
-        .hasSize(13)
+        .hasSize(14)
         .anyMatch(task -> isTaskOfType(task, ApplyRolloverPeriodJob.class));
+  }
+
+  @Test
+  void shouldSubmitTasksToContextExecutor() {
+    config.getHistory().setProcessInstanceEnabled(false);
+    config.getHistory().getRetention().setEnabled(false);
+    final var executor = mock(ScheduledThreadPoolExecutor.class);
+    final var threads = ArgumentCaptor.forClass(ThreadFactory.class);
+    doReturn(executor).when(context).createScheduledExecutor(eq(0), threads.capture(), isNull());
+
+    final var taskManager = factory.build();
+    try {
+      taskManager.start();
+      assertThat(threads.getValue().newThread(() -> {}).getName())
+          .isEqualTo("CamundaExporter-p1-tasks-0");
+      verify(executor).setCorePoolSize(10);
+      getTasksFromManager(taskManager).forEach(task -> verify(executor).submit(task));
+    } finally {
+      taskManager.close();
+    }
   }
 
   private List<RunnableTask> getTasksFromManager(final CamundaBackgroundTaskManager taskManager) {

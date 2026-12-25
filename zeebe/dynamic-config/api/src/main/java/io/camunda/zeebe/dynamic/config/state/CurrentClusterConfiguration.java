@@ -607,6 +607,24 @@ public record CurrentClusterConfiguration(
   }
 
   /**
+   * The number of partitions of each active partition group (physical tenant) that are assigned to
+   * the member, in any partition state (for example also {@code JOINING}). Groups the member has no
+   * partitions in are absent, including groups the member does not appear in at all.
+   */
+  public Map<String, Integer> partitionCountsByTenant(final MemberId memberId) {
+    final Map<String, Integer> counts = new HashMap<>();
+    activePartitionGroups()
+        .forEach(
+            (groupId, group) -> {
+              final var memberState = group.members().get(memberId);
+              if (memberState != null) {
+                counts.put(groupId, memberState.partitions().size());
+              }
+            });
+    return counts;
+  }
+
+  /**
    * A view of this configuration with every disabled partition group (see {@link
    * #activePartitionGroups()}) removed, leaving {@link #version()}, {@link #globalConfiguration()}
    * and {@link #phasedChangeState()} unchanged. Intended for {@code

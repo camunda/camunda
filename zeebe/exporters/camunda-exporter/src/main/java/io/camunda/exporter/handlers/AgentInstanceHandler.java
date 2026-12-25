@@ -83,7 +83,7 @@ public class AgentInstanceHandler
 
   @Override
   public boolean handlesRecord(final Record<AgentInstanceRecordValue> record) {
-    final AgentInstanceIntent intent = (AgentInstanceIntent) record.getIntent();
+    final var intent = (AgentInstanceIntent) record.getIntent();
     return HANDLED_INTENTS.contains(intent);
   }
 
@@ -101,7 +101,7 @@ public class AgentInstanceHandler
   public void updateEntity(
       final Record<AgentInstanceRecordValue> record, final AgentInstanceEntity entity) {
     final AgentInstanceRecordValue value = record.getValue();
-    final AgentInstanceIntent intent = (AgentInstanceIntent) record.getIntent();
+    final var intent = (AgentInstanceIntent) record.getIntent();
     final OffsetDateTime timestamp =
         DateUtil.toOffsetDateTime(Instant.ofEpochMilli(record.getTimestamp()));
 

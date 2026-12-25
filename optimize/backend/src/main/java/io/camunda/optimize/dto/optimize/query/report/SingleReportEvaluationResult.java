@@ -62,7 +62,7 @@ public class SingleReportEvaluationResult<T> extends ReportEvaluationResult {
   @Override
   public PaginatedDataExportDto getResult() {
     final CommandEvaluationResult<?> commandResult = getFirstCommandResult();
-    final PaginatedDataExportDto result = new PaginatedDataExportDto();
+    final var result = new PaginatedDataExportDto();
     result.setData(commandResult.getResult());
     if (commandResult instanceof RawDataCommandResult) {
       result.setTotalNumberOfRecords(commandResult.getInstanceCount());
@@ -93,7 +93,7 @@ public class SingleReportEvaluationResult<T> extends ReportEvaluationResult {
     if (!super.equals(o)) {
       return false;
     }
-    final SingleReportEvaluationResult<?> that = (SingleReportEvaluationResult<?>) o;
+    final var that = (SingleReportEvaluationResult<?>) o;
     return Objects.equals(commandEvaluationResults, that.commandEvaluationResults);
   }
 

@@ -41,7 +41,7 @@ class VirtualThreadsAutoConfigurationIT {
   @Test
   void shouldUseVirtualThreadsForJobHandling() throws InterruptedException {
     final AtomicReference<Thread> capturedThread = new AtomicReference<>();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     executorService
         .getJobHandlingExecutor()
@@ -59,7 +59,7 @@ class VirtualThreadsAutoConfigurationIT {
   @Test
   void shouldUsePlatformThreadForScheduling() throws InterruptedException {
     final AtomicReference<Thread> capturedThread = new AtomicReference<>();
-    final CountDownLatch latch = new CountDownLatch(1);
+    final var latch = new CountDownLatch(1);
 
     executorService
         .getScheduledExecutor()

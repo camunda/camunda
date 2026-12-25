@@ -494,8 +494,7 @@ public class SubscriptionCommandSender {
       final MessageStartProcessInstanceRequestRecord request,
       final long processInstanceKey,
       final int storageOrdinal) {
-    final MessageStartProcessInstanceRequestRecord reply =
-        new MessageStartProcessInstanceRequestRecord();
+    final var reply = new MessageStartProcessInstanceRequestRecord();
     reply.wrap(request);
     reply.setProcessInstanceKey(processInstanceKey);
     reply.setStorageOrdinal(storageOrdinal);
@@ -549,8 +548,7 @@ public class SubscriptionCommandSender {
   private boolean sendStartProcessInstanceRejection(
       final MessageStartProcessInstanceRequestRecord request,
       final MessageStartProcessInstanceRequestIntent intent) {
-    final MessageStartProcessInstanceRequestRecord reply =
-        new MessageStartProcessInstanceRequestRecord();
+    final var reply = new MessageStartProcessInstanceRequestRecord();
     reply.wrap(request);
     // processInstanceKey stays at -1 for rejection replies; defaults are kept by wrap. A
     // rejection belongs to no instance, so the ordinal is forced regardless of the request.

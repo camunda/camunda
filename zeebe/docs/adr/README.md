@@ -26,9 +26,12 @@ process-execution data path). These are module-scoped decisions; see the
 
 ### 8.11
 
-|                                ADR                                |                                                          Decision                                                          |
-|-------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
-| [0014](0014-811-hub-managed-identity-policy-updates.md)           | Hub policy updates applied as versioned identity state on partition 1, committed by a distributed switch                   |
-| [0015](0015-811-process-definition-suspension-distribution.md)    | Process definition suspension decided once on partition 1, distributed in the `DEPLOYMENT` queue, response doesn't wait    |
-| [0016](0016-811-physical-tenant-actor-pool-and-cpu-accounting.md) | Dedicated actor pool per physical tenant, created on demand; CPU charged per thread group against a quota budget with debt |
+|                                ADR                                |                                                                             Decision                                                                              |
+|-------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [0014](0014-811-hub-managed-identity-policy-updates.md)           | Hub policy updates applied as versioned identity state on partition 1, committed by a distributed switch                                                          |
+| [0015](0015-811-process-definition-suspension-distribution.md)    | Process definition suspension decided once on partition 1, distributed in the `DEPLOYMENT` queue, response doesn't wait, running instances follow through a batch |
+| [0016](0016-811-physical-tenant-actor-pool-and-cpu-accounting.md) | Dedicated actor pool per physical tenant, created on demand; CPU charged per thread group against a quota budget with debt                                        |
+| [0017](0017-811-hub-connector-in-engine.md)                       | Hub connector in the engine of partition 1: scheduled state machine, non-blocking inbox, own Hub sequence state                                                   |
+| [0018](0018-811-enforce-physical-tenant-cpu-budgets.md)           | Pause actors on CPU debt by setting their tasks aside at dispatch; Raft and partition control actors keep running                                                 |
+| [0019](0019-811-state-values-with-generated-msgpack-codecs.md)    | State values as plain data classes with generated msgpack codecs; the stored format of `UnpackedObject` is the contract                                           |
 

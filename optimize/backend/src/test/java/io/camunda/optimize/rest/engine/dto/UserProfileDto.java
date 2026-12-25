@@ -75,7 +75,7 @@ public class UserProfileDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final UserProfileDto that = (UserProfileDto) o;
+    final var that = (UserProfileDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(firstName, that.firstName)
         && Objects.equals(lastName, that.lastName)

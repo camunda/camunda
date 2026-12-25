@@ -33,7 +33,7 @@ public class GetVariableNamesForReportsRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final GetVariableNamesForReportsRequestDto that = (GetVariableNamesForReportsRequestDto) o;
+    final var that = (GetVariableNamesForReportsRequestDto) o;
     return Objects.equals(reportIds, that.reportIds);
   }
 

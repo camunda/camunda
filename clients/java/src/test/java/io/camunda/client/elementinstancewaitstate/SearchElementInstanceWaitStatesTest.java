@@ -41,10 +41,14 @@ import io.camunda.client.protocol.rest.WaitStateElementTypeEnum;
 import io.camunda.client.protocol.rest.WaitStateTypeEnum;
 import io.camunda.client.util.ClientRestTest;
 import io.camunda.client.util.RestGatewayPaths;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 
 public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
 
@@ -130,7 +134,9 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
                     .rootProcessInstanceKey()
                     .asc()
                     .elementId()
-                    .desc())
+                    .desc()
+                    .startDate()
+                    .asc())
         .send()
         .join();
 
@@ -140,11 +146,12 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     final List<SearchRequestSort> sorts =
         SearchRequestSortMapper.fromElementInstanceWaitStateSearchQuerySortRequest(
             Objects.requireNonNull(request.getSort()));
-    assertThat(sorts).hasSize(4);
+    assertThat(sorts).hasSize(5);
     assertSort(sorts.get(0), "elementInstanceKey", SortOrderEnum.ASC);
     assertSort(sorts.get(1), "processInstanceKey", SortOrderEnum.DESC);
     assertSort(sorts.get(2), "rootProcessInstanceKey", SortOrderEnum.ASC);
     assertSort(sorts.get(3), "elementId", SortOrderEnum.DESC);
+    assertSort(sorts.get(4), "startDate", SortOrderEnum.ASC);
   }
 
   @Test
@@ -183,6 +190,7 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     item.setTenantId("<default>");
     item.setBpmnProcessId("payment-process");
     item.setDetails(jobDetails);
+    item.setStartDate("2026-01-15T10:30:00.123Z");
 
     final ElementInstanceWaitStateQueryResult response = buildEmptyResponse();
     response.addItemsItem(item);
@@ -202,6 +210,7 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     assertThat(mapped.getElementId()).isEqualTo("task-1");
     assertThat(mapped.getTenantId()).isEqualTo("<default>");
     assertThat(mapped.getBpmnProcessId()).isEqualTo("payment-process");
+    assertThat(mapped.getStartDate()).isEqualTo(OffsetDateTime.parse("2026-01-15T10:30:00.123Z"));
     assertThat(mapped.getDetails()).isInstanceOf(JobWaitStateDetails.class);
     final JobWaitStateDetails details = (JobWaitStateDetails) mapped.getDetails();
     assertThat(details.getWaitStateType()).isEqualTo(WaitStateType.JOB);
@@ -249,6 +258,45 @@ public class SearchElementInstanceWaitStatesTest extends ClientRestTest {
     final JobWaitStateDetails details = (JobWaitStateDetails) mapped.getDetails();
     assertThat(details.getJobKind()).isEqualTo(JobKind.EXECUTION_LISTENER);
     assertThat(details.getListenerEventType()).isEqualTo(ListenerEventType.START);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = JobKindEnum.class,
+      names = {"UNKNOWN_DEFAULT_OPEN_API"},
+      mode = Mode.EXCLUDE)
+  void shouldMapAllJobKindsInJobDetails(final JobKindEnum jobKind) {
+    // given
+    final io.camunda.client.protocol.rest.JobWaitStateDetails jobDetails =
+        new io.camunda.client.protocol.rest.JobWaitStateDetails();
+    jobDetails.setWaitStateType("JOB");
+    jobDetails.setJobKey("777");
+    jobDetails.setJobType("kind-type");
+    jobDetails.setJobKind(jobKind);
+    jobDetails.setRetries(3);
+
+    final io.camunda.client.protocol.rest.ElementInstanceWaitStateResult item =
+        new io.camunda.client.protocol.rest.ElementInstanceWaitStateResult();
+    item.setProcessInstanceKey("200");
+    item.setRootProcessInstanceKey("100");
+    item.setElementInstanceKey("300");
+    item.setElementId("kind-el");
+    item.setTenantId("<default>");
+    item.setBpmnProcessId("kind-process");
+    item.setDetails(jobDetails);
+
+    final ElementInstanceWaitStateQueryResult response = buildEmptyResponse();
+    response.addItemsItem(item);
+    gatewayService.onSearchElementInstanceWaitStatesRequest(response);
+
+    // when
+    final SearchResponse<io.camunda.client.api.search.response.ElementInstanceWaitStateResult>
+        result = client.newElementInstanceWaitStateSearchRequest().send().join();
+
+    // then
+    assertThat(result.items()).hasSize(1);
+    final JobWaitStateDetails details = (JobWaitStateDetails) result.items().get(0).getDetails();
+    assertThat(details.getJobKind().name()).isEqualTo(jobKind.name());
   }
 
   @Test

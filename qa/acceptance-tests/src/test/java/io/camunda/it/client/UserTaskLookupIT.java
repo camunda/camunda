@@ -110,6 +110,28 @@ final class UserTaskLookupIT {
   }
 
   @Test
+  void shouldReturnDisplayName() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    deploy(
+        Bpmn.createExecutableProcess(processId)
+            .startEvent()
+            .userTask("review")
+            .zeebeUserTask()
+            .zeebeDisplayName("Review order")
+            .endEvent()
+            .done());
+    final long processInstanceKey = createInstance(processId, Map.of());
+    final long userTaskKey = awaitUserTaskKey(processInstanceKey, "review");
+
+    // when
+    final var task = client.newLookupUserTaskCommand(userTaskKey).send().join();
+
+    // then
+    assertThat(task.getDisplayName()).isEqualTo("Review order");
+  }
+
+  @Test
   void shouldReturnOnlyRequestedVariables() {
     // given
     final long userTaskKey = createTaskWithShadowedVariable();

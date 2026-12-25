@@ -125,6 +125,7 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
         new ExporterDirectorContext()
             .id(EXPORTER_PROCESSOR_ID)
             .partitionId(context.partitionId())
+            .scheduledExecutorFactory(context.getScheduledExecutorFactory())
             .clock(context.getStreamClock())
             .logStream(context.getLogStream())
             .zeebeDb(context.getZeebeDb())
@@ -223,8 +224,17 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
       if (!startedExporters.containsKey(exporter)) {
         context
             .getExporterDirector()
-            .enableExporterWithRetry(exporter.getId(), exporterEntry.getValue(), exporter);
+            .enableExporter(exporter.getId(), exporterEntry.getValue(), exporter);
       }
+    }
+
+    // Match by ID: changing an exporter's arguments replaces its descriptor.
+    for (final var exporter : startedExporters.keySet()) {
+      context.getExportedDescriptors().stream()
+          .filter(current -> current.getId().equals(exporter.getId()) && current != exporter)
+          .findFirst()
+          .ifPresent(
+              current -> context.getExporterDirector().restartExporter(current.getId(), current));
     }
   }
 
@@ -255,7 +265,7 @@ public final class ExporterDirectorPartitionTransitionStep implements PartitionT
         // If a configured exporter is found, return the descriptor and its initialization info.
         .map(
             exporterDescriptor -> {
-              final ExporterInitializationInfo initializationInfo =
+              final var initializationInfo =
                   new ExporterInitializationInfo(
                       config.metadataVersion(), config.initializedFrom().orElse(null));
               return Tuple.of(exporterDescriptor, initializationInfo);

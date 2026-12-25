@@ -213,7 +213,7 @@ public class ObjectVariableService {
       final ProcessVariableUpdateDto origin,
       final List<ProcessVariableDto> resultList) {
     @SuppressWarnings(UNCHECKED_CAST)
-    final ArrayList<Object> originList = (ArrayList<Object>) value;
+    final var originList = (ArrayList<Object>) value;
     if (originList.isEmpty()) {
       return;
     }
@@ -277,7 +277,7 @@ public class ObjectVariableService {
   }
 
   private ProcessVariableDto createSkeletonVariableDto(final ProcessVariableUpdateDto origin) {
-    final ProcessVariableDto processVariableDto = new ProcessVariableDto();
+    final var processVariableDto = new ProcessVariableDto();
     processVariableDto.setEngineAlias(origin.getEngineAlias());
     processVariableDto.setProcessDefinitionId(origin.getProcessDefinitionId());
     processVariableDto.setProcessDefinitionKey(origin.getProcessDefinitionKey());
@@ -409,7 +409,7 @@ public class ObjectVariableService {
     if (isNonNullNativeJsonVariable(originVariable)) {
       return true; // serializationFormat is irrelevant for native JSON variables
     } else {
-      final Optional<String> serializationDataFormat =
+      final var serializationDataFormat =
           Optional.ofNullable(
               String.valueOf(
                   originVariable.getValueInfo().get(VARIABLE_SERIALIZATION_DATA_FORMAT)));

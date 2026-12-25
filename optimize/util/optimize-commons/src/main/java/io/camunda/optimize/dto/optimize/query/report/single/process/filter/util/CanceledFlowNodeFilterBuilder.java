@@ -45,9 +45,9 @@ public final class CanceledFlowNodeFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final CanceledFlowNodeFilterDataDto dataDto = new CanceledFlowNodeFilterDataDto();
+    final var dataDto = new CanceledFlowNodeFilterDataDto();
     dataDto.setValues(new ArrayList<>(values));
-    final CanceledFlowNodeFilterDto canceledFlowNodeFilterDto = new CanceledFlowNodeFilterDto();
+    final var canceledFlowNodeFilterDto = new CanceledFlowNodeFilterDto();
     canceledFlowNodeFilterDto.setData(dataDto);
     canceledFlowNodeFilterDto.setFilterLevel(filterLevel);
     filterBuilder.addFilter(canceledFlowNodeFilterDto);

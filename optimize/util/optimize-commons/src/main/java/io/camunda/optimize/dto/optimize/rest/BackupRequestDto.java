@@ -48,7 +48,7 @@ public class BackupRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BackupRequestDto that = (BackupRequestDto) o;
+    final var that = (BackupRequestDto) o;
     return Objects.equals(backupId, that.backupId);
   }
 

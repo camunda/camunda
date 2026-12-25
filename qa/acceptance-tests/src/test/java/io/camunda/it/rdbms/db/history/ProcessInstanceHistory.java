@@ -9,7 +9,6 @@ package io.camunda.it.rdbms.db.history;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.db.rdbms.RdbmsService;
 import io.camunda.db.rdbms.write.RdbmsWriters;
 import io.camunda.db.rdbms.write.domain.ProcessInstanceDbModel;
 import io.camunda.db.rdbms.write.domain.ProcessInstanceDbModel.ProcessInstanceDbModelBuilder;
@@ -20,6 +19,8 @@ import io.camunda.it.rdbms.db.fixtures.IncidentFixtures;
 import io.camunda.it.rdbms.db.fixtures.ProcessInstanceFixtures;
 import io.camunda.it.rdbms.db.fixtures.UserTaskFixtures;
 import io.camunda.it.rdbms.db.fixtures.VariableFixtures;
+import io.camunda.it.rdbms.db.fixtures.VariableHistoryFixtures;
+import io.camunda.it.rdbms.db.util.CamundaRdbmsTestApplication;
 import io.camunda.search.clients.reader.SearchEntityReader;
 import io.camunda.search.query.AuditLogQuery;
 import io.camunda.search.query.DecisionInstanceQuery;
@@ -37,41 +38,43 @@ import java.util.function.Function;
 public abstract class ProcessInstanceHistory {
 
   protected void processInstanceAndRelatedRecordsExist(
-      final RdbmsService rdbmsService, final long processInstanceKey) {
-    assertThat(processInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(1L);
-    assertThat(flowNodeInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
-    assertThat(userTaskCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
-    assertThat(variableCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
-    assertThat(incidentCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
-    assertThat(decisionInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
-    assertThat(auditLogCount(rdbmsService, processInstanceKey)).isEqualTo(20L);
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    assertThat(processInstanceCount(testApplication, processInstanceKey)).isEqualTo(1L);
+    assertThat(flowNodeInstanceCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(userTaskCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(variableCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(incidentCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(decisionInstanceCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(auditLogCount(testApplication, processInstanceKey)).isEqualTo(20L);
+    assertThat(variableHistoryCount(testApplication, processInstanceKey)).isEqualTo(20L);
   }
 
   protected void processInstanceAndRelatedRecordsHaveBeenDeleted(
-      final RdbmsService rdbmsService, final long processInstanceKey) {
-    processInstanceAndNonAuditLogRelatedRecordsHaveBeenDeleted(rdbmsService, processInstanceKey);
-    assertThat(auditLogCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    processInstanceAndNonAuditLogRelatedRecordsHaveBeenDeleted(testApplication, processInstanceKey);
+    assertThat(auditLogCount(testApplication, processInstanceKey)).isEqualTo(0L);
   }
 
   protected void processInstanceAndNonAuditLogRelatedRecordsHaveBeenDeleted(
-      final RdbmsService rdbmsService, final long processInstanceKey) {
-    assertThat(processInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
-    assertThat(flowNodeInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
-    assertThat(userTaskCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
-    assertThat(variableCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
-    assertThat(incidentCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
-    assertThat(decisionInstanceCount(rdbmsService, processInstanceKey)).isEqualTo(0L);
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    assertThat(processInstanceCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(flowNodeInstanceCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(userTaskCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(variableCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(incidentCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(decisionInstanceCount(testApplication, processInstanceKey)).isEqualTo(0L);
+    assertThat(variableHistoryCount(testApplication, processInstanceKey)).isEqualTo(0L);
   }
 
   protected long processInstanceCount(
-      final RdbmsService rdbmsService, final long processInstanceKey) {
-    return processInstanceCount(rdbmsService, List.of(processInstanceKey));
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    return processInstanceCount(testApplication, List.of(processInstanceKey));
   }
 
   protected long processInstanceCount(
-      final RdbmsService rdbmsService, final List<Long> processInstanceKeys) {
+      final CamundaRdbmsTestApplication testApplication, final List<Long> processInstanceKeys) {
     return entityCount(
-        rdbmsService.getProcessInstanceReader(),
+        testApplication.getRdbmsService().getProcessInstanceReader(),
         ProcessInstanceQuery.of(
             b ->
                 b.filter(
@@ -81,41 +84,51 @@ public abstract class ProcessInstanceHistory {
   }
 
   protected long flowNodeInstanceCount(
-      final RdbmsService rdbmsService, final long processInstanceKey) {
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
     return entityCount(
-        rdbmsService.getFlowNodeInstanceReader(),
+        testApplication.getRdbmsService().getFlowNodeInstanceReader(),
         FlowNodeInstanceQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
   }
 
-  protected long userTaskCount(final RdbmsService rdbmsService, final long processInstanceKey) {
+  protected long userTaskCount(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
     return entityCount(
-        rdbmsService.getUserTaskReader(),
+        testApplication.getRdbmsService().getUserTaskReader(),
         UserTaskQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
   }
 
-  protected long variableCount(final RdbmsService rdbmsService, final long processInstanceKey) {
+  protected long variableCount(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
     return entityCount(
-        rdbmsService.getVariableReader(),
+        testApplication.getRdbmsService().getVariableReader(),
         VariableQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
   }
 
-  protected long incidentCount(final RdbmsService rdbmsService, final long processInstanceKey) {
+  protected long incidentCount(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
     return entityCount(
-        rdbmsService.getIncidentReader(),
+        testApplication.getRdbmsService().getIncidentReader(),
         IncidentQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
   }
 
   protected long decisionInstanceCount(
-      final RdbmsService rdbmsService, final long processInstanceKey) {
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
     return entityCount(
-        rdbmsService.getDecisionInstanceReader(),
+        testApplication.getRdbmsService().getDecisionInstanceReader(),
         DecisionInstanceQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
   }
 
-  protected long auditLogCount(final RdbmsService rdbmsService, final long processInstanceKey) {
+  protected long auditLogCount(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
     return entityCount(
-        rdbmsService.getAuditLogReader(),
+        testApplication.getRdbmsService().getAuditLogReader(),
         AuditLogQuery.of(b -> b.filter(f -> f.processInstanceKeys(processInstanceKey))));
+  }
+
+  protected long variableHistoryCount(
+      final CamundaRdbmsTestApplication testApplication, final long processInstanceKey) {
+    return VariableHistoryFixtures.countRows(
+        testApplication, "PROCESS_INSTANCE_KEY", processInstanceKey);
   }
 
   private <T, Q extends TypedSearchQuery<?, ?>> long entityCount(
@@ -124,7 +137,7 @@ public abstract class ProcessInstanceHistory {
   }
 
   protected long createRandomProcessWithRelevantRelatedData(
-      final RdbmsService rdbmsService,
+      final CamundaRdbmsTestApplication testApplication,
       final RdbmsWriters rdbmsWriters,
       final Function<ProcessInstanceDbModelBuilder, ProcessInstanceDbModelBuilder>
           builderFunction) {
@@ -141,13 +154,13 @@ public abstract class ProcessInstanceHistory {
                 .rootProcessInstanceKey(rootProcessInstanceKey));
 
     UserTaskFixtures.createAndSaveRandomUserTasks(
-        rdbmsService,
+        testApplication.getRdbmsService(),
         b ->
             b.processInstanceKey(processInstanceKey)
                 .rootProcessInstanceKey(rootProcessInstanceKey));
 
     VariableFixtures.createAndSaveRandomVariables(
-        rdbmsService,
+        testApplication.getRdbmsService(),
         b ->
             b.processInstanceKey(processInstanceKey)
                 .rootProcessInstanceKey(rootProcessInstanceKey));
@@ -165,6 +178,12 @@ public abstract class ProcessInstanceHistory {
                 .rootProcessInstanceKey(rootProcessInstanceKey));
 
     AuditLogFixtures.createAndSaveRandomAuditLogs(
+        rdbmsWriters,
+        b ->
+            b.processInstanceKey(processInstanceKey)
+                .rootProcessInstanceKey(rootProcessInstanceKey));
+
+    VariableHistoryFixtures.createAndSaveRandomVariableHistoryItems(
         rdbmsWriters,
         b ->
             b.processInstanceKey(processInstanceKey)

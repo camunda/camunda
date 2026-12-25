@@ -63,7 +63,7 @@ public abstract class DecisionFilterDto<DATA extends FilterDataDto> {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionFilterDto<?> that = (DecisionFilterDto<?>) o;
+    final var that = (DecisionFilterDto<?>) o;
     return Objects.equals(data, that.data) && Objects.equals(appliedTo, that.appliedTo);
   }
 

@@ -49,7 +49,11 @@ public record UserTaskEntity(
     Map<String, String> customHeaders,
     @Nullable Integer priority,
     Set<String> tags,
-    boolean isSuspended)
+    boolean isSuspended,
+    @Nullable String displayName,
+    // the effective value of the variables requested with UserTaskQuery#includeVariables, set by
+    // UserTaskServices. Empty when none were requested or none of the names was found.
+    List<VariableEntity> variables)
     implements TenantOwnedEntity {
 
   public UserTaskEntity {
@@ -69,6 +73,7 @@ public record UserTaskEntity(
     candidateUsers = candidateUsers != null ? candidateUsers : new ArrayList<>();
     customHeaders = customHeaders != null ? customHeaders : new HashMap<>();
     tags = tags != null ? tags : new HashSet<>();
+    variables = variables != null ? variables : new ArrayList<>();
   }
 
   public UserTaskEntity withName(final String newName) {
@@ -98,7 +103,9 @@ public record UserTaskEntity(
         customHeaders,
         priority,
         tags,
-        isSuspended);
+        isSuspended,
+        displayName,
+        variables);
   }
 
   public UserTaskEntity withProcessName(final String newProcessName) {
@@ -128,7 +135,9 @@ public record UserTaskEntity(
         customHeaders,
         priority,
         tags,
-        isSuspended);
+        isSuspended,
+        displayName,
+        variables);
   }
 
   public UserTaskEntity withProcessDefinitionVersion(
@@ -159,7 +168,41 @@ public record UserTaskEntity(
         customHeaders,
         priority,
         tags,
-        isSuspended);
+        isSuspended,
+        displayName,
+        variables);
+  }
+
+  public UserTaskEntity withVariables(final List<VariableEntity> newVariables) {
+    return new UserTaskEntity(
+        userTaskKey,
+        elementId,
+        name,
+        processDefinitionId,
+        processName,
+        creationDate,
+        completionDate,
+        assignee,
+        state,
+        formKey,
+        processDefinitionKey,
+        processInstanceKey,
+        rootProcessInstanceKey,
+        businessId,
+        elementInstanceKey,
+        tenantId,
+        dueDate,
+        followUpDate,
+        candidateGroups,
+        candidateUsers,
+        externalFormReference,
+        processDefinitionVersion,
+        customHeaders,
+        priority,
+        tags,
+        isSuspended,
+        displayName,
+        newVariables);
   }
 
   public boolean hasName() {

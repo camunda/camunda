@@ -34,15 +34,13 @@ public final class RollingFlowNodeDateFilterBuilder {
 
   public static RollingFlowNodeDateFilterBuilder startDate(
       final ProcessFilterBuilder filterBuilder) {
-    final RollingFlowNodeDateFilterBuilder builder =
-        new RollingFlowNodeDateFilterBuilder(filterBuilder);
+    final var builder = new RollingFlowNodeDateFilterBuilder(filterBuilder);
     builder.type = FLOW_NODE_START_DATE;
     return builder;
   }
 
   public static RollingFlowNodeDateFilterBuilder endDate(final ProcessFilterBuilder filterBuilder) {
-    final RollingFlowNodeDateFilterBuilder builder =
-        new RollingFlowNodeDateFilterBuilder(filterBuilder);
+    final var builder = new RollingFlowNodeDateFilterBuilder(filterBuilder);
     builder.type = FLOW_NODE_END_DATE;
     return builder;
   }

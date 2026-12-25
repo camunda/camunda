@@ -14,6 +14,7 @@ import io.camunda.security.validation.AuthorizationValidator;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.util.Either;
+import java.util.ArrayList;
 import java.util.List;
 
 public class AuthorizationConfigurer
@@ -40,7 +41,33 @@ public class AuthorizationConfigurer
       return Either.left(violations);
     }
 
+    final var unknown = unknownTypeViolations(auth);
+    if (!unknown.isEmpty()) {
+      return Either.left(unknown);
+    }
+
     return Either.right(mapToRecord(auth));
+  }
+
+  /**
+   * The configuration binds the shared catalogue's types, which include types of other products
+   * that the Orchestration Cluster does not know and so cannot store.
+   */
+  private static List<String> unknownTypeViolations(final ConfiguredAuthorization auth) {
+    final var violations = new ArrayList<String>();
+    if (AuthzModelMapper.toProtocolIfKnown(auth.resourceType()).isEmpty()) {
+      violations.add(
+          "resourceType '%s' is not supported by the Orchestration Cluster"
+              .formatted(auth.resourceType()));
+    }
+    for (final var permission : auth.permissions()) {
+      if (AuthzModelMapper.toProtocolIfKnown(permission).isEmpty()) {
+        violations.add(
+            "permissionType '%s' is not supported by the Orchestration Cluster"
+                .formatted(permission));
+      }
+    }
+    return violations;
   }
 
   private AuthorizationRecord mapToRecord(final ConfiguredAuthorization auth) {

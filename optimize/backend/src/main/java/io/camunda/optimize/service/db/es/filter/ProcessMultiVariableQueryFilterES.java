@@ -45,7 +45,7 @@ public class ProcessMultiVariableQueryFilterES extends AbstractProcessVariableQu
   private Query.Builder buildMultiVariableFilterQuery(
       final MultipleVariableFilterDataDto multipleVariableFilter,
       final FilterContext filterContext) {
-    final Query.Builder variableFilterBuilder = new Query.Builder();
+    final var variableFilterBuilder = new Query.Builder();
 
     variableFilterBuilder.bool(
         b -> {

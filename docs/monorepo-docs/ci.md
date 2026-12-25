@@ -84,7 +84,7 @@ Dealing with reported issues that are identified as urgent/**high severity**:
 
 The `Release-notes PR-gate` check verifies that a pull request can be attributed in the release notes: it must link a tracked **issue** (or explicitly opt out), and its title must be a conventional commit. Release notes are generated from those links, so an unlinked PR silently disappears from them.
 
-The check fails the job when the PR cannot be attributed. On branches where it is a required status check, the PR cannot merge until it passes. On failure it posts a single sticky comment naming the reason, and adds the `no-issue` label when the issue link is what failed.
+The check fails the job when the PR cannot be attributed. On branches where it is a required status check, the PR cannot merge until it passes. On failure it files one `REQUEST_CHANGES` review as `github-actions[bot]` naming the reason, so the required-reviews rule blocks the merge without a second required status check, and adds the `no-issue` label when the issue link is what failed. The review updates itself when the reasons change, and once the check passes it is dismissed and rewritten as a "passed" note. To clear the block, fix the PR (link the issue, tick the opt-out checkbox, or fix the title); the gate then dismisses its own review. Dismissing the review by hand lifts the block only until the next push or PR edit while the check still fails, when the gate files a new one; this is deliberate, so a dismissal cannot become a permanent bypass. The gate only runs for PRs into `main` and `stable/**`, so a failing PR retargeted to another branch keeps its review; dismiss it by hand. It is skipped on fork PRs, where the token is read-only.
 
 ### Causes and fixes
 
@@ -199,6 +199,7 @@ To include a workflow [fitting the criteria](#workflow-inclusion-criteria) into 
    * The output have the same name as the new job it triggers.
    * The output condition should reuse existing filters and combine them as needed.
    * If no matching existing filter, add a new one in a step.
+   * If a filter uses negated patterns (`!path`), set `predicate-quantifier: 'some-with-excludes'` on that step. It is a step-wide setting: under the default `some` quantifier a `!pattern` matches everything *except* that pattern instead of excluding it. Every step that uses a negation must set it. For exclusions stored in an external file (such as `.github/scripts/ci-relevance/excluded-paths.txt`), filter the file list in a script instead — the quantifier only handles inline patterns.
    * Adjust the [`detect-changes` job](https://github.com/camunda/camunda/blob/b46d8ba974152d7b2cf1f1f5dac9585657fda7cb/.github/workflows/ci.yml#L25) to re-expose the new `output` under the same name.
 2. **CI Check:** Relies on the previous step to run the new job only if relevant files changed. Add the new job defintion to the [ci.yml](https://github.com/camunda/camunda/blob/main/.github/workflows/ci.yml) file, by:
    * Following this pattern:
@@ -286,6 +287,25 @@ See [Metrics Collection](#metrics-collection) for the concrete `env:` snippet, i
 
 This keeps the job owner as a safe default — an ambiguous or unattributable failure is never confidently misrouted to the wrong team — while single-team failures are attributed to their real code owner. An explicitly provided `user_description` input still takes precedence over both. Resolution runs only on failed jobs, so the green path is unaffected.
 
+##### Setup failures are attributed to Engineering Operations
+
+A job that fails while setting up, before any test runs, says nothing about the tests of the job's owner. The shared setup actions owned by Engineering Operations therefore switch `TEST_OWNER` to `@camunda/engineering-operations` for their duration, using the [`begin-engops-ownership`](../../.github/actions/begin-engops-ownership/action.yml) and [`end-engops-ownership`](../../.github/actions/end-engops-ownership/action.yml) actions:
+
+- `setup-build`
+- `gcs-build-cache-auth`
+- `download-shared-build-artifact`
+- `restore-shared-m2`
+- `build-platform-docker`
+
+Each of them calls `begin-engops-ownership` as its first step and `end-engops-ownership` as its last step. `end-engops-ownership` restores the previous `TEST_OWNER` and only runs when every step before it succeeded. If a step in between fails, `TEST_OWNER` stays switched and `observe-build-status` submits Engineering Operations as the owner. This works because values written to `$GITHUB_ENV` override workflow- and job-level `env:`. Nested calls (e.g. `restore-shared-m2` calling `download-shared-build-artifact`) are counted, so only the outermost action switches and restores.
+
+Known gaps and caveats:
+
+- Failures before the repository is checked out (e.g. in `actions/checkout`) and lost self-hosted runners are not covered.
+- Do not wrap actions that compile or test product code, such as `build-zeebe`: a compile error caused by a change belongs to the owner of that change.
+- A caller that sets `continue-on-error: true` on a wrapped action keeps `TEST_OWNER` switched for the rest of the job if the action fails.
+- A step-level `env: TEST_OWNER:` on the `observe-build-status` step would override the switch.
+
 ### Legacy CI
 
 "Legacy CI" is a name for CI tests that has not been migrated to the Unified CI. Legacy tests do not meet the [inclusion criteria for Unified CI](#workflow-inclusion-criteria), such as running under 10 minutes.
@@ -296,7 +316,7 @@ Tests that are marked as Legacy are to be migrated to Unified CI by the owning t
 
 The Consolidated Unit Test job in the Unified CI runs unit tests by team and component. (For example, Operate tests owned by the Data Layer team). These tests are run by JUnit5 Suites. Each suite selects which tests to run by package. This enables the CI job to run a sub-set of all tests in a module, so that the tests being run are relevant to the owning team. Any new package for tests should be added to the relevant suite.
 
-Suite names must follow a naming convention of `{componentName}{team}TestSuite`. The composite of the component and and the team is used by the CI job to select which component and team to run the tests for. For example, `OperateCoreFeaturesTestSuite` is used to run Core Features tests on Operate
+Suite names must follow a naming convention of `{componentName}{team}TestSuite`. The composite of the component and and the team is used by the CI job to select which component and team to run the tests for. For example, `OptimizeCoreFeaturesTestSuite` is used to run Core Features tests on Optimize
 
 ### Naming Conventions
 

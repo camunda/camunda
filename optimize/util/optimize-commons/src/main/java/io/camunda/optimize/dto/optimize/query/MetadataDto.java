@@ -48,7 +48,7 @@ public class MetadataDto implements OptimizeDto, Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MetadataDto that = (MetadataDto) o;
+    final var that = (MetadataDto) o;
     return Objects.equals(schemaVersion, that.schemaVersion)
         && Objects.equals(installationId, that.installationId);
   }

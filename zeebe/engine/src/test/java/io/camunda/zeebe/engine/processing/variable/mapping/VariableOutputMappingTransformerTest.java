@@ -277,7 +277,7 @@ public final class VariableOutputMappingTransformerTest {
           + "https://github.com/camunda/camunda/issues/35251.")
   void shouldNotLeakUntouchedSiblingIntoMergeTargetOrBackReference() {
     final var mappings = List.of(mapping("1", "a.b"), mapping("a", "d"));
-    final Map<String, DirectBuffer> variables = Map.of("a", asMsgPack("{'p':0}"));
+    final var variables = Map.of("a", asMsgPack("{'p':0}"));
     final var outputMappings = transformer.transformOutputMappings(mappings, expressionLanguage);
 
     // when
@@ -310,7 +310,7 @@ public final class VariableOutputMappingTransformerTest {
           + "https://github.com/camunda/camunda/issues/35251.")
   void shouldNotLeakUntouchedSiblingIntoMergeTargetOppositeOrder() {
     final var mappings = List.of(mapping("a", "d"), mapping("1", "a.b"));
-    final Map<String, DirectBuffer> variables = Map.of("a", asMsgPack("{'p':0}"));
+    final var variables = Map.of("a", asMsgPack("{'p':0}"));
     final var outputMappings = transformer.transformOutputMappings(mappings, expressionLanguage);
 
     // when

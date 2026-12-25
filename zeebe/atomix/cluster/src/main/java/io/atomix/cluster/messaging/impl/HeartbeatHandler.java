@@ -264,8 +264,7 @@ abstract sealed class HeartbeatHandler extends ChannelDuplexHandler {
     }
 
     private byte[] writeHeartbeatRequest() {
-      final UnsafeBuffer heartbeatRequestBuffer =
-          new UnsafeBuffer(new byte[HEARTBEAT_REQUEST_SIZE]);
+      final var heartbeatRequestBuffer = new UnsafeBuffer(new byte[HEARTBEAT_REQUEST_SIZE]);
       heartbeatRequestEncoder.wrapAndApplyHeader(heartbeatRequestBuffer, 0, messageHeaderEncoder);
       heartbeatRequestEncoder.sentAt(System.currentTimeMillis());
       return heartbeatRequestBuffer.byteArray();

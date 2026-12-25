@@ -108,7 +108,7 @@ public class PartitionMetadata {
       return false;
     }
 
-    final PartitionMetadata that = (PartitionMetadata) o;
+    final var that = (PartitionMetadata) o;
 
     if (targetPriority != that.targetPriority) {
       return false;

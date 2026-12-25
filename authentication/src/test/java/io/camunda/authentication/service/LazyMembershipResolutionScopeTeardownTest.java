@@ -195,7 +195,7 @@ class LazyMembershipResolutionScopeTeardownTest {
   }
 
   private void bindRequestWithPhysicalTenant(final String physicalTenantId) {
-    final MockHttpServletRequest request = new MockHttpServletRequest();
+    final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, physicalTenantId);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
   }

@@ -33,6 +33,8 @@ import io.camunda.zeebe.protocol.record.value.JobListenerEventType;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import io.camunda.zeebe.util.DateUtil;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -138,6 +140,7 @@ class JobWaitStateHandlerTest {
                     r.withKey(JOB_KEY)
                         .withRecordType(RecordType.EVENT)
                         .withIntent(JobIntent.CREATED)
+                        .withTimestamp(1_700_000_000_000L)
                         .withValue(jobValue)));
     final var entity = addHandler.createNewEntity(String.valueOf(JOB_KEY));
 
@@ -153,6 +156,8 @@ class JobWaitStateHandlerTest {
     assertThat(entity.getWaitStateType()).isEqualTo(WaitStateType.JOB.name());
     assertThat(entity.getBpmnProcessId()).isEqualTo("payment-process");
     assertThat(entity.getTenantId()).isEqualTo(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+    assertThat(entity.getStartDate())
+        .isEqualTo(DateUtil.toOffsetDateTime(Instant.ofEpochMilli(1_700_000_000_000L)));
 
     // then — details serialised as JSON with all fields
     final var details = objectMapper.readTree(entity.getDetails());
@@ -261,6 +266,8 @@ class JobWaitStateHandlerTest {
     assertThat(entity.getElementType()).isEqualTo(BpmnElementType.SERVICE_TASK.name());
     assertThat(entity.getProcessInstanceKey()).isEqualTo(200L);
     assertThat(entity.getWaitStateType()).isEqualTo(WaitStateType.JOB.name());
+    // the start date is only written on add so that updates keep the original wait start
+    assertThat(entity.getStartDate()).isNull();
     final var details = objectMapper.readTree(entity.getDetails());
     assertThat(details.get("jobType").textValue()).isEqualTo("payment-service");
     assertThat(details.get("jobKind").textValue()).isEqualTo(JobKind.BPMN_ELEMENT.name());

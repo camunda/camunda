@@ -71,7 +71,7 @@ public final class TimeoutNowRequest extends AbstractRaftRequest {
     if (object == null || getClass() != object.getClass()) {
       return false;
     }
-    final TimeoutNowRequest other = (TimeoutNowRequest) object;
+    final var other = (TimeoutNowRequest) object;
     return term == other.term && leader.equals(other.leader);
   }
 

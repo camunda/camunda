@@ -44,7 +44,7 @@ class ExporterBatchWriterTest {
 
   @Test
   void shouldSkipRecordIfValueTypeHasNoRegisteredHandler() {
-    final TestRecord record = new TestRecord(0, JOB);
+    final var record = new TestRecord(0, JOB);
 
     // when
     batchWriter.addRecord(record);
@@ -54,7 +54,7 @@ class ExporterBatchWriterTest {
 
   @Test
   void shouldNotGenerateOrCacheEntitiesIfHandlingFails() {
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     when(handler.handlesRecord(eq(record))).thenReturn(false);
 
     // when
@@ -72,7 +72,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldHandleRecordGenerateIdCreateEntityAndAddItToBatch() {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.handlesRecord(eq(record))).thenReturn(true);
@@ -94,7 +94,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldLoadEntityFromCacheIfExists() {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.handlesRecord(eq(record))).thenReturn(true).thenReturn(true);
@@ -119,7 +119,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldFlushCachedEntitiesToBatchRequestAndExecutesIt() throws PersistenceException {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.handlesRecord(eq(record))).thenReturn(true);
@@ -146,7 +146,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldOnlyFlushSameEntityAndHandlerOnce() throws PersistenceException {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.handlesRecord(eq(record))).thenReturn(true);
@@ -172,7 +172,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldTrackMemoryEstimateForNewEntity() {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.handlesRecord(eq(record))).thenReturn(true);
@@ -190,7 +190,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldAccumulateMemoryEstimateWhenSameEntityIsUpdatedByMultipleRecords() {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.handlesRecord(eq(record))).thenReturn(true);
@@ -211,8 +211,8 @@ class ExporterBatchWriterTest {
   @Test
   void shouldIncreaseMemoryEstimateForDistinctEntities() {
     // given
-    final TestRecord record1 = new TestRecord(0, NULL_VAL);
-    final TestRecord record2 = new TestRecord(1, NULL_VAL);
+    final var record1 = new TestRecord(0, NULL_VAL);
+    final var record2 = new TestRecord(1, NULL_VAL);
     final TestExporterEntity entity1 = new TestExporterEntity().setId("1");
     final TestExporterEntity entity2 = new TestExporterEntity().setId("2");
     when(handler.handlesRecord(any())).thenReturn(true);
@@ -236,7 +236,7 @@ class ExporterBatchWriterTest {
   @Test
   void shouldResetMemoryEstimateAfterFlush() throws PersistenceException {
     // given
-    final TestRecord record = new TestRecord(0, NULL_VAL);
+    final var record = new TestRecord(0, NULL_VAL);
     final String id = "1";
     final TestExporterEntity entity = new TestExporterEntity().setId(id);
     when(handler.getIndexName()).thenReturn("test-index");

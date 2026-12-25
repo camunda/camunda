@@ -27,20 +27,21 @@ import {validateResponse} from 'json-body-assertions';
 import {runBatchAndWaitForCompletion} from './batch-operation-requestHelpers';
 import {sleep} from '../sleep';
 
-// Starting many instances in parallel can make the gateway transiently shed a
-// request with a 5xx; retry only those (never a 4xx, which is a real error) so
-// a load blip does not fail the batch. Returns the first non-5xx response for
-// the caller to status-check as usual.
-async function startInstanceWithRetry(
+// Under load the gateway can transiently shed a request with a 5xx; retry only
+// those (never a 4xx, which is a real error) so a load blip does not fail the
+// test. Returns the first non-5xx response for the caller to status-check as
+// usual.
+export async function startInstanceWithRetry(
   request: APIRequestContext,
   processDefinitionId: string,
+  variables?: Record<string, unknown>,
 ): Promise<APIResponse> {
   const maxAttempts = 5;
   let lastStatus = 0;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const res = await request.post(buildUrl('/process-instances'), {
       headers: jsonHeaders(),
-      data: {processDefinitionId},
+      data: {processDefinitionId, variables},
       timeout: 30_000,
     });
     if (res.status() < 500) {
@@ -341,6 +342,29 @@ async function countProcessInstances(
 export type SuspendableProcessInstance = ProcessInstanceItem & {
   suspendedDate?: string | null;
 };
+
+export function migrateProcessInstance(
+  request: APIRequestContext,
+  processInstanceKey: string,
+  targetProcessDefinitionKey: string,
+  elementIds: string[],
+): Promise<APIResponse> {
+  return request.post(
+    buildUrl('/process-instances/{processInstanceKey}/migration', {
+      processInstanceKey,
+    }),
+    {
+      headers: jsonHeaders(),
+      data: {
+        targetProcessDefinitionKey,
+        mappingInstructions: elementIds.map((elementId) => ({
+          sourceElementId: elementId,
+          targetElementId: elementId,
+        })),
+      },
+    },
+  );
+}
 
 export async function suspendProcessInstance(
   request: APIRequestContext,

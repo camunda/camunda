@@ -7,12 +7,19 @@
  */
 package io.camunda.zeebe.protocol.impl.record;
 
+import java.util.Comparator;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-public final class VersionInfo {
+/** A broker version, ordered by major, then minor, then patch version. */
+public final class VersionInfo implements Comparable<VersionInfo> {
 
   public static final VersionInfo UNKNOWN = new VersionInfo(0, 0, 0);
+
+  private static final Comparator<VersionInfo> ORDER =
+      Comparator.comparingInt(VersionInfo::getMajorVersion)
+          .thenComparingInt(VersionInfo::getMinorVersion)
+          .thenComparingInt(VersionInfo::getPatchVersion);
 
   private static final Pattern VERSION_PATTERN = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+).*");
 
@@ -52,6 +59,11 @@ public final class VersionInfo {
   }
 
   @Override
+  public int compareTo(final VersionInfo other) {
+    return ORDER.compare(this, other);
+  }
+
+  @Override
   public int hashCode() {
     return Objects.hash(majorVersion, minorVersion, patchVersion);
   }
@@ -64,7 +76,7 @@ public final class VersionInfo {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VersionInfo that = (VersionInfo) o;
+    final var that = (VersionInfo) o;
     return majorVersion == that.majorVersion
         && minorVersion == that.minorVersion
         && patchVersion == that.patchVersion;

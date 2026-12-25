@@ -33,6 +33,7 @@ import io.camunda.zeebe.engine.processing.deployment.model.transformer.JobWorker
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.MessageTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.MultiInstanceActivityTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ProcessTransformer;
+import io.camunda.zeebe.engine.processing.deployment.model.transformer.ProcessTransformerV2;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ReceiveTaskTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.ScriptTaskTransformer;
 import io.camunda.zeebe.engine.processing.deployment.model.transformer.SequenceFlowTransformer;
@@ -153,6 +154,7 @@ public final class BpmnTransformer {
         () -> new JobWorkerElementTransformerV2<>(ServiceTask.class));
     registerHandlerVersion(
         TransformerSlot.AD_HOC_SUB_PROCESS, 2, AdHocSubProcessTransformerV2::new);
+    registerHandlerVersion(TransformerSlot.PROCESS, 2, ProcessTransformerV2::new);
   }
 
   /**
@@ -219,11 +221,11 @@ public final class BpmnTransformer {
       final BpmnModelInstance modelInstance, final Map<TransformerSlot, Integer> slotVersions) {
     validateVersions(slotVersions);
 
-    final TransformContext context = new TransformContext();
+    final var context = new TransformContext();
     context.setExpressionLanguage(expressionLanguage);
     context.setMaxNameFieldLength(maxNameFieldLength);
 
-    final ModelWalker walker = new ModelWalker(modelInstance);
+    final var walker = new ModelWalker(modelInstance);
     for (final TransformationVisitor visitor : buildVisitors(slotVersions)) {
       visitor.setContext(context);
       walker.walk(visitor);

@@ -194,6 +194,14 @@ public interface RaftServer {
    */
   void removeRoleChangeListener(RaftRoleChangeListener listener);
 
+  /**
+   * Adds a listener that is called, on the Raft thread, when this member is fenced: its own
+   * incarnation is on the fence list of a committed configuration of the system partition, or a
+   * member rejected a request of it as fenced, or the leader sent it the fenced notice. The member
+   * is inactive then.
+   */
+  void addFencedListener(Runnable listener);
+
   /** Adds a failure listener */
   void addFailureListener(FailureListener listener);
 
@@ -260,6 +268,15 @@ public interface RaftServer {
   CompletableFuture<RaftServer> bootstrap(Collection<MemberId> cluster);
 
   /**
+   * Bootstraps the cluster with typed members, see {@link
+   * io.atomix.raft.cluster.RaftCluster#bootstrap(Map)}.
+   *
+   * @param members the members of the initial configuration with their types
+   * @return A completable future to be completed once the cluster has been bootstrapped.
+   */
+  CompletableFuture<RaftServer> bootstrap(Map<MemberId, Type> members);
+
+  /**
    * Bootstraps the cluster using the provided cluster configuration.
    *
    * <p>Bootstrapping the cluster results in a new cluster being formed with the provided
@@ -315,6 +332,22 @@ public interface RaftServer {
    * @return A completable future to be completed once the server has joined the cluster.
    */
   CompletableFuture<RaftServer> join(Type type, Collection<MemberId> cluster);
+
+  /**
+   * Starts this raft server without a configuration, as an {@link RaftMember.Type#INACTIVE} member
+   * with an incarnation of its own. A server without data generates the incarnation and stores it
+   * before it answers anything, so it has the same one when it starts again. The server does not
+   * vote, poll or take entries until the leader sends it a configuration in which it is a {@link
+   * RaftMember.Type#PASSIVE} member of this incarnation; it then becomes passive. It stores the
+   * configuration only once it is committed: a server that restarts before that starts without a
+   * configuration again. A server whose stored configuration has it starts from it instead.
+   *
+   * <p>The future completes when the server has started, not when it has a configuration. It fails
+   * while another server of the same storage directory exists that has not been shut down.
+   *
+   * @return A completable future to be completed once the server has started.
+   */
+  CompletableFuture<RaftServer> startWithoutConfiguration();
 
   /**
    * Starts this raft server by joining an existing replication group as an {@link
@@ -435,6 +468,28 @@ public interface RaftServer {
    * Steps down from the current leadership, which means tries to transition directly to follower.
    */
   CompletableFuture<Void> stepDown();
+
+  /**
+   * Permanently prevents this server from starting elections: it neither polls nor campaigns, nor
+   * accepts a TimeoutNow or anoint request, but it still grants votes and polls of other members.
+   * The setting lives in memory as long as the server and is not undone. It does not step down a
+   * current leader, use {@link #stepDown()} for that.
+   *
+   * @return a future that completes once the setting is in effect
+   */
+  CompletableFuture<Void> disallowCampaigning();
+
+  /**
+   * Hands leadership over to the given member without a rebalancing coordinator: it is sent
+   * TimeoutNow until it takes over. If it does not, or a coordinated transfer is already running,
+   * this server steps down instead, so it is no longer leader once the future completes. Does
+   * nothing if this server is not the leader.
+   *
+   * @param target the member that should become leader
+   * @return a future with the outcome of the promotion, {@link
+   *     LeadershipTransferResult#LEADER_CHANGED} if this server was not leader
+   */
+  CompletableFuture<LeadershipTransferResult> handOffLeadershipTo(MemberId target);
 
   /**
    * Builds a single-use Raft server.

@@ -96,7 +96,7 @@ public class ProcessGroupByProcessInstanceRunningDateInterpreterES
             START_DATE,
             END_DATE);
 
-    final DateAggregationContextES dateAggContext =
+    final var dateAggContext =
         DateAggregationContextES.builder()
             .aggregateByDateUnit(
                 ProcessGroupByProcessInstanceRunningDateInterpreter.getGroupByDateUnit(

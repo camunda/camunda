@@ -2,6 +2,7 @@ import org.gradle.api.tasks.testing.Test
 
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.docker-image-test-conventions")
   id("buildlogic.integration-test-module-conventions")
 }
 
@@ -36,18 +37,6 @@ dependencies {
 
 // Maven does not select this reflection fixture as a standalone test, while Gradle does.
 tasks.named<Test>("it") {
-  // Match the Maven QA parent's Failsafe include patterns exactly.
-  setIncludes(
-    setOf(
-      "**/IT*.class",
-      "**/*IT.class",
-      "**/*ITCase.class",
-      "**/Test*.class",
-      "**/*Test.class",
-      "**/*Tests.class",
-      "**/*TestCase.class",
-    )
-  )
   filter {
     excludeTestsMatching(
       "io.camunda.zeebe.test.VersionCompatibilityMatrixTest\$CountVersionMatrixTestMethodsTest\$DummyTestClass"

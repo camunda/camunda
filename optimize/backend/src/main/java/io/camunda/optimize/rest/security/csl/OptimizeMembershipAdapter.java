@@ -15,8 +15,9 @@ import java.util.List;
  * Stub {@link MembershipPort} for Optimize's CSL wiring: CSL's lazy claim converters require a
  * {@code MembershipPort} bean to build their chains, and CSL ships no default.
  *
- * <p>Optimize has no live group/role/tenant membership feature to preserve, so every lookup returns
- * an empty list — matching the behaviour of the legacy setup, which resolved no memberships either.
+ * <p>Used while Management Identity decides access, and in SaaS, where Optimize resolves no
+ * memberships, so every lookup returns an empty list. When Optimize's access store decides, {@link
+ * io.camunda.optimize.service.security.access.StoreMembershipAdapter} takes its place.
  */
 public final class OptimizeMembershipAdapter implements MembershipPort {
 

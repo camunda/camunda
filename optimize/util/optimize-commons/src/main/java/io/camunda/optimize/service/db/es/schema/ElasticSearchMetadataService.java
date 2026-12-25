@@ -80,7 +80,7 @@ public class ElasticSearchMetadataService
       final String schemaVersion,
       final String newInstallationId,
       final ScriptData scriptData) {
-    final MetadataDto newMetadataIfAbsent = new MetadataDto(schemaVersion, newInstallationId);
+    final var newMetadataIfAbsent = new MetadataDto(schemaVersion, newInstallationId);
     try {
       final UpdateRequest<MetadataDto, ?> request =
           OptimizeUpdateRequestBuilderES.of(

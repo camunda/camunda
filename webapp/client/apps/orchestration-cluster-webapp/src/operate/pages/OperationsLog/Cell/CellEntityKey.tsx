@@ -10,8 +10,12 @@ import {Link} from '@carbon/react';
 import {Link as RouterLink, createLink} from '@tanstack/react-router';
 import {useTranslation} from 'react-i18next';
 import type {AuditLog} from '@camunda/camunda-api-zod-schemas/8.11/audit-log';
-import {mapToCellEntityKeyData} from '#/operate/shared/OperationsLogDetailsModal/operationsLogUtils';
+import {
+	getVariableHistoryLink,
+	mapToCellEntityKeyData,
+} from '#/operate/shared/OperationsLogDetailsModal/operationsLogUtils';
 import {getClientConfig} from '#/shared/config/getClientConfig';
+import {ENABLE_VARIABLE_HISTORY} from '#/shared/feature-flags';
 
 type Props = {
 	item: AuditLog;
@@ -26,6 +30,7 @@ const DecisionInstanceLink = createLink<React.FC<React.ComponentProps<'a'>>>(Lin
 const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDefinitionName}) => {
 	const {t} = useTranslation();
 	const {link, linkLabel, label, name} = mapToCellEntityKeyData(t, item, processDefinitionName, decisionDefinitionName);
+	const variableHistoryLink = getVariableHistoryLink(t, item, ENABLE_VARIABLE_HISTORY);
 
 	return (
 		<div>
@@ -75,6 +80,13 @@ const CellEntityKey: React.FC<Props> = ({item, processDefinitionName, decisionDe
 				)}
 			</div>
 			{item.entityDescription?.trim() || <em>{name}</em>}
+			{variableHistoryLink !== null && (
+				<div>
+					<ProcessInstanceLink to="/operate/processes/$processInstanceId/variables" {...variableHistoryLink}>
+						{t('operate.operationsLog.entityLinks.viewHistory')}
+					</ProcessInstanceLink>
+				</div>
+			)}
 		</div>
 	);
 };

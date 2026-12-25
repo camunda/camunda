@@ -70,6 +70,10 @@ public class ActorTask {
     this.actor = actor;
   }
 
+  ActorThreadGroup getActorThreadGroup() {
+    return actorThreadGroup;
+  }
+
   /** called when the task is initially scheduled. */
   public ActorFuture<Void> onTaskScheduled(final ActorThreadGroup actorThreadGroup) {
     this.actorThreadGroup = actorThreadGroup;
@@ -91,7 +95,7 @@ public class ActorTask {
     lifecyclePhase = ActorLifecyclePhase.STARTING;
 
     // create initial job to invoke on start callback
-    final ActorJob j = new ActorJob();
+    final var j = new ActorJob();
     j.setRunnable(actor::onActorStarting);
     j.setResultFuture(jobStartingTaskFuture);
     j.onJobAddedToTask(this);

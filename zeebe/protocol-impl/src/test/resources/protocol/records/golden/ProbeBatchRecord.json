@@ -1,0 +1,34 @@
+{
+  "maxProbesToActivate" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "probeIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "probeKeys" : {
+    "type" : "list<long>",
+    "hasDefault" : true
+  },
+  "probes" : {
+    "type" : "list<object<ProbeRecord>>",
+    "hasDefault" : true
+  },
+  "tenantFilter" : {
+    "type" : "enum<TenantFilter>",
+    "hasDefault" : true
+  },
+  "tenantIds" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "truncated" : {
+    "type" : "boolean",
+    "hasDefault" : true
+  },
+  "worker" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

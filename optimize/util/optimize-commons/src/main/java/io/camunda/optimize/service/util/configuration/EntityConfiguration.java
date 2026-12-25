@@ -74,7 +74,7 @@ public class EntityConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final EntityConfiguration that = (EntityConfiguration) o;
+    final var that = (EntityConfiguration) o;
     return Objects.equals(authorizedUserType, that.authorizedUserType)
         && Objects.equals(kpiRefreshInterval, that.kpiRefreshInterval)
         && Objects.equals(createOnStartup, that.createOnStartup)

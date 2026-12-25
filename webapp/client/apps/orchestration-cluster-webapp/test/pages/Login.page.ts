@@ -9,8 +9,17 @@
 import {BasePage} from './BasePage';
 
 class LoginPage extends BasePage {
-	async goto() {
-		return this.page.goto('/operate/login');
+	async goto(redirect?: string) {
+		const search = redirect === undefined ? '' : `?${new URLSearchParams({redirect})}`;
+		return this.page.goto(`/operate/login${search}`);
+	}
+
+	get operateTitle() {
+		return this.page.getByRole('heading', {name: 'Operate'});
+	}
+
+	get showPasswordButton() {
+		return this.page.getByRole('button', {name: /show password/i});
 	}
 
 	get submitButton() {
@@ -38,6 +47,21 @@ class LoginPage extends BasePage {
 	async fillCredentials(username: string, password: string) {
 		await this.usernameInput.fill(username);
 		await this.passwordInput.fill(password);
+	}
+
+	async simulateAutofill(username: string, password: string) {
+		for (const [field, value] of [
+			[this.usernameInput, username],
+			[this.passwordInput, password],
+		] as const) {
+			await field.evaluate((element, filledValue) => {
+				if (!(element instanceof HTMLInputElement)) {
+					throw new Error('Expected a login input');
+				}
+				element.setRangeText(filledValue, 0, element.value.length);
+				element.dispatchEvent(new Event('input', {bubbles: true}));
+			}, value);
+		}
 	}
 }
 

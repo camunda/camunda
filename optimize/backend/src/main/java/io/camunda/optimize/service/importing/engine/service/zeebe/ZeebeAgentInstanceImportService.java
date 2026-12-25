@@ -115,7 +115,7 @@ public class ZeebeAgentInstanceImportService
 
   private AgentInstanceDto createSkeletonAgentInstance(final ZeebeAgentInstanceRecordDto record) {
     final ZeebeAgentInstanceDataDto data = record.getValue();
-    final AgentInstanceDto dto = new AgentInstanceDto();
+    final var dto = new AgentInstanceDto();
     dto.setAgentInstanceId(String.valueOf(record.getKey()));
     dto.setFlowNodeId(data.getElementId());
     dto.setFlowNodeInstanceId(String.valueOf(data.getElementInstanceKey()));
@@ -128,8 +128,7 @@ public class ZeebeAgentInstanceImportService
       final AgentInstanceDto agentDto, final ZeebeAgentInstanceDataDto data) {
     final ZeebeAgentInstanceDataDto.AgentDefinitionValueDto zeebeDefinition = data.getDefinition();
     if (zeebeDefinition != null) {
-      final AgentInstanceDto.AgentDefinitionDto definitionDto =
-          new AgentInstanceDto.AgentDefinitionDto();
+      final var definitionDto = new AgentInstanceDto.AgentDefinitionDto();
       definitionDto.setModel(zeebeDefinition.getModel());
       definitionDto.setProvider(zeebeDefinition.getProvider());
       agentDto.setDefinition(definitionDto);
@@ -139,7 +138,7 @@ public class ZeebeAgentInstanceImportService
   private void mapMetrics(final AgentInstanceDto agentDto, final ZeebeAgentInstanceDataDto data) {
     final ZeebeAgentInstanceDataDto.AgentMetricsValueDto zeebeMetrics = data.getMetrics();
     if (zeebeMetrics != null) {
-      final AgentInstanceDto.AgentMetricsDto metrics = new AgentInstanceDto.AgentMetricsDto();
+      final var metrics = new AgentInstanceDto.AgentMetricsDto();
       metrics.setInputTokens(zeebeMetrics.getInputTokens());
       metrics.setOutputTokens(zeebeMetrics.getOutputTokens());
       metrics.setCacheReadTokenCount(zeebeMetrics.getCacheReadTokenCount());
@@ -158,7 +157,7 @@ public class ZeebeAgentInstanceImportService
         data.getTools().stream()
             .map(
                 zeebeTool -> {
-                  final AgentInstanceDto.AgentToolDto toolDto = new AgentInstanceDto.AgentToolDto();
+                  final var toolDto = new AgentInstanceDto.AgentToolDto();
                   toolDto.setName(zeebeTool.getName());
                   return toolDto;
                 })

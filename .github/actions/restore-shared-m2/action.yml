@@ -9,6 +9,8 @@ description: >-
 runs:
   using: composite
   steps:
+    - name: Begin Engineering Operations ownership
+      uses: ./.github/actions/begin-engops-ownership
     - name: Prepare installed directory
       shell: bash
       run: mkdir -p "${HOME}/.m2/repository/installed"
@@ -22,3 +24,6 @@ runs:
     - name: Extract io.camunda SNAPSHOTs
       shell: bash
       run: tar -xf "${RUNNER_TEMP}/m2-installed.tar" -C "${HOME}/.m2/repository/installed"
+
+    - name: End Engineering Operations ownership
+      uses: ./.github/actions/end-engops-ownership

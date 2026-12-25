@@ -27,13 +27,13 @@ public class BroadcastSignalTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final BroadcastSignalStub stub = new BroadcastSignalStub();
+    final var stub = new BroadcastSignalStub();
     stub.registerWith(brokerClient);
 
     final String tenantId = TenantOwned.DEFAULT_TENANT_IDENTIFIER;
     final String variables = JsonUtil.toJson(Collections.singletonMap("key", "value"));
 
-    final BroadcastSignalRequest request =
+    final var request =
         BroadcastSignalRequest.newBuilder()
             .setSignalName("signal")
             .setVariables(variables)

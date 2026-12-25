@@ -24,7 +24,7 @@ public final class ActorLifecyclePhasesAndSubmitTest {
   public void shouldNotExecuteSubmittedJobsInStartingPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -46,7 +46,7 @@ public final class ActorLifecyclePhasesAndSubmitTest {
     // given
     final Runnable runnable = mock(Runnable.class);
     final CompletableActorFuture<Void> future = new CompletableActorFuture<>();
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarting() {
@@ -71,7 +71,7 @@ public final class ActorLifecyclePhasesAndSubmitTest {
   public void shouldExecuteSubmittedJobsInStartedPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorStarted() {
@@ -91,7 +91,7 @@ public final class ActorLifecyclePhasesAndSubmitTest {
   public void shouldNotExecuteSubmittedJobsInCloseRequestedPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorCloseRequested() {
@@ -113,7 +113,7 @@ public final class ActorLifecyclePhasesAndSubmitTest {
   public void shouldNotExecuteSubmittedJobsInClosingPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosing() {
@@ -135,7 +135,7 @@ public final class ActorLifecyclePhasesAndSubmitTest {
   public void shouldNotExecuteSubmittedJobsInClosedPhase() throws Exception {
     // given
     final Runnable runnable = mock(Runnable.class);
-    final LifecycleRecordingActor actor =
+    final var actor =
         new LifecycleRecordingActor() {
           @Override
           public void onActorClosed() {

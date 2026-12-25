@@ -38,6 +38,8 @@ outputs:
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
         steps.filter-common.outputs.java-code-change == 'true' ||
         steps.filter-common.outputs.maven-change == 'true' ||
+        steps.filter-common.outputs.gradle-change == 'true' ||
+        steps.filter-common.outputs.gradle-build-logic-change == 'true' ||
         steps.filter-common.outputs.markdown-change == 'true'
       }}
   validate-pom-metadata:
@@ -68,27 +70,6 @@ outputs:
         github.event_name == 'schedule' ||
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
         steps.filter-identity.outputs.identity-frontend-change == 'true'
-      }}
-  operate-backend-changes:
-    description: Output whether Operate backend build should be run based on GitHub event and files changed
-    value: >-
-      ${{
-        github.event_name == 'push' ||
-        github.event_name == 'schedule' ||
-        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-operate.outputs.operate-backend-change == 'true' ||
-        steps.filter-common.outputs.webapps-change == 'true' ||
-        steps.filter-common.outputs.maven-change == 'true' ||
-        steps.filter-common.outputs.dockerfile-change == 'true'
-      }}
-  operate-frontend-changes:
-    description: Output whether Operate frontend build should be run based on GitHub event and files changed
-    value: >-
-      ${{
-        github.event_name == 'push' ||
-        github.event_name == 'schedule' ||
-        steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-operate.outputs.operate-frontend-change == 'true'
       }}
   optimize-frontend-changes:
     description: Output whether Optimize frontend tests should be run based on GitHub event and files changed
@@ -249,13 +230,14 @@ outputs:
     value: >-
       ${{ steps.filter-dep-manifests.outputs.dep-manifest-change == 'true' }}
   fossa-changes:
-    description: Output whether FOSSA license analysis should be run based on GitHub event and files changed (dependency manifests or the license CI itself)
+    description: Output whether FOSSA license analysis should be run based on GitHub event and files changed (dependency manifests, FOSSA config, or the license CI itself)
     value: >-
       ${{
         github.event_name == 'push' ||
         github.event_name == 'schedule' ||
         steps.ci-github-actions.outputs.ci-relevant == 'true' ||
-        steps.filter-dep-manifests.outputs.dep-manifest-change == 'true'
+        steps.filter-dep-manifests.outputs.dep-manifest-change == 'true' ||
+        steps.filter-dep-manifests.outputs.fossa-config-change == 'true'
       }}
   c8-e2e-test-suite-changes:
     description: Output whether the C8 Orchestration Cluster E2E test suite lint check should be run based on GitHub event and files changed
@@ -301,11 +283,23 @@ outputs:
         steps.filter-scripts.outputs.load-test-k6-change == 'true'
       }}
   gradle-changes:
-    description: Output whether Gradle/Maven build definitions changed, based on files changed only (not on the GitHub event)
+    description: Output whether Gradle/Maven build definitions or CI-relevant GitHub Actions inputs changed
     value: >-
       ${{
+        github.event_name == 'push' ||
+        github.event_name == 'schedule' ||
         steps.filter-common.outputs.gradle-change == 'true' ||
-        steps.filter-common.outputs.maven-change == 'true'
+        steps.filter-common.outputs.maven-change == 'true' ||
+        steps.ci-github-actions.outputs.ci-relevant == 'true'
+      }}
+  gradle-build-logic-tests:
+    description: Output whether the Gradle build-logic tests should be run.
+    value: >-
+      ${{
+        github.event_name == 'push' ||
+        github.event_name == 'schedule' ||
+        steps.filter-common.outputs.gradle-build-logic-change == 'true' ||
+        steps.ci-github-actions.outputs.ci-relevant == 'true'
       }}
 
 runs:
@@ -317,12 +311,20 @@ runs:
     with:
       base: ${{ github.event.merge_group.base_ref || '' }}
       ref: ${{ github.event.merge_group.head_ref || github.ref }}
+      # This is a step-wide setting, not a per-filter one. With the default
+      # 'some' quantifier each pattern is an independent OR, so a negated
+      # pattern ('!foo') matches everything else instead of excluding it.
+      # 'some-with-excludes' requires a positive match and rejects any file
+      # matched by a negated pattern (exclusions are absolute). Every filter
+      # step in this action that uses a '!pattern' must set this quantifier.
+      predicate-quantifier: 'some-with-excludes'
       filters: |
         actionlint-related-change:
           - '.github/actions/**'
           - '.github/workflows/**'
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
+          - '.github/conftest/**'
           - '.github/scripts/download-with-retry.sh'
 
         renovate-config-change:
@@ -355,10 +357,17 @@ runs:
           - '**/src/it/**'
           # extra source root registered via build-helper-maven-plugin in the configuration module
           - 'configuration/src/build/**'
+          - 'zeebe/zb-db/src/previous-minor/check.sh'
+          - 'zeebe/zb-db/src/previous-minor/resolve-classpath.xml'
+          # Gradle build-logic sources are covered by gradle-change,
+          # gradle-build-logic-tests, and maven-spotless-linter (which formats
+          # their Kotlin sources), not Java code changes.
+          - '!gradle/**'
 
         maven-change:
           - 'bom/**'
           - '.github/conftest-pom/**'
+          - '.github/actions/setup-conftest/**'
           - 'build-tools/**'
           - 'dist/**'
           - 'parent/**'
@@ -374,6 +383,18 @@ runs:
           - 'gradlew.bat'
           - '.github/scripts/gradle/**'
           - '.github/workflows/gradle-ci.yml'
+
+        # The build-logic tests (gradle/build-logic) cover the convention plugins and the POM
+        # resolver only, so a module's build script cannot break them. They do read tool and
+        # dependency versions out of parent/pom.xml, and they run on the wrapper's Gradle
+        # version, so both count as inputs. Narrower than `gradle-change` on purpose: that one
+        # also fires for every module build script, which the fixtures never apply. The job also
+        # runs on any CI-definition change (see its output below), since it depends on
+        # setup-build and the shared CI actions, and that is the only way its own PR exercises it.
+        gradle-build-logic-change:
+          - 'gradle/build-logic/**'
+          - 'gradle/wrapper/**'
+          - 'parent/pom.xml'
 
         validate-pom-metadata-extra-change:
           - 'mvnw'
@@ -394,9 +415,10 @@ runs:
           - 'webapps-backup/**'
           - 'webapps-common/**'
           - 'webapps-schema/**'
+          # Gradle build definitions are covered by gradle-change.
+          - '!**/*.gradle.kts'
 
         frontend-change:
-          - 'operate/client/**'
           - 'identity/client/**'
           - 'optimize/client/**'
 
@@ -444,12 +466,13 @@ runs:
           - '.github/workflows/**'
           - '.github/actionlint*'
           - '.github/conftest-*.rego'
+          - '.github/conftest/**'
 
-  # dorny/paths-filter negation patterns are broken (dorny/paths-filter#200,
-  # micromatch/picomatch#154): each pattern is an independent OR'd matcher, so
-  # !pattern matches everything NOT matching it instead of excluding.
-  # Work around by piping the actual file list through check.sh, which applies
-  # glob exclusions from .github/scripts/ci-relevance/excluded-paths.txt.
+  # This step keeps the default 'some' quantifier and applies the exclusions
+  # from .github/scripts/ci-relevance/excluded-paths.txt to the listed files
+  # through check.sh. The quantifier only controls inline '!pattern' rules (see
+  # dorny/paths-filter#200, micromatch/picomatch#154); it cannot read an
+  # external patterns file, so setting it here would not replace check.sh.
   - id: ci-github-actions
     shell: bash
     env:
@@ -484,18 +507,6 @@ runs:
         zeebe-change:
           - 'zeebe/**'
           - 'clients/**'
-
-  - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-    id: filter-operate
-    with:
-      base: ${{ github.event.merge_group.base_ref || '' }}
-      ref: ${{ github.event.merge_group.head_ref || github.ref }}
-      filters: |
-        operate-backend-change:
-          - 'operate/!(client/**)/**'
-
-        operate-frontend-change:
-          - operate/client/**
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-optimize
@@ -537,6 +548,8 @@ runs:
           - '**/yarn.lock'
           - '**/go.mod'
           - '**/go.sum'
+        fossa-config-change:
+          - '**/.fossa.yml'
 
   - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
     id: filter-docs
@@ -587,6 +600,8 @@ runs:
       filters: |
         scripts-change:
           - '.github/scripts/**'
+          # test_resolve_daily.py compares the daily matrix with resolve_daily.py
+          - '.github/workflows/camunda-daily-load-tests.yml'
           - '.ci/db-versions.yml'
         load-test-scripts-change:
           - 'load-tests/loadtestctl/**'

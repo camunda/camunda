@@ -363,6 +363,16 @@ assert_owner \
   "@camunda/reliability-testing"
 
 assert_owner \
+  "load-tests/skills/physical-tenants-load-test/ → zeebe-distributed-platform (overrides /load-tests/)" \
+  "load-tests/skills/physical-tenants-load-test/SKILL.md" \
+  "@camunda/zeebe-distributed-platform"
+
+assert_owner \
+  "load-tests/skills/noisy-neighbour-report/ → zeebe-distributed-platform (overrides /load-tests/)" \
+  "load-tests/skills/noisy-neighbour-report/SKILL.md" \
+  "@camunda/zeebe-distributed-platform"
+
+assert_owner \
   ".agents/skills/ci-validation/ → engineering-operations (overrides orchestration-cluster)" \
   ".agents/skills/ci-validation/SKILL.md" \
   "@camunda/engineering-operations"

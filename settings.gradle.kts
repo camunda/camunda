@@ -51,6 +51,16 @@ val camundaSpringBoot3StarterPomVersions: Map<String, String> =
 
 val rootPomVersion = settingsPomResolver.projectVersionForPom("pom.xml")
 
+val testingCamundaProcessTestJavaPomVersions: Map<String, String> =
+    settingsPomResolver.propertiesForPom("testing/camunda-process-test-java/pom.xml")
+
+val cptConnectorsDockerImageVersion =
+    settingsPomResolver.resolveProperty(
+        "io.camunda.process.test.connectorsDockerImageVersion",
+        testingCamundaProcessTestJavaPomVersions,
+        mapOf("project.version" to rootPomVersion),
+    )
+
 fun pomVersion(key: String) = settingsPomResolver.resolveProperty(key, bomPomVersions, pomVersions)
 
 fun optimizePomVersion(key: String) =
@@ -71,7 +81,7 @@ fun starterPomVersion(key: String): String {
     return baseStarterVersion
 }
 
-val quickly = providers.gradleProperty("quickly").asEnabledFlag().getOrElse(false)
+val quickly = providers.gradleProperty("quickly").asEnabledFlag().get()
 
 rootProject.name = "camunda-8-root"
 
@@ -83,9 +93,8 @@ rootPomVersion.let { versionFromMaven ->
     }
 }
 
-// Aggregator projects do not apply the Java conventions and therefore do not have the lifecycle
-// tasks used by the shared CI commands. Register local placeholders after each project has been
-// configured instead of mutating subprojects from the root project.
+// Shared CI shards can target projects without a test suite. Use plain tasks for placeholders
+// so IDEs don't treat them as test runners.
 gradle.lifecycle.afterProject {
     if ("test" !in tasks.names) {
         tasks.register("test") {
@@ -94,9 +103,20 @@ gradle.lifecycle.afterProject {
         }
     }
     if ("it" !in tasks.names) {
+        // Running :<module>:it must fail when IT-named tests were added without opting in, like the
+        // testClasses guard, instead of the placeholder reporting success without compiling them.
+        val optInGuard =
+            if ("verifyIntegrationTestOptIn" in tasks.names) {
+                tasks.named("verifyIntegrationTestOptIn")
+            } else {
+                null
+            }
         tasks.register("it") {
             group = "verification"
             description = "No-op placeholder (module has no integration tests)"
+            if (optInGuard != null) {
+                dependsOn(optInGuard)
+            }
         }
     }
 }
@@ -120,7 +140,7 @@ dependencyResolutionManagement {
         }
 
         // mavenLocal — only when explicitly requested via -PuseMavenLocal
-        if (providers.gradleProperty("useMavenLocal").isPresent) {
+        if (providers.gradleProperty("useMavenLocal").asEnabledFlag().get()) {
             mavenLocal()
         }
     }
@@ -134,6 +154,7 @@ dependencyResolutionManagement {
                 optimizePomVersion = { key -> optimizePomVersion(key) },
                 starterPomVersion = { key -> starterPomVersion(key) },
                 langchain4jVersion = langchain4jVersion,
+                cptConnectorsDockerImageVersion = cptConnectorsDockerImageVersion,
             )
         }
     }
@@ -146,8 +167,6 @@ private fun org.gradle.api.initialization.Settings.registerProject(
     include(name)
     project(name).projectDir = settingsDir.resolve(directory)
 }
-
-registerProject(":operate-common", "operate/common")
 
 registerProject(":zeebe-gateway-grpc", "zeebe/gateway-grpc")
 
@@ -181,6 +200,10 @@ registerProject(":camunda-search-test-utils", "search/search-test-utils")
 registerProject(":zeebe-gateway-protocol", "zeebe/gateway-protocol")
 
 registerProject(":zeebe-protocol-impl", "zeebe/protocol-impl")
+
+registerProject(":zeebe-log-format", "zeebe/log-format")
+
+registerProject(":zeebe-log-records", "zeebe/log-records")
 
 registerProject(":zeebe-exporter-filter", "zeebe/exporter-filter")
 
@@ -231,6 +254,13 @@ registerProject(":zeebe-cluster-config-rest", "zeebe/dynamic-config/rest")
 
 registerProject(":zeebe-metadata-store-api", "zeebe/metadata-store/api")
 registerProject(":zeebe-metadata-store-impl", "zeebe/metadata-store/impl")
+registerProject(":zeebe-metadata-store-in-memory", "zeebe/metadata-store/metadata-stores/in-memory")
+registerProject(":zeebe-metadata-store-raft", "zeebe/metadata-store/metadata-stores/raft")
+registerProject(":zeebe-metadata-store-testkit", "zeebe/metadata-store/metadata-stores/testkit")
+
+registerProject(":zeebe-cluster-gossip-api", "zeebe/cluster-gossip/api")
+registerProject(":zeebe-cluster-gossip-testkit", "zeebe/cluster-gossip/testkit")
+registerProject(":zeebe-cluster-gossip-swim", "zeebe/cluster-gossip/swim")
 
 registerProject(":zeebe-qa-integration-tests", "zeebe/qa/integration-tests")
 
@@ -274,10 +304,6 @@ registerProject(":zeebe-journal", "zeebe/journal")
 
 registerProject(":camunda-search-domain", "search/search-domain")
 
-registerProject(":operate-qa-it-tests", "operate/qa/integration-tests")
-
-registerProject(":operate-webapp", "operate/webapp")
-
 registerProject(":camunda-spring-boot-4-starter", "clients/camunda-spring-boot-4-starter")
 
 registerProject(":zeebe-gateway-rest", "zeebe/gateway-rest")
@@ -305,6 +331,8 @@ registerProject(":zeebe-atomix-messaging-api", "zeebe/atomix/messaging-api")
 registerProject(":zeebe-atomix-membership-api", "zeebe/atomix/membership-api")
 
 registerProject(":zeebe-msgpack-value", "zeebe/msgpack-value")
+
+registerProject(":zeebe-msgpack-codegen", "zeebe/msgpack-codegen")
 
 registerProject(":zeebe-qa-util", "zeebe/qa/util")
 
@@ -350,6 +378,8 @@ registerProject(":zeebe-backup-store-common", "zeebe/backup-stores/common")
 
 registerProject(":zeebe-backup", "zeebe/backup")
 
+registerProject(":zeebe-backup-segment", "zeebe/backup-segment")
+
 registerProject(":zeebe-backup-store-azure", "zeebe/backup-stores/azure")
 
 registerProject(":zeebe-logstreams", "zeebe/logstreams")
@@ -364,7 +394,11 @@ registerProject(":zeebe-exporter-common", "zeebe/exporter-common")
 
 registerProject(":zeebe-exporter-config-support", "zeebe/exporter-config-support")
 
-registerProject(":zeebe-cluster-behavior", "zeebe/cluster-behavior")
+registerProject(":zeebe-cluster-behavior-api", "zeebe/cluster-behavior/api")
+
+registerProject(":zeebe-cluster-behavior-encoding", "zeebe/cluster-behavior/encoding")
+
+registerProject(":zeebe-cluster-behavior-impl", "zeebe/cluster-behavior/impl")
 
 registerProject(":zeebe-backup-store-gcs", "zeebe/backup-stores/gcs")
 
@@ -380,8 +414,6 @@ registerProject(
 )
 
 registerProject(":rdbms-exporter", "zeebe/exporters/rdbms-exporter")
-
-registerProject(":operate-webjar", "operate/client")
 
 registerProject(":webapp-webjar", "webapp/client")
 
@@ -408,7 +440,7 @@ registerProject(":zeebe-exporter-test", "zeebe/exporter-test")
 
 registerProject(":zeebe-db", "zeebe/zb-db")
 
-registerProject(":operate-data-generator", "operate/data-generator")
+registerProject(":webapp-data-generator", "webapp/data-generator")
 
 registerProject(":zeebe-bpmn-model", "zeebe/bpmn-model")
 
@@ -423,6 +455,8 @@ registerProject(":camunda-secret-store-gcp", "secret-store/secret-store-gcp")
 registerProject(":camunda-secret-store-env", "secret-store/secret-store-env")
 
 registerProject(":camunda-secret-store-azure", "secret-store/secret-store-azure")
+
+registerProject(":camunda-secret-store-hashicorp-vault", "secret-store/secret-store-hashicorp-vault")
 
 registerProject(":zeebe-rebalance", "zeebe/rebalance")
 

@@ -46,7 +46,7 @@ public class MixpanelEntityEventProperties extends MixpanelEventProperties {
     if (!super.equals(o)) {
       return false;
     }
-    final MixpanelEntityEventProperties that = (MixpanelEntityEventProperties) o;
+    final var that = (MixpanelEntityEventProperties) o;
     return Objects.equals(entityId, that.entityId);
   }
 

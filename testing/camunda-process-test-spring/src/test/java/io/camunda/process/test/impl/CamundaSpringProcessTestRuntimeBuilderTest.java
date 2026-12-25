@@ -19,12 +19,12 @@ import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.process.test.api.CamundaProcessTestRuntimeMode;
+import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
 import io.camunda.process.test.impl.configuration.RemoteConfiguration;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRemoteRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntime;
-import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilder;
+import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeBuilderImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestRuntimeDefaults;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestSharedRuntime;
 import io.camunda.process.test.impl.runtime.CamundaSpringProcessTestRuntimeBuilder;
@@ -41,9 +41,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldBuildManagedRuntimeByDefault() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     // when
     final CamundaProcessTestRuntime camundaRuntime =
@@ -59,9 +58,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldBuildDefaultRuntime(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     runtimeConfiguration.setRuntimeMode(runtimeMode);
 
@@ -85,19 +83,17 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldConfigureCamundaRuntime(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     runtimeConfiguration.setRuntimeMode(runtimeMode);
 
-    final Map<String, String> camundaEnvVars =
-        Map.ofEntries(entry("env-1", "test-1"), entry("env-2", "test-2"));
+    final var camundaEnvVars = Map.ofEntries(entry("env-1", "test-1"), entry("env-2", "test-2"));
 
     runtimeConfiguration.setCamundaDockerImageVersion("8.6.0-custom");
     runtimeConfiguration.setCamundaDockerImageName("custom-camunda");
     runtimeConfiguration.setCamundaEnvVars(camundaEnvVars);
-    final List<Integer> camundaExposedPorts = List.of(100, 200);
+    final var camundaExposedPorts = List.of(100, 200);
     runtimeConfiguration.setCamundaExposedPorts(camundaExposedPorts);
     runtimeConfiguration.setCamundaLoggerName("io.camunda.custom.logger.name");
     runtimeConfiguration.setConnectorsLoggerName("io.camunda.custom.logger.name");
@@ -120,17 +116,14 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldConfigureConnectorsRuntime(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     runtimeConfiguration.setRuntimeMode(runtimeMode);
 
-    final Map<String, String> connectorsEnvVars =
-        Map.ofEntries(entry("env-1", "test-1"), entry("env-2", "test-2"));
+    final var connectorsEnvVars = Map.ofEntries(entry("env-1", "test-1"), entry("env-2", "test-2"));
 
-    final Map<String, String> connectorsSecrets =
-        Map.ofEntries(entry("secret-1", "1"), entry("secret-2", "2"));
+    final var connectorsSecrets = Map.ofEntries(entry("secret-1", "1"), entry("secret-2", "2"));
 
     runtimeConfiguration.setConnectorsEnabled(true);
     runtimeConfiguration.setConnectorsDockerImageName("custom-connectors");
@@ -157,9 +150,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
       names = {"MANAGED", "SHARED"})
   void shouldConfigureManagedScripts(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     runtimeConfiguration.setRuntimeMode(runtimeMode);
     runtimeConfiguration.setManagedScriptsEnabled(true);
@@ -181,12 +173,10 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @EnumSource(CamundaProcessTestRuntimeMode.class)
   void shouldConfigureClusterSecrets(final CamundaProcessTestRuntimeMode runtimeMode) {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
-    final Map<String, String> clusterSecrets =
-        Map.ofEntries(entry("secret-1", "1"), entry("secret-2", "2"));
+    final var clusterSecrets = Map.ofEntries(entry("secret-1", "1"), entry("secret-2", "2"));
 
     runtimeConfiguration.setRuntimeMode(runtimeMode);
     runtimeConfiguration.setClusterSecrets(clusterSecrets);
@@ -201,9 +191,8 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldBuildDefaultRemoteRuntime() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     runtimeConfiguration.setRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE);
 
@@ -225,13 +214,12 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   @Test
   void shouldConfigureRemoteRuntimeAddresses() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
-    final URI remoteCamundaMonitoringApiAddress = URI.create("http://camunda.com:3000");
-    final URI remoteConnectorsRestApiAddress = URI.create("http://camunda.com:4000");
-    final Duration remoteRuntimeConnectionTimeout = Duration.ofSeconds(30);
+    final var remoteCamundaMonitoringApiAddress = URI.create("http://camunda.com:3000");
+    final var remoteConnectorsRestApiAddress = URI.create("http://camunda.com:4000");
+    final var remoteRuntimeConnectionTimeout = Duration.ofSeconds(30);
 
     runtimeConfiguration.setRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE);
 
@@ -253,11 +241,50 @@ public class CamundaSpringProcessTestRuntimeBuilderTest {
   }
 
   @Test
+  void shouldConfigureRemotePhysicalTenant() {
+    // given
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
+
+    runtimeConfiguration.setRuntimeMode(CamundaProcessTestRuntimeMode.REMOTE);
+    runtimeConfiguration.getRemote().setPhysicalTenantId("moonmission");
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaSpringProcessTestRuntimeBuilder.buildRuntime(runtimeBuilder, runtimeConfiguration);
+
+    // then
+    assertThat(runtimeBuilder.getRemotePhysicalTenantId()).isEqualTo("moonmission");
+    assertThat(camundaRuntime.getPhysicalTenantId()).contains("moonmission");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CamundaProcessTestRuntimeMode.class,
+      names = {"MANAGED", "SHARED"})
+  void shouldIgnoreRemotePhysicalTenantInOtherRuntimeModes(
+      final CamundaProcessTestRuntimeMode runtimeMode) {
+    // given
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
+
+    runtimeConfiguration.setRuntimeMode(runtimeMode);
+    runtimeConfiguration.getRemote().setPhysicalTenantId("moonmission");
+
+    // when
+    final CamundaProcessTestRuntime camundaRuntime =
+        CamundaSpringProcessTestRuntimeBuilder.buildRuntime(runtimeBuilder, runtimeConfiguration);
+
+    // then
+    assertThat(runtimeBuilder.getRemotePhysicalTenantId()).isNull();
+    assertThat(camundaRuntime).isNotInstanceOf(CamundaProcessTestRemoteRuntime.class);
+  }
+
+  @Test
   void shouldBuildSharedRuntime() {
     // given
-    final CamundaProcessTestRuntimeBuilder runtimeBuilder = new CamundaProcessTestRuntimeBuilder();
-    final CamundaProcessTestRuntimeConfiguration runtimeConfiguration =
-        new CamundaProcessTestRuntimeConfiguration();
+    final var runtimeBuilder = new CamundaProcessTestRuntimeBuilderImpl();
+    final var runtimeConfiguration = new CamundaProcessTestRuntimeConfiguration();
 
     runtimeConfiguration.setRuntimeMode(CamundaProcessTestRuntimeMode.SHARED);
 

@@ -107,7 +107,7 @@ public class DatabaseIndex {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DatabaseIndex that = (DatabaseIndex) o;
+    final var that = (DatabaseIndex) o;
     return Objects.equals(numberOfShards, that.numberOfShards)
         && Objects.equals(agentInstanceNumberOfShards, that.agentInstanceNumberOfShards)
         && Objects.equals(numberOfReplicas, that.numberOfReplicas)

@@ -29,7 +29,6 @@ import io.camunda.optimize.dto.optimize.query.entity.EntityType;
 import io.camunda.optimize.dto.optimize.query.report.single.filter.data.variable.data.DashboardVariableFilterSubDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.rest.DefinitionVersionResponseDto;
-import io.camunda.optimize.dto.optimize.rest.export.OptimizeEntityExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.dashboard.DashboardDefinitionExportDto;
 import io.camunda.optimize.dto.optimize.rest.export.report.SingleProcessReportDefinitionExportDto;
 import io.camunda.optimize.service.DefinitionService;
@@ -97,14 +96,14 @@ public class EntityImportDashboardFlowTest {
         .thenReturn(true);
 
     // real services throughout the import flow, only the persistence and lookups are mocked
-    final ReportImportService reportImportService =
+    final var reportImportService =
         new ReportImportService(
             mock(ReportService.class),
             reportWriter,
             definitionService,
             definitionAuthorizationService,
             indexNameService);
-    final DashboardService dashboardService =
+    final var dashboardService =
         new DashboardService(
             dashboardWriter,
             mock(DashboardReader.class),
@@ -115,7 +114,7 @@ public class EntityImportDashboardFlowTest {
             mock(ReportReader.class),
             mock(DashboardRelationService.class),
             configurationService);
-    final DashboardImportService dashboardImportService =
+    final var dashboardImportService =
         new DashboardImportService(
             dashboardWriter, dashboardService, mock(OptimizeIndexNameService.class));
     underTest =
@@ -131,7 +130,7 @@ public class EntityImportDashboardFlowTest {
     // given
     final String originalReportId = IdGenerator.getNextId();
     final String originalDashboardId = IdGenerator.getNextId();
-    final Set<OptimizeEntityExportDto> exportedEntities =
+    final var exportedEntities =
         Set.of(
             exportedReport(originalReportId),
             exportedDashboardWithVariableFilter(originalDashboardId, originalReportId));
@@ -149,7 +148,7 @@ public class EntityImportDashboardFlowTest {
     // given
     final String originalReportId = IdGenerator.getNextId();
     final String originalDashboardId = IdGenerator.getNextId();
-    final Set<OptimizeEntityExportDto> exportedEntities =
+    final var exportedEntities =
         Set.of(
             exportedReport(originalReportId),
             exportedDashboardWithVariableFilter(originalDashboardId, originalReportId));
@@ -183,12 +182,11 @@ public class EntityImportDashboardFlowTest {
   }
 
   private static SingleProcessReportDefinitionExportDto exportedReport(final String reportId) {
-    final ProcessReportDataDto reportData = new ProcessReportDataDto();
+    final var reportData = new ProcessReportDataDto();
     reportData.setProcessDefinitionKey(DEFINITION_KEY);
     reportData.setProcessDefinitionVersions(new ArrayList<>(List.of("1")));
 
-    final SingleProcessReportDefinitionExportDto report =
-        new SingleProcessReportDefinitionExportDto(reportData);
+    final var report = new SingleProcessReportDefinitionExportDto(reportData);
     report.setId(reportId);
     report.setName("Imported report");
     report.setSourceIndexVersion(SingleProcessReportIndex.VERSION);
@@ -197,25 +195,24 @@ public class EntityImportDashboardFlowTest {
 
   private static DashboardDefinitionExportDto exportedDashboardWithVariableFilter(
       final String dashboardId, final String reportId) {
-    final DashboardReportTileDto tile = new DashboardReportTileDto();
+    final var tile = new DashboardReportTileDto();
     tile.setId(reportId);
     tile.setType(DashboardTileType.OPTIMIZE_REPORT);
 
-    final DashboardVariableFilterDto variableFilter = new DashboardVariableFilterDto();
+    final var variableFilter = new DashboardVariableFilterDto();
     variableFilter.setData(
         new DashboardStringVariableFilterDataDto(
             VARIABLE_NAME,
             new DashboardVariableFilterSubDataDto(null, List.of(), true),
             List.of()));
 
-    final DashboardDefinitionRestDto dashboardDefinition = new DashboardDefinitionRestDto();
+    final var dashboardDefinition = new DashboardDefinitionRestDto();
     dashboardDefinition.setId(dashboardId);
     dashboardDefinition.setName("Imported dashboard");
     dashboardDefinition.setTiles(List.of(tile));
     dashboardDefinition.setAvailableFilters(List.of(variableFilter));
 
-    final DashboardDefinitionExportDto dashboard =
-        new DashboardDefinitionExportDto(dashboardDefinition);
+    final var dashboard = new DashboardDefinitionExportDto(dashboardDefinition);
     return dashboard;
   }
 }

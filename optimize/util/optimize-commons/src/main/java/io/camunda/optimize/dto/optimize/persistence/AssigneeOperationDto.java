@@ -85,7 +85,7 @@ public class AssigneeOperationDto implements OptimizeDto, Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AssigneeOperationDto that = (AssigneeOperationDto) o;
+    final var that = (AssigneeOperationDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(userId, that.userId)
         && Objects.equals(operationType, that.operationType)

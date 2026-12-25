@@ -80,8 +80,7 @@ public class UserIdMigrationRepositoryOS implements UserIdMigrationRepository {
         "Migrating Optimize entities from user ID [{}] to [{}]",
         UserIdMigrationRepository.maskForLog(oldUserId),
         UserIdMigrationRepository.maskForLog(newUserId));
-    final Map<String, JsonData> params =
-        Map.of("oldId", JsonData.of(oldUserId), "newId", JsonData.of(newUserId));
+    final var params = Map.of("oldId", JsonData.of(oldUserId), "newId", JsonData.of(newUserId));
 
     final Script rolesScript =
         createDefaultScriptWithPrimitiveParams(

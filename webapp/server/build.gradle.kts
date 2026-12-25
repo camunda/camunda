@@ -1,4 +1,7 @@
-plugins { id("buildlogic.server-conventions") }
+plugins {
+  id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
+}
 
 dependencies {
   implementation(libs.io.camunda.security.library.spring.boot.starter)
@@ -7,6 +10,8 @@ dependencies {
   implementation(project(":zeebe-gateway-rest"))
   implementation(project(":webapps-common"))
   implementation(project(":camunda-spring-utils"))
+  implementation(libs.org.springframework.boot.spring.boot.starter.thymeleaf)
+  implementation(libs.org.thymeleaf.thymeleaf)
   runtimeOnly(project(":webapp-webjar"))
 
   api(libs.jakarta.annotation.jakarta.annotation.api)

@@ -68,7 +68,7 @@ public class ClusterMetadata implements Serializable {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ClusterMetadata that = (ClusterMetadata) o;
+    final var that = (ClusterMetadata) o;
     return Objects.equals(uuid, that.uuid)
         && Objects.equals(name, that.name)
         && Objects.equals(urls, that.urls);

@@ -163,6 +163,9 @@ spec:
             - name: load-test-config
               mountPath: /usr/local/camunda/config/load-test-config.yaml
               subPath: load-test-config.yaml
+            - mountPath: /workload
+              name: load-test-workload
+              readOnly: true
       volumes:
         - name: heap-dumps
           emptyDir: {}
@@ -170,3 +173,7 @@ spec:
           configMap:
             name: load-test-config
             defaultMode: 0754
+        - configMap:
+            name: load-test-workload
+            optional: true
+          name: load-test-workload

@@ -24,6 +24,7 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.util.Either;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -42,6 +43,30 @@ final class CommandApiRequestHandler
 
   CommandApiRequestHandler(final PartitionId partitionId) {
     super("CommandApi", partitionId, CommandApiRequestReader::new, CommandApiResponseWriter::new);
+  }
+
+  @Override
+  protected boolean pausesWhenCpuBudgetExhausted() {
+    // keeps running to reject new commands while the CPU budget is exhausted
+    return false;
+  }
+
+  @Override
+  protected @Nullable ErrorResponseWriter rejectBeforeDecoding(
+      final int partitionId, final ErrorResponseWriter errorWriter) {
+    if (!isDiskSpaceAvailable) {
+      return errorWriter.outOfDiskSpace(partitionId);
+    }
+    if (leadingStream == null || frozenForTransfer) {
+      // the gateway retries a leader mismatch against the next leader; other errors reach the
+      // client
+      return errorWriter.partitionLeaderMismatch(partitionId);
+    }
+    if (actor.isCpuBudgetExhausted()) {
+      return errorWriter.resourceExhausted(
+          "CPU budget exhausted for partition '%d'.".formatted(partitionId));
+    }
+    return null;
   }
 
   @Override
@@ -84,22 +109,13 @@ final class CommandApiRequestHandler
       final CommandApiResponseWriter responseWriter,
       final ErrorResponseWriter errorWriter) {
 
-    if (!isDiskSpaceAvailable) {
-      return Either.left(errorWriter.outOfDiskSpace(partitionId));
-    }
-
-    final var logStreamWriter = leadingStream;
-    // the gateway retries a leader mismatch against the next leader; other errors reach the client
-    if (logStreamWriter == null || frozenForTransfer) {
-      errorWriter.partitionLeaderMismatch(partitionId);
-      return Either.left(errorWriter);
-    }
-
     if (processingPaused) {
       return Either.left(
           errorWriter.partitionUnavailable(
               String.format("Processing paused for partition '%s'", partitionId)));
     }
+
+    final var logStreamWriter = Objects.requireNonNull(leadingStream);
 
     final var command = reader.getMessageDecoder();
 

@@ -33,6 +33,10 @@ import org.jspecify.annotations.Nullable;
 @NullMarked
 public class NumberOfShardsPerIndex {
 
+  private static final String CASE_INDEX_NAME = "case";
+  // `case` is a Java keyword, so the setting of the case index is named case-index
+  private static final String CASE_PROPERTY_NAME = "case-index";
+
   /*
    * Plain indices. These hold configuration, definition or singleton data and default to a
    * single primary shard; setting a field here is the escape hatch for the rare deployment that
@@ -109,6 +113,9 @@ public class NumberOfShardsPerIndex {
 
   /** Primary shards for the batch operation index (batch-operation). */
   private @Nullable Integer batchOperation;
+
+  /** Primary shards for the case index (case). */
+  private @Nullable Integer caseIndex;
 
   /**
    * Primary shards for the correlated message subscription index (correlated-message-subscription).
@@ -200,6 +207,7 @@ public class NumberOfShardsPerIndex {
     putIfSet(shardsByIndexName, "agent-instance", agentInstance);
     putIfSet(shardsByIndexName, "audit-log", auditLog);
     putIfSet(shardsByIndexName, "batch-operation", batchOperation);
+    putIfSet(shardsByIndexName, CASE_INDEX_NAME, caseIndex);
     putIfSet(shardsByIndexName, "correlated-message-subscription", correlatedMessageSubscription);
     putIfSet(shardsByIndexName, "decision-instance", decisionInstance);
     putIfSet(shardsByIndexName, "draft-task-variable", draftTaskVariable);
@@ -221,6 +229,11 @@ public class NumberOfShardsPerIndex {
     putIfSet(shardsByIndexName, "variable-history", variableHistory);
     putIfSet(shardsByIndexName, "wait-state", waitState);
     return shardsByIndexName;
+  }
+
+  /** Returns the name of the setting that configures the shards of the given index. */
+  public static String propertyName(final String indexName) {
+    return CASE_INDEX_NAME.equals(indexName) ? CASE_PROPERTY_NAME : indexName;
   }
 
   private static void putIfSet(
@@ -404,6 +417,14 @@ public class NumberOfShardsPerIndex {
 
   public void setBatchOperation(final @Nullable Integer batchOperation) {
     this.batchOperation = batchOperation;
+  }
+
+  public @Nullable Integer getCaseIndex() {
+    return caseIndex;
+  }
+
+  public void setCaseIndex(final @Nullable Integer caseIndex) {
+    this.caseIndex = caseIndex;
   }
 
   public @Nullable Integer getCorrelatedMessageSubscription() {

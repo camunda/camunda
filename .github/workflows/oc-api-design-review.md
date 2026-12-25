@@ -10,8 +10,9 @@ intent: Tell the author which guideline violations their spec change adds, and w
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    # Stable branches too: some fixes land only there. Backport PRs are reviewed again; that is cheap.
-    branches: [main, "stable/**"]
+    # No branches filter and no stack gate: the review also runs on stacked pull requests, whose base
+    # is the branch below them. Backport PRs to stable branches are reviewed again; that is cheap.
+    max-stack: -1
     paths:
       - "zeebe/gateway-protocol/src/main/proto/v2/**"
   # Backport PRs are opened by this GitHub App. Allowing it here keeps the human roles unchanged.
@@ -140,6 +141,10 @@ safe-outputs:
     max: 1
     allowed-events: [COMMENT, REQUEST_CHANGES]
     supersede-older-reviews: true
+  # Fail closed: no review is posted unless the threat scan of the agent's output passes. By default
+  # gh-aw only warns about a detected threat and still posts the review.
+  threat-detection:
+    continue-on-error: false
 ---
 
 # API design review of a pull request

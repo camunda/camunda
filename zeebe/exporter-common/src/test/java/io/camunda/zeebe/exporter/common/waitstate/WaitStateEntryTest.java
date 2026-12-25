@@ -74,7 +74,7 @@ class WaitStateEntryTest {
   @SuppressWarnings("unchecked")
   void shouldExtractWaitStateFieldsFromRecord() {
     // given
-    final ProtocolFactory factory = new ProtocolFactory();
+    final var factory = new ProtocolFactory();
     final JobRecordValue value =
         ImmutableJobRecordValue.builder()
             .from(factory.generateObject(JobRecordValue.class))
@@ -84,7 +84,7 @@ class WaitStateEntryTest {
             .withElementId("task-1")
             .withTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER)
             .build();
-    final Record<JobRecordValue> record =
+    final var record =
         (Record<JobRecordValue>)
             (Record<?>)
                 factory.generateRecord(

@@ -139,7 +139,7 @@ public class ProcessInstanceExportHandler
     // In recursive processes, the same process definition can appear multiple times in the path.
     // So, for each level, we must look up the call activity IDs for the process definition at that
     // level.
-    final TreePath treePath = new TreePath(maxTreePathSize);
+    final var treePath = new TreePath(maxTreePathSize);
     for (int i = 0; i < elementInstancePath.size(); i++) {
       final List<Long> keysWithinOnePI = elementInstancePath.get(i);
       treePath.appendProcessInstance(keysWithinOnePI.getFirst());

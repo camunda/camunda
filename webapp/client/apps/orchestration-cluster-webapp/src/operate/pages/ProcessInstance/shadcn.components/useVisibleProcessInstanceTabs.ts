@@ -7,7 +7,7 @@
  */
 
 import {useEffect, useRef} from 'react';
-import {useNavigate} from '@tanstack/react-router';
+import {useNavigate, useRouter} from '@tanstack/react-router';
 import {hasProcessLevelWaitState} from '#/operate/shared/utils/waitStates';
 import {
 	isProcessInstanceWaitStateStatisticsEnabled,
@@ -26,6 +26,7 @@ const REDIRECT_PATHS = {
 
 function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop: boolean) {
 	const navigate = useNavigate();
+	const router = useRouter();
 	const {processInstanceId, processInstance} = useProcessInstancePage();
 	const {hasSelection, resolvedElementInstance} = useProcessInstanceElementSelection();
 	const {data: waitStateStatistics, isError: isWaitStateError} = useProcessInstanceWaitStateStatistics(processInstance);
@@ -53,7 +54,11 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 	});
 
 	useEffect(() => {
-		if (redirectTarget !== null) {
+		const isStillOnThisInstance = router.matchRoute(
+			{to: '/operate-preview/processes/$processInstanceId', params: {processInstanceId}},
+			{pending: router.state.status === 'pending', fuzzy: true},
+		);
+		if (redirectTarget !== null && isStillOnThisInstance) {
 			void navigate({
 				to: REDIRECT_PATHS[redirectTarget],
 				params: {processInstanceId},
@@ -62,7 +67,7 @@ function useVisibleProcessInstanceTabs(activeTab: ProcessInstanceTab, isDesktop:
 				replace: true,
 			});
 		}
-	}, [redirectTarget, navigate, processInstanceId]);
+	}, [redirectTarget, navigate, router, processInstanceId]);
 
 	const hadSelection = useRef(hasSelection);
 	useEffect(() => {

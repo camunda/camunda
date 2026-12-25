@@ -66,7 +66,7 @@ public class OptimizeOpenSearchClientTest {
   @Test
   void shouldDescribeWhyBulkItemsFailed() {
     // given
-    final BulkResponseItem blocked =
+    final var blocked =
         BulkResponseItem.of(
             item ->
                 item.operationType(OperationType.Update)
@@ -77,14 +77,14 @@ public class OptimizeOpenSearchClientTest {
                         e ->
                             e.type("cluster_block_exception")
                                 .reason("index [optimize-process-instance-a_v8] blocked")));
-    final BulkResponseItem succeeded =
+    final var succeeded =
         BulkResponseItem.of(
             item ->
                 item.operationType(OperationType.Update)
                     .index("optimize-process-instance-a_v8")
                     .id("2")
                     .status(200));
-    final BulkResponse bulkResponse =
+    final var bulkResponse =
         BulkResponse.of(b -> b.errors(true).took(1L).items(blocked, succeeded));
 
     // when
@@ -99,7 +99,7 @@ public class OptimizeOpenSearchClientTest {
   void shouldNameWhyBulkItemsFailedWhenSkippingDocumentsAtNestedLimit() {
     // given
     final OptimizeOpenSearchClient client = spy(optimizeOpenSearchClient);
-    final BulkResponseItem blocked =
+    final var blocked =
         BulkResponseItem.of(
             item ->
                 item.operationType(OperationType.Update)
@@ -113,7 +113,7 @@ public class OptimizeOpenSearchClientTest {
     doReturn(BulkResponse.of(b -> b.errors(true).took(1L).items(blocked)))
         .when(client)
         .bulk(any(), any());
-    final BulkOperation operation =
+    final var operation =
         BulkOperation.of(
             o ->
                 o.update(
@@ -131,14 +131,14 @@ public class OptimizeOpenSearchClientTest {
   @Test
   void shouldThrowWhenTaskResponseContainsFailures() {
     // given -- e.g. a version conflict surfaced via Conflicts.Abort on a delete-by-query task
-    final BulkByScrollFailure conflictFailure =
+    final var conflictFailure =
         BulkByScrollFailure.of(
             f ->
                 f.id("instance-1")
                     .index("test-index")
                     .cause(c -> c.type("version_conflict_engine_exception").reason("conflict"))
                     .status(409));
-    final GetTasksResponse taskResponse =
+    final var taskResponse =
         GetTasksResponse.of(
             b ->
                 b.completed(true)
@@ -171,13 +171,14 @@ public class OptimizeOpenSearchClientTest {
 
     // when / then
     assertThatThrownBy(() -> OptimizeOpenSearchClient.validateTaskResponse(taskResponse))
-        .isInstanceOf(OptimizeByQueryFailureException.class);
+        .isInstanceOf(OptimizeByQueryFailureException.class)
+        .hasMessageNotContaining("version_conflict_engine_exception");
   }
 
   @Test
   void shouldNotThrowWhenTaskResponseHasNoFailures() {
     // given
-    final GetTasksResponse taskResponse =
+    final var taskResponse =
         GetTasksResponse.of(
             b ->
                 b.completed(true)

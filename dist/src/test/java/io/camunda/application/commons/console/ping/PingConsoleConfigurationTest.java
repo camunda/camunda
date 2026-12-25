@@ -84,7 +84,7 @@ class PingConsoleConfigurationTest {
   @Test
   void endpointShouldNotBeNull() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             null,
@@ -94,7 +94,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -112,7 +112,7 @@ class PingConsoleConfigurationTest {
   @Test
   void endpointShouldBeValid() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("123"),
@@ -122,7 +122,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -140,7 +140,7 @@ class PingConsoleConfigurationTest {
   @Test
   void clusterNameMustNotBeNullOrEmpty() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -150,7 +150,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -168,7 +168,7 @@ class PingConsoleConfigurationTest {
   @Test
   void pingPeriodMustBePositive() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -178,7 +178,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -196,10 +196,10 @@ class PingConsoleConfigurationTest {
   @Test
   void numberOfMaxRetriesMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMaxRetries(0);
 
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -209,7 +209,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -227,10 +227,10 @@ class PingConsoleConfigurationTest {
   @Test
   void retryDelayMultiplierMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setRetryDelayMultiplier(0.0);
 
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -240,7 +240,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -258,7 +258,7 @@ class PingConsoleConfigurationTest {
   @Test
   void retryConfigurationCanBeNull() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -282,10 +282,10 @@ class PingConsoleConfigurationTest {
   @Test
   void maxRetryDelayMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMaxRetryDelay(Duration.ofMillis(0));
 
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -295,7 +295,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -313,10 +313,10 @@ class PingConsoleConfigurationTest {
   @Test
   void minRetryDelayMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMinRetryDelay(Duration.ofMillis(0));
 
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -326,7 +326,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -344,11 +344,11 @@ class PingConsoleConfigurationTest {
   @Test
   void maxRetryDelayMustBeGreaterThanMinRetryDelay() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMinRetryDelay(Duration.ofMillis(1000));
     retryConfiguration.setMaxRetryDelay(Duration.ofMillis(500));
 
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -358,7 +358,7 @@ class PingConsoleConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -377,7 +377,7 @@ class PingConsoleConfigurationTest {
   @Test
   void credentialsMustNotBeNull() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -387,7 +387,7 @@ class PingConsoleConfigurationTest {
             null,
             null);
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -405,7 +405,7 @@ class PingConsoleConfigurationTest {
   @Test
   void tokenEndpointMustNotBeNull() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -415,7 +415,7 @@ class PingConsoleConfigurationTest {
             null,
             new M2MCredentials(null, "clientId", "secret", null));
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -433,7 +433,7 @@ class PingConsoleConfigurationTest {
   @Test
   void tokenEndpointMustBeValid() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -443,7 +443,7 @@ class PingConsoleConfigurationTest {
             null,
             new M2MCredentials(URI.create("not-a-valid-uri"), "clientId", "secret", null));
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -462,7 +462,7 @@ class PingConsoleConfigurationTest {
   @Test
   void clientIdMustNotBeNullOrEmpty() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -472,7 +472,7 @@ class PingConsoleConfigurationTest {
             null,
             new M2MCredentials(URI.create("http://auth-server.com/token"), "", "secret", null));
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -490,7 +490,7 @@ class PingConsoleConfigurationTest {
   @Test
   void clientSecretMustNotBeNullOrEmpty() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -500,7 +500,7 @@ class PingConsoleConfigurationTest {
             null,
             new M2MCredentials(URI.create("http://auth-server.com/token"), "clientId", "", null));
 
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -518,7 +518,7 @@ class PingConsoleConfigurationTest {
   @Test
   void reservedTokenRequestParametersMustBeRejectedGracefully() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -531,7 +531,7 @@ class PingConsoleConfigurationTest {
                 "clientId",
                 "secret",
                 Map.of("client_secret", "override")));
-    final PingConsoleRunner runner =
+    final var runner =
         new PingConsoleRunner(
             consolePingConfiguration,
             MANAGEMENT_SERVICES,
@@ -551,7 +551,7 @@ class PingConsoleConfigurationTest {
   @Test
   void shouldSucceedToStartConsolePingForValidConfig() {
     // given
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -574,7 +574,7 @@ class PingConsoleConfigurationTest {
   @Test
   void shouldNotThrowIfFeatureDisabled() {
     // given an invalid config
-    final ConsolePingConfiguration consolePingConfiguration =
+    final var consolePingConfiguration =
         new ConsolePingConfiguration(
             false,
             URI.create("123"),
@@ -605,7 +605,7 @@ class PingConsoleConfigurationTest {
             ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
         .thenReturn(mockResponse);
 
-    final M2MTokenProvider tokenProvider =
+    final var tokenProvider =
         new M2MTokenProvider(VALID_CREDENTIALS, mockClient) {
           @Override
           public synchronized String getToken() {
@@ -613,7 +613,7 @@ class PingConsoleConfigurationTest {
           }
         };
 
-    final PingConsoleTask realTask =
+    final var realTask =
         new PingConsoleTask(pingConfiguration, tokenProvider, mockClient, licensePayload);
     final PingConsoleTask spyTask = Mockito.spy(realTask);
 
@@ -635,7 +635,7 @@ class PingConsoleConfigurationTest {
         .thenThrow(new InterruptedException("Interrupted connection error"))
         .thenReturn(mockResponse); // 3rd try succeeds
 
-    final M2MTokenProvider tokenProvider =
+    final var tokenProvider =
         new M2MTokenProvider(VALID_CREDENTIALS, mockClient) {
           @Override
           public synchronized String getToken() {
@@ -643,7 +643,7 @@ class PingConsoleConfigurationTest {
           }
         };
 
-    final PingConsoleTask realTask =
+    final var realTask =
         new PingConsoleTask(pingConfiguration, tokenProvider, mockClient, licensePayload);
     final PingConsoleTask spyTask = Mockito.spy(realTask);
 
@@ -669,7 +669,7 @@ class PingConsoleConfigurationTest {
         .thenReturn(secondMockResponse)
         .thenReturn(thirdMockResponse);
 
-    final M2MTokenProvider tokenProvider =
+    final var tokenProvider =
         new M2MTokenProvider(VALID_CREDENTIALS, mockClient) {
           @Override
           public synchronized String getToken() {
@@ -677,7 +677,7 @@ class PingConsoleConfigurationTest {
           }
         };
 
-    final PingConsoleTask realTask =
+    final var realTask =
         new PingConsoleTask(pingConfiguration, tokenProvider, mockClient, licensePayload);
     final PingConsoleTask spyTask = Mockito.spy(realTask);
 

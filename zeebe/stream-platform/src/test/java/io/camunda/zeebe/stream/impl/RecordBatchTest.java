@@ -78,8 +78,8 @@ class RecordBatchTest {
   @Test
   void shouldUseRecordSizePredicate() {
     // given
-    final AtomicInteger batchEntryCount = new AtomicInteger(-1);
-    final AtomicInteger batchSize = new AtomicInteger(-1);
+    final var batchEntryCount = new AtomicInteger(-1);
+    final var batchSize = new AtomicInteger(-1);
     final var batchSizePredicate =
         new RecordBatchSizePredicate() {
           @Override
@@ -104,8 +104,8 @@ class RecordBatchTest {
   @Test
   void shouldUpdateBatchEntryCountWhenUsingRecordSizePredicate() {
     // given
-    final AtomicInteger batchEntryCount = new AtomicInteger(-1);
-    final AtomicInteger batchSize = new AtomicInteger(-1);
+    final var batchEntryCount = new AtomicInteger(-1);
+    final var batchSize = new AtomicInteger(-1);
     final var batchSizePredicate =
         new RecordBatchSizePredicate() {
           @Override
@@ -159,7 +159,7 @@ class RecordBatchTest {
     assertThat(either.isLeft()).isTrue();
     assertThat(either.getLeft())
         .hasMessageContaining("Can't append entry")
-        .hasMessageContaining("[ currentBatchEntryCount: 1, currentBatchSize: 525]");
+        .hasMessageContaining("[ currentBatchEntryCount: 1, currentBatchSize: 529]");
   }
 
   @Test

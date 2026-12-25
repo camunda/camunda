@@ -53,7 +53,7 @@ public class ContainerRuntimePropertiesUtilTest {
         new ContainerRuntimePropertiesUtil(properties);
 
     // then
-    assertThat(propertiesUtil.getElasticsearchVersion()).isEqualTo("9.5.6");
+    assertThat(propertiesUtil.getElasticsearchVersion()).isEqualTo("9.6.0");
     assertThat(propertiesUtil.getCamundaDockerImageName()).isEqualTo("camunda/camunda");
     assertThat(propertiesUtil.getCamundaDockerImageVersion())
         .isEqualTo(DEFAULT_SNAPSHOT_IMAGE_VERSION);
@@ -66,6 +66,7 @@ public class ContainerRuntimePropertiesUtilTest {
         .isEqualTo("target/coverage-report");
 
     assertThat(propertiesUtil.getRemoteRuntimeConnectionTimeout()).isEqualTo(Duration.ofMinutes(1));
+    assertThat(propertiesUtil.getRemotePhysicalTenantId()).isNull();
     assertThat(propertiesUtil.isClockResetEnabled()).isTrue();
     assertThat(propertiesUtil.getDataDeletionMode()).isEqualTo(DataDeletionMode.CLUSTER_PURGE);
 
@@ -101,7 +102,7 @@ public class ContainerRuntimePropertiesUtilTest {
         new ContainerRuntimePropertiesUtil(properties);
 
     // then
-    assertThat(propertiesUtil.getElasticsearchVersion()).isEqualTo("9.5.6");
+    assertThat(propertiesUtil.getElasticsearchVersion()).isEqualTo("9.6.0");
     assertThat(propertiesUtil.getCamundaDockerImageName()).isEqualTo("camunda/camunda");
     assertThat(propertiesUtil.getCamundaDockerImageVersion())
         .isEqualTo(DEFAULT_SNAPSHOT_IMAGE_VERSION);
@@ -377,6 +378,7 @@ public class ContainerRuntimePropertiesUtilTest {
           .isEqualTo(URI.create("http://0.0.0.0:8085"));
       assertThat(propertiesUtil.getRemoteRuntimeConnectionTimeout())
           .isEqualTo(Duration.ofSeconds(30));
+      assertThat(propertiesUtil.getRemotePhysicalTenantId()).isEqualTo("moonmission");
 
       assertThat(propertiesUtil.isMultiTenancyEnabled()).isTrue();
       assertThat(propertiesUtil.isClockResetEnabled()).isFalse();

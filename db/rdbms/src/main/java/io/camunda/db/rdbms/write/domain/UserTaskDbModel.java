@@ -44,6 +44,7 @@ public record UserTaskDbModel(
     Integer priority,
     Set<String> tags,
     boolean isSuspended,
+    String displayName,
     int partitionId)
     implements Copyable<UserTaskDbModel> {
 
@@ -82,7 +83,8 @@ public record UserTaskDbModel(
       final Integer processDefinitionVersion,
       final String serializedCustomHeaders,
       final Integer priority,
-      final Boolean isSuspended) {
+      final Boolean isSuspended,
+      final String displayName) {
     this(
         userTaskKey,
         elementId,
@@ -109,6 +111,7 @@ public record UserTaskDbModel(
         priority,
         null,
         Boolean.TRUE.equals(isSuspended),
+        displayName,
         0);
   }
 
@@ -148,6 +151,7 @@ public record UserTaskDbModel(
         .priority(priority)
         .tags(tags)
         .isSuspended(isSuspended)
+        .displayName(displayName)
         .partitionId(partitionId);
   }
 
@@ -178,6 +182,7 @@ public record UserTaskDbModel(
     private Integer priority;
     private Set<String> tags;
     private boolean isSuspended;
+    private String displayName;
     private int partitionId;
 
     // Public constructor to initialize the builder
@@ -323,6 +328,11 @@ public record UserTaskDbModel(
       return this;
     }
 
+    public Builder displayName(final String displayName) {
+      this.displayName = displayName;
+      return this;
+    }
+
     public Builder partitionId(final int partitionId) {
       this.partitionId = partitionId;
       return this;
@@ -357,6 +367,7 @@ public record UserTaskDbModel(
           priority,
           tags,
           isSuspended,
+          displayName,
           partitionId);
     }
   }

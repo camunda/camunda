@@ -97,7 +97,7 @@ public class AlertCreationRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AlertCreationRequestDto that = (AlertCreationRequestDto) o;
+    final var that = (AlertCreationRequestDto) o;
     return fixNotification == that.fixNotification
         && Objects.equals(name, that.name)
         && Objects.equals(checkInterval, that.checkInterval)

@@ -46,7 +46,7 @@ public final class MultiInstanceActivityTransformer implements ModelElementTrans
       final ExecutableLoopCharacteristics miLoopCharacteristics =
           transformLoopCharacteristics(context, loopCharacteristics);
 
-      final ExecutableMultiInstanceBody multiInstanceBody =
+      final var multiInstanceBody =
           new ExecutableMultiInstanceBody(element.getId(), miLoopCharacteristics, innerActivity);
 
       transformMultiInstanceBody(process, innerActivity, multiInstanceBody);

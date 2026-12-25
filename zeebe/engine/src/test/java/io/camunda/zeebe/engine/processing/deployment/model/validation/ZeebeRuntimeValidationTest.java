@@ -25,6 +25,8 @@ import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledElement;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeInput;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeLoopCharacteristics;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeOutput;
@@ -381,6 +383,14 @@ public final class ZeebeRuntimeValidationTest {
                 "Expected static value to be a list of comma-separated values, e.g. 'a,b,c', but found '1,,'"))
       },
       {
+        /* invalid displayName expression */
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .userTask("task", b -> b.zeebeDisplayNameExpression(INVALID_EXPRESSION))
+            .done(),
+        List.of(expect(ZeebeDisplayNameDefinition.class, INVALID_EXPRESSION_MESSAGE))
+      },
+      {
         /* invalid dueDate expression */
         Bpmn.createExecutableProcess("process")
             .startEvent()
@@ -450,6 +460,14 @@ public final class ZeebeRuntimeValidationTest {
                                 ExpressionTransformer.asFeelExpressionString(INVALID_EXPRESSION))))
             .done(),
         List.of(expect(MultiInstanceLoopCharacteristics.class, INVALID_EXPRESSION_MESSAGE))
+      },
+      {
+        /* invalid case title expression */
+        Bpmn.createExecutableProcess("process")
+            .zeebeCase("=" + INVALID_EXPRESSION)
+            .startEvent()
+            .done(),
+        List.of(expect(ZeebeCase.class, INVALID_EXPRESSION_MESSAGE))
       },
       {
         /* invalid priority expression */
@@ -537,7 +555,7 @@ public final class ZeebeRuntimeValidationTest {
   }
 
   private static ValidationResults validate(final BpmnModelInstance model) {
-    final ModelWalker walker = new ModelWalker(model);
+    final var walker = new ModelWalker(model);
     final ExpressionLanguage expressionLanguage =
         ExpressionLanguageFactory.createExpressionLanguage(
             new ZeebeFeelEngineClock(InstantSource.system()));
@@ -547,7 +565,7 @@ public final class ZeebeRuntimeValidationTest {
             expressionLanguage,
             emptyLookup,
             EngineConfiguration.DEFAULT_EXPRESSION_EVALUATION_TIMEOUT);
-    final ValidationVisitor visitor =
+    final var visitor =
         new ValidationVisitor(
             ZeebeRuntimeValidators.getValidators(expressionLanguage, expressionProcessor));
     walker.walk(visitor);
@@ -613,7 +631,7 @@ public final class ZeebeRuntimeValidationTest {
   private void failWith(
       final List<ExpectedValidationResult> unmatchedExpectations,
       final List<ValidationResult> unmatchedResults) {
-    final StringBuilder sb = new StringBuilder();
+    final var sb = new StringBuilder();
     sb.append("Not all expecations were matched by results (or vice versa)\n\n");
     describeUnmatchedExpectations(sb, unmatchedExpectations);
     sb.append("\n");

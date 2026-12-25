@@ -1,0 +1,357 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.optimize.service.dashboard;
+
+import io.camunda.optimize.dto.optimize.query.dashboard.DashboardDefinitionRestDto;
+import io.camunda.optimize.dto.optimize.query.dashboard.DashboardDefinitionUpdateDto;
+import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardReportTileDto;
+import io.camunda.optimize.dto.optimize.query.dashboard.tile.DashboardTileType;
+import io.camunda.optimize.dto.optimize.query.dashboard.tile.DimensionDto;
+import io.camunda.optimize.dto.optimize.query.dashboard.tile.PositionDto;
+import io.camunda.optimize.dto.optimize.query.report.single.ViewProperty;
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.AggregationDto;
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.AggregationType;
+import io.camunda.optimize.dto.optimize.query.report.single.configuration.SingleReportConfigurationDto;
+import io.camunda.optimize.dto.optimize.query.report.single.group.AggregateByDateUnit;
+import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessVisualization;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.AgentModelDistributedByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.NoneDistributedByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.distributed.ProcessReportDistributedByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ProcessFilterDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.filter.util.ProcessFilterBuilder;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.NoneGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.ProcessGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
+import io.camunda.optimize.service.db.reader.DashboardReader;
+import io.camunda.optimize.service.db.writer.DashboardWriter;
+import io.camunda.optimize.service.db.writer.ReportWriter;
+import io.camunda.optimize.service.util.configuration.ConfigurationService;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+/**
+ * Seeds the agent insights dashboard that the Hub agents page reads, following {@link
+ * BusinessValueDashboardService}: fixed report ids, upserted on every startup. Hub finds a tile by
+ * its {@code configuration.tile} value and evaluates the report with the date range in the body.
+ *
+ * <p>Seeded only while agentic Phase 2 is switched on.
+ */
+@Component
+public class AgentInsightsDashboardService {
+
+  public static final String AGENT_INSIGHTS_DASHBOARD_ID = "agent-insights-dashboard";
+  public static final String AGENT_INSIGHTS_DASHBOARD_NAME = "Agent insights";
+
+  public static final String TILE_CONFIG_SECTION = "section";
+  public static final String TILE_CONFIG_TILE = "tile";
+  public static final String SECTION_SUMMARY = "summary";
+  public static final String TILE_TOTAL_TOKENS = "totalTokens";
+  public static final String TILE_PROCESS_DURATION = "processDuration";
+  public static final String TILE_INCIDENT_RATE = "incidentRate";
+  public static final String SECTION_MODELS = "models";
+  public static final String TILE_TOKENS_BY_MODEL_OVER_TIME = "tokensByModelOverTime";
+  public static final String TILE_TOP_MODELS = "topModels";
+  public static final String SECTION_INVENTORY = "inventory";
+  public static final String TILE_AGENT_INVENTORY = "agentInventory";
+
+  // Ids are UUIDv3 over these seed strings, so a seed is part of the persisted contract with Hub:
+  // changing one orphans its report on every existing installation.
+  public static final String TOTAL_TOKENS_REPORT_ID = idFromSeed("agent-insights-total-tokens");
+  public static final String PROCESS_DURATION_REPORT_ID =
+      idFromSeed("agent-insights-process-duration");
+  public static final String INCIDENT_RATE_REPORT_ID = idFromSeed("agent-insights-incident-rate");
+  public static final String TOKENS_BY_MODEL_OVER_TIME_REPORT_ID =
+      idFromSeed("agent-insights-tokens-by-model-over-time");
+  public static final String TOP_MODELS_REPORT_ID = idFromSeed("agent-insights-top-models");
+  public static final String AGENT_INVENTORY_REPORT_ID =
+      idFromSeed("agent-insights-agent-inventory");
+
+  // The summary tiles fill the first row side by side, and the inventory spans the row below them.
+  private static final int SUMMARY_TILE_WIDTH = 6;
+  private static final int SUMMARY_TILE_HEIGHT = 2;
+  private static final int SUMMARY_TILE_COUNT = 3;
+  private static final int MODELS_TILE_WIDTH = SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH / 2;
+  private static final int MODELS_TILE_HEIGHT = 4;
+  private static final int INVENTORY_TILE_HEIGHT = 6;
+
+  private static final Logger LOG = LoggerFactory.getLogger(AgentInsightsDashboardService.class);
+
+  private final DashboardWriter dashboardWriter;
+  private final DashboardReader dashboardReader;
+  private final ReportWriter reportWriter;
+  private final ConfigurationService configurationService;
+
+  public AgentInsightsDashboardService(
+      final DashboardWriter dashboardWriter,
+      final DashboardReader dashboardReader,
+      final ReportWriter reportWriter,
+      final ConfigurationService configurationService) {
+    this.dashboardWriter = dashboardWriter;
+    this.dashboardReader = dashboardReader;
+    this.reportWriter = reportWriter;
+    this.configurationService = configurationService;
+  }
+
+  @EventListener(ApplicationReadyEvent.class)
+  public void init() {
+    if (configurationService.getEntityConfiguration().getCreateOnStartup()
+        && configurationService.getAgenticPhase2Configuration().isEnabled()) {
+      LOG.info("Reconciling agent insights dashboard");
+      reconcile();
+      LOG.info("Finished reconciling agent insights dashboard");
+    }
+  }
+
+  public void reconcile() {
+    final List<DashboardReportTileDto> tiles = new ArrayList<>();
+    tiles.add(buildTotalTokensTile());
+    tiles.add(buildProcessDurationTile());
+    tiles.add(buildIncidentRateTile());
+    tiles.add(buildTokensByModelOverTimeTile());
+    tiles.add(buildTopModelsTile());
+    tiles.add(buildAgentInventoryTile());
+
+    final DashboardDefinitionRestDto dashboard = buildDashboard(tiles);
+    if (dashboardReader.getDashboard(AGENT_INSIGHTS_DASHBOARD_ID).isEmpty()) {
+      dashboardWriter.saveDashboard(dashboard);
+    } else {
+      dashboardWriter.updateDashboard(toUpdateDto(dashboard), AGENT_INSIGHTS_DASHBOARD_ID);
+    }
+  }
+
+  // Run count, total tokens (sum and average per run) and the token breakdown of completed agent
+  // runs. Every property gets both aggregations, so the breakdown also returns averages; Hub picks
+  // measures by property and aggregation and ignores the ones it does not show.
+  private DashboardReportTileDto buildTotalTokensTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(
+                ProcessViewEntity.AGENT_RUN,
+                List.of(
+                    ViewProperty.FREQUENCY,
+                    ViewProperty.TOTAL_TOKENS,
+                    ViewProperty.INPUT_TOKENS,
+                    ViewProperty.OUTPUT_TOKENS,
+                    ViewProperty.CACHE_READ_TOKENS,
+                    ViewProperty.CACHE_WRITE_TOKENS,
+                    ViewProperty.REASONING_TOKENS)),
+            List.of(
+                new AggregationDto(AggregationType.SUM),
+                new AggregationDto(AggregationType.AVERAGE)),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            ProcessVisualization.NUMBER);
+    reportWriter.createOrUpdateSingleProcessReport(
+        TOTAL_TOKENS_REPORT_ID, null, reportData, "Total tokens", null, null);
+    return buildSummaryTile(TOTAL_TOKENS_REPORT_ID, 0, TILE_TOTAL_TOKENS);
+  }
+
+  private DashboardReportTileDto buildProcessDurationTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.DURATION),
+            List.of(
+                new AggregationDto(AggregationType.PERCENTILE, 50.0),
+                new AggregationDto(AggregationType.PERCENTILE, 95.0)),
+            completedAgenticInstances().buildList(),
+            ProcessVisualization.NUMBER);
+    reportWriter.createOrUpdateSingleProcessReport(
+        PROCESS_DURATION_REPORT_ID, null, reportData, "Process duration", null, null);
+    return buildSummaryTile(PROCESS_DURATION_REPORT_ID, 1, TILE_PROCESS_DURATION);
+  }
+
+  // Share of completed agentic process instances with a resolved incident, as the Phase 1
+  // incident rate. The agentic baseline keeps non-agentic instances out of the denominator.
+  private DashboardReportTileDto buildIncidentRateTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.PROCESS_INSTANCE, ViewProperty.PERCENTAGE),
+            List.of(),
+            completedAgenticInstances().withResolvedIncident().add().buildList(),
+            ProcessVisualization.NUMBER);
+    reportWriter.createOrUpdateSingleProcessReport(
+        INCIDENT_RATE_REPORT_ID, null, reportData, "Incident rate", null, null);
+    return buildSummaryTile(INCIDENT_RATE_REPORT_ID, 2, TILE_INCIDENT_RATE);
+  }
+
+  // Total tokens of completed agent runs per day, split by model. Hub sends the date unit (day or
+  // week) with every evaluation; day is only the default.
+  private DashboardReportTileDto buildTokensByModelOverTimeTile() {
+    final var groupBy = new EndDateGroupByDto();
+    groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS),
+            List.of(new AggregationDto(AggregationType.SUM)),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            groupBy,
+            new AgentModelDistributedByDto(),
+            ProcessVisualization.BAR);
+    reportWriter.createOrUpdateSingleProcessReport(
+        TOKENS_BY_MODEL_OVER_TIME_REPORT_ID,
+        null,
+        reportData,
+        "Total tokens by model over time",
+        null,
+        null);
+    return buildTile(
+        TOKENS_BY_MODEL_OVER_TIME_REPORT_ID,
+        new PositionDto(0, SUMMARY_TILE_HEIGHT),
+        new DimensionDto(MODELS_TILE_WIDTH, MODELS_TILE_HEIGHT),
+        SECTION_MODELS,
+        TILE_TOKENS_BY_MODEL_OVER_TIME);
+  }
+
+  // Input, output, total, cache read and cache write tokens of completed agent runs per model.
+  // Every measure has the same model keys, sorted by key; Hub joins them and picks the top N.
+  private DashboardReportTileDto buildTopModelsTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(
+                ProcessViewEntity.AGENT_RUN,
+                List.of(
+                    ViewProperty.INPUT_TOKENS,
+                    ViewProperty.OUTPUT_TOKENS,
+                    ViewProperty.TOTAL_TOKENS,
+                    ViewProperty.CACHE_READ_TOKENS,
+                    ViewProperty.CACHE_WRITE_TOKENS)),
+            List.of(new AggregationDto(AggregationType.SUM)),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            new AgentModelGroupByDto(),
+            new NoneDistributedByDto(),
+            ProcessVisualization.TABLE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        TOP_MODELS_REPORT_ID, null, reportData, "Top models by tokens", null, null);
+    return buildTile(
+        TOP_MODELS_REPORT_ID,
+        new PositionDto(MODELS_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
+        new DimensionDto(MODELS_TILE_WIDTH, MODELS_TILE_HEIGHT),
+        SECTION_MODELS,
+        TILE_TOP_MODELS);
+  }
+
+  // One row per agent with a completed run in the range, sorted by agent instances; Hub asks for
+  // every row and searches and sorts client-side.
+  private DashboardReportTileDto buildAgentInventoryTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.RAW_DATA),
+            List.of(),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            ProcessVisualization.TABLE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        AGENT_INVENTORY_REPORT_ID, null, reportData, "Agent inventory", null, null);
+    return buildTile(
+        AGENT_INVENTORY_REPORT_ID,
+        new PositionDto(0, SUMMARY_TILE_HEIGHT + MODELS_TILE_HEIGHT),
+        new DimensionDto(SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH, INVENTORY_TILE_HEIGHT),
+        SECTION_INVENTORY,
+        TILE_AGENT_INVENTORY);
+  }
+
+  private static ProcessFilterBuilder completedAgenticInstances() {
+    return ProcessFilterBuilder.filter().completedInstancesOnly().add().hasAgentInstances().add();
+  }
+
+  private static ProcessReportDataDto reportData(
+      final ProcessViewDto view,
+      final List<AggregationDto> aggregations,
+      final List<ProcessFilterDto<?>> filters,
+      final ProcessVisualization visualization) {
+    return reportData(
+        view,
+        aggregations,
+        filters,
+        new NoneGroupByDto(),
+        new NoneDistributedByDto(),
+        visualization);
+  }
+
+  private static ProcessReportDataDto reportData(
+      final ProcessViewDto view,
+      final List<AggregationDto> aggregations,
+      final List<ProcessFilterDto<?>> filters,
+      final ProcessGroupByDto<?> groupBy,
+      final ProcessReportDistributedByDto<?> distributedBy,
+      final ProcessVisualization visualization) {
+    final var configuration = new SingleReportConfigurationDto();
+    if (!aggregations.isEmpty()) {
+      configuration.setAggregationTypes(aggregations.toArray(AggregationDto[]::new));
+    }
+    return ProcessReportDataDto.builder()
+        .definitions(Collections.emptyList())
+        .view(view)
+        .groupBy(groupBy)
+        .distributedBy(distributedBy)
+        .visualization(visualization)
+        .configuration(configuration)
+        .filter(filters)
+        .agentInsightsReport(true)
+        .build();
+  }
+
+  private static DashboardReportTileDto buildSummaryTile(
+      final String reportId, final int column, final String tile) {
+    return buildTile(
+        reportId,
+        new PositionDto(column * SUMMARY_TILE_WIDTH, 0),
+        new DimensionDto(SUMMARY_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
+        SECTION_SUMMARY,
+        tile);
+  }
+
+  private static DashboardReportTileDto buildTile(
+      final String reportId,
+      final PositionDto position,
+      final DimensionDto dimensions,
+      final String section,
+      final String tile) {
+    return DashboardReportTileDto.builder()
+        .id(reportId)
+        .type(DashboardTileType.OPTIMIZE_REPORT)
+        .position(position)
+        .dimensions(dimensions)
+        .configuration(Map.of(TILE_CONFIG_SECTION, section, TILE_CONFIG_TILE, tile))
+        .build();
+  }
+
+  private static DashboardDefinitionRestDto buildDashboard(
+      final List<DashboardReportTileDto> tiles) {
+    final var dashboard = new DashboardDefinitionRestDto();
+    dashboard.setId(AGENT_INSIGHTS_DASHBOARD_ID);
+    dashboard.setName(AGENT_INSIGHTS_DASHBOARD_NAME);
+    dashboard.setAgentInsightsDashboard(true);
+    dashboard.setCollectionId(null);
+    dashboard.setTiles(new ArrayList<>(tiles));
+    return dashboard;
+  }
+
+  private static DashboardDefinitionUpdateDto toUpdateDto(final DashboardDefinitionRestDto source) {
+    final var updateDto = new DashboardDefinitionUpdateDto();
+    updateDto.setName(source.getName());
+    updateDto.setTiles(source.getTiles());
+    return updateDto;
+  }
+
+  private static String idFromSeed(final String seed) {
+    return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
+  }
+}

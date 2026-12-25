@@ -19,9 +19,13 @@ import io.camunda.zeebe.protocol.record.value.DecisionEvaluationRecordValue;
 import io.camunda.zeebe.protocol.record.value.EvaluatedDecisionValue;
 import io.camunda.zeebe.protocol.record.value.JobBatchRecordValue;
 import io.camunda.zeebe.protocol.record.value.JobRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
+import io.camunda.zeebe.protocol.record.value.deployment.ProcessMetadataValue;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointRecordValue;
 import io.camunda.zeebe.util.SemanticVersion;
 import io.camunda.zeebe.util.VersionUtil;
 import java.io.IOException;
@@ -51,11 +55,14 @@ final class BulkIndexRequest {
           .addMixIn(EvaluatedDecisionValue.class, EvaluatedDecisionMixin.class)
           .addMixIn(JobRecordValue.class, JobMixin.class)
           .addMixIn(JobBatchRecordValue.class, JobBatchMixin.class)
-          .addMixIn(UserTaskRecordValue.class, BusinessIdMixin.class)
+          .addMixIn(UserTaskRecordValue.class, UserTaskMixin.class)
           .addMixIn(DecisionEvaluationRecordValue.class, BusinessIdMixin.class)
           .addMixIn(ClusterVariableRecordValue.class, ClusterVariableMixin.class)
+          .addMixIn(ProcessInstanceCreationRecordValue.class, ProcessInstanceCreationMixin.class)
           .addMixIn(StorageOrdinalRelated.class, StorageOrdinalMixin.class)
           .addMixIn(ProcessInstanceRecordValue.class, ProcessInstanceMixin.class)
+          .addMixIn(CheckpointRecordValue.class, CheckpointMixin.class)
+          .addMixIn(ProcessMetadataValue.class, ProcessMetadataMixin.class)
           .enable(Feature.ALLOW_SINGLE_QUOTES);
 
   // The property of the ES record template to store the sequence of the record.
@@ -73,6 +80,7 @@ final class BulkIndexRequest {
   private static final String PRIORITY_PROPERTY = "priority";
   private static final String ELEMENT_TYPE_PROPERTY = "elementType";
   private static final String BUSINESS_ID_PROPERTY = "businessId";
+  private static final String DISPLAY_NAME_PROPERTY = "displayName";
   private static final String JOB_LEASE_TOKEN_PROPERTY = "jobLeaseToken";
   private static final String SECRET_REFERENCES_PROPERTY = "secretReferences";
   private static final String WITH_LEASE_PROPERTY = "withLease";
@@ -81,6 +89,12 @@ final class BulkIndexRequest {
   private static final String STORAGE_ORDINAL_PROPERTY = "storageOrdinal";
   private static final String RESUME_FROM_JOB_KEY_PROPERTY = "resumeFromJobKey";
   private static final String RESUME_FROM_USER_TASK_KEY_PROPERTY = "resumeFromUserTaskKey";
+  private static final String CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY =
+      "contiguousWithBackupPosition";
+  private static final String PROCESS_IDS_PROPERTY = "bpmnProcessIds";
+  private static final String NUMBER_OF_PARTITIONS_PROPERTY = "numberOfPartitions";
+  private static final String PROCESS_NAME_PROPERTY = "processName";
+  private static final String CHECKPOINT_TIMESTAMP_PROPERTY = "checkpointTimestamp";
   private final List<IndexOperation> operations = new ArrayList<>();
   private BulkIndexAction lastIndexedMetadata;
   private int memoryUsageBytes = 0;
@@ -114,7 +128,7 @@ final class BulkIndexRequest {
           String.format("Failed to serialize record to JSON for indexing action %s", action), e);
     }
 
-    final IndexOperation command = new IndexOperation(action, source);
+    final var command = new IndexOperation(action, source);
     memoryUsageBytes += command.source().length;
     lastIndexedMetadata = action;
     operations.add(command);
@@ -222,8 +236,32 @@ final class BulkIndexRequest {
   @JsonIgnoreProperties({BUSINESS_ID_PROPERTY, STORAGE_ORDINAL_PROPERTY})
   private static final class BusinessIdMixin {}
 
+  /**
+   * Strips the properties that the strict index of the previous version does not declare yet.
+   *
+   * <p>{@code displayName} was added to the user task record template in 8.11, so the strict index
+   * of the previous version does not declare it.
+   */
+  @JsonIgnoreProperties({BUSINESS_ID_PROPERTY, STORAGE_ORDINAL_PROPERTY, DISPLAY_NAME_PROPERTY})
+  private static final class UserTaskMixin {}
+
   @JsonIgnoreProperties({METADATA_PROPERTY, KIND_PROPERTY, SECRET_REFERENCES_PROPERTY})
   private static final class ClusterVariableMixin {}
+
+  /**
+   * Strips {@code processName}, added to the creation record template in 8.11, which the strict
+   * index of the previous version does not declare. This class-level ignoral shadows {@link
+   * StorageOrdinalMixin}, so it must also repeat the {@code storageOrdinal} ignoral.
+   *
+   * <p>The runtime-instruction ignoral is applied on the property rather than on the runtime
+   * instruction type: the instruction implementation declares its own
+   * {@code @JsonIgnoreProperties}, which would shadow a mix-in on its value interface.
+   */
+  @JsonIgnoreProperties({STORAGE_ORDINAL_PROPERTY, PROCESS_NAME_PROPERTY})
+  private abstract static class ProcessInstanceCreationMixin {
+    @JsonIgnoreProperties({PROCESS_IDS_PROPERTY})
+    abstract List<ProcessInstanceCreationRuntimeInstructionValue> getRuntimeInstructions();
+  }
 
   /**
    * The storage ordinal is only used to route a record's document to its storage location; it must
@@ -244,4 +282,18 @@ final class BulkIndexRequest {
     RESUME_FROM_USER_TASK_KEY_PROPERTY
   })
   private static final class ProcessInstanceMixin {}
+
+  /**
+   * Strips the checkpoint properties added in 8.11: the strict checkpoint index of the previous
+   * version does not declare them, and updating the template does not update existing indices.
+   */
+  @JsonIgnoreProperties({
+    CONTIGUOUS_WITH_BACKUP_POSITION_PROPERTY,
+    NUMBER_OF_PARTITIONS_PROPERTY,
+    CHECKPOINT_TIMESTAMP_PROPERTY
+  })
+  private static final class CheckpointMixin {}
+
+  @JsonIgnoreProperties({PROCESS_NAME_PROPERTY})
+  private static final class ProcessMetadataMixin {}
 }

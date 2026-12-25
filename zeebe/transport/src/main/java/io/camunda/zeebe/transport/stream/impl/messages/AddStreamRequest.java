@@ -120,7 +120,7 @@ public final class AddStreamRequest implements BufferReader, BufferWriter {
       return false;
     }
 
-    final AddStreamRequest that = (AddStreamRequest) o;
+    final var that = (AddStreamRequest) o;
     return streamType.equals(that.streamType)
         && metadataReader.equals(that.metadataReader)
         && Objects.equals(streamId, that.streamId);

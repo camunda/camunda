@@ -26,11 +26,11 @@ public class UpdateJobPriorityTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponse() {
     // given
-    final UpdateJobPriorityStub stub = new UpdateJobPriorityStub();
+    final var stub = new UpdateJobPriorityStub();
     stub.registerWith(brokerClient);
     final long operationReference = 123L;
     final int priority = 5;
-    final UpdateJobPriorityRequest request =
+    final var request =
         UpdateJobPriorityRequest.newBuilder()
             .setJobKey(stub.getKey())
             .setPriority(priority)
@@ -46,7 +46,7 @@ public class UpdateJobPriorityTest extends GatewayTest {
     assertThat(brokerRequest.getKey()).isEqualTo(stub.getKey());
     assertThat(brokerRequest.getIntent()).isEqualTo(JobIntent.UPDATE);
     assertThat(brokerRequest.getValueType()).isEqualTo(ValueType.JOB);
-    final JobRecord brokerRequestValue = (JobRecord) brokerRequest.getRequestWriter();
+    final var brokerRequestValue = (JobRecord) brokerRequest.getRequestWriter();
     assertThat(brokerRequestValue.getPriority()).isEqualTo(priority);
     assertThat(brokerRequest.getOperationReference()).isEqualTo(operationReference);
     assertThat(brokerRequestValue.getChangedAttributes()).contains(JobRecord.PRIORITY);
@@ -55,9 +55,9 @@ public class UpdateJobPriorityTest extends GatewayTest {
   @Test
   public void shouldMapRequestAndResponseWithPriorityZero() {
     // given
-    final UpdateJobPriorityStub stub = new UpdateJobPriorityStub();
+    final var stub = new UpdateJobPriorityStub();
     stub.registerWith(brokerClient);
-    final UpdateJobPriorityRequest request =
+    final var request =
         UpdateJobPriorityRequest.newBuilder().setJobKey(stub.getKey()).setPriority(0).build();
 
     // when
@@ -66,7 +66,7 @@ public class UpdateJobPriorityTest extends GatewayTest {
     // then
     assertThat(response).isNotNull();
     final BrokerUpdateJobRequest brokerRequest = brokerClient.getSingleBrokerRequest();
-    final JobRecord brokerRequestValue = (JobRecord) brokerRequest.getRequestWriter();
+    final var brokerRequestValue = (JobRecord) brokerRequest.getRequestWriter();
     assertThat(brokerRequestValue.getPriority()).isZero();
     assertThat(brokerRequestValue.getChangedAttributes()).contains(JobRecord.PRIORITY);
   }
@@ -74,8 +74,7 @@ public class UpdateJobPriorityTest extends GatewayTest {
   @Test
   public void shouldRejectWhenPriorityIsNotProvided() {
     // given
-    final UpdateJobPriorityRequest request =
-        UpdateJobPriorityRequest.newBuilder().setJobKey(1L).build();
+    final var request = UpdateJobPriorityRequest.newBuilder().setJobKey(1L).build();
 
     // when / then
     assertThatThrownBy(() -> client.updateJobPriority(request))

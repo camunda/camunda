@@ -22,10 +22,10 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
-import io.camunda.zeebe.backup.azure.util.AzuriteContainer;
 import io.camunda.zeebe.backup.common.BackupStoreException.UnexpectedManifestState;
 import io.camunda.zeebe.backup.common.Manifest;
 import io.camunda.zeebe.backup.testkit.BackupStoreTestKit;
+import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import java.io.FileNotFoundException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -58,7 +58,7 @@ public class AzureBackupStoreIT implements BackupStoreTestKit {
   public void setUpBlobClient() {
     azureBackupConfig =
         new AzureBackupConfig.Builder()
-            .withConnectionString(AZURITE_CONTAINER.getConnectString())
+            .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
             .withContainerName(containerName)
             .build();
     azureBackupStore = new AzureBackupStore(azureBackupConfig);
@@ -136,11 +136,17 @@ public class AzureBackupStoreIT implements BackupStoreTestKit {
   @Test
   void shouldSuccessfullyVerifyConnectionWithValidConnectionString() {
     // given
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
-            .withConnectionString(AZURITE_CONTAINER.getConnectString())
-            .withContainerName(AZURITE_CONTAINER.getContainerName())
+            .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
+            .withContainerName(containerName)
             .build();
+    // verifyConnection only lists blobs and never creates the container.
+    // without a container, the check fails
+    try (final var credentialExecutor = AzureBackupStore.newCredentialExecutor()) {
+      AzureBackupStore.buildClient(azureBackupConfig, credentialExecutor)
+          .createBlobContainer(containerName);
+    }
     final var store = new AzureBackupStore(azureBackupConfig);
 
     // when - then
@@ -150,9 +156,9 @@ public class AzureBackupStoreIT implements BackupStoreTestKit {
   @Test
   void shouldFailVerifyConnectionWhenContainerDoesNotExist() {
     // given
-    final AzureBackupConfig azureBackupConfig =
+    final var azureBackupConfig =
         new AzureBackupConfig.Builder()
-            .withConnectionString(AZURITE_CONTAINER.getConnectString())
+            .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
             .withContainerName(UUID.randomUUID().toString())
             .build();
     final var store = new AzureBackupStore(azureBackupConfig);

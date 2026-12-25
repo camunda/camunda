@@ -24,7 +24,7 @@ public class SearchQueryHitTransformerTest {
   void shouldPreserveNullSortValueSoCursorCanResume() {
     // given a hit whose first sort value is null (e.g. a missing businessId) and a non-null
     // tie-breaker key
-    final Hit<Object> hit =
+    final var hit =
         new Hit.Builder<>()
             .index("process-instance")
             .id("1")
@@ -42,7 +42,7 @@ public class SearchQueryHitTransformerTest {
   @Test
   void shouldReturnNullSortValuesWhenHitIsNotSorted() {
     // given a hit without sort values
-    final Hit<Object> hit = new Hit.Builder<>().index("process-instance").id("1").build();
+    final var hit = new Hit.Builder<>().index("process-instance").id("1").build();
 
     // when / then
     assertThat(transformer.apply(hit).sortValues()).isNull();

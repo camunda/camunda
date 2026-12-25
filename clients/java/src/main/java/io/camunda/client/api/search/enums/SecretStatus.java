@@ -20,7 +20,10 @@ package io.camunda.client.api.search.enums;
  * secret as {@link #ACTIVE}.
  */
 public enum SecretStatus {
-  /** The store reports the secret as usable. */
+  /**
+   * The store does not report the secret as disabled, expired or not yet active. This does not
+   * guarantee that its value resolves.
+   */
   ACTIVE,
   /** The secret was disabled in its store. */
   DISABLED,

@@ -27,6 +27,8 @@ import io.camunda.gateway.protocol.model.BasicStringFilterProperty;
 import io.camunda.gateway.protocol.model.BatchOperationItemStateFilterProperty;
 import io.camunda.gateway.protocol.model.BatchOperationStateFilterProperty;
 import io.camunda.gateway.protocol.model.BatchOperationTypeFilterProperty;
+import io.camunda.gateway.protocol.model.CaseStageStateFilterProperty;
+import io.camunda.gateway.protocol.model.CaseStateFilterProperty;
 import io.camunda.gateway.protocol.model.CategoryFilterProperty;
 import io.camunda.gateway.protocol.model.ClusterVariableKindFilterProperty;
 import io.camunda.gateway.protocol.model.ClusterVariableScopeFilterProperty;
@@ -47,6 +49,7 @@ import io.camunda.gateway.protocol.model.OperationTypeFilterProperty;
 import io.camunda.gateway.protocol.model.ProcessDefinitionResumptionInstruction;
 import io.camunda.gateway.protocol.model.ProcessDefinitionSuspensionInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceCreationInstruction;
+import io.camunda.gateway.protocol.model.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceModificationTerminateInstruction;
 import io.camunda.gateway.protocol.model.ProcessInstanceStateFilterProperty;
 import io.camunda.gateway.protocol.model.SearchQueryPageRequest;
@@ -72,6 +75,8 @@ import io.camunda.zeebe.gateway.rest.deserializer.BasicStringFilterPropertyDeser
 import io.camunda.zeebe.gateway.rest.deserializer.BatchOperatioItemStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.BatchOperationStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.BatchOperationTypeFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.CaseStageStateFilterPropertyDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.CaseStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ClusterVariableKindFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ClusterVariableScopeFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.DateTimeFilterPropertyDeserializer;
@@ -89,6 +94,7 @@ import io.camunda.zeebe.gateway.rest.deserializer.MessageSubscriptionTypePropert
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessDefinitionResumptionInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessDefinitionSuspensionInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationInstructionDeserializer;
+import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceCreationRuntimeInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceModificationTerminateInstructionDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.ProcessInstanceStateFilterPropertyDeserializer;
 import io.camunda.zeebe.gateway.rest.deserializer.SearchQueryPageRequestDeserializer;
@@ -154,6 +160,9 @@ public class JacksonConfig {
         ProcessInstanceCreationInstruction.class,
         new ProcessInstanceCreationInstructionDeserializer());
     module.addDeserializer(
+        ProcessInstanceCreationRuntimeInstruction.class,
+        new ProcessInstanceCreationRuntimeInstructionDeserializer());
+    module.addDeserializer(
         ProcessDefinitionSuspensionInstruction.class,
         new ProcessDefinitionSuspensionInstructionDeserializer());
     module.addDeserializer(
@@ -188,6 +197,10 @@ public class JacksonConfig {
     module.addDeserializer(
         AgentInstanceStatusFilterProperty.class,
         new AgentInstanceStatusFilterPropertyDeserializer());
+    module.addDeserializer(
+        CaseStateFilterProperty.class, new CaseStateFilterPropertyDeserializer());
+    module.addDeserializer(
+        CaseStageStateFilterProperty.class, new CaseStageStateFilterPropertyDeserializer());
     module.addDeserializer(
         SecretStatusFilterProperty.class, new SecretStatusFilterPropertyDeserializer());
     module.addDeserializer(

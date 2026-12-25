@@ -31,7 +31,7 @@ public final class RecoverableRetryStrategyTest {
 
   @Before
   public void setUp() {
-    final ControllableActor actor = new ControllableActor();
+    final var actor = new ControllableActor();
     actorControl = actor.getActor();
     recoverableRetryStrategy = new RecoverableRetryStrategy(actorControl);
 
@@ -41,8 +41,8 @@ public final class RecoverableRetryStrategyTest {
   @Test
   public void shouldRetryOnException() throws Exception {
     // given
-    final AtomicInteger count = new AtomicInteger(0);
-    final AtomicBoolean toggle = new AtomicBoolean(false);
+    final var count = new AtomicInteger(0);
+    final var toggle = new AtomicBoolean(false);
 
     // when
     actorControl.run(

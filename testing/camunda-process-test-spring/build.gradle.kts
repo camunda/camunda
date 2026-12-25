@@ -1,5 +1,6 @@
 plugins {
   id("buildlogic.server-conventions")
+  id("buildlogic.integration-test-conventions")
   id("buildlogic.spring-configuration-metadata-conventions")
 }
 
@@ -10,7 +11,6 @@ dependencies {
   implementation(libs.org.jspecify.jspecify)
   implementation(project(":camunda-process-test-java"))
   implementation(project(":camunda-process-test-coverage"))
-  annotationProcessor(libs.org.springframework.boot.spring.boot.configuration.processor)
   implementation(project(":camunda-process-test-json-test-cases"))
   implementation(project(":camunda-process-test-langchain4j"))
   implementation(project(":camunda-spring-boot-starter"))

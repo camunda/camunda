@@ -17,7 +17,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration;
 import io.camunda.exporter.config.ExporterConfiguration.HistoryConfiguration.ProcessInstanceRetentionMode;
 import io.camunda.exporter.metrics.CamundaExporterMetrics;
-import io.camunda.exporter.tasks.archiver.ArchiveByIdTaskSupplier.IdWithRouting;
+import io.camunda.exporter.tasks.util.FilterByKeysQuery;
 import io.camunda.exporter.tasks.utils.TestExporterResourceProvider;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
@@ -127,9 +127,7 @@ final class OpenSearchArchiverRepositoryTest extends AbstractArchiverRepositoryT
         repository.moveDocumentsById(
             "from-index",
             "to-index",
-            Map.of("key", List.of("1", "2", "3")),
-            Map.of(),
-            Map.of(),
+            FilterByKeysQuery.of(Map.of("key", List.of("1", "2", "3"))),
             Runnable::run);
 
     // then
@@ -163,9 +161,7 @@ final class OpenSearchArchiverRepositoryTest extends AbstractArchiverRepositoryT
         repository.moveDocumentsById(
             "from-index",
             "to-index",
-            Map.of("key", List.of("1", "2", "3")),
-            Map.of(),
-            Map.of(),
+            FilterByKeysQuery.of(Map.of("key", List.of("1", "2", "3"))),
             Runnable::run);
 
     // then
@@ -214,9 +210,7 @@ final class OpenSearchArchiverRepositoryTest extends AbstractArchiverRepositoryT
         repository.moveDocumentsById(
             "from-index",
             "to-index",
-            Map.of("key", List.of("1", "2", "3")),
-            Map.of(),
-            Map.of(),
+            FilterByKeysQuery.of(Map.of("key", List.of("1", "2", "3"))),
             Runnable::run);
 
     // then
@@ -243,7 +237,7 @@ final class OpenSearchArchiverRepositoryTest extends AbstractArchiverRepositoryT
     // when
     ((OpenSearchArchiverRepository) repository)
         .getArchiveDocIdsBatch(
-            "source-index", Map.of("key", List.of("1")), Map.of(), Map.of(), List.of(), 10)
+            "source-index", FilterByKeysQuery.of(Map.of("key", List.of("1"))), null, 10)
         .join();
 
     // then
@@ -269,7 +263,7 @@ final class OpenSearchArchiverRepositoryTest extends AbstractArchiverRepositoryT
         ((OpenSearchArchiverRepository) repository).deleteDocumentsById("from-index", docs).join();
 
     // then
-    assertThat(deleted).isEqualTo(3L);
+    assertThat(deleted).isEqualTo(3);
 
     final ArgumentCaptor<BulkRequest> captor = ArgumentCaptor.forClass(BulkRequest.class);
     verify(client).bulk(captor.capture());

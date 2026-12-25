@@ -50,11 +50,11 @@ public class DurationFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final DurationFilterDataDto durationFilterDataDto = new DurationFilterDataDto();
+    final var durationFilterDataDto = new DurationFilterDataDto();
     durationFilterDataDto.setOperator(comparisonOperator);
     durationFilterDataDto.setUnit(unit);
     durationFilterDataDto.setValue(value);
-    final DurationFilterDto durationFilterDto = new DurationFilterDto();
+    final var durationFilterDto = new DurationFilterDto();
     durationFilterDto.setData(durationFilterDataDto);
     durationFilterDto.setFilterLevel(filterLevel);
     filterBuilder.addFilter(durationFilterDto);

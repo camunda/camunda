@@ -242,7 +242,7 @@ public class AuditLogUserTaskCompletionVariablesIT {
   private static List<JsonNode> rawVariableAuditLogs(
       final CamundaClient client, final long processInstanceKey) throws Exception {
     final String base = client.getConfiguration().getRestAddress().toString();
-    final URI uri = URI.create(base + (base.endsWith("/") ? "" : "/") + "v2/audit-logs/search");
+    final var uri = URI.create(base + (base.endsWith("/") ? "" : "/") + "v2/audit-logs/search");
     final String credentials =
         Base64.getEncoder()
             .encodeToString((DEFAULT_USERNAME + ":demo").getBytes(StandardCharsets.UTF_8));

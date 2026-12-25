@@ -76,7 +76,7 @@ public class VoteResponse extends AbstractRaftResponse {
   @Override
   public boolean equals(final Object object) {
     if (object instanceof VoteResponse) {
-      final VoteResponse response = (VoteResponse) object;
+      final var response = (VoteResponse) object;
       return response.status == status && response.term == term && response.voted == voted;
     }
     return false;

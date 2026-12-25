@@ -53,13 +53,13 @@ public final class BpmnValidator {
         new CompositeValidationVisitor(
             designTimeAspectValidator, runtimeAspectValidator, configurationAspectValidator);
 
-    final ModelWalker walker = new ModelWalker(modelInstance);
+    final var walker = new ModelWalker(modelInstance);
     walker.walk(validationVisitor);
 
     final List<ValidationResults> validationResults = validationVisitor.getValidationResults();
 
     if (validationResults.stream().anyMatch(ValidationResults::hasErrors)) {
-      final StringWriter writer = new StringWriter();
+      final var writer = new StringWriter();
       final var results =
           new ModelValidationResultsImpl(validationResults.toArray(new ValidationResults[0]));
       results.write(writer, formatter, validatorResultsOutputMaxSize);

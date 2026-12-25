@@ -11,6 +11,10 @@ import java.nio.charset.StandardCharsets;
 
 public class TruncateUtil {
 
+  /**
+   * Cuts the value to the character limit and then to the optional byte limit. The cut never splits
+   * a surrogate pair, so a pair that does not fit is dropped as a whole.
+   */
   public static String truncateValue(
       final String value, final int sizeLimit, final Integer byteLimit) {
     if (value == null) {
@@ -20,13 +24,25 @@ public class TruncateUtil {
     var truncatedValue = value;
 
     if (truncatedValue.length() > sizeLimit) {
-      truncatedValue = truncatedValue.substring(0, sizeLimit);
+      truncatedValue = truncateChars(truncatedValue, sizeLimit);
     }
 
     if ((byteLimit != null && truncatedValue.getBytes(StandardCharsets.UTF_8).length > byteLimit)) {
       truncatedValue = truncateBytes(truncatedValue, byteLimit);
     }
     return truncatedValue;
+  }
+
+  private static String truncateChars(final String value, final int sizeLimit) {
+    int end = sizeLimit;
+    // the value is longer than the limit, so charAt(end) exists; step back when the cut would leave
+    // the first half of a surrogate pair at the end
+    if (end > 0
+        && Character.isHighSurrogate(value.charAt(end - 1))
+        && Character.isLowSurrogate(value.charAt(end))) {
+      end--;
+    }
+    return value.substring(0, end);
   }
 
   /**

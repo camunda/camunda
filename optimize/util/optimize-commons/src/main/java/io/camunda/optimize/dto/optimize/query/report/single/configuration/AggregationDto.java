@@ -51,7 +51,7 @@ public class AggregationDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AggregationDto that = (AggregationDto) o;
+    final var that = (AggregationDto) o;
     return type == that.type && Objects.equals(value, that.value);
   }
 

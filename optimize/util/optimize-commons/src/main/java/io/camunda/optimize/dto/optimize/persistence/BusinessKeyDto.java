@@ -47,7 +47,7 @@ public class BusinessKeyDto implements OptimizeDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final BusinessKeyDto that = (BusinessKeyDto) o;
+    final var that = (BusinessKeyDto) o;
     return Objects.equals(processInstanceId, that.processInstanceId)
         && Objects.equals(businessKey, that.businessKey);
   }

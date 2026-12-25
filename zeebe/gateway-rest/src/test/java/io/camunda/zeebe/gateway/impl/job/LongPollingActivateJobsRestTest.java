@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -58,6 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -611,7 +613,7 @@ public class LongPollingActivateJobsRestTest {
     verify(request.getResponseObserver(), never()).onCompleted();
 
     assertThat(throwableCaptor.getValue()).isInstanceOf(ServiceException.class);
-    final ServiceException exception = (ServiceException) throwableCaptor.getValue();
+    final var exception = (ServiceException) throwableCaptor.getValue();
     assertThat(exception.getStatus()).isEqualTo(Status.RESOURCE_EXHAUSTED);
 
     final CompletableFuture<ResponseEntity<Object>> result =
@@ -763,7 +765,7 @@ public class LongPollingActivateJobsRestTest {
     final ArgumentCaptor<Throwable> throwableCaptor = ArgumentCaptor.forClass(Throwable.class);
     verify(request.getResponseObserver(), times(1)).onError(throwableCaptor.capture());
     assertThat(throwableCaptor.getValue()).isInstanceOf(ServiceException.class);
-    final ServiceException exception = (ServiceException) throwableCaptor.getValue();
+    final var exception = (ServiceException) throwableCaptor.getValue();
     assertThat(exception.getStatus()).isEqualTo(Status.RESOURCE_EXHAUSTED);
 
     assertThat(request.hasScheduledTimer()).isFalse();
@@ -961,6 +963,14 @@ public class LongPollingActivateJobsRestTest {
                     .requestTimeout(500L)
                     .build()));
 
+    // Stub up front on the test thread. Re-stubbing the spy from the actor thread races with the
+    // test thread polling request::isAborted: Mockito's pending stubbing is per mock, not per
+    // thread, so a concurrent isAborted() call can consume it (WrongTypeOfReturnValue).
+    final var sendingFails = new AtomicBoolean();
+    doAnswer(invocation -> sendingFails.get() ? responseNotSent : invocation.callRealMethod())
+        .when(request)
+        .tryToSendActivatedJobs(any());
+
     // visit-order based, as the start partition is random and the request may reach the
     // partitions in any order
     final var partitionVisits = new AtomicInteger();
@@ -970,7 +980,7 @@ public class LongPollingActivateJobsRestTest {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
           } else {
             activateJobsStub.addAvailableJobs(TYPE, MAX_JOBS_TO_ACTIVATE);
-            doReturn(responseNotSent).when(request).tryToSendActivatedJobs(any());
+            sendingFails.set(true);
           }
         });
 

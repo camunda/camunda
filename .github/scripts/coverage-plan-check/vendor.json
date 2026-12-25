@@ -1,6 +1,6 @@
 {
   "source_repo": "camunda/c8-cross-component-e2e-tests",
-  "source_ref": "c7dfd6cb38bf23e44b755c4e59b9e2f36dcaf21b",
+  "source_ref": "4ba674e9382e255b9e8e59d2142b4b1a971f1a5c",
   "files": [
     {
       "source_path": "scripts/coverage-plan.mjs",

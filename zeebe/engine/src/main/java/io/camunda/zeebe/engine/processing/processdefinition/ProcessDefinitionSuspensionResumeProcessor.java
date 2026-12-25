@@ -7,6 +7,8 @@
  */
 package io.camunda.zeebe.engine.processing.processdefinition;
 
+import io.camunda.zeebe.engine.metrics.SuspensionMetrics;
+import io.camunda.zeebe.engine.processing.deployment.StartEventHandover;
 import io.camunda.zeebe.engine.processing.distribution.CommandDistributionBehavior;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
@@ -20,6 +22,7 @@ import io.camunda.zeebe.engine.state.immutable.ProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.processdefinition.ProcessDefinitionSuspensionRecord;
 import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
+import io.camunda.zeebe.protocol.record.value.BatchOperationType;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
@@ -37,6 +40,13 @@ import org.jspecify.annotations.NullMarked;
  * DistributionQueue#DEPLOYMENT} queue, behind the deployments and suspensions of these versions.
  * The response doesn't wait for the other partitions, so they still treat the version as suspended
  * until they have applied the distributed command.
+ *
+ * <p>With {@code includeProcessInstances}, the caller also needs the permissions to suspend the
+ * instances and to create a batch operation, and the response carries the key of the batch
+ * operation that resumes every suspended instance of the resolved versions that are now active,
+ * including versions that already were, and of draining versions. The command is then always
+ * distributed, and the batch operation is created once every partition applied it (see {@link
+ * ProcessDefinitionSuspensionBehavior#createInstanceSuspensionBatchOperation}).
  */
 @NullMarked
 public final class ProcessDefinitionSuspensionResumeProcessor
@@ -46,6 +56,7 @@ public final class ProcessDefinitionSuspensionResumeProcessor
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
   private final TypedResponseWriter responseWriter;
+  private final SuspensionMetrics suspensionMetrics;
 
   public ProcessDefinitionSuspensionResumeProcessor(
       final ProcessingState processingState,
@@ -53,13 +64,23 @@ public final class ProcessDefinitionSuspensionResumeProcessor
       final Writers writers,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
-      final CommandDistributionBehavior commandDistributionBehavior) {
+      final CommandDistributionBehavior commandDistributionBehavior,
+      final StartEventHandover startEventHandover,
+      final SuspensionMetrics suspensionMetrics) {
     behavior =
         new ProcessDefinitionSuspensionBehavior(
-            processingState, writers, cslCheck, tenantCheck, commandDistributionBehavior, "resume");
+            processingState,
+            keyGenerator,
+            writers,
+            cslCheck,
+            tenantCheck,
+            commandDistributionBehavior,
+            startEventHandover,
+            "resume");
     this.keyGenerator = keyGenerator;
     stateWriter = writers.state();
     responseWriter = writers.response();
+    this.suspensionMetrics = suspensionMetrics;
   }
 
   @Override
@@ -71,15 +92,32 @@ public final class ProcessDefinitionSuspensionResumeProcessor
     }
 
     final var value = command.getValue();
-    final long key = keyGenerator.nextKey();
-    final boolean hasStateChanges = resumeVersions(value, resolved.get());
+    if (value.isIncludeProcessInstances()) {
+      final var permitted = behavior.checkInstancePermissions(command);
+      if (permitted.isLeft()) {
+        behavior.reject(command, permitted.getLeft());
+        return;
+      }
+    }
+
+    final long key = behavior.nextRequestKey(value);
+    final int changedVersions =
+        behavior.withStartEventHandover(value, () -> resumeVersions(value, resolved.get()));
+    final var instanceBatchOperation =
+        behavior.createInstanceSuspensionBatchOperation(
+            value, BatchOperationType.RESUME_PROCESS_INSTANCE);
 
     stateWriter.appendFollowUpEvent(key, ProcessDefinitionSuspensionIntent.RESUMED, value);
-    if (hasStateChanges) {
+    // an unchanged request is distributed too, so that its batch waits until an earlier
+    // resumption still on its way is applied everywhere
+    if (instanceBatchOperation.isPresent()) {
+      behavior.distribute(key, command, instanceBatchOperation.get());
+    } else if (changedVersions > 0) {
       behavior.distribute(key, command);
     }
     responseWriter.writeAcceptedResponseOnCommand(
         key, ProcessDefinitionSuspensionIntent.RESUMED, value, command);
+    suspensionMetrics.definitionsResumed(changedVersions);
   }
 
   /** Resumes the versions the deployment partition resumed, as decided there (see ADR 0015). */
@@ -87,12 +125,17 @@ public final class ProcessDefinitionSuspensionResumeProcessor
   public void processDistributedCommand(
       final TypedRecord<ProcessDefinitionSuspensionRecord> command) {
     final var value = command.getValue();
-    final var versions =
-        behavior.findVersionsWithOutcome(value, ProcessDefinitionSuspensionOutcome.RESUMED);
-    while (versions.hasNext()) {
-      stateWriter.appendFollowUpEvent(
-          keyGenerator.nextKey(), ProcessIntent.RESUMED, versions.next().toProcessRecord());
-    }
+    behavior.withStartEventHandover(
+        value,
+        () -> {
+          final var versions =
+              behavior.findVersionsWithOutcome(value, ProcessDefinitionSuspensionOutcome.RESUMED);
+          while (versions.hasNext()) {
+            stateWriter.appendFollowUpEvent(
+                keyGenerator.nextKey(), ProcessIntent.RESUMED, versions.next().toProcessRecord());
+          }
+          return null;
+        });
 
     stateWriter.appendFollowUpEvent(
         command.getKey(), ProcessDefinitionSuspensionIntent.RESUMED, value);
@@ -107,10 +150,10 @@ public final class ProcessDefinitionSuspensionResumeProcessor
     return processingError;
   }
 
-  /** Returns whether any version changed. */
-  private boolean resumeVersions(
+  /** Returns the number of versions that changed. */
+  private int resumeVersions(
       final ProcessDefinitionSuspensionRecord value, final Iterator<DeployedProcess> versions) {
-    boolean hasStateChanges = false;
+    int changedVersions = 0;
     while (versions.hasNext()) {
       final var process = versions.next();
       final var outcome = outcomeOf(process);
@@ -119,10 +162,10 @@ public final class ProcessDefinitionSuspensionResumeProcessor
       if (outcome == ProcessDefinitionSuspensionOutcome.RESUMED) {
         stateWriter.appendFollowUpEvent(
             keyGenerator.nextKey(), ProcessIntent.RESUMED, process.toProcessRecord());
-        hasStateChanges = true;
+        changedVersions++;
       }
     }
-    return hasStateChanges;
+    return changedVersions;
   }
 
   private ProcessDefinitionSuspensionOutcome outcomeOf(final DeployedProcess process) {

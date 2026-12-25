@@ -20,6 +20,8 @@ Follow these guides to install each of them:
 * Helm 3.*  https://helm.sh/docs/intro/install/
 * docker https://docs.docker.com/install/
 * kubens/kubectx https://github.com/ahmetb/kubectx
+* yq (mikefarah, v4) https://github.com/mikefarah/yq, for the generated physical tenant and dual region values
+* envsubst (GNU gettext, `gettext-base` on Debian and Ubuntu), for the dual region values
 * OPTIONAL go https://golang.org/doc/install
 
 For detailed instructions on accessing the benchmark cluster, see the [benchmark cluster access guide](https://github.com/camunda/infra-core/blob/stage/docs/kubernetes-cluster/benchmark-cluster-access.md).
@@ -150,7 +152,7 @@ storage, create a new namespace via `./newLoadTest.sh <new-name> <newStorage>`.
 The load-test-setup chart owns all the resources deployed for a single load tests:
 * the namespace (labels, AZ pinning, TTL annotation)
 * the `camunda-credentials` secret
-* the leader-balancer cronjob (optional, disabled by default, enabled for the `max` scenario)
+* the leader-balancer cronjob (optional, disabled by default, enabled for the `stress` scenario)
 * the chaos-killer cronjob (optional, disabled by default)
 * the Elasticsearch ECK custom resource (optional, disabled by default but auto-enabled when using the `elasticsearch` secondary storage, or by Optimize, when the secondary storage is not directly usable by Optimize)
 * the Prometheus exporter for Elasticsearch (optional, disabled by default but auto-enabled whenever the ECK Elasticsearch resource above or OpenSearch is enabled — see [the chart's README](charts/load-test-setup/README.md#dependencies))
@@ -197,7 +199,7 @@ The default ECK Elasticsearch configuration (defined in `charts/load-test-setup/
 
 |     Setting      |               Default                |
 |------------------|--------------------------------------|
-| Version          | 9.5.6                                |
+| Version          | 9.6.0                                |
 | Node count       | 3                                    |
 | CPU per node     | 7 cores                              |
 | Memory per node  | 8 Gi                                 |
@@ -279,6 +281,61 @@ orchestration:
     tag: SNAPSHOT-2024-01-15-abcd1234
 ```
 
+### How to run a custom workload
+
+You can run your own process models and payloads with the generic load test images. You do not
+need to build a custom image. This is supported from 8.7 onwards.
+
+Put the process models (`.bpmn`, `.dmn`, `.form`) and payloads (`.json`) into a folder. The
+folder can be anywhere. Add a `values.yaml` to the folder. It is a Helm values file for the
+`load-test-setup` chart. It sets the process, the payloads and the job types, with the files at
+`/workload`:
+
+```yaml
+load-tester:
+  starter:
+    bpmnXmlPath: /workload/my-process.bpmn
+    processId: my-process
+    payloadPath: /workload/start-payload.json
+    extraResources: [/workload/sub-process.bpmn, /workload/decision.dmn]
+  workers:
+    worker:
+      jobType: task-a
+      payloadPath: /workload/a.json
+    worker-2:
+      jobType: task-b
+      payloadPath: /workload/b.json
+```
+
+Then give the folder as `workload_dir`:
+
+```shell
+make install workload_dir=/tmp/my-workload
+```
+
+The Makefile puts the files into the `load-test-workload` ConfigMap. Helm reads files only from
+inside the chart, thus `kubectl` creates the ConfigMap. Every load test mounts the ConfigMap at
+`/workload` in the starter and the workers. The volume is optional, so the pods start normally
+without the ConfigMap.
+
+- A ConfigMap holds at most 1 MiB. The ConfigMap also contains `values.yaml`, which does no harm.
+- Values that you set with `--set`, for example in a `scenario`, override `values.yaml`.
+- File names can contain only letters, digits, `-`, `_` and `.`.
+- The mount uses index 0 of `global.extraVolumes` and `global.extraVolumeMounts`. Use index 1 or
+  higher for other volumes.
+
+The starter and the workers read the files only at startup. After you change a file, run
+`make install-load-test-setup workload_dir=<folder>` again. Then restart the starter and each
+worker deployment, for example:
+
+```shell
+kubectl -n <namespace> rollout restart deployment starter worker worker-2
+```
+
+The install reuses the values of the last install. Thus a key that you remove from `values.yaml`
+keeps its old value. To go back to the default workload, create a new load test namespace.
+`helm uninstall` does not delete the ConfigMap, but the namespace cleanup does.
+
 ### How to run a load test
 
 After you set up your load test namespace and make configuration changes, you can start your load test.
@@ -310,7 +367,7 @@ To bump the deadline of an existing namespace without re-scaffolding, edit `dead
 make install-load-test-setup
 ```
 
-The load-test-setup chart can deploy a leader balancing cronjob that runs every 10 minutes to rebalance cluster leaders. It is off by default, so the long running tests run without it, and the `max` scenario (regression and performance tests) turns it on.
+The load-test-setup chart can deploy a leader balancing cronjob that runs every 10 minutes to rebalance cluster leaders. It is off by default, so the long running tests run without it, and the `stress` scenario (regression and performance tests) turns it on.
 
 #### Optional chaos-killer
 
@@ -403,6 +460,29 @@ tenants.
 In the GitHub workflow, set the `physical-tenant-count` input (with `secondary-storage-type` set to
 the storage you want all tenants to share).
 
+By default every tenant runs the scenario's rate. To give tenants different traffic, pass
+`physical_tenant_profiles`: a space-separated list of `<starter-rate>[:<worker-replicas>]` entries, the
+i-th applying to `pt<i>`. A tenant without an entry keeps the scenario defaults, and the default tenant
+is configured through the usual load test flags.
+
+```sh
+# pt1 saturates, pt2 is heavy, pt3 is quiet
+make install physical_tenant_count=3 physical_tenant_profiles="150:6 50:2 5:1" scenario=stress
+```
+
+The [`Camunda physical tenants load test`](../../.github/workflows/camunda-physical-tenants-load-test.yml)
+workflow builds these profiles from the cluster capacity: every tenant runs at a multiple of its
+allowance (its weighted share of the capacity), and saturating tenants offer more than the whole
+cluster can process. It deploys the mixed scenario of the noisy neighbour epic. Run it with
+`saturating-tenant-count: 0` for the reference without a noisy neighbour, and with the same inputs for
+every build you compare. The job summary lists the rate of every tenant. To preview the profiles
+without deploying, see [`loadtestctl physical-tenants profiles`](../loadtestctl/README.md#physical-tenants).
+
+Set `tenant-count` to change the total number of tenants, including the default tenant. The default
+is 10. Set `broker-count` to change the number of brokers from 3. For fewer than 3 brokers, set
+`orchestration.replicationFactor` in `platform-helm-values` to no more than the broker count. For a
+single-tenant run, set both `tenant-count: 1` and `saturating-tenant-count: 0`.
+
 Verify the tenants receive writes — for rdbms, table names fold to the RDBMS's default identifier
 case (e.g. Postgres lowercases unquoted identifiers):
 
@@ -416,6 +496,19 @@ UNION ALL SELECT 'pt1', COUNT(*) FROM pt1_process_instance;"
 For elasticsearch/opensearch, check indices named `default-*`/`pt1-*` etc. instead.
 
 This will deploy the full Camunda Platform (including `orchestration cluster`, `elasticsearch`, `optimize`, `connectors`, `identity` and `keycloak`) and load test applications (e.g. `starter` and `worker`).
+
+##### Broker memory for physical tenants
+
+The physical-tenants workflow's `broker-memory` input sets both the request and limit per broker.
+It defaults to `12Gi` for the 10-tenant scenario and its reference runs. Extra
+`platform-helm-values` are applied afterward. Manual `make install` runs retain the `4Gi` baseline;
+use `additional_platform_configuration` to override both memory values together.
+
+For a custom topology, budget at least 320 MiB of container memory per partition on the busiest
+broker. This gives RocksDB its 32 MiB minimum per partition when its budget is 10% of container
+memory. With 10 tenants, 3 partitions per tenant, replication factor 3, and 3 brokers, each broker
+hosts 30 partitions and needs about 9.4 GiB before headroom. Check the target node pool's
+allocatable memory before increasing the request.
 
 ##### Sizing for extra tenants (elasticsearch/opensearch)
 
@@ -435,6 +528,75 @@ same file. As a rough starting point, plan for one additional node per 2-3 extra
 default shard settings — reduce further if you also raise the shard/replica counts in the platform
 values.
 
+#### Optional dual region cluster
+
+A load test can run as **one zone-aware cluster spread over two namespaces**, `<name>-ra` and
+`<name>-rb`, to exercise cross-namespace replication and Elasticsearch export between regions.
+Each namespace is scaffolded and installed like a normal load test (3 brokers, its own Elasticsearch);
+the settings that join them come from static fragments in the version's `values/` folder
+(`camunda-platform-values-dual-region.yaml` and `camunda-platform-values-dual-region-*.tmpl.yaml`), copied into the
+namespace folder like its other values files, as they are written for the chart of that version. The `.tmpl.yaml` files hold `${...}` placeholders that `make` fills in with `envsubst`, the other file is used as is. Any scenario works
+(`realistic`, `typical`, `stress`, …): the load generators run in region A and drive the whole cluster.
+
+```sh
+# the namespaces are scaffolded one by one, the same way as for a single namespace
+# enable Optimize (4th argument), and pin the regions to different zones, as the hashed zones of
+# two names can be the same
+./newLoadTest.sh --availability-zone europe-west1-b c8-demo-ra elasticsearch 1 true
+./newLoadTest.sh --availability-zone europe-west1-c c8-demo-rb elasticsearch 1 true
+
+make -C c8-demo-ra install dual_region=true
+make -C c8-demo-rb install dual_region=true
+```
+
+Region A runs the load generators and, where the scenario enables it (`stress`), the leader balancer
+for the whole cluster. Region B starts without the load tester, the k6 tests and the leader balancer.
+To turn them on, pass e.g. `additional_load_test_configuration="--set k6.tests.default.enabled=true"`.
+
+The install order doesn't matter. Each partition has half its replicas in each region and needs a
+majority of them, so no partition elects a leader, and nothing is processed or exported, until
+both namespaces run.
+
+`dual_region=true` takes no other input. The namespaces must be named `<cluster name>-ra` (region A)
+and `<cluster name>-rb` (region B): the suffix selects the half, each namespace finds the other by
+name, and the cluster name, identical in both (brokers only join their own), is the name without it.
+
+With `dual_region=true` the Makefile layers two things on top, following the documented
+[zone-aware Helm setup](https://docs.camunda.io/docs/self-managed/deployment/helm/configure/multi-region-zone-awareness/):
+
+- `camunda-platform-values-dual-region.yaml`, passed with `-f`, plus `--set` for the local zone and the shared
+  cluster name: the platform chart's own `orchestration.partitioning` (zone-aware scheme, one zone
+  per namespace). The chart derives the cluster size, replication factor and the namespace-qualified
+  advertised host from it, and names the broker StatefulSet `camunda-<zone>`, so the pods are
+  `camunda-region-a-0`, …. The `camunda` and `camunda-gateway` services keep their names.
+- `camunda-platform-values-dual-region-override.yaml`, assembled from the other `camunda-platform-values-dual-region-*.tmpl.yaml` fragments
+  (namespaces and the history and retention blocks of the defaults file substituted in) and passed
+  as `application-override.yml`: what the chart
+  leaves to the user for a cluster spanning more than one zone. That is the initial contact points
+  (every broker of both zones, e.g. `camunda-region-a-0.camunda-region-a.<namespace>.svc`) and, with `secondary_storage=elasticsearch`, one Camunda
+  exporter per region (`camundaregiona`, `camundaregionb`) in place of the autoconfigured one. Each
+  exporter id writes to the same Elasticsearch on every broker, so both regions get every record
+  and a leadership change between regions never resumes an exporter against the other
+  Elasticsearch. `scenario=stress` sets its consistency checks through the same `application-override.yml`
+  slot, so with `scenario=stress` this file also carries those overrides; other scenarios don't touch it.
+
+Optimize is optional. With `enable_optimize=true` in both namespaces it runs in region A only, as the
+[dual-region docs](https://docs.camunda.io/docs/self-managed/concepts/multi-region/dual-region/#deploy-the-management-platform-in-a-single-region)
+deploy it in a single region next to the cluster: region B skips the Optimize deployment, and the
+brokers of both regions export the `zeebe-record` indices to region A's Elasticsearch, which
+Optimize reads. The chart does not enable that exporter for a cluster spanning two regions, so the
+generated override adds it. Optimize is unavailable while region A is down, as the docs describe.
+Without Optimize that exporter is not generated.
+
+Limits: `secondary_storage=elasticsearch` or `none` only, no physical tenants, and
+`main`/`stable-810` only (the versions with `camunda-platform-values-dual-region.yaml`: the zone-aware chart values need chart v15). The
+brokers only become ready once both namespaces are installed.
+
+In the GitHub workflow, set the `dual-region` input of `camunda-load-test.yml`. It deploys
+`c8-<name>-ra` and `c8-<name>-rb`, with the load generators and the leader balancer in region A only.
+Delete both namespaces with `camunda-delete-load-test.yml`, one run per namespace; the TTL cleanup handles
+each one on its own.
+
 ### Running specific scenarios
 
 By default, `make install` uses the load test chart's own defaults (no workload profile applied).
@@ -444,54 +606,48 @@ To run a specific workload profile, use one of the named targets:
 make latency   # 1 instance/s, 1 worker — low-throughput, useful for latency measurements
 make typical   # 50 instances/s, 6 workers, typical_process BPMN
 make realistic # Realistic multi-instance benchmark (values from camunda-load-tests-helm)
-make max       # 300 instances/s (650 with secondary_storage=none), stress regression test at the SLO load, also disables consistency check overhead
+make stress    # 650 instances/s (700 without secondary storage, 550 for other storages), stress regression test at the SLO load, also disables consistency check overhead
 make archiver  # Multi-instance archiver scenario (no workers)
 ```
 
 You can also pass `scenario=` directly to combine with additional overrides:
 
 ```sh
-make install scenario=max additional_platform_configuration="--set orchestration.resources.limits.memory=4Gi"
+make install scenario=stress additional_platform_configuration="--set orchestration.resources.limits.memory=4Gi"
 ```
 
 For stable (non-spot) VMs, use `install-stable` with the `scenario=` variable:
 
 ```sh
-make install-stable scenario=max
+make install-stable scenario=stress
 ```
 
 To inspect the resolved flags without running any Helm commands:
 
 ```sh
-make print-scenario scenario=max
+make print-scenario scenario=stress
 ```
 
 To render Helm templates for inspection:
 
 ```sh
-make template scenario=max          # renders platform manifests
-make template-load-test scenario=max  # renders load test manifests
+make template scenario=stress          # renders platform manifests
+make template-load-test scenario=stress  # renders load test manifests
 ```
 
 ### Accessing Services
 
 Benchmark clusters have authentication enabled. Logging into Operate, Tasklist and Admin webapps requires both Camunda and Keycloak reachable locally so that the SSO redirect works.
 
-1. Port-forward both Camunda and Keycloak:
+[`loadtestctl open`](../loadtestctl/README.md#open) port-forwards the app and Keycloak, copies the `demo` password to the clipboard and opens the browser. It uses the namespace of the current `kubectl` context, or `--namespace`:
 
 ```sh
-kubectl -n <namespace> port-forward svc/camunda 8080:8080 &
-kubectl -n <namespace> port-forward svc/keycloak 18080:18080 &
-wait
+loadtestctl open operate   # or tasklist, optimize
 ```
 
-2. Get the `demo` user password:
+Log in with user `demo` and the password from the clipboard.
 
-```sh
-kubectl -n <namespace> get secret camunda-credentials -o jsonpath="{.data.identity-firstuser-password}" | base64 --decode
-```
-
-3. Open <http://localhost:8080> and log in with user `demo` and the password from the previous step.
+To do it by hand, port-forward `svc/camunda-gateway 8080:8080` and `svc/keycloak 18080:18080`, read the password from the `identity-firstuser-password` key of the `camunda-credentials` secret, and open <http://localhost:8080>.
 
 #### Browser login on physical-tenant runs
 
@@ -506,6 +662,8 @@ browser instance:
 ```sh
 google-chrome --user-data-dir=/tmp/pt-sso --host-resolver-rules="MAP keycloak 127.0.0.1"
 ```
+
+Run `loadtestctl open <app> --no-browser` and open the printed URL in that browser, as the command would otherwise open your default one.
 
 For other browsers, add this line to `/etc/hosts`:
 
@@ -629,10 +787,12 @@ There should not be any need to update `.github/renovate.json5` when a new versi
 _You need a Kubernetes Cluster at your disposal to run the load test itself, which then connects to your Camunda SaaS Cluster._
 
 ```sh
-./newCloudLoadTest.sh <namespace>
+./newCloudLoadTest.sh <namespace> [ttl_days]
 ```
 
 Similar to the `newLoadTest.sh`, it will create a new Kubernetes namespace and a new folder with the given name.
+The namespace gets a `deadline-date` label (`ttl_days` from today, default 1), and the daily TTL cleanup workflow (04:00 UTC, benchmark cluster only) deletes it on that date.
+To keep it longer, run `kubectl label namespace <namespace> deadline-date=<YYYY-MM-DD> --overwrite`, with the day after the last day you need it.
 Afterwards, we can deploy our load test applications (via the [Load Test Helm Chart](https://github.com/camunda/camunda-load-tests-helm)).
 
 Before doing that, you need to provide the Camunda SaaS credentials for the cluster you want to test. The `newCloudLoadTest.sh` script has already created a `credentials.txt` file inside the newly created namespace folder.

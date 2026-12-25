@@ -70,7 +70,7 @@ public final class ApiServicesExecutorProvider {
     final int cap = Math.max(1, queueCapacity);
     final BlockingQueue<Runnable> workQueue = new ArrayBlockingQueue<>(cap);
 
-    final ThreadPoolExecutor executor =
+    final var executor =
         new ThreadPoolExecutor(
             corePoolSize,
             maxPoolSize,

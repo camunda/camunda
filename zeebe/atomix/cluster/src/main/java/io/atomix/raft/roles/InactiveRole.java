@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
+import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
@@ -66,35 +67,106 @@ public class InactiveRole extends AbstractRole {
   public CompletableFuture<ConfigureResponse> onConfigure(final ConfigureRequest request) {
     raft.checkThread();
     logRequest(request);
+    final var awaitingConfiguration = raft.getCluster().isAwaitingConfiguration();
+    if (awaitingConfiguration) {
+      final var rejection = rejectionOfConfiguration(request);
+      if (rejection != null) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ConfigureResponse.builder()
+                    .withStatus(RaftResponse.Status.ERROR)
+                    .withError(RaftError.Type.CONFIGURATION_ERROR, rejection)
+                    .build()));
+      }
+    }
+    // A leader of an earlier term can send a configuration that it never committed. The entries
+    // of its successor may be compacted by now, so nothing here could tell that it was abandoned.
+    if (request.term() < raft.getTerm()) {
+      return CompletableFuture.completedFuture(
+          logResponse(
+              ConfigureResponse.builder()
+                  .withStatus(RaftResponse.Status.ERROR)
+                  .withError(
+                      RaftError.Type.ILLEGAL_MEMBER_STATE,
+                      "Expected a configuration of term %d or later, but it is of term %d"
+                          .formatted(raft.getTerm(), request.term()))
+                  .withTerm(raft.getTerm())
+                  .build()));
+    }
     updateTermAndLeader(request.term(), request.leader());
 
     // Store the term that identifies the configuration, not the term it was disseminated under, so
     // that Configuration#term() means the same thing here as on the member that appended the entry.
     // A leader that predates the configurationTerm field sends 0; fall back to its current term,
-    // which is the ambiguous value this member would have stored before.
-    final var configurationTerm =
-        request.configurationTerm() > 0 ? request.configurationTerm() : request.term();
-    final Configuration configuration =
+    // which is the ambiguous value this member would have stored before. The initial configuration
+    // at index 0 always has term 0, also when a leader on an older version sends another term. No
+    // entry at index 0 can correct a wrong stored term.
+    final long configurationTerm;
+    if (request.index() == 0) {
+      configurationTerm = 0;
+    } else if (request.configurationTerm() > 0) {
+      configurationTerm = request.configurationTerm();
+    } else {
+      configurationTerm = request.term();
+    }
+    final var configuration =
         new Configuration(
             request.index(),
             configurationTerm,
             request.timestamp(),
             request.newMembers(),
-            request.oldMembers() != null ? request.oldMembers() : List.of());
+            request.oldMembers() != null ? request.oldMembers() : List.of(),
+            false,
+            request.fenced(),
+            request.membershipVersion());
 
     // Configure the cluster membership. This will cause this server to transition to the
     // appropriate state if its type has changed.
     raft.getCluster().configure(configuration);
 
-    // If the configuration is already committed, commit it to disk.
-    // Check against the actual cluster Configuration rather than the received configuration in
-    // case the received configuration was an older configuration that was not applied.
-    if (raft.getCommitIndex() >= raft.getCluster().getConfiguration().index()) {
-      raft.getCluster().commitCurrentConfiguration();
-    }
-
     return CompletableFuture.completedFuture(
         logResponse(ConfigureResponse.builder().withStatus(RaftResponse.Status.OK).build()));
+  }
+
+  /**
+   * A server that started without a configuration has no log, and no record of its last vote, so it
+   * must not vote until the leader has promoted it. It takes only a configuration in which it is a
+   * passive member of its own incarnation, and so is not a voter, nor a member of an earlier life.
+   *
+   * @return why the configuration is rejected, or null if it is accepted
+   */
+  private String rejectionOfConfiguration(final ConfigureRequest request) {
+    final var localId = raft.getCluster().getLocalMember().memberId();
+    final var incarnation = raft.getLocalIncarnation();
+
+    final var local =
+        request.newMembers().stream().filter(m -> m.memberId().equals(localId)).findFirst();
+    if (local.isEmpty()) {
+      return "Expected a configuration with member %s, as it started without one, but it has not"
+          .formatted(localId);
+    }
+    if (local.get().getType() != RaftMember.Type.PASSIVE) {
+      return "Expected a configuration with member %s as PASSIVE, as it started without one, but it has it as %s"
+          .formatted(localId, local.get().getType());
+    }
+    if (local.get().incarnation() != incarnation) {
+      return "Expected a configuration with incarnation %d of member %s, but it has incarnation %d"
+          .formatted(incarnation, localId, local.get().incarnation());
+    }
+    if (request.oldMembers() != null) {
+      for (final var old : request.oldMembers()) {
+        if (old.memberId().equals(localId) && old.incarnation() != incarnation) {
+          return "Expected the old members of a configuration to have incarnation %d of member %s, but they have incarnation %d"
+              .formatted(incarnation, localId, old.incarnation());
+        }
+        // a voter of the old members votes until the joint configuration is left
+        if (old.memberId().equals(localId) && old.getType() != RaftMember.Type.PASSIVE) {
+          return "Expected the old members of a configuration to have member %s as PASSIVE, as it started without one, but they have it as %s"
+              .formatted(localId, old.getType());
+        }
+      }
+    }
+    return null;
   }
 
   @Override

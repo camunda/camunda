@@ -5,10 +5,19 @@
 ### 🚀 Enhancements
 
 - Add the 8.11 `secret` module: the `listSecrets` endpoint, its request with the optional `filter.status` (a status, or the advanced operators `$eq`, `$neq`, `$exists`, `$in`, `$notIn`, `$like`) and its response ([#68644](https://github.com/camunda/camunda/issues/68644))
+- Add the `suspendProcessDefinitions` and `resumeProcessDefinitions` endpoints with their request and response schemas to the 8.11 process definition schemas, with their types ([#65618](https://github.com/camunda/camunda/issues/65618))
+- Add the `PROBE` audit log entity type to the 8.11 schemas ([#68871](https://github.com/camunda/camunda/issues/68871))
+- Add the nullable `displayName` to the 8.11 user task and user task lookup result schemas, to the user task search filter, and to the user task search sort fields ([#72335](https://github.com/camunda/camunda/issues/72335))
+- Add `queryVariableHistory` and `getVariableHistoryItem` to the 8.11 variable schemas, with request and response schemas and types ([#72741](https://github.com/camunda/camunda/issues/72741))
+- Add the optional `variableHistory` section, which tells whether changes by users, clients, the engine and unknown sources are recorded, to the 8.11 system configuration schemas and types ([#72744](https://github.com/camunda/camunda/issues/72744))
+- Add the optional `includeVariables` to the 8.11 user task search request, and the `variables` array of the named variables to the user task result ([#72350](https://github.com/camunda/camunda/issues/72350))
 
 ### ❤️ Contributors
 
 - Helene ([@HeleneW-dot](https://github.com/HeleneW-dot))
+- Kevin Cojean ([@kevincojean](https://github.com/kevincojean))
+- Lautaro Fernandez ([@fernandezlautaro](https://github.com/fernandezlautaro))
+- Mathias Vandaele ([@mathias-vandaele](https://github.com/mathias-vandaele))
 
 ## v0.0.97
 
@@ -17,6 +26,7 @@
 - Add `authenticatedCurrentUserSchema` and `AuthenticatedCurrentUser` to the 8.11 schemas, for a current user with `isAnonymous` set to `false` and a set `username` ([#66964](https://github.com/camunda/camunda/pull/66964))
 - Add the `PROBE` resource type and the `ANSWER` permission to the 8.11 authorization schemas ([#68863](https://github.com/camunda/camunda/issues/68863))
 - Add `isWaitStatesEnabled` (deployment) to the 8.11 system configuration schema ([#62186](https://github.com/camunda/camunda/issues/62186))
+- Add `$or` to the 8.11 process definition search filter, to match a process definition against alternative groups of filter fields (for example ID or name) in one request [#40123](https://github.com/camunda/camunda/issues/40123)
 
 ### 🩹 Fixes
 
@@ -32,6 +42,7 @@
 - Mathias Vandaele ([@mathias-vandaele](https://github.com/mathias-vandaele))
 - Tim Cline ([@timcline](https://github.com/timcline))
 - Vinícius Goulart ([@vsgoulart](https://github.com/vsgoulart))
+- Karl Heinsen ([@karl-heinsen](https://github.com/karl-heinsen))
 
 ## v0.0.96
 

@@ -1,0 +1,34 @@
+{
+  "commandKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "commandValue" : {
+    "type" : "object<UnifiedRecordValue>",
+    "hasDefault" : true
+  },
+  "intent" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "valueType" : {
+    "type" : "enum<ValueType>",
+    "hasDefault" : true
+  }
+}

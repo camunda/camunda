@@ -178,7 +178,7 @@ public class MetricsExporter implements Exporter {
   }
 
   public static ExporterCfg defaultConfig() {
-    final ExporterCfg exporterCfg = new ExporterCfg();
+    final var exporterCfg = new ExporterCfg();
     exporterCfg.setClassName(MetricsExporter.class.getName());
     return exporterCfg;
   }

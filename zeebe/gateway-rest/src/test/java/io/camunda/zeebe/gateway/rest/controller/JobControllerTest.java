@@ -41,6 +41,7 @@ import io.camunda.zeebe.protocol.impl.record.value.job.JobResult;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobResultCorrections;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
 import io.camunda.zeebe.protocol.record.value.BatchOperationType;
+import io.camunda.zeebe.protocol.record.value.JobResultType;
 import io.camunda.zeebe.protocol.record.value.TenantFilter;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -99,15 +100,7 @@ public class JobControllerTest extends RestControllerTest {
               }
             }""";
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/failure")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/failure", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .failJob(eq(1L), eq(1), eq("error"), eq(1L), eq(Map.of("foo", "bar")), isNull(), any());
@@ -120,14 +113,7 @@ public class JobControllerTest extends RestControllerTest {
         .thenReturn(CompletableFuture.completedFuture(new JobRecord()));
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/failure")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/failure").expectStatus().isNoContent();
     Mockito.verify(jobServices)
         .failJob(eq(1L), eq(0), eq(""), eq(0L), eq(Map.of()), isNull(), any());
   }
@@ -144,15 +130,7 @@ public class JobControllerTest extends RestControllerTest {
             """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/failure")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/failure", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .failJob(eq(1L), eq(0), eq(""), eq(0L), eq(Map.of()), isNull(), any());
@@ -174,15 +152,7 @@ public class JobControllerTest extends RestControllerTest {
               }
             }""";
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/error")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/error", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .errorJob(eq(1L), eq("400"), eq("error"), eq(Map.of("foo", "bar")), isNull(), any());
@@ -203,12 +173,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1/error");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/error")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/1/error")
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -241,13 +206,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1/error");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/error")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/1/error", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -281,13 +240,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1/error");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/error")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/1/error", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -321,13 +274,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1/error");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/error")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/1/error", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -342,17 +289,34 @@ public class JobControllerTest extends RestControllerTest {
     when(jobServices.completeJob(anyLong(), any(), any(), any(), any(), any()))
         .thenReturn(CompletableFuture.completedFuture(new JobRecord()));
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion").expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .completeJob(eq(1L), eq(Map.of()), any(JobResult.class), isNull(), isNull(), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":{\"type\":\"adHocSubProcess\"}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":null}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[]}}"
+      })
+  void shouldCompleteJobWithAdHocSubProcessResultWithoutActivateElements(final String request) {
+    // given
+    when(jobServices.completeJob(anyLong(), any(), any(), any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(new JobRecord()));
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
+
+    final var jobResultArgumentCaptor = ArgumentCaptor.forClass(JobResult.class);
+    Mockito.verify(jobServices)
+        .completeJob(
+            eq(1L), eq(Map.of()), jobResultArgumentCaptor.capture(), isNull(), isNull(), any());
+    assertThat(jobResultArgumentCaptor.getValue().getType())
+        .isEqualTo(JobResultType.AD_HOC_SUB_PROCESS);
+    assertThat(jobResultArgumentCaptor.getValue().getActivateElements()).isEmpty();
   }
 
   @Test
@@ -373,15 +337,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final ArgumentCaptor<JobResult> jobResultArgumentCaptor =
         ArgumentCaptor.forClass(JobResult.class);
@@ -410,15 +366,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final ArgumentCaptor<JobResult> jobResultArgumentCaptor =
         ArgumentCaptor.forClass(JobResult.class);
@@ -455,15 +403,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final ArgumentCaptor<JobResult> jobResultArgumentCaptor =
         ArgumentCaptor.forClass(JobResult.class);
@@ -511,15 +451,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final ArgumentCaptor<JobResult> jobResultArgumentCaptor =
         ArgumentCaptor.forClass(JobResult.class);
@@ -556,15 +488,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final ArgumentCaptor<JobResult> jobResultArgumentCaptor =
         ArgumentCaptor.forClass(JobResult.class);
@@ -611,15 +535,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final var jobResultArgumentCaptor = ArgumentCaptor.forClass(JobResult.class);
     Mockito.verify(jobServices)
@@ -660,15 +576,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     final ArgumentCaptor<JobResult> jobResultArgumentCaptor =
         ArgumentCaptor.forClass(JobResult.class);
@@ -695,15 +603,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .completeJob(
@@ -724,15 +624,7 @@ public class JobControllerTest extends RestControllerTest {
         """;
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    postJson(JOBS_BASE_URL + "/1/completion", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .completeJob(eq(1L), eq(Map.of()), any(JobResult.class), isNull(), eq("biz-1"), any());
@@ -760,19 +652,84 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1/completion");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/1/completion")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/1/completion", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .expectBody()
         .json(expectedBody, JsonCompareMode.STRICT);
+
+    Mockito.verifyNoInteractions(jobServices);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{}]}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{\"elementId\":null}]}}",
+        "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[{\"elementId\":\"\"}]}}"
+      })
+  void shouldRejectCompleteJobWithAdHocSubProcessActivateElementWithoutElementId(
+      final String request) {
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo("No elementId provided.");
+
+    Mockito.verifyNoInteractions(jobServices);
+  }
+
+  @Test
+  void shouldRejectCompleteJobWithNullAdHocSubProcessActivateElement() {
+    // given
+    final var request = "{\"result\":{\"type\":\"adHocSubProcess\",\"activateElements\":[null]}}";
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo("The activateElements list must not contain null entries.");
+
+    Mockito.verifyNoInteractions(jobServices);
+  }
+
+  @Test
+  void shouldReportNullAdHocSubProcessActivateElementAndEmptyBusinessId() {
+    // given
+    final var request =
+        """
+        {
+          "businessId": "",
+          "result": {"type": "adHocSubProcess", "activateElements": [null]}
+        }
+        """;
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/1/completion", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("INVALID_ARGUMENT")
+        .jsonPath("$.detail")
+        .isEqualTo(
+            "The activateElements list must not contain null entries. No businessId provided.");
 
     Mockito.verifyNoInteractions(jobServices);
   }
@@ -793,15 +750,7 @@ public class JobControllerTest extends RestControllerTest {
           }
         """;
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    patchJson(JOBS_BASE_URL + "/1", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .updateJob(eq(1L), isNull(), eq(new UpdateJobChangeset(5, 1000L, null)), isNull(), any());
@@ -822,15 +771,7 @@ public class JobControllerTest extends RestControllerTest {
           }
         """;
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    patchJson(JOBS_BASE_URL + "/1", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .updateJob(eq(1L), isNull(), eq(new UpdateJobChangeset(5, null, null)), isNull(), any());
@@ -850,15 +791,7 @@ public class JobControllerTest extends RestControllerTest {
               }
             }""";
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    patchJson(JOBS_BASE_URL + "/1", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .updateJob(
@@ -880,15 +813,7 @@ public class JobControllerTest extends RestControllerTest {
               "operationReference": 12345678
             }""";
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    patchJson(JOBS_BASE_URL + "/1", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .updateJob(
@@ -909,15 +834,7 @@ public class JobControllerTest extends RestControllerTest {
               }
             }""";
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isNoContent();
+    patchJson(JOBS_BASE_URL + "/1", request).expectStatus().isNoContent();
 
     Mockito.verify(jobServices)
         .updateJob(eq(1L), isNull(), eq(new UpdateJobChangeset(null, null, 80)), isNull(), any());
@@ -945,13 +862,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1");
 
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    patchJson(JOBS_BASE_URL + "/1", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -975,12 +886,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/1");
 
     // when/then
-    webClient
-        .patch()
-        .uri(JOBS_BASE_URL + "/1")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
+    patchJson(JOBS_BASE_URL + "/1")
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1006,13 +912,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1047,13 +947,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1088,13 +982,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1132,13 +1020,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/batch-update");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1171,13 +1053,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/batch-update");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1209,13 +1085,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/batch-update");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1253,13 +1123,49 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(property, JOBS_BASE_URL + "/batch-update");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .json(expectedBody, JsonCompareMode.STRICT);
+
+    verifyNoInteractions(jobServices);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"$in\": [null, \"1\"], \"$exists\": true}",
+        "{\"$in\": [null, \"1\"], \"$neq\": \"2\"}"
+      })
+  void shouldRejectBatchUpdateWhenAJobKeyListHoldsNull(final String keyFilter) {
+    // given - a null drops the whole list on mapping, so the sibling operator alone would update
+    // every job but one
+    final var request =
+        """
+            {
+              "filter": {
+                "jobKey": %s
+              },
+              "changeset": { "priority": 80 }
+            }"""
+            .formatted(keyFilter);
+
+    final var expectedBody =
+        """
+            {
+              "type": "about:blank",
+              "status": 400,
+              "title": "INVALID_ARGUMENT",
+              "detail": "The filter property 'jobKey' must not contain null values.",
+              "instance": "%s"
+            }"""
+            .formatted(JOBS_BASE_URL + "/batch-update");
+
+    // when/then
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1292,13 +1198,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/batch-update");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/batch-update")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/batch-update", request)
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1326,13 +1226,7 @@ public class JobControllerTest extends RestControllerTest {
         }""";
 
     // when then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/activation")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/activation", request)
         .expectStatus()
         .isBadRequest()
         .expectBody()
@@ -1369,13 +1263,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(tenantIds.stream().map("\"%s\""::formatted).toList());
 
     // when then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/activation")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/activation", request)
         .expectStatus()
         .isBadRequest()
         .expectBody()
@@ -1436,13 +1324,9 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .get()
-        .uri(
+    getJson(
             JOBS_BASE_URL
                 + "/statistics/global?from=2024-07-28T15:51:28.071Z&to=2024-07-29T15:51:28.071Z")
-        .accept(MediaType.APPLICATION_JSON)
-        .exchange()
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1454,13 +1338,7 @@ public class JobControllerTest extends RestControllerTest {
   @Test
   void shouldRejectGlobalJobStatisticsWithMissingParams() {
     // when/then
-    webClient
-        .get()
-        .uri(JOBS_BASE_URL + "/statistics/global")
-        .accept(MediaType.APPLICATION_JSON)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    getJson(JOBS_BASE_URL + "/statistics/global").expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -1468,11 +1346,7 @@ public class JobControllerTest extends RestControllerTest {
   @Test
   void shouldRejectGlobalJobStatisticsWithMissingTo() {
     // when/then
-    webClient
-        .get()
-        .uri(JOBS_BASE_URL + "/statistics/global?from=2024-07-28T15:51:28.071Z")
-        .accept(MediaType.APPLICATION_JSON)
-        .exchange()
+    getJson(JOBS_BASE_URL + "/statistics/global?from=2024-07-28T15:51:28.071Z")
         .expectStatus()
         .isBadRequest();
 
@@ -1562,13 +1436,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1640,13 +1508,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1718,13 +1580,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -1748,12 +1604,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/statistics/by-types");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-types")
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -1776,15 +1627,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -1799,15 +1642,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -1824,15 +1659,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -1849,15 +1676,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-types")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-types", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -1895,14 +1714,7 @@ public class JobControllerTest extends RestControllerTest {
         }""";
 
     // when
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/activation")
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isOk();
+    postJson(JOBS_BASE_URL + "/activation", request).expectStatus().isOk();
 
     // then
     final var capturedRequest = requestCaptor.getValue();
@@ -1945,14 +1757,7 @@ public class JobControllerTest extends RestControllerTest {
         }""";
 
     // when
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/activation")
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isOk();
+    postJson(JOBS_BASE_URL + "/activation", request).expectStatus().isOk();
 
     // then
     final var capturedRequest = requestCaptor.getValue();
@@ -1998,14 +1803,7 @@ public class JobControllerTest extends RestControllerTest {
         }""";
 
     // when
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/activation")
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isOk();
+    postJson(JOBS_BASE_URL + "/activation", request).expectStatus().isOk();
 
     // then
     final var capturedRequest = requestCaptor.getValue();
@@ -2097,13 +1895,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -2174,13 +1966,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -2204,12 +1990,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/statistics/by-workers");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/by-workers")
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -2232,15 +2013,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2255,15 +2028,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2281,15 +2046,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2307,15 +2064,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2333,15 +2082,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/by-workers")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/by-workers", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2415,13 +2156,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -2461,13 +2196,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -2494,12 +2223,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/statistics/time-series");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/time-series")
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -2516,15 +2240,7 @@ public class JobControllerTest extends RestControllerTest {
     final var request = "{}";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2537,15 +2253,7 @@ public class JobControllerTest extends RestControllerTest {
         { "filter": {} }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2563,15 +2271,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2589,15 +2289,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2615,15 +2307,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2643,15 +2327,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/time-series")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/time-series", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2711,13 +2387,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/errors", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -2753,13 +2423,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/errors", request)
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -2786,12 +2450,7 @@ public class JobControllerTest extends RestControllerTest {
             .formatted(JOBS_BASE_URL + "/statistics/errors");
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .exchange()
+    postJson(JOBS_BASE_URL + "/statistics/errors")
         .expectStatus()
         .isBadRequest()
         .expectHeader()
@@ -2808,15 +2467,7 @@ public class JobControllerTest extends RestControllerTest {
     final var request = "{}";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/errors", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2834,15 +2485,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/errors", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2860,15 +2503,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/errors", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2886,15 +2521,7 @@ public class JobControllerTest extends RestControllerTest {
             }""";
 
     // when/then
-    webClient
-        .post()
-        .uri(JOBS_BASE_URL + "/statistics/errors")
-        .accept(MediaType.APPLICATION_JSON)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(request)
-        .exchange()
-        .expectStatus()
-        .isBadRequest();
+    postJson(JOBS_BASE_URL + "/statistics/errors", request).expectStatus().isBadRequest();
 
     verifyNoInteractions(jobServices);
   }
@@ -2955,18 +2582,12 @@ public class JobControllerTest extends RestControllerTest {
     when(tenantRestConfigProvider.forPhysicalTenant(any())).thenReturn(disabledCfg);
 
     // when/then
-    final var requestSpec =
+    final var response =
         "GET".equals(httpMethod)
-            ? webClient.get().uri(JOBS_BASE_URL + uriSuffix).accept(MediaType.APPLICATION_JSON)
-            : webClient
-                .post()
-                .uri(JOBS_BASE_URL + uriSuffix)
-                .accept(MediaType.APPLICATION_JSON)
-                .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(requestBody);
+            ? getJson(JOBS_BASE_URL + uriSuffix)
+            : postJson(JOBS_BASE_URL + uriSuffix, requestBody);
 
-    requestSpec
-        .exchange()
+    response
         .expectStatus()
         .isForbidden()
         .expectHeader()

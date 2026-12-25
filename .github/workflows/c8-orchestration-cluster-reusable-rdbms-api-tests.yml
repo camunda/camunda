@@ -53,8 +53,6 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          vault-role-id: ${{ secrets.VAULT_ROLE_ID }}
-          vault-secret-id: ${{ secrets.VAULT_SECRET_ID }}
 
       - name: Build Camunda distribution
         run: ./mvnw install -Dquickly -T1C -PskipFrontendBuild
@@ -118,6 +116,12 @@ jobs:
           - database-name: "Postgres 18"
             database-type: "postgres"
             database-image-version: "18-alpine"
+            jdbc-url: "jdbc:postgresql://localhost:5432/camunda"
+            jdbc-username: "camunda"
+            jdbc-password: "camunda"
+          - database-name: "Postgres 19"
+            database-type: "postgres"
+            database-image-version: "19-alpine"
             jdbc-url: "jdbc:postgresql://localhost:5432/camunda"
             jdbc-username: "camunda"
             jdbc-password: "camunda"
@@ -351,8 +355,7 @@ jobs:
           export CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES_0="ADMIN"
           export CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES_1="DEPLOYED_RESOURCES"
           export CAMUNDA_DATA_AUDITLOG_USER_CATEGORIES_2="USER_TASKS"
-          export CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_0="VARIABLE"
-          export CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_1="BATCH"
+          export CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_0="BATCH"
           export CAMUNDA_DATA_AUDITLOG_CLIENT_CATEGORIES_0="ADMIN"
           export CAMUNDA_DATA_AUDITLOG_CLIENT_EXCLUDES_0="PROCESS_INSTANCE"
 
@@ -380,7 +383,7 @@ jobs:
           exit 1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -487,5 +490,3 @@ jobs:
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
           secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          secret_vault_roleId: ${{ secrets.VAULT_ROLE_ID }}
-          secret_vault_secretId: ${{ secrets.VAULT_SECRET_ID }}

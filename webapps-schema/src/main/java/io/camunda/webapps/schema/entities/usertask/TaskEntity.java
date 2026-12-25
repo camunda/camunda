@@ -157,6 +157,11 @@ public class TaskEntity extends AbstractExporterEntity<TaskEntity>
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private Boolean isSuspended;
 
+  /** Attention! This field will be filled in only for data exported after v. 8.11.0. */
+  @SinceVersion(value = "8.11.0", requireDefault = false)
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private String displayName;
+
   // transient flag: signals flush() to issue a delete instead of an upsert; never written to index
   @JsonIgnore private boolean markedForDeletion;
 
@@ -476,6 +481,15 @@ public class TaskEntity extends AbstractExporterEntity<TaskEntity>
 
   public TaskEntity setIsSuspended(final Boolean isSuspended) {
     this.isSuspended = isSuspended;
+    return this;
+  }
+
+  public String getDisplayName() {
+    return displayName;
+  }
+
+  public TaskEntity setDisplayName(final String displayName) {
+    this.displayName = displayName;
     return this;
   }
 

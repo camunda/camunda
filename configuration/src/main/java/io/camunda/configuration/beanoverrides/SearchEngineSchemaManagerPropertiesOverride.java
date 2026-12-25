@@ -60,7 +60,7 @@ public class SearchEngineSchemaManagerPropertiesOverride {
   @Bean
   @Primary
   public SearchEngineSchemaManagerProperties searchEngineSchemaManagerProperties() {
-    final SearchEngineSchemaManagerProperties override = new SearchEngineSchemaManagerProperties();
+    final var override = new SearchEngineSchemaManagerProperties();
     BeanUtils.copyProperties(legacySearchEngineSchemaManagerProperties, override);
     applyTo(unifiedConfiguration.getCamunda(), override);
     return override;

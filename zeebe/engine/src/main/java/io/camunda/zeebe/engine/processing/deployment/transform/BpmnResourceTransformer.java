@@ -251,7 +251,7 @@ public final class BpmnResourceTransformer implements DeploymentResourceTransfor
       final DeploymentResource deploymentResource) {
     try {
       final DirectBuffer resource = deploymentResource.getResourceBuffer();
-      final DirectBufferInputStream resourceStream = new DirectBufferInputStream(resource);
+      final var resourceStream = new DirectBufferInputStream(resource);
       return Either.right(Bpmn.readModelFromStream(resourceStream));
     } catch (final ModelParseException e) {
       final var improvedMessage = elementOrderErrorTransformer.transform(e);
@@ -286,6 +286,7 @@ public final class BpmnResourceTransformer implements DeploymentResourceTransfor
           .setResourceName(deploymentResource.getResourceNameBuffer())
           .setTenantId(tenantId);
       getOptionalVersionTag(process).ifPresent(processMetadata::setVersionTag);
+      getOptionalProcessName(process).ifPresent(processMetadata::setProcessName);
 
       final var isDuplicate =
           isDuplicateOfLatest(deploymentResource, resourceDigest, lastProcess, lastDigest);
@@ -315,6 +316,10 @@ public final class BpmnResourceTransformer implements DeploymentResourceTransfor
   private Optional<String> getOptionalVersionTag(final Process process) {
     return Optional.ofNullable(process.getSingleExtensionElement(ZeebeVersionTag.class))
         .map(ZeebeVersionTag::getValue);
+  }
+
+  private Optional<String> getOptionalProcessName(final Process process) {
+    return Optional.ofNullable(process.getName());
   }
 
   private boolean isDuplicateOfLatest(

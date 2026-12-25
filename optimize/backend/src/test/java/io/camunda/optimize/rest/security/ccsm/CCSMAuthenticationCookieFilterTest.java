@@ -75,7 +75,7 @@ public class CCSMAuthenticationCookieFilterTest {
   public void testVerifyAccessTokenSucceeds() throws Exception {
     // given
     final String validAccessToken = "valid.access.token";
-    final Cookie accessTokenCookie =
+    final var accessTokenCookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AUTH_COOKIE_TOKEN_VALUE_PREFIX + validAccessToken);
@@ -95,7 +95,7 @@ public class CCSMAuthenticationCookieFilterTest {
   public void testVerifyAccessTokenFailsNotAuthorized() throws Exception {
     // given
     final String accessToken = "valid.access.token.without.optimize.permission";
-    final Cookie accessTokenCookie =
+    final var accessTokenCookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AUTH_COOKIE_TOKEN_VALUE_PREFIX + accessToken);
@@ -122,12 +122,11 @@ public class CCSMAuthenticationCookieFilterTest {
     // given
     final String expiredAccessToken = "expired.access.token";
     final String refreshToken = "refresh.token";
-    final Cookie accessTokenCookie =
+    final var accessTokenCookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AUTH_COOKIE_TOKEN_VALUE_PREFIX + expiredAccessToken);
-    final Cookie refreshTokenCookie =
-        new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
+    final var refreshTokenCookie = new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
     final Cookie[] cookies = new Cookie[] {accessTokenCookie, refreshTokenCookie};
 
     when(mockRequest.getCookies()).thenReturn(cookies);
@@ -173,12 +172,11 @@ public class CCSMAuthenticationCookieFilterTest {
     // given
     final String expiredAccessToken = "expired.access.token";
     final String refreshToken = "refresh.token";
-    final Cookie accessTokenCookie =
+    final var accessTokenCookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AUTH_COOKIE_TOKEN_VALUE_PREFIX + expiredAccessToken);
-    final Cookie refreshTokenCookie =
-        new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
+    final var refreshTokenCookie = new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
     final Cookie[] cookies = new Cookie[] {accessTokenCookie, refreshTokenCookie};
 
     when(mockRequest.getCookies()).thenReturn(cookies);
@@ -207,12 +205,11 @@ public class CCSMAuthenticationCookieFilterTest {
     // given
     final String expiredAccessToken = "expired.access.token";
     final String refreshToken = "refresh.token";
-    final Cookie accessTokenCookie =
+    final var accessTokenCookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AUTH_COOKIE_TOKEN_VALUE_PREFIX + expiredAccessToken);
-    final Cookie refreshTokenCookie =
-        new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
+    final var refreshTokenCookie = new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
     final Cookie[] cookies = new Cookie[] {accessTokenCookie, refreshTokenCookie};
 
     when(mockRequest.getCookies()).thenReturn(cookies);
@@ -246,8 +243,7 @@ public class CCSMAuthenticationCookieFilterTest {
   public void testNoAccessTokenThenRenewTokenSuccess() throws Exception {
     // given - only refresh token cookie, no access token cookie
     final String refreshToken = "refresh.token";
-    final Cookie refreshTokenCookie =
-        new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
+    final var refreshTokenCookie = new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
     final Cookie[] cookies = new Cookie[] {refreshTokenCookie};
 
     when(mockRequest.getCookies()).thenReturn(cookies);
@@ -286,8 +282,7 @@ public class CCSMAuthenticationCookieFilterTest {
   public void testNoAccessTokenThenRenewTokenFail() throws Exception {
     // given - only refresh token cookie, no access token cookie
     final String refreshToken = "refresh.token";
-    final Cookie refreshTokenCookie =
-        new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
+    final var refreshTokenCookie = new Cookie(RestConstants.OPTIMIZE_REFRESH_TOKEN, refreshToken);
     final Cookie[] cookies = new Cookie[] {refreshTokenCookie};
 
     when(mockRequest.getCookies()).thenReturn(cookies);
@@ -407,7 +402,7 @@ public class CCSMAuthenticationCookieFilterTest {
   }
 
   private void givenAccessTokenCookie(final String token) {
-    final Cookie accessTokenCookie =
+    final var accessTokenCookie =
         new Cookie(
             AuthCookieService.getAuthorizationCookieNameWithSuffix(0),
             AUTH_COOKIE_TOKEN_VALUE_PREFIX + token);

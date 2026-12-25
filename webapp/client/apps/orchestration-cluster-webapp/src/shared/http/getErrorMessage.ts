@@ -30,7 +30,9 @@ async function getErrorMessage(error: unknown): Promise<string | undefined> {
 		.then((body: unknown) => problemDetailResponseSchema.safeParse(body))
 		.catch(() => undefined);
 
-	return problemDetails?.success ? problemDetails.data.detail : response.statusText || undefined;
+	const detail = problemDetails?.success ? problemDetails.data.detail : undefined;
+
+	return [detail, response.statusText].find((message) => message?.trim());
 }
 
 export {getErrorMessage};

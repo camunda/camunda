@@ -24,12 +24,14 @@ import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.primitive.partition.Partition;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.LeadershipTransferCoordinatorCheck;
+import io.atomix.raft.LeadershipTransferResult;
 import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftApplicationEntryCommittedPositionListener;
 import io.atomix.raft.RaftCommitListener;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftServer.Role;
+import io.atomix.raft.RaftThreadContextFactory;
 import io.atomix.raft.SnapshotReplicationListener;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
@@ -61,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -81,6 +84,7 @@ public class RaftPartitionServer implements HealthMonitorable {
   private final ReceivableSnapshotStore persistedSnapshotStore;
   private final RaftServer server;
   private final MeterRegistry meterRegistry;
+  private final @Nullable RaftThreadContextFactory threadContextFactory;
 
   public RaftPartitionServer(
       final RaftPartition partition,
@@ -91,6 +95,29 @@ public class RaftPartitionServer implements HealthMonitorable {
       final ReceivableSnapshotStore persistedSnapshotStore,
       final PartitionMetadata partitionMetadata,
       final MeterRegistry meterRegistry) {
+    this(
+        partition,
+        config,
+        localMemberId,
+        membershipService,
+        clusterCommunicator,
+        persistedSnapshotStore,
+        partitionMetadata,
+        meterRegistry,
+        null);
+  }
+
+  public RaftPartitionServer(
+      final RaftPartition partition,
+      final RaftPartitionConfig config,
+      final MemberId localMemberId,
+      final ClusterMembershipService membershipService,
+      final ClusterCommunicationService clusterCommunicator,
+      final ReceivableSnapshotStore persistedSnapshotStore,
+      final PartitionMetadata partitionMetadata,
+      final MeterRegistry meterRegistry,
+      final @Nullable RaftThreadContextFactory threadContextFactory) {
+    this.threadContextFactory = threadContextFactory;
     this.partition = partition;
     this.config = config;
     this.localMemberId = localMemberId;
@@ -105,13 +132,16 @@ public class RaftPartitionServer implements HealthMonitorable {
     server = buildServer(meterRegistry);
   }
 
-  public CompletableFuture<RaftPartitionServer> bootstrap() {
-    final RaftStartupMetrics raftStartupMetrics =
-        new RaftStartupMetrics(partition.name(), meterRegistry);
+  /**
+   * Bootstraps the partition with typed members, so that only some members are voters. See {@link
+   * RaftServer#bootstrap(Map)}.
+   */
+  public CompletableFuture<RaftPartitionServer> bootstrap(final Map<MemberId, Type> members) {
+    final var raftStartupMetrics = new RaftStartupMetrics(partition.name(), meterRegistry);
     LOGGER.info("Server bootstrapping partition {}", partition.id());
     final long bootstrapStartTime = System.currentTimeMillis();
     return server
-        .bootstrap(partition.members())
+        .bootstrap(members)
         .whenComplete(
             (r, e) -> {
               if (e == null) {
@@ -148,6 +178,12 @@ public class RaftPartitionServer implements HealthMonitorable {
               }
             })
         .thenApply(v -> this);
+  }
+
+  /** See {@link RaftServer#startWithoutConfiguration()}. */
+  public CompletableFuture<RaftPartitionServer> startWithoutConfiguration() {
+    LOGGER.info("Server starting partition {} without a configuration", partition.id());
+    return server.startWithoutConfiguration().thenApply(v -> this);
   }
 
   public CompletableFuture<RaftPartitionServer> leave() {
@@ -213,17 +249,21 @@ public class RaftPartitionServer implements HealthMonitorable {
                 partitionMetadata.getTargetPriority(), partitionMetadata.getPriority(localMemberId))
             : RaftElectionConfig.ofDefaultElection();
 
-    return RaftServer.builder(localMemberId)
-        .withName(partition.name())
-        .withPartitionId(partition.id())
-        .withMembershipService(membershipService)
-        .withProtocol(createServerProtocol())
-        .withPartitionConfig(config)
-        .withStorage(createRaftStorage())
-        .withEntryValidator(config.getEntryValidator())
-        .withElectionConfig(electionConfig)
-        .withMeterRegistry(meterRegistry)
-        .build();
+    final var builder =
+        RaftServer.builder(localMemberId)
+            .withName(partition.name())
+            .withPartitionId(partition.id())
+            .withMembershipService(membershipService)
+            .withProtocol(createServerProtocol())
+            .withPartitionConfig(config)
+            .withStorage(createRaftStorage())
+            .withEntryValidator(config.getEntryValidator())
+            .withElectionConfig(electionConfig)
+            .withMeterRegistry(meterRegistry);
+    if (threadContextFactory != null) {
+      builder.withThreadContextFactory(threadContextFactory);
+    }
+    return builder.build();
   }
 
   public CompletableFuture<Void> flushLog() {
@@ -243,6 +283,11 @@ public class RaftPartitionServer implements HealthMonitorable {
     return server.getContext().getLog().openUncommittedReader();
   }
 
+  /** Returns the current committed Raft log index for this partition. */
+  public long getCommitIndex() {
+    return server.getContext().getLog().getCommitIndex();
+  }
+
   public void addRoleChangeListener(final RaftRoleChangeListener listener) {
     server.addRoleChangeListener(listener);
   }
@@ -255,6 +300,10 @@ public class RaftPartitionServer implements HealthMonitorable {
   @Override
   public HealthReport getHealthReport() {
     return server.getContext().getHealthReport();
+  }
+
+  public void addFencedListener(final Runnable listener) {
+    server.addFencedListener(listener);
   }
 
   @Override
@@ -384,6 +433,7 @@ public class RaftPartitionServer implements HealthMonitorable {
         .withSnapshotStore(persistedSnapshotStore)
         .withJournalIndexDensity(storageConfig.getJournalIndexDensity())
         .withSegmentAllocator(storageConfig.getSegmentAllocator())
+        .withSlowFlushThreshold(storageConfig.getSlowFlushThreshold())
         .build();
   }
 
@@ -416,6 +466,14 @@ public class RaftPartitionServer implements HealthMonitorable {
 
   public CompletableFuture<Void> stepDown() {
     return server.stepDown();
+  }
+
+  public CompletableFuture<LeadershipTransferResult> handOffLeadershipTo(final MemberId target) {
+    return server.handOffLeadershipTo(target);
+  }
+
+  public CompletableFuture<Void> disallowCampaigning() {
+    return server.disallowCampaigning();
   }
 
   public CompletableFuture<RaftServer> anoint() {

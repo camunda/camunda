@@ -38,7 +38,7 @@ public class StartStandaloneCamundaWithUnifiedConfigurationCamundaDockerIT
 
     // then
     final String host = "http://" + camundaContainer.getHost() + ":";
-    final URI camundaEndpoint = URI.create(host + camundaContainer.getMappedPort(SERVER_PORT));
+    final var camundaEndpoint = URI.create(host + camundaContainer.getMappedPort(SERVER_PORT));
     try (final CamundaClient camundaClient =
         new CamundaClientBuilderImpl()
             // set a longer timeout because containers in CI infrastructure can be slow

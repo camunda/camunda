@@ -166,8 +166,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
         factory.generateRecord(ValueType.JOB, r -> r.withIntent(JobIntent.CREATED));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -211,8 +210,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
                             .build()));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -231,8 +229,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
         factory.generateRecord(ValueType.JOB, r -> r.withIntent(JobIntent.FAILED).withValue(value));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -252,8 +249,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
         factory.generateRecord(ValueType.JOB, r -> r.withIntent(JobIntent.FAILED).withValue(value));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -275,8 +271,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
             ValueType.JOB, r -> r.withIntent(JobIntent.ERROR_THROWN).withValue(value));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -298,8 +293,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
             ValueType.JOB, r -> r.withIntent(JobIntent.ERROR_THROWN).withValue(value));
 
     // when
-    final FlowNodeInstanceForListViewEntity flowNodeInstanceForListViewEntity =
-        new FlowNodeInstanceForListViewEntity();
+    final var flowNodeInstanceForListViewEntity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, flowNodeInstanceForListViewEntity);
 
     // then
@@ -322,7 +316,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
                             .build()));
 
     // when
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, entity);
 
     // then
@@ -344,7 +338,7 @@ public class ListViewFlowNodeFromJobHandlerTest {
                             .build()));
 
     // when
-    final FlowNodeInstanceForListViewEntity entity = new FlowNodeInstanceForListViewEntity();
+    final var entity = new FlowNodeInstanceForListViewEntity();
     underTest.updateEntity(jobRecord, entity);
 
     // then

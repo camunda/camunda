@@ -63,7 +63,7 @@ public class CCSaasClusterClient extends AbstractCCSaaSClient {
   private Map<AppName, String> retrieveWebappsLinks(final String accessToken) {
     try {
       LOG.info("Fetching cluster metadata.");
-      final HttpGet request =
+      final var request =
           new HttpGet(
               String.format(
                   GET_CLUSTERS_TEMPLATE,
@@ -148,7 +148,7 @@ public class CCSaasClusterClient extends AbstractCCSaaSClient {
       if (o == null || getClass() != o.getClass()) {
         return false;
       }
-      final ClusterMetadata that = (ClusterMetadata) o;
+      final var that = (ClusterMetadata) o;
       return Objects.equals(uuid, that.uuid) && Objects.equals(urls, that.urls);
     }
 

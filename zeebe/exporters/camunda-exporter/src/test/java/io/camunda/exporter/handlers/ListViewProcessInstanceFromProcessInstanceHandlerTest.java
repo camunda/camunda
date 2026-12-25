@@ -281,8 +281,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
             Map.of()));
 
     // when
-    final ProcessInstanceForListViewEntity processInstanceForListViewEntity =
-        new ProcessInstanceForListViewEntity();
+    final var processInstanceForListViewEntity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, processInstanceForListViewEntity);
 
     // then
@@ -347,7 +346,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
             r -> r.withIntent(ELEMENT_ACTIVATING).withValue(processInstanceRecordValue));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     // then
@@ -459,8 +458,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when then
-    final ProcessInstanceForListViewEntity processInstanceForListViewEntity =
-        new ProcessInstanceForListViewEntity();
+    final var processInstanceForListViewEntity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, processInstanceForListViewEntity);
 
     assertThat(processInstanceForListViewEntity.getEndDate())
@@ -486,7 +484,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
                 r.withIntent(SUSPENDED)
                     .withTimestamp(timestamp)
                     .withValue(processInstanceRecordValue));
-    final ProcessInstanceForListViewEntity piEntity = new ProcessInstanceForListViewEntity();
+    final var piEntity = new ProcessInstanceForListViewEntity();
 
     // when
     underTest.updateEntity(processInstanceRecord, piEntity);
@@ -530,8 +528,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
                     .withValue(processInstanceRecordValue));
 
     // when then
-    final ProcessInstanceForListViewEntity processInstanceForListViewEntity =
-        new ProcessInstanceForListViewEntity();
+    final var processInstanceForListViewEntity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, processInstanceForListViewEntity);
 
     assertThat(processInstanceForListViewEntity.getEndDate())
@@ -549,8 +546,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
     final long processInstanceKey = 111L;
     final Record<ProcessInstanceRecordValue> suspendedRecord =
         createRecordForKey(SUSPENDED, processInstanceKey);
-    final ProcessInstanceForListViewEntity suspendedBatchEntity =
-        new ProcessInstanceForListViewEntity();
+    final var suspendedBatchEntity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(suspendedRecord, suspendedBatchEntity);
 
     final TargetIndex index = TargetIndex.mainIndex("test-index");
@@ -573,8 +569,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
     // SUSPENDED record.
     final Record<ProcessInstanceRecordValue> terminatedRecord =
         createRecordForKey(ProcessInstanceIntent.ELEMENT_TERMINATED, processInstanceKey);
-    final ProcessInstanceForListViewEntity terminatedBatchEntity =
-        new ProcessInstanceForListViewEntity();
+    final var terminatedBatchEntity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(terminatedRecord, terminatedBatchEntity);
 
     final BatchRequest terminateFlushRequest = mock(BatchRequest.class);
@@ -605,7 +600,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
         createRecordForKey(SUSPENDED, processInstanceKey);
     final Record<ProcessInstanceRecordValue> terminatedRecord =
         createRecordForKey(ProcessInstanceIntent.ELEMENT_TERMINATED, processInstanceKey);
-    final ProcessInstanceForListViewEntity piEntity = new ProcessInstanceForListViewEntity();
+    final var piEntity = new ProcessInstanceForListViewEntity();
 
     // when
     underTest.updateEntity(suspendedRecord, piEntity);
@@ -647,8 +642,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
             .toString();
 
     // when
-    final ProcessInstanceForListViewEntity processInstanceForListViewEntity =
-        new ProcessInstanceForListViewEntity();
+    final var processInstanceForListViewEntity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, processInstanceForListViewEntity);
 
     // then
@@ -686,7 +680,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
                             .build()));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     // then
@@ -708,7 +702,7 @@ public class ListViewProcessInstanceFromProcessInstanceHandlerTest {
                             .build()));
 
     // when
-    final ProcessInstanceForListViewEntity entity = new ProcessInstanceForListViewEntity();
+    final var entity = new ProcessInstanceForListViewEntity();
     underTest.updateEntity(processInstanceRecord, entity);
 
     // then

@@ -24,8 +24,7 @@ public class DecisionGroupByEvaluationDateTimeValueDto implements DecisionGroupB
     if (!(o instanceof DecisionGroupByEvaluationDateTimeValueDto)) {
       return false;
     }
-    final DecisionGroupByEvaluationDateTimeValueDto that =
-        (DecisionGroupByEvaluationDateTimeValueDto) o;
+    final var that = (DecisionGroupByEvaluationDateTimeValueDto) o;
     return Objects.equals(unit, that.unit);
   }
 
@@ -46,8 +45,7 @@ public class DecisionGroupByEvaluationDateTimeValueDto implements DecisionGroupB
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionGroupByEvaluationDateTimeValueDto that =
-        (DecisionGroupByEvaluationDateTimeValueDto) o;
+    final var that = (DecisionGroupByEvaluationDateTimeValueDto) o;
     return unit == that.unit;
   }
 

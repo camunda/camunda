@@ -28,7 +28,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldNotActivateWebappsWhenNoWebappsProfileIsActive() {
     // given a context with only a non-webapps profile (broker)
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.BROKER.getId());
 
     // when the initializer runs
@@ -43,7 +43,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldAddWebappStaticLocationWhenTasklistProfileIsActive() {
     // given a context with the tasklist profile
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.TASKLIST.getId());
 
     // when the initializer runs
@@ -62,7 +62,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldAddWebappStaticLocationWhenOperateProfileIsActive() {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId());
 
     // when
@@ -79,7 +79,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldNotAddWebappStaticLocationWhenOperateUiIsDisabled() {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId());
     context
         .getEnvironment()
@@ -97,9 +97,23 @@ class WebappsConfigurationInitializerTest {
   }
 
   @Test
+  void shouldAddWebappStaticLocationWhenAdminProfileIsActive() {
+    final var context = new GenericApplicationContext();
+    context.getEnvironment().setActiveProfiles(Profile.ADMIN.getId());
+
+    new WebappsConfigurationInitializer().initialize(context);
+
+    assertThat(context.getEnvironment().getProperty(STATIC_LOCATIONS, String.class))
+        .contains(WEBAPP_LOCATION)
+        .doesNotContain("classpath:/META-INF/resources/admin/")
+        .doesNotContain("classpath:/META-INF/resources/identity/");
+    assertThat(context.getEnvironment().getProperty(DEFAULT_APP)).isEqualTo(Profile.ADMIN.getId());
+  }
+
+  @Test
   void shouldUseOperateAsDefaultAppWhenOperateAndTasklistProfilesAreActive() {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId(), Profile.TASKLIST.getId());
 
     // when
@@ -121,7 +135,7 @@ class WebappsConfigurationInitializerTest {
   void shouldDefaultOperateTasklistUrlRelativeToContextPath(
       final String contextPath, final String expectedTasklistUrl) {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId(), Profile.TASKLIST.getId());
     context
         .getEnvironment()
@@ -140,7 +154,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldDefaultOperateTasklistUrlWithoutContextPath() {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId(), Profile.TASKLIST.getId());
 
     // when
@@ -153,7 +167,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldResolvePlaceholderInContextPath() {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId(), Profile.TASKLIST.getId());
     context
         .getEnvironment()
@@ -179,7 +193,7 @@ class WebappsConfigurationInitializerTest {
   @CsvSource({"'', https://tasklist.test", "/, /custom/tasklist"})
   void shouldKeepExplicitOperateTasklistUrl(final String contextPath, final String explicitUrl) {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId(), Profile.TASKLIST.getId());
     context
         .getEnvironment()
@@ -203,7 +217,7 @@ class WebappsConfigurationInitializerTest {
   @Test
   void shouldNotDefaultOperateTasklistUrlWithoutTasklist() {
     // given
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.OPERATE.getId());
 
     // when
@@ -215,7 +229,7 @@ class WebappsConfigurationInitializerTest {
 
   @Test
   void shouldNotAddWebappStaticLocationWhenTasklistUiIsDisabled() {
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context.getEnvironment().setActiveProfiles(Profile.TASKLIST.getId());
     context
         .getEnvironment()
@@ -232,7 +246,7 @@ class WebappsConfigurationInitializerTest {
 
   @Test
   void shouldNotFallBackToLegacyTasklistSecurityPropertiesInStandaloneMode() {
-    final GenericApplicationContext context = new GenericApplicationContext();
+    final var context = new GenericApplicationContext();
     context
         .getEnvironment()
         .setActiveProfiles(Profile.TASKLIST.getId(), Profile.STANDALONE.getId());

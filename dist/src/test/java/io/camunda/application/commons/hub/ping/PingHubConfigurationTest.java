@@ -115,7 +115,7 @@ class PingHubConfigurationTest {
   @Test
   void endpointShouldNotBeNull() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             null,
@@ -125,7 +125,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -140,7 +140,7 @@ class PingHubConfigurationTest {
   @Test
   void endpointShouldBeValid() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("123"),
@@ -150,7 +150,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -165,7 +165,7 @@ class PingHubConfigurationTest {
   @Test
   void clusterNameMustNotBeNullOrEmpty() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -175,7 +175,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -190,7 +190,7 @@ class PingHubConfigurationTest {
   @Test
   void pingPeriodMustBePositive() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -200,7 +200,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -215,10 +215,10 @@ class PingHubConfigurationTest {
   @Test
   void numberOfMaxRetriesMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMaxRetries(0);
 
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -228,7 +228,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -243,10 +243,10 @@ class PingHubConfigurationTest {
   @Test
   void retryDelayMultiplierMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setRetryDelayMultiplier(0.0);
 
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -256,7 +256,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -271,7 +271,7 @@ class PingHubConfigurationTest {
   @Test
   void retryConfigurationCanBeNull() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -292,10 +292,10 @@ class PingHubConfigurationTest {
   @Test
   void maxRetryDelayMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMaxRetryDelay(Duration.ofMillis(0));
 
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -305,7 +305,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -320,10 +320,10 @@ class PingHubConfigurationTest {
   @Test
   void minRetryDelayMustBePositive() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMinRetryDelay(Duration.ofMillis(0));
 
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -333,7 +333,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -348,11 +348,11 @@ class PingHubConfigurationTest {
   @Test
   void maxRetryDelayMustBeGreaterThanMinRetryDelay() {
     // given
-    final RetryConfiguration retryConfiguration = new RetryConfiguration();
+    final var retryConfiguration = new RetryConfiguration();
     retryConfiguration.setMinRetryDelay(Duration.ofMillis(1000));
     retryConfiguration.setMaxRetryDelay(Duration.ofMillis(500));
 
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -362,7 +362,7 @@ class PingHubConfigurationTest {
             null,
             VALID_CREDENTIALS);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -378,7 +378,7 @@ class PingHubConfigurationTest {
   @Test
   void credentialsMustNotBeNull() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -388,7 +388,7 @@ class PingHubConfigurationTest {
             null,
             null);
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -403,7 +403,7 @@ class PingHubConfigurationTest {
   @Test
   void tokenEndpointMustNotBeNull() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -413,7 +413,7 @@ class PingHubConfigurationTest {
             null,
             new M2MCredentials(null, "clientId", "secret", null));
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -428,7 +428,7 @@ class PingHubConfigurationTest {
   @Test
   void tokenEndpointMustBeValid() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -438,7 +438,7 @@ class PingHubConfigurationTest {
             null,
             new M2MCredentials(URI.create("not-a-valid-uri"), "clientId", "secret", null));
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -454,7 +454,7 @@ class PingHubConfigurationTest {
   @Test
   void clientIdMustNotBeNullOrEmpty() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -464,7 +464,7 @@ class PingHubConfigurationTest {
             null,
             new M2MCredentials(URI.create("http://auth-server.com/token"), "", "secret", null));
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -479,7 +479,7 @@ class PingHubConfigurationTest {
   @Test
   void clientSecretMustNotBeNullOrEmpty() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -489,7 +489,7 @@ class PingHubConfigurationTest {
             null,
             new M2MCredentials(URI.create("http://auth-server.com/token"), "clientId", "", null));
 
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -504,7 +504,7 @@ class PingHubConfigurationTest {
   @Test
   void reservedTokenRequestParametersMustBeRejectedGracefully() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -517,7 +517,7 @@ class PingHubConfigurationTest {
                 "clientId",
                 "secret",
                 Map.of("client_secret", "override")));
-    final PingHubRunner runner =
+    final var runner =
         new PingHubRunner(
             config, MANAGEMENT_SERVICES, APPLICATION_CONTEXT, BROKER_TOPOLOGY_MANAGER);
 
@@ -534,7 +534,7 @@ class PingHubConfigurationTest {
   @Test
   void shouldSucceedToStartHubPingForValidConfig() {
     // given
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             true,
             URI.create("http://localhost:8080"),
@@ -555,7 +555,7 @@ class PingHubConfigurationTest {
   @Test
   void shouldNotThrowIfFeatureDisabled() {
     // given an invalid config
-    final HubPingConfiguration config =
+    final var config =
         new HubPingConfiguration(
             false,
             URI.create("123"),
@@ -583,7 +583,7 @@ class PingHubConfigurationTest {
             ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
         .thenReturn(mockResponse);
 
-    final M2MTokenProvider tokenProvider =
+    final var tokenProvider =
         new M2MTokenProvider(VALID_CREDENTIALS, mockClient) {
           @Override
           public synchronized String getToken() {
@@ -591,7 +591,7 @@ class PingHubConfigurationTest {
           }
         };
 
-    final PingHubTask realTask =
+    final var realTask =
         new PingHubTask(pingConfiguration, tokenProvider, mockClient, licensePayload);
     final PingHubTask spyTask = Mockito.spy(realTask);
 
@@ -614,7 +614,7 @@ class PingHubConfigurationTest {
         .thenThrow(new InterruptedException("Interrupted connection error"))
         .thenReturn(mockResponse); // 3rd try succeeds
 
-    final M2MTokenProvider tokenProvider =
+    final var tokenProvider =
         new M2MTokenProvider(VALID_CREDENTIALS, mockClient) {
           @Override
           public synchronized String getToken() {
@@ -622,7 +622,7 @@ class PingHubConfigurationTest {
           }
         };
 
-    final PingHubTask realTask =
+    final var realTask =
         new PingHubTask(pingConfiguration, tokenProvider, mockClient, licensePayload);
     final PingHubTask spyTask = Mockito.spy(realTask);
 
@@ -649,7 +649,7 @@ class PingHubConfigurationTest {
         .thenReturn(secondMockResponse)
         .thenReturn(thirdMockResponse);
 
-    final M2MTokenProvider tokenProvider =
+    final var tokenProvider =
         new M2MTokenProvider(VALID_CREDENTIALS, mockClient) {
           @Override
           public synchronized String getToken() {
@@ -657,7 +657,7 @@ class PingHubConfigurationTest {
           }
         };
 
-    final PingHubTask realTask =
+    final var realTask =
         new PingHubTask(pingConfiguration, tokenProvider, mockClient, licensePayload);
     final PingHubTask spyTask = Mockito.spy(realTask);
 

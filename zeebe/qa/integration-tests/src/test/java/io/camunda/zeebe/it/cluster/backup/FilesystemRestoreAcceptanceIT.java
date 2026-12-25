@@ -9,6 +9,9 @@ package io.camunda.zeebe.it.cluster.backup;
 
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup;
+import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
+import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -30,5 +33,11 @@ final class FilesystemRestoreAcceptanceIT implements RestoreAcceptance {
     final var config = backup.getFilesystem();
     config.setBasePath(basePath.toAbsolutePath().toString());
     backup.setFilesystem(config);
+  }
+
+  @Override
+  public BackupStore createBackupStore() {
+    return FilesystemBackupStore.of(
+        new FilesystemBackupConfig.Builder().withBasePath(basePath.toString()).build());
   }
 }

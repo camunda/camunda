@@ -67,7 +67,7 @@ public class TenantWithDefinitionsResponseDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final TenantWithDefinitionsResponseDto that = (TenantWithDefinitionsResponseDto) o;
+    final var that = (TenantWithDefinitionsResponseDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(definitions, that.definitions);

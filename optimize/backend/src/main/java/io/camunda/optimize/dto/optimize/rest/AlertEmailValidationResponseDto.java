@@ -40,7 +40,7 @@ public class AlertEmailValidationResponseDto extends ErrorResponseDto {
     if (!super.equals(o)) {
       return false;
     }
-    final AlertEmailValidationResponseDto that = (AlertEmailValidationResponseDto) o;
+    final var that = (AlertEmailValidationResponseDto) o;
     return Objects.equals(invalidAlertEmails, that.invalidAlertEmails);
   }
 

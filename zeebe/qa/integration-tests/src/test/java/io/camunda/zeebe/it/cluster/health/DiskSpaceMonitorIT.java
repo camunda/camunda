@@ -205,7 +205,7 @@ final class DiskSpaceMonitorIT {
     final var diskSpaceMonitor =
         zeebe.bean(Broker.class).getBrokerContext().getDiskSpaceUsageMonitor();
 
-    final CountDownLatch diskSpaceNotAvailable = new CountDownLatch(1);
+    final var diskSpaceNotAvailable = new CountDownLatch(1);
     diskSpaceMonitor.addDiskUsageListener(
         new DiskSpaceUsageListener() {
           @Override
@@ -228,7 +228,7 @@ final class DiskSpaceMonitorIT {
   private void waitUntilDiskSpaceAvailable() throws InterruptedException {
     final var diskSpaceMonitor =
         zeebe.bean(Broker.class).getBrokerContext().getDiskSpaceUsageMonitor();
-    final CountDownLatch diskSpaceAvailableAgain = new CountDownLatch(1);
+    final var diskSpaceAvailableAgain = new CountDownLatch(1);
     diskSpaceMonitor.addDiskUsageListener(
         new DiskSpaceUsageListener() {
           @Override

@@ -160,7 +160,7 @@ public final class CreateProcessInstanceWithResultTest {
       final boolean useRest, final TestInfo testInfo) {
     deployProcesses(testInfo);
     // when
-    final Map<String, Object> variables = Map.of("x", "foo", "y", "bar");
+    final var variables = Map.of("x", "foo", "y", "bar");
     final ProcessInstanceResult result =
         getCommand(client, useRest)
             .processDefinitionKey(processDefinitionKey)

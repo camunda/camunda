@@ -1,0 +1,14 @@
+{
+  "maxModelCalls" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "maxTokens" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "maxToolCalls" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

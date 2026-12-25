@@ -133,7 +133,7 @@ public class UpgradeMain {
 
     String answer = "";
     while (!ANSWER_OPTIONS_YES.contains(answer)) {
-      final Scanner console = new Scanner(System.in);
+      final var console = new Scanner(System.in);
       answer = console.next().trim().toLowerCase(Locale.ENGLISH);
       if (ANSWER_OPTIONS_NO.contains(answer)) {
         System.out.println("The Optimize upgrade was aborted.");

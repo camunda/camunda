@@ -128,16 +128,15 @@ class DecisionInstanceSearchClientBasedQueryExecutorTest {
     final var searchAllQuery = DecisionInstanceQuery.of(AbstractQueryBuilder::unlimited);
 
     // And our search client returns stuff
-    final SearchQueryResponse<io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity>
-        decisionInstanceEntityResponse =
-            SearchQueryResponse.of(
-                b ->
-                    b.hits(
-                        List.of(
-                            new SearchQueryHit.Builder<
-                                    io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity>()
-                                .source(documentEntity)
-                                .build())));
+    final var decisionInstanceEntityResponse =
+        SearchQueryResponse.<io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity>of(
+            b ->
+                b.hits(
+                    List.of(
+                        new SearchQueryHit.Builder<
+                                io.camunda.webapps.schema.entities.dmn.DecisionInstanceEntity>()
+                            .source(documentEntity)
+                            .build())));
 
     when(searchClient.scroll(
             any(SearchQueryRequest.class),

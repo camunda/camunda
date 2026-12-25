@@ -15,7 +15,7 @@ services:
       - zeebe_network
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-9.5.6}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-9.6.0}
     container_name: elasticsearch
     environment:
       - discovery.type=single-node
@@ -61,7 +61,7 @@ services:
       - zeebe_network
 
   kibana:
-    image: docker.elastic.co/kibana/kibana:9.3.2
+    image: docker.elastic.co/kibana/kibana:9.6.0
     ports:
       - 5601:5601
     environment:
@@ -135,7 +135,10 @@ services:
       - CAMUNDA_DATA_AUDITLOG_CLIENT_CATEGORIES_0=ADMIN
       - CAMUNDA_DATA_AUDITLOG_CLIENT_CATEGORIES_1=DEPLOYED_RESOURCES
       - CAMUNDA_DATA_AUDITLOG_CLIENT_CATEGORIES_2=USER_TASKS
-      - CAMUNDA_DATA_AUDITLOG_USER_EXCLUDES_0=VARIABLE # [AUTHORIZATION, BATCH, DECISION, GROUP, INCIDENT, MAPPING_RULE, PROCESS_INSTANCE, ROLE, TENANT, USER, USER_TASK, RESOURCE, VARIABLE]
+      # Don't exclude VARIABLE for users: the variable history uses the same
+      # check and would stay empty. Exclude values: [AUTHORIZATION, BATCH,
+      # DECISION, GROUP, INCIDENT, MAPPING_RULE, PROCESS_INSTANCE, ROLE, TENANT,
+      # USER, USER_TASK, RESOURCE, VARIABLE]
       - CAMUNDA_PROCESSINSTANCECREATION_BUSINESSIDUNIQUENESSENABLED=true
       # Gateway response validation turns contract-violating API responses into
       # 5xx so the API suite catches them. On by default to guard against future

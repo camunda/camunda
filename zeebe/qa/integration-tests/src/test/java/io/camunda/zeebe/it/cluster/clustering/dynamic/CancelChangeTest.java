@@ -29,7 +29,7 @@ final class CancelChangeTest {
   @Test
   void shouldCancelOngoingChange() {
     // given
-    final ClusterActuator actuator = ClusterActuator.of(cluster.availableGateway());
+    final var actuator = ClusterActuator.of(cluster.availableGateway());
     final var initialTopology = actuator.getTopology();
 
     // broker does not exist, so operation will never complete

@@ -245,7 +245,7 @@ public class ElasticSearchConfiguration {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ElasticSearchConfiguration that = (ElasticSearchConfiguration) o;
+    final var that = (ElasticSearchConfiguration) o;
     return scrollTimeoutInSeconds == that.scrollTimeoutInSeconds
         && Objects.equals(connection, that.connection)
         && Objects.equals(backup, that.backup)

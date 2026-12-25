@@ -39,8 +39,7 @@ public class CombinedProcessReportDefinitionUpdateDto extends ReportDefinitionUp
     if (!super.equals(o)) {
       return false;
     }
-    final CombinedProcessReportDefinitionUpdateDto that =
-        (CombinedProcessReportDefinitionUpdateDto) o;
+    final var that = (CombinedProcessReportDefinitionUpdateDto) o;
     return Objects.equals(data, that.data);
   }
 

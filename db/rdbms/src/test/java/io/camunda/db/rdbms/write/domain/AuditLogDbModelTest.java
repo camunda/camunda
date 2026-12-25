@@ -23,7 +23,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldBuildAuditLogWithAllFields() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .auditLogKey("audit-key-123")
             .entityKey("1")
@@ -90,7 +90,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldBuildAuditLogWithMinimalFields() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .auditLogKey("audit-key-minimal")
             .entityKey("1")
@@ -112,7 +112,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldCopyAuditLogModel() {
-    final AuditLogDbModel original =
+    final var original =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.INCIDENT)
@@ -136,7 +136,7 @@ class AuditLogDbModelTest {
   @Test
   void shouldHandleAllEntityTypes() {
     for (final AuditLogEntityType entityType : AuditLogEntityType.values()) {
-      final AuditLogDbModel auditLog =
+      final var auditLog =
           new AuditLogDbModel.Builder()
               .entityKey("1")
               .entityType(entityType)
@@ -153,7 +153,7 @@ class AuditLogDbModelTest {
   @Test
   void shouldHandleAllOperationTypes() {
     for (final AuditLogOperationType operationType : AuditLogOperationType.values()) {
-      final AuditLogDbModel auditLog =
+      final var auditLog =
           new AuditLogDbModel.Builder()
               .entityKey("1")
               .entityType(AuditLogEntityType.VARIABLE)
@@ -170,7 +170,7 @@ class AuditLogDbModelTest {
   @Test
   void shouldHandleAllActorTypes() {
     for (final AuditLogActorType actorType : AuditLogActorType.values()) {
-      final AuditLogDbModel auditLog =
+      final var auditLog =
           new AuditLogDbModel.Builder()
               .entityKey("1")
               .entityType(AuditLogEntityType.USER_TASK)
@@ -187,7 +187,7 @@ class AuditLogDbModelTest {
   @Test
   void shouldHandleAllOperationCategories() {
     for (final AuditLogOperationCategory category : AuditLogOperationCategory.values()) {
-      final AuditLogDbModel auditLog =
+      final var auditLog =
           new AuditLogDbModel.Builder()
               .entityKey("1")
               .entityType(AuditLogEntityType.AUTHORIZATION)
@@ -205,7 +205,7 @@ class AuditLogDbModelTest {
   @Test
   void shouldHandleAllBatchOperationTypes() {
     for (final BatchOperationType batchOperationType : BatchOperationType.values()) {
-      final AuditLogDbModel auditLog =
+      final var auditLog =
           new AuditLogDbModel.Builder()
               .entityKey("1")
               .entityType(AuditLogEntityType.BATCH)
@@ -222,7 +222,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldHandleProcessInstanceRelatedFields() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.PROCESS_INSTANCE)
@@ -244,7 +244,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldHandleDecisionRelatedFields() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.DECISION)
@@ -268,7 +268,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldHandleUserTaskFields() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.USER_TASK)
@@ -284,7 +284,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldHandleJobFields() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.INCIDENT)
@@ -300,7 +300,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldHandleFailureWithDetails() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.PROCESS_INSTANCE)
@@ -315,7 +315,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldHandleTenantScope() {
-    final AuditLogDbModel auditLog =
+    final var auditLog =
         new AuditLogDbModel.Builder()
             .entityKey("1")
             .entityType(AuditLogEntityType.VARIABLE)
@@ -333,8 +333,7 @@ class AuditLogDbModelTest {
 
   @Test
   void shouldTruncateFields() {
-    final AuditLogDbModel auditLog =
-        new AuditLogDbModel.Builder().entityDescription("a".repeat(1000)).build();
+    final var auditLog = new AuditLogDbModel.Builder().entityDescription("a".repeat(1000)).build();
 
     final AuditLogDbModel truncatedModel = auditLog.truncateEntityDescription(10, 100);
     assertThat(truncatedModel.entityDescription()).hasSize(10);

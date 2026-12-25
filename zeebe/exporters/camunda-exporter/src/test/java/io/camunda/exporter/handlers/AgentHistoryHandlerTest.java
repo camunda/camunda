@@ -626,7 +626,7 @@ final class AgentHistoryHandlerTest {
   @Test
   void shouldMapObjectContentType() {
     // given
-    final Map<String, Object> objectData = Map.of("result", "42", "confidence", "high");
+    final var objectData = Map.of("result", "42", "confidence", "high");
     final var contentItem =
         ImmutableAgentHistoryMessageContentValue.builder()
             .withContentType(io.camunda.zeebe.protocol.record.value.AgentHistoryContentType.OBJECT)

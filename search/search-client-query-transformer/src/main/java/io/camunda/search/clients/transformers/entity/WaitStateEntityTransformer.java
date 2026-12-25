@@ -41,7 +41,8 @@ public class WaitStateEntityTransformer
         value.getRootProcessInstanceKey(),
         value.getBpmnProcessId(),
         parseDetails(value.getWaitStateType(), value.getDetails()),
-        value.getTenantId());
+        value.getTenantId(),
+        value.getStartDate());
   }
 
   private FlowNodeType toFlowNodeType(final String elementType) {

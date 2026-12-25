@@ -62,7 +62,7 @@ public class IdentityDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final IdentityDto that = (IdentityDto) o;
+    final var that = (IdentityDto) o;
     return Objects.equals(id, that.id) && Objects.equals(type, that.type);
   }
 

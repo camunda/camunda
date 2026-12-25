@@ -31,7 +31,7 @@ public final class NonSuspendedInstancesOnlyFilterBuilder {
   }
 
   public ProcessFilterBuilder add() {
-    final NonSuspendedInstancesOnlyFilterDto filter = new NonSuspendedInstancesOnlyFilterDto();
+    final var filter = new NonSuspendedInstancesOnlyFilterDto();
     filter.setFilterLevel(filterLevel);
     filterBuilder.addFilter(filter);
     return filterBuilder;

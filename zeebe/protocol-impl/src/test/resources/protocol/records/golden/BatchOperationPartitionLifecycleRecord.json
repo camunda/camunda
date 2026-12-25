@@ -1,0 +1,18 @@
+{
+  "batchOperationKey" : {
+    "type" : "long",
+    "hasDefault" : false
+  },
+  "error" : {
+    "type" : "object<BatchOperationError>",
+    "hasDefault" : true
+  },
+  "sourcePartitionId" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  }
+}

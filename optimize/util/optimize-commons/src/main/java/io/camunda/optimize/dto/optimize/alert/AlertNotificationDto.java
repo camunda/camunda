@@ -60,7 +60,7 @@ public class AlertNotificationDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final AlertNotificationDto that = (AlertNotificationDto) o;
+    final var that = (AlertNotificationDto) o;
     return Objects.equals(alert, that.alert)
         && Objects.equals(currentValue, that.currentValue)
         && type == that.type

@@ -1,0 +1,38 @@
+{
+  "agentDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "agentType" : {
+    "type" : "enum<AgentDefinitionType>",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "name" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionVersion" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processDefinitionVersionTag" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  }
+}

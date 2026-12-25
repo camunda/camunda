@@ -21,8 +21,8 @@ import com.azure.storage.common.sas.AccountSasService;
 import com.azure.storage.common.sas.AccountSasSignatureValues;
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStatusCode;
-import io.camunda.zeebe.backup.azure.util.AzuriteContainer;
 import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
+import io.camunda.zeebe.test.testcontainers.AzuriteContainer;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -45,7 +45,7 @@ public class AzureBackupStoreContainerCredentialsIT {
     // given
     azureBackupConfig =
         new AzureBackupConfig.Builder()
-            .withConnectionString(AZURITE_CONTAINER.getConnectString())
+            .withConnectionString(AZURITE_CONTAINER.externalConnectionString())
             .withContainerName(containerName)
             .withCreateContainer(false)
             .build();
@@ -57,7 +57,7 @@ public class AzureBackupStoreContainerCredentialsIT {
 
     // when we create the container
     new BlobServiceClientBuilder()
-        .connectionString(AZURITE_CONTAINER.getConnectString())
+        .connectionString(AZURITE_CONTAINER.externalConnectionString())
         .buildClient()
         .getBlobContainerClient(containerName)
         .create();
@@ -77,22 +77,22 @@ public class AzureBackupStoreContainerCredentialsIT {
     // we create an azure client initially so that we can generate a sas token.
     final BlobServiceClient blobServiceClient =
         new BlobServiceClientBuilder()
-            .connectionString(AZURITE_CONTAINER.getConnectString())
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
             .buildClient();
 
     // Create an account SAS token
     final BlobContainerClient containerClient =
-        blobServiceClient.getBlobContainerClient(AZURITE_CONTAINER.getContainerName());
+        blobServiceClient.getBlobContainerClient(containerName);
     final String accountSasToken = createAccountSAS(blobServiceClient);
 
-    final AzureBackupConfig azureConfigWithAccountSasToken =
+    final var azureConfigWithAccountSasToken =
         new AzureBackupConfig.Builder()
             .withEndpoint(containerClient.getAccountUrl())
             .withContainerName(containerName)
             .withSasToken(new SasTokenConfig(accountSasToken, SasTokenType.ACCOUNT))
             .build();
 
-    final AzureBackupStore store = new AzureBackupStore(azureConfigWithAccountSasToken);
+    final var store = new AzureBackupStore(azureConfigWithAccountSasToken);
 
     // then should be able to upload using the account sas token.
     assertStoreCanUploadAndFetchStatus(backup, store);
@@ -104,18 +104,17 @@ public class AzureBackupStoreContainerCredentialsIT {
     // we create an azure client initially so that we can generate a sas token.
     final BlobServiceClient blobServiceClient =
         new BlobServiceClientBuilder()
-            .connectionString(AZURITE_CONTAINER.getConnectString())
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
             .buildClient();
 
     // Create a service SAS token
     final BlobContainerClient containerClient =
-        blobServiceClient.getBlobContainerClient(AZURITE_CONTAINER.getContainerName());
-    final String serviceSasToken =
-        createServiceSAS(blobServiceClient.getBlobContainerClient(containerName));
+        blobServiceClient.getBlobContainerClient(containerName);
+    final String serviceSasToken = createServiceSAS(containerClient);
 
     blobServiceClient.createBlobContainer(containerName);
 
-    final AzureBackupConfig azureConfigWithAccountSasToken =
+    final var azureConfigWithAccountSasToken =
         new AzureBackupConfig.Builder()
             .withEndpoint(containerClient.getAccountUrl())
             .withContainerName(containerName)
@@ -123,10 +122,49 @@ public class AzureBackupStoreContainerCredentialsIT {
             .withCreateContainer(false)
             .build();
 
-    final AzureBackupStore store = new AzureBackupStore(azureConfigWithAccountSasToken);
+    final var store = new AzureBackupStore(azureConfigWithAccountSasToken);
 
     // then should be able to upload using the service sas token.
     assertStoreCanUploadAndFetchStatus(backup, store);
+  }
+
+  @Test
+  void shouldDeleteObjectPrefixWithServiceSasToken() {
+    // given
+    final BlobServiceClient blobServiceClient =
+        new BlobServiceClientBuilder()
+            .connectionString(AZURITE_CONTAINER.externalConnectionString())
+            .buildClient();
+    final BlobContainerClient containerClient =
+        blobServiceClient.getBlobContainerClient(containerName);
+    blobServiceClient.createBlobContainer(containerName);
+    final var sasPermission =
+        new BlobContainerSasPermission()
+            .setReadPermission(true)
+            .setWritePermission(true)
+            .setDeletePermission(true)
+            .setListPermission(true);
+    final var serviceSasToken =
+        containerClient.generateSas(
+            new BlobServiceSasSignatureValues(OffsetDateTime.now().plusMinutes(5), sasPermission)
+                .setStartTime(OffsetDateTime.now().minusMinutes(5)));
+    final var store =
+        new AzureBackupStore(
+            new AzureBackupConfig.Builder()
+                .withEndpoint(containerClient.getAccountUrl())
+                .withContainerName(containerName)
+                .withSasToken(new SasTokenConfig(serviceSasToken, SasTokenType.SERVICE))
+                .withCreateContainer(false)
+                .build());
+    store.objectStore().put("prefix/a", new byte[] {1});
+    store.objectStore().put("prefix/b", new byte[] {2});
+
+    // when
+    store.objectStore().deletePrefix("prefix/");
+
+    // then
+    assertThat(store.objectStore().list("prefix/", null, 10)).isEmpty();
+    store.closeAsync().join();
   }
 
   public String createAccountSAS(final BlobServiceClient blobServiceClient) {
@@ -141,7 +179,7 @@ public class AzureBackupStoreContainerCredentialsIT {
     final AccountSasResourceType resourceTypes =
         new AccountSasResourceType().setService(true).setContainer(true).setObject(true);
 
-    final AccountSasSignatureValues accountSasValues =
+    final var accountSasValues =
         new AccountSasSignatureValues(expiryTime, accountSasPermission, services, resourceTypes);
 
     return blobServiceClient.generateAccountSas(accountSasValues);

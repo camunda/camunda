@@ -79,7 +79,7 @@ public class Node implements Configured<NodeConfig> {
   @Override
   public boolean equals(final Object object) {
     if (object instanceof Node) {
-      final Node member = (Node) object;
+      final var member = (Node) object;
       return member.id().equals(id()) && member.address().equals(address());
     }
     return false;

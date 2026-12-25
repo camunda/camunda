@@ -422,7 +422,7 @@ public class AuditLogEntry {
   }
 
   public static <R extends RecordValue> AuditLogEntry of(final Record<R> record) {
-    final AuditLogInfo info = AuditLogInfo.of(record);
+    final var info = AuditLogInfo.of(record);
 
     final AuditLogEntry log =
         new AuditLogEntry()

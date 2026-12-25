@@ -92,3 +92,54 @@ test('parseRefs keeps "related to" as its keyword, like "relates to"', () => {
   assert.equal(ref?.keyword, 'related to');
   assert.equal(ref?.kind, 'contributor');
 });
+
+test('parseRefs reads "Backport of #N" as the marker however the author phrased it', () => {
+  for (const [body, number] of [
+    ['⤵️ Backport of #54930 → `stable/8.9`', 54930],
+    ['# Description\nBackport of #68891 to `stable/8.8`.', 68891],
+    ['Manual backport of #67878 to `main`: keeps the fix', 67878],
+    ['Manual backport of https://github.com/camunda/camunda/pull/61855 without the test changes', 61855],
+    ['This is a manual backport of #50804 to `stable/8.9`.', 50804],
+    ['This PR contains manual backport of https://github.com/camunda/camunda/pull/42856', 42856],
+    ['- [x] Backport of #5', 5],
+    ['1. Backport of #5', 5],
+    ['Fixes the flake. Backport of #5', 5],
+  ] as const) {
+    const markers = parseRefs(body).filter((ref) => ref.kind === 'backport');
+    assert.deepEqual(markers.map((ref) => ref.number), [number], body);
+  }
+});
+
+test('parseRefs never read a markdown-linked "backport of [#N](url)" as a marker, and still does not', () => {
+  const body = 'Manual backport of [#66967](https://github.com/camunda/camunda/pull/66967), with a conflict resolved';
+  assert.ok(!parseRefs(body).some((ref) => ref.kind === 'backport'));
+});
+
+test('parseRefs keeps a cross-repo marker\'s repo', () => {
+  const [ref] = parseRefs('Backport of camunda/other#7');
+  assert.equal(ref?.kind, 'backport');
+  assert.equal(ref?.repo, 'camunda/other');
+});
+
+test('parseRefs reads prose about "the backport of #N" or a negated one as a bare ref, not a marker', () => {
+  for (const [body, number] of [
+    ['On `stable/8.10`: the backport of #66033 (#67390) makes the check pass.', 66033], // #68217
+    ['Follows #69694, the backport of #69640.', 69640],
+    ['The backport of #69331 added the flag.', 69331],
+    ['Same as the 8.8 backport of camunda/camunda#65015.', 65015],
+    ['This is not a backport of #61864', 61864], // #71046
+    ['This isn\'t a backport of #61864', 61864],
+    ['This is not the backport of #61864', 61864],
+  ] as const) {
+    const refs = parseRefs(body);
+    assert.ok(!refs.some((ref) => ref.kind === 'backport'), body);
+    const mention = refs.find((ref) => ref.number === number);
+    assert.equal(mention?.kind, 'contributor', body);
+    assert.equal(mention?.keyword, null, body);
+  }
+});
+
+test('a demoted backport mention keeps only the ref as its raw text', () => {
+  const [ref] = parseRefs('The backport of #69331 added the flag.');
+  assert.equal(ref?.raw, '#69331');
+});

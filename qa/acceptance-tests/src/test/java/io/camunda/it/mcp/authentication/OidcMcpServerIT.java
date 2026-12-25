@@ -73,7 +73,7 @@ public class OidcMcpServerIT extends AuthenticatedMcpServerTest {
   }
 
   private static String getAccessToken(final String clientId) {
-    final HttpHeaders httpHeaders = new HttpHeaders();
+    final var httpHeaders = new HttpHeaders();
     httpHeaders.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 
     final MultiValueMap<String, String> map = new LinkedMultiValueMap<>();
@@ -81,7 +81,7 @@ public class OidcMcpServerIT extends AuthenticatedMcpServerTest {
     map.put("client_id", singletonList(clientId));
     map.put("client_secret", singletonList(clientId));
 
-    final RestTemplate restTemplate = new RestTemplate();
+    final var restTemplate = new RestTemplate();
     final KeycloakToken token =
         restTemplate.postForObject(
             keycloak.getAuthServerUrl() + "/realms/camunda/protocol/openid-connect/token",

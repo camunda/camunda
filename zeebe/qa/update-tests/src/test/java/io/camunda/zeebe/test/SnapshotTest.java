@@ -102,7 +102,7 @@ final class SnapshotTest {
 
   private void activateAllPartitions(final ContainerState state) {
     final var partitionIdsActivated = new HashSet<>();
-    final AtomicInteger correlationKey = new AtomicInteger(0);
+    final var correlationKey = new AtomicInteger(0);
     Awaitility.await("Await all partitions to be activated")
         .atMost(Duration.ofSeconds(30))
         .ignoreExceptions()

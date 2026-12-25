@@ -40,8 +40,7 @@ public final class OptimizeElasticsearchClientFactory {
       final PluginRepository pluginRepository)
       throws IOException {
     LOG.info("Initializing Elasticsearch rest client...");
-    final TransportOptionsProvider transportOptionsProvider =
-        new TransportOptionsProvider(configurationService);
+    final var transportOptionsProvider = new TransportOptionsProvider(configurationService);
     final ElasticsearchClient build =
         ElasticsearchClientBuilder.build(configurationService, OPTIMIZE_MAPPER, pluginRepository);
 
@@ -58,7 +57,7 @@ public final class OptimizeElasticsearchClientFactory {
       LOG.info("Cluster task checking disabled, not waiting for Elasticsearch to start");
     }
 
-    final OptimizeElasticsearchClient prefixedClient =
+    final var prefixedClient =
         new OptimizeElasticsearchClient(
             ElasticsearchClientBuilder.restClient(configurationService, pluginRepository),
             OPTIMIZE_MAPPER,

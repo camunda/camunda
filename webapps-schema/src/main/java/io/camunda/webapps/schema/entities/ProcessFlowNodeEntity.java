@@ -55,7 +55,7 @@ public class ProcessFlowNodeEntity {
       return false;
     }
 
-    final ProcessFlowNodeEntity that = (ProcessFlowNodeEntity) o;
+    final var that = (ProcessFlowNodeEntity) o;
 
     if (!Objects.equals(id, that.id)) {
       return false;

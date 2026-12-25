@@ -57,7 +57,7 @@ public class RawDataCountDto implements RawDataInstanceDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final RawDataCountDto that = (RawDataCountDto) o;
+    final var that = (RawDataCountDto) o;
     return incidents == that.incidents
         && openIncidents == that.openIncidents
         && userTasks == that.userTasks;

@@ -64,7 +64,7 @@ public class ProcessInstanceSequenceFlowDeletedApplierTest {
             .sequenceFlowId(sequenceFlowElementId)
             .endEvent("endEvent")
             .done();
-    final ProcessRecord processRecord = new ProcessRecord();
+    final var processRecord = new ProcessRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum");
@@ -143,7 +143,7 @@ public class ProcessInstanceSequenceFlowDeletedApplierTest {
             .serviceTask("task2", b -> b.zeebeJobType("type2"))
             .connectTo(gatewayElementId)
             .done();
-    final ProcessRecord processRecord = new ProcessRecord();
+    final var processRecord = new ProcessRecord();
     final String resourceName = "process.bpmn";
     final var resource = wrapString(Bpmn.convertToString(modelInstance));
     final var checksum = wrapString("checksum");

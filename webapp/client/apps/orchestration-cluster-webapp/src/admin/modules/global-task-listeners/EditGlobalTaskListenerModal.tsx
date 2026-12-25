@@ -233,7 +233,7 @@ const EditGlobalTaskListenerModal: React.FC<Props> = ({globalTaskListener, idPat
 										{t('admin.globalTaskListeners.cancelButton')}
 									</Button>
 									<Button type="button" loading={update.isPending} onClick={form.submit}>
-										{t('admin.globalTaskListeners.saveButton')}
+										{t('admin.globalTaskListeners.updateButton')}
 									</Button>
 								</DialogFooter>
 							</>

@@ -63,7 +63,6 @@ import io.camunda.zeebe.dynamic.config.impl.transformers.TestChangePlan;
 import io.camunda.zeebe.dynamic.config.impl.util.RequestValidatorRegistry;
 import io.camunda.zeebe.dynamic.config.state.BrokerPartitionState;
 import io.camunda.zeebe.dynamic.config.state.BrokerState;
-import io.camunda.zeebe.dynamic.config.state.ClusterConfigurationChangeOperation;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.DynamicPartitionConfig;
 import io.camunda.zeebe.dynamic.config.state.ExporterState;
@@ -391,7 +390,7 @@ abstract class ClusterConfigurationManagementApiTestBase {
     final var changeStatus = clientApi.removeMembers(request).join().get();
 
     // then
-    final List<ClusterConfigurationChangeOperation> expected =
+    final var expected =
         List.of(
             new MemberLeaveOperation(memberFactory.apply(1)),
             new MemberLeaveOperation(memberFactory.apply(2)));

@@ -135,6 +135,27 @@ public final class SearchQueryBuilders {
     return exists(q -> q.field(field)).toSearchQuery();
   }
 
+  /**
+   * Returns an {@code exists} clause on the field when the operations contain {@code NOT_EQUALS} or
+   * {@code NOT_IN}, and no clause otherwise.
+   *
+   * <p>Use it next to the operations of a field that is missing on older documents. Those two
+   * operators are translated to {@code must_not}, which in Elasticsearch/OpenSearch also matches
+   * documents without the field, whereas RDBMS never matches NULL with {@code !=} or {@code NOT
+   * IN}. Requiring existence keeps both storages consistent and keeps the documented exclusion of
+   * older data true. Do not apply it blindly to every field: it changes the results of existing
+   * filters.
+   */
+  public static List<SearchQuery> existsIfNegated(
+      final String field, final List<? extends Operation<?>> operations) {
+    final var negated =
+        operations != null
+            && operations.stream()
+                .anyMatch(
+                    op -> op.operator() == Operator.NOT_EQUALS || op.operator() == Operator.NOT_IN);
+    return negated ? List.of(exists(field)) : List.of();
+  }
+
   public static SearchHasChildQuery.Builder hasChild() {
     return new SearchHasChildQuery.Builder();
   }

@@ -38,7 +38,7 @@ public class ProcessDigestRequestDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ProcessDigestRequestDto that = (ProcessDigestRequestDto) o;
+    final var that = (ProcessDigestRequestDto) o;
     return enabled == that.enabled;
   }
 

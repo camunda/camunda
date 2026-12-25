@@ -438,6 +438,42 @@ describe('Processes bulk toolbar', () => {
 		await expect.element(screen.getByRole('button', {name: 'Go to operation details'})).toBeVisible();
 	});
 
+	it('should keep retained and explicit keys scoped when sort refreshes to a smaller exact window', async ({
+		worker,
+	}) => {
+		worker.use(
+			...list(),
+			completed('CANCEL_PROCESS_INSTANCE'),
+			mockCreateCancellationBatchOperationEndpoint({
+				schema: batchOperationRequestSchema(z.strictObject({$in: exactKeys(['1', '2'])})),
+				successResponse: accepted('CANCEL_PROCESS_INSTANCE'),
+				failureResponse: FAILURE_RESPONSE,
+			}),
+		);
+		const screen = await renderTable();
+		await select(screen, '1');
+		worker.use(
+			mockQueryProcessInstancesEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryProcessInstancesResponse({items: [ITEMS[1]!, ITEMS[2]!], page: {totalItems: 2}}),
+				),
+			}),
+		);
+		await userEvent.click(screen.getByRole('button', {name: 'Change sort'}));
+		await expect
+			.element(screen.getByRole('checkbox', {name: 'Select instance 1', exact: true}))
+			.not.toBeInTheDocument();
+		await select(screen, '2');
+		await expect.element(screen.getByRole('checkbox', {name: 'Select instance 3', exact: true})).not.toBeChecked();
+		await expect.element(screen.getByRole('checkbox', {name: 'Select all items'})).toBePartiallyChecked();
+		await expect.element(screen.getByText('2 items selected')).toBeVisible();
+		await userEvent.click(screen.getByRole('button', {name: 'Cancel', exact: true}));
+		await userEvent.click(screen.getByRole('dialog').getByRole('button', {name: 'Apply', exact: true}));
+		await expect
+			.element(screen.getByText('The batch operation "Cancel Process Instance" has been started'))
+			.toBeVisible();
+	});
+
 	it('should preserve selection on dialog close but discard on secondary cancel', async ({worker}) => {
 		worker.use(...list());
 		const screen = await renderTable();

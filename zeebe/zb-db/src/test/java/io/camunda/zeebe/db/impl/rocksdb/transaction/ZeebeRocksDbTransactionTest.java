@@ -47,7 +47,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = ZeebeDbException.class)
   public void shouldThrowRecoverableException() {
     // given
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
 
     // when
     transactionContext.runInTransaction(
@@ -59,7 +59,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = RecoverableException.class)
   public void shouldReThrowRecoverableException() {
     // given
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
 
     // when
     transactionContext.runInTransaction(
@@ -71,7 +71,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = RuntimeException.class)
   public void shouldWrapExceptionInRuntimeException() {
     // given
-    final Status status = new Status(Code.NotSupported, SubCode.None, "");
+    final var status = new Status(Code.NotSupported, SubCode.None, "");
 
     // when
     transactionContext.runInTransaction(
@@ -85,7 +85,7 @@ public final class ZeebeRocksDbTransactionTest {
     // given
     final ZeebeTransaction transaction = mock(ZeebeTransaction.class);
     final TransactionContext newContext = new DefaultTransactionContext(transaction);
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
     doThrow(new RocksDBException("expected", status)).when(transaction).commitInternal();
 
     // when
@@ -97,7 +97,7 @@ public final class ZeebeRocksDbTransactionTest {
     // given
     final ZeebeTransaction transaction = mock(ZeebeTransaction.class);
     final TransactionContext newContext = new DefaultTransactionContext(transaction);
-    final Status status = new Status(Code.NotSupported, SubCode.None, "");
+    final var status = new Status(Code.NotSupported, SubCode.None, "");
     doThrow(new RocksDBException("expected", status)).when(transaction).commitInternal();
 
     // when
@@ -109,7 +109,7 @@ public final class ZeebeRocksDbTransactionTest {
     // given
     final ZeebeTransaction transaction = mock(ZeebeTransaction.class);
     final TransactionContext newContext = new DefaultTransactionContext(transaction);
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
     doThrow(new RocksDBException("expected", status)).when(transaction).rollbackInternal();
 
     // when
@@ -121,7 +121,7 @@ public final class ZeebeRocksDbTransactionTest {
     // given
     final ZeebeTransaction transaction = mock(ZeebeTransaction.class);
     final TransactionContext newContext = new DefaultTransactionContext(transaction);
-    final Status status = new Status(Code.NotSupported, SubCode.None, "");
+    final var status = new Status(Code.NotSupported, SubCode.None, "");
     doThrow(new RocksDBException("expected", status)).when(transaction).rollbackInternal();
 
     // when
@@ -131,7 +131,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = ZeebeDbException.class)
   public void shouldThrowRecoverableExceptionInTransactionRun() throws Exception {
     // given
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
 
     // when
     final ZeebeDbTransaction currentTransaction = transactionContext.getCurrentTransaction();
@@ -144,7 +144,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = RecoverableException.class)
   public void shouldReThrowRecoverableExceptionInTransactionRun() throws Exception {
     // given
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
 
     // when
     final ZeebeDbTransaction currentTransaction = transactionContext.getCurrentTransaction();
@@ -157,7 +157,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = RocksDBException.class)
   public void shouldReThrowExceptionFromTransactionRun() throws Exception {
     // given
-    final Status status = new Status(Code.NotSupported, SubCode.None, "");
+    final var status = new Status(Code.NotSupported, SubCode.None, "");
 
     // when
     final ZeebeDbTransaction currentTransaction = transactionContext.getCurrentTransaction();
@@ -170,7 +170,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = ZeebeDbException.class)
   public void shouldThrowRecoverableExceptionInTransactionCommit() throws Exception {
     // given
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
     final ZeebeTransaction currentTransaction =
         spy((ZeebeTransaction) transactionContext.getCurrentTransaction());
     doThrow(new RocksDBException("expected", status)).when(currentTransaction).commitInternal();
@@ -182,7 +182,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = RocksDBException.class)
   public void shouldReThrowExceptionFromTransactionCommit() throws Exception {
     // given
-    final Status status = new Status(Code.NotSupported, SubCode.None, "");
+    final var status = new Status(Code.NotSupported, SubCode.None, "");
     final ZeebeTransaction currentTransaction =
         spy((ZeebeTransaction) transactionContext.getCurrentTransaction());
     doThrow(new RocksDBException("expected", status)).when(currentTransaction).commitInternal();
@@ -194,7 +194,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = ZeebeDbException.class)
   public void shouldThrowRecoverableExceptionInTransactionRollback() throws Exception {
     // given
-    final Status status = new Status(Code.IOError, SubCode.None, "");
+    final var status = new Status(Code.IOError, SubCode.None, "");
     final ZeebeTransaction currentTransaction =
         spy((ZeebeTransaction) transactionContext.getCurrentTransaction());
     doThrow(new RocksDBException("expected", status)).when(currentTransaction).rollbackInternal();
@@ -206,7 +206,7 @@ public final class ZeebeRocksDbTransactionTest {
   @Test(expected = RocksDBException.class)
   public void shouldReThrowExceptionFromTransactionRollback() throws Exception {
     // given
-    final Status status = new Status(Code.NotSupported, SubCode.None, "");
+    final var status = new Status(Code.NotSupported, SubCode.None, "");
     final ZeebeTransaction currentTransaction =
         spy((ZeebeTransaction) transactionContext.getCurrentTransaction());
     doThrow(new RocksDBException("expected", status)).when(currentTransaction).rollbackInternal();

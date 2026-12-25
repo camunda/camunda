@@ -39,14 +39,14 @@ class ConfigurationUtilTest {
   @Test
   void shouldGenerateCurrentClusterConfigurationFromPartitionDistribution() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1),
             Set.of(member(1), member(2), member(0)),
             Map.of(member(0), 1, member(1), 2, member(2), 3),
             3,
             member(2));
-    final PartitionMetadata partitionTwo =
+    final var partitionTwo =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 2),
             Set.of(member(1), member(2), member(0)),
@@ -103,14 +103,14 @@ class ConfigurationUtilTest {
   @Test
   void shouldGeneratePartitionDistributionFromTopology() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1),
             Set.of(member(1), member(2), member(0)),
             Map.of(member(0), 1, member(1), 2, member(2), 3),
             3,
             member(2));
-    final PartitionMetadata partitionTwo =
+    final var partitionTwo =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 2),
             Set.of(member(1), member(2), member(0)),
@@ -175,7 +175,7 @@ class ConfigurationUtilTest {
   @Test
   void shouldGeneratePartitionDistributionFromTopologyWithMemberWithNoPartitions() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1),
             Set.of(member(1), member(0)),
@@ -183,7 +183,7 @@ class ConfigurationUtilTest {
             2,
             member(1));
 
-    final PartitionMetadata partitionTwo =
+    final var partitionTwo =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 2),
             Set.of(member(1), member(0)),
@@ -231,14 +231,14 @@ class ConfigurationUtilTest {
   @Test
   void shouldInitializeRoutingStateOnCurrentClusterConfiguration() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1),
             Set.of(member(1), member(2), member(0)),
             Map.of(member(0), 1, member(1), 2, member(2), 3),
             3,
             member(2));
-    final PartitionMetadata partitionTwo =
+    final var partitionTwo =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 2),
             Set.of(member(1), member(2), member(0)),
@@ -269,7 +269,7 @@ class ConfigurationUtilTest {
   @Test
   void shouldIncludeRecoveringPartitionsInDistribution() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1), Set.of(member(0)), Map.of(member(0), 1), 1, member(0));
 
@@ -299,7 +299,7 @@ class ConfigurationUtilTest {
   void shouldIncludeLearnerPartitionsInDistribution() {
     // given - a learner must be part of the distribution so that it starts its partition on boot
     // and recovers its raft state, otherwise a pending promotion could never complete
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1),
             Set.of(member(0), member(1)),
@@ -382,14 +382,14 @@ class ConfigurationUtilTest {
   @Test
   void shouldGenerateCurrentClusterConfigurationSplitByGroup() {
     // given — two groups, "default" and "tenantA", each with their own partitions
-    final PartitionMetadata defaultPartitionOne =
+    final var defaultPartitionOne =
         new PartitionMetadata(
             new PartitionId("default", 1),
             Set.of(member(0), member(1)),
             Map.of(member(0), 2, member(1), 1),
             2,
             member(0));
-    final PartitionMetadata tenantAPartitionOne =
+    final var tenantAPartitionOne =
         new PartitionMetadata(
             new PartitionId("tenantA", 1), Set.of(member(1)), Map.of(member(1), 1), 1, member(1));
     final var partitionDistribution = Set.of(defaultPartitionOne, tenantAPartitionOne);
@@ -430,7 +430,7 @@ class ConfigurationUtilTest {
   @Test
   void shouldGenerateClusterIdWhenNoneIsConfigured() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1), Set.of(member(0)), Map.of(member(0), 1), 1, member(0));
 
@@ -446,7 +446,7 @@ class ConfigurationUtilTest {
   @Test
   void shouldGenerateDistinctClusterIdPerConfiguration() {
     // given
-    final PartitionMetadata partitionOne =
+    final var partitionOne =
         new PartitionMetadata(
             new PartitionId(GROUP_NAME, 1), Set.of(member(0)), Map.of(member(0), 1), 1, member(0));
 

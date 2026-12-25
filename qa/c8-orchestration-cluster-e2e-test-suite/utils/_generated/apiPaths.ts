@@ -41,6 +41,8 @@ export type ApiPath =
   | '/batch-operations/{batchOperationKey}/cancellation'
   | '/batch-operations/{batchOperationKey}/resumption'
   | '/batch-operations/{batchOperationKey}/suspension'
+  | '/cases/search'
+  | '/cases/{caseKey}'
   | '/clock'
   | '/clock/add'
   | '/clock/reset'
@@ -220,5 +222,6 @@ export type ApiPath =
   | '/users/search'
   | '/users/{username}'
   | '/variables/history/search'
+  | '/variables/history/{variableHistoryItemKey}'
   | '/variables/search'
   | '/variables/{variableKey}';

@@ -32,6 +32,7 @@ import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAgentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAssignmentDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCase;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeDisplayNameDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionListeners;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeFormDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeIoMapping;
@@ -110,6 +111,9 @@ public class ExtensionElementDuplicationValidators {
           ExtensionElementsDuplicationValidator.verifyThat(UserTask.class)
               .hasSingleExtensionElement(
                   ZeebePriorityDefinition.class, ZeebeConstants.ELEMENT_PRIORITY_DEFINITION),
+          ExtensionElementsDuplicationValidator.verifyThat(UserTask.class)
+              .hasSingleExtensionElement(
+                  ZeebeDisplayNameDefinition.class, ZeebeConstants.ELEMENT_DISPLAY_NAME_DEFINITION),
           ExtensionElementsDuplicationValidator.verifyThat(UserTask.class)
               .hasSingleExtensionElement(
                   ZeebeTaskListeners.class, ZeebeConstants.ELEMENT_TASK_LISTENERS),

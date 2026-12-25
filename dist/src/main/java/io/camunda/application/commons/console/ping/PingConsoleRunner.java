@@ -36,10 +36,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.boot.autoconfigure.condition.NoneNestedConditions;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 /**
@@ -56,9 +58,10 @@ import org.springframework.stereotype.Component;
 @Deprecated
 @Component
 @EnableConfigurationProperties({ConsolePingConfiguration.class})
-@ConditionalOnExpression(
-    "'${camunda.console.ping.enabled:false}' == 'true' "
-        + "and '${camunda.hub.ping.enabled:false}' != 'true'")
+// both must match: runs only when the console ping is enabled and the Hub ping that replaces it is
+// not, so a cluster that has both flags set pings once, through PingHubRunner
+@ConditionalOnBooleanProperty("camunda.console.ping.enabled")
+@Conditional(PingConsoleRunner.HubPingNotEnabled.class)
 public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListener {
   private static final Logger LOGGER = LoggerFactory.getLogger(PingConsoleRunner.class);
   private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ISO_DATE_TIME;
@@ -214,8 +217,8 @@ public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListe
   }
 
   private void buildLicensePayload(final String clusterId) {
-    final ObjectMapper objectMapper = new ObjectMapper();
-    final LicensePayload.License license =
+    final var objectMapper = new ObjectMapper();
+    final var license =
         new LicensePayload.License(
             managementServices.isCamundaLicenseValid(),
             managementServices.getCamundaLicenseType().toString(),
@@ -224,7 +227,7 @@ public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListe
                 ? null
                 : DATE_TIME_FORMATTER.format(managementServices.getCamundaLicenseExpiresAt()));
     final List<String> activeProfiles = getActiveProfiles();
-    final LicensePayload payload =
+    final var payload =
         new LicensePayload(
             license,
             clusterId,
@@ -267,4 +270,15 @@ public class PingConsoleRunner implements ApplicationRunner, BrokerTopologyListe
       RetryConfiguration retry,
       Map<String, String> properties,
       M2MCredentials credentials) {}
+
+  /** The exact complement of the condition of {@code PingHubRunner}: exactly one of them pings. */
+  static final class HubPingNotEnabled extends NoneNestedConditions {
+
+    HubPingNotEnabled() {
+      super(ConfigurationPhase.PARSE_CONFIGURATION);
+    }
+
+    @ConditionalOnBooleanProperty("camunda.hub.ping.enabled")
+    static final class HubPingEnabled {}
+  }
 }

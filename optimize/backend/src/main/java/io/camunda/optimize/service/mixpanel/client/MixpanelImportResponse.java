@@ -54,7 +54,7 @@ public class MixpanelImportResponse {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final MixpanelImportResponse that = (MixpanelImportResponse) o;
+    final var that = (MixpanelImportResponse) o;
     return numberOfRecordsImported == that.numberOfRecordsImported
         && Objects.equals(error, that.error);
   }

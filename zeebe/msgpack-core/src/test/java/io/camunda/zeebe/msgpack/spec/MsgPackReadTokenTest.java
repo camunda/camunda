@@ -223,8 +223,8 @@ public final class MsgPackReadTokenTest {
   @Test
   public void shouldReadToken() {
     // given
-    final MsgPackReader reader = new MsgPackReader();
-    final ByteArrayBuilder builder = new ByteArrayBuilder();
+    final var reader = new MsgPackReader();
+    final var builder = new ByteArrayBuilder();
     given.accept(builder);
     final DirectBuffer buf = new UnsafeBuffer(builder.value);
     reader.wrap(buf, 0, buf.capacity());

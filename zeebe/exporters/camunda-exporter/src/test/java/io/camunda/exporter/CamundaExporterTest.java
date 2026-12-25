@@ -20,6 +20,7 @@ import io.camunda.exporter.adapters.ClientAdapter;
 import io.camunda.exporter.cache.ExporterEntityCacheProvider;
 import io.camunda.exporter.cache.form.CachedFormEntity;
 import io.camunda.exporter.config.ExporterConfiguration;
+import io.camunda.exporter.exceptions.PersistenceException;
 import io.camunda.exporter.handlers.ExportHandler;
 import io.camunda.exporter.index.TargetIndexLocator;
 import io.camunda.exporter.store.BatchRequest;
@@ -433,6 +434,187 @@ final class CamundaExporterTest {
         final var tasks = testController.getScheduledTasks();
         assertThat(tasks.getLast().getDelay()).isEqualTo(Duration.ofMillis(1000));
       }
+    }
+
+    @Test
+    void shouldFlushOnExportWhenClockWasMovedBackAfterFlush() {
+      // The clock API can move the exporter's clock forward and later reset it. A flush while the
+      // clock is ahead records a lastFlushTimestamp in the future, which must not delay flushes
+      // once the clock is back.
+
+      // given
+      final var clock = new MutableClock(1000);
+      testContext.setClock(clock);
+      configuration.getBulk().setSize(10); // a single export never triggers a size-based flush
+      configuration.getBulk().setDelay(1);
+      exporter =
+          new CamundaExporter(
+              targetIndexLocator,
+              resourceProvider,
+              new ExporterMetadata(TestObjectMapper.objectMapper()));
+      exporter.configure(testContext);
+      exporter.open(testController);
+
+      clock.advance(120_000);
+      exporter.export(protocolFactory.generateRecord(ValueType.VARIABLE, b -> b.withPosition(1L)));
+      assertThat(testController.getPosition()).as("flushed while clock is ahead").isEqualTo(1L);
+
+      // when
+      clock.advance(-120_000);
+      exporter.export(protocolFactory.generateRecord(ValueType.VARIABLE, b -> b.withPosition(2L)));
+
+      // then
+      assertThat(testController.getPosition())
+          .as("record exported after the clock moved back must not wait for the clock to catch up")
+          .isEqualTo(2L);
+    }
+
+    @Test
+    void shouldFlushPendingRecordsOnScheduledFlushWhenClockWasMovedBackAfterFlush() {
+      // given
+      final var clock = new MutableClock(1000);
+      testContext.setClock(clock);
+      configuration.getBulk().setSize(10);
+      configuration.getBulk().setDelay(1);
+      exporter =
+          new CamundaExporter(
+              targetIndexLocator,
+              resourceProvider,
+              new ExporterMetadata(TestObjectMapper.objectMapper()));
+      exporter.configure(testContext);
+      exporter.open(testController);
+
+      // the scheduled flush runs while the clock is ahead and records a future lastFlushTimestamp
+      clock.advance(120_000);
+      testController.runScheduledTasks(Duration.ofSeconds(1));
+      // exported right after that flush, so it stays pending in the batch
+      exporter.export(protocolFactory.generateRecord(ValueType.VARIABLE, b -> b.withPosition(1L)));
+      assertThat(testController.getPosition()).as("record is pending").isNotEqualTo(1L);
+
+      // when
+      clock.advance(-120_000);
+      testController.runScheduledTasks(Duration.ofSeconds(2));
+
+      // then
+      assertThat(testController.getPosition()).isEqualTo(1L);
+      assertThat(testController.getScheduledTasks().getLast().getDelay())
+          .as("next flush is scheduled within the configured delay")
+          .isLessThanOrEqualTo(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void shouldNotScheduleFlushBeyondConfiguredDelayWhenClockWasMovedBack() {
+      // given
+      final var clock = new MutableClock(1000);
+      testContext.setClock(clock);
+      configuration.getBulk().setDelay(1);
+      exporter =
+          new CamundaExporter(
+              targetIndexLocator,
+              resourceProvider,
+              new ExporterMetadata(TestObjectMapper.objectMapper()));
+      exporter.configure(testContext);
+      exporter.open(testController);
+
+      clock.advance(120_000);
+      testController.runScheduledTasks(Duration.ofSeconds(1));
+
+      // when
+      clock.advance(-120_000);
+      testController.runScheduledTasks(Duration.ofSeconds(2));
+
+      // then
+      assertThat(testController.getScheduledTasks().getLast().getDelay())
+          .isEqualTo(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void shouldRetryFailedScheduledFlushWithinConfiguredDelayWhenClockWasMovedBack() {
+      // A failed flush does not update lastFlushTimestamp, so the retry is scheduled from a
+      // lastFlushTimestamp that is still in the future.
+
+      // given
+      final var failingBatchRequest =
+          mock(BatchRequest.class, Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF));
+      Mockito.doThrow(new PersistenceException("flush failed"))
+          .when(failingBatchRequest)
+          .execute(Mockito.any());
+      final var failingAdapter = spy(stubbedClientAdapterInUse);
+      doReturn(failingBatchRequest).when(failingAdapter).createBatchRequest();
+      mockedClientAdapterFactory
+          .when(() -> ClientAdapter.of(configuration.getConnect()))
+          .thenReturn(failingAdapter);
+
+      final var clock = new MutableClock(1000);
+      testContext.setClock(clock);
+      configuration.getBulk().setSize(10);
+      configuration.getBulk().setDelay(1);
+      exporter =
+          new CamundaExporter(
+              targetIndexLocator,
+              resourceProvider,
+              new ExporterMetadata(TestObjectMapper.objectMapper()));
+      exporter.configure(testContext);
+      exporter.open(testController);
+
+      clock.advance(120_000);
+      testController.runScheduledTasks(Duration.ofSeconds(1));
+      exporter.export(protocolFactory.generateRecord(ValueType.VARIABLE, b -> b.withPosition(1L)));
+
+      // when
+      clock.advance(-120_000);
+      testController.runScheduledTasks(Duration.ofSeconds(2));
+
+      // then
+      Mockito.verify(failingBatchRequest, Mockito.atLeastOnce()).execute(Mockito.any());
+      assertThat(testController.getPosition()).as("flush failed").isNotEqualTo(1L);
+      assertThat(testController.getScheduledTasks().getLast().getDelay())
+          .as("retry backs off by the configured delay instead of retrying immediately")
+          .isEqualTo(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void shouldNotRescheduleImmediatelyWhenFlushAdvancesTheClock() {
+      // The scheduled task reads the clock before flushing, and a flush stamps lastFlushTimestamp
+      // after it, so the stamp can be slightly ahead of the time used to reschedule.
+
+      // given
+      final var clock = new MutableClock(1000);
+      final var slowBatchRequest =
+          mock(BatchRequest.class, Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF));
+      Mockito.doAnswer(
+              invocation -> {
+                clock.advance(5);
+                return null;
+              })
+          .when(slowBatchRequest)
+          .execute(Mockito.any());
+      final var slowAdapter = spy(stubbedClientAdapterInUse);
+      doReturn(slowBatchRequest).when(slowAdapter).createBatchRequest();
+      mockedClientAdapterFactory
+          .when(() -> ClientAdapter.of(configuration.getConnect()))
+          .thenReturn(slowAdapter);
+
+      testContext.setClock(clock);
+      configuration.getBulk().setSize(10);
+      configuration.getBulk().setDelay(1);
+      exporter =
+          new CamundaExporter(
+              targetIndexLocator,
+              resourceProvider,
+              new ExporterMetadata(TestObjectMapper.objectMapper()));
+      exporter.configure(testContext);
+      exporter.open(testController);
+      exporter.export(protocolFactory.generateRecord(ValueType.VARIABLE, b -> b.withPosition(1L)));
+
+      // when
+      clock.advance(1000);
+      testController.runScheduledTasks(Duration.ofSeconds(1));
+
+      // then
+      assertThat(testController.getPosition()).as("flushed by the scheduled task").isEqualTo(1L);
+      assertThat(testController.getScheduledTasks().getLast().getDelay())
+          .isEqualTo(Duration.ofSeconds(1));
     }
 
     @Test

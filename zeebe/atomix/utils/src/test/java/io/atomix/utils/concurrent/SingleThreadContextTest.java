@@ -44,7 +44,7 @@ public class SingleThreadContextTest {
     // given
     try (final var threadContext =
         new SingleThreadContext(namedThreads("test", log), e -> exceptionHandler.accept(e))) {
-      final CountDownLatch latch = new CountDownLatch(1);
+      final var latch = new CountDownLatch(1);
       exceptionHandler = e -> latch.countDown();
 
       // when

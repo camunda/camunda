@@ -101,7 +101,7 @@ public final class ExportersState {
   }
 
   public long getLowestPosition() {
-    final LongArrayList positions = new LongArrayList();
+    final var positions = new LongArrayList();
 
     visitExporterState(
         (exporterId, exporterStateEntry) ->

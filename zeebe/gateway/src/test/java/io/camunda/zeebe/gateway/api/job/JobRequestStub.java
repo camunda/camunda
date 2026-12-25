@@ -46,7 +46,7 @@ public class JobRequestStub {
   }
 
   protected JobRecord buildDefaultValue() {
-    final JobRecord value = new JobRecord();
+    final var value = new JobRecord();
     value.setCustomHeaders(CUSTOM_HEADERS);
     value.setDeadline(DEADLINE);
     value.setVariables(VARIABLES);

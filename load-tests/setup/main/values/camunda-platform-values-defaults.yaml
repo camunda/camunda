@@ -165,6 +165,31 @@ orchestration:
           resourceId: "*"
           permissions:
             - CREATE
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: DECISION_DEFINITION
+          resourceId: "*"
+          permissions:
+            - CREATE_DECISION_INSTANCE
+            - DELETE_DECISION_INSTANCE
+            - READ_DECISION_DEFINITION
+            - READ_DECISION_INSTANCE
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: EXPRESSION
+          resourceId: "*"
+          permissions:
+            - EVALUATE
+        # Grant the orchestration client what the probes k6 test (test.probes.js) needs: create
+        # probes, and poll and answer as an idle runtime.
+        - ownerType: CLIENT
+          ownerId: orchestration
+          resourceType: PROBE
+          resourceId: "*"
+          permissions:
+            - CREATE
+            - ANSWER
+
   # For simplicity of the deployment, we override the names to camunda
   # This means we will have pods like: camunda-0, camunda-1, camunda-2
   fullnameOverride: camunda
@@ -242,7 +267,7 @@ orchestration:
         # which the Optimize overlays also define and would silently replace.
         camunda.security.cluster-admin.oidc.clients[0]: leader-balancer
     # This file is loaded after application.yml (higher priority). It is empty by default,
-    # but can be overridden via --set-file for specific scenarios (e.g. max) to change settings
+    # but can be overridden via --set-file for specific scenarios (e.g. stress) to change settings
     # like disabling consistency checks without duplicating the full application.yml content.
     - file: application-override.yml
       content: "# no overrides"

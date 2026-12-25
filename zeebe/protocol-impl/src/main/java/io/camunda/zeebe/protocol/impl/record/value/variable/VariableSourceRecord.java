@@ -8,6 +8,7 @@
 package io.camunda.zeebe.protocol.impl.record.value.variable;
 
 import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.property.IntegerProperty;
 import io.camunda.zeebe.msgpack.property.LongProperty;
 import io.camunda.zeebe.msgpack.property.StringProperty;
 import io.camunda.zeebe.msgpack.value.StringValue;
@@ -30,18 +31,21 @@ public class VariableSourceRecord extends UnifiedRecordValue implements Variable
   private static final StringValue TYPE_KEY = new StringValue("type");
   private static final StringValue ELEMENT_INSTANCE_KEY_KEY = new StringValue("elementInstanceKey");
   private static final StringValue ELEMENT_ID_KEY = new StringValue("elementId");
+  private static final StringValue ITEM_INDEX_KEY = new StringValue("itemIndex");
 
   private final EnumProperty<VariableOperationType> typeProp =
       new EnumProperty<>(TYPE_KEY, VariableOperationType.class, VariableOperationType.UNKNOWN);
   private final LongProperty elementInstanceKeyProp =
       new LongProperty(ELEMENT_INSTANCE_KEY_KEY, -1L);
   private final StringProperty elementIdProp = new StringProperty(ELEMENT_ID_KEY, "");
+  private final IntegerProperty itemIndexProp = new IntegerProperty(ITEM_INDEX_KEY, -1);
 
   public VariableSourceRecord() {
-    super(3);
+    super(4);
     declareProperty(typeProp)
         .declareProperty(elementInstanceKeyProp)
-        .declareProperty(elementIdProp);
+        .declareProperty(elementIdProp)
+        .declareProperty(itemIndexProp);
   }
 
   @Override
@@ -80,14 +84,25 @@ public class VariableSourceRecord extends UnifiedRecordValue implements Variable
     return this;
   }
 
+  @Override
+  public int getItemIndex() {
+    return itemIndexProp.getValue();
+  }
+
+  public VariableSourceRecord setItemIndex(final int itemIndex) {
+    itemIndexProp.setValue(itemIndex);
+    return this;
+  }
+
   /**
-   * Copies the type and the element instance key. The element id is referenced, not copied, so the
-   * buffer it points at must not change afterwards.
+   * Copies the type, the element instance key and the item index. The element id is referenced, not
+   * copied, so the buffer it points at must not change afterwards.
    */
   public void wrap(final VariableSourceRecord variableSourceRecord) {
     setType(variableSourceRecord.getType());
     setElementInstanceKey(variableSourceRecord.getElementInstanceKey());
     elementIdProp.setValue(variableSourceRecord.elementIdProp.getValue());
+    setItemIndex(variableSourceRecord.getItemIndex());
   }
 
   public static VariableSourceRecord api() {

@@ -16,6 +16,8 @@ import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.security.api.context.OidcClaimsProvider;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.service.UserServices;
+import io.camunda.zeebe.backup.common.BackupCompressionBudget;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.PartitionListener;
 import io.camunda.zeebe.broker.PartitionRaftListener;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
@@ -24,14 +26,20 @@ import io.camunda.zeebe.broker.clustering.ClusterServicesImpl;
 import io.camunda.zeebe.broker.jobstream.JobStreamService;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
+import io.camunda.zeebe.broker.partitioning.PhysicalTenantCpuAccounting;
 import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService;
+import io.camunda.zeebe.broker.system.CpuAllocationConfiguration;
 import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreFactory;
 import io.camunda.zeebe.broker.system.management.BrokerAdminServiceImpl;
 import io.camunda.zeebe.broker.system.management.CheckpointSchedulingService;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
+import io.camunda.zeebe.broker.systempartition.SystemPartition;
+import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
+import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
@@ -39,6 +47,7 @@ import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.ConcurrencyControl;
 import io.camunda.zeebe.transport.impl.AtomixServerTransport;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,6 +77,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final List<PartitionRaftListener> partitionRaftListeners = new ArrayList<>();
   private final Duration shutdownTimeout;
   private final MeterRegistry meterRegistry;
+  private final OpenTelemetry openTelemetry;
   private final Map<String, PhysicalTenantContext> physicalTenantContexts;
   private final Function<String, UserServices> userServicesForTenant;
   private final PasswordEncoder passwordEncoder;
@@ -77,19 +87,26 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   private final Map<String, IntFunction<Long>> exportedPositionSuppliers;
   private final NodeIdProvider nodeIdProvider;
   private final PhysicalTenantIds physicalTenantIds;
+  private final CpuAllocationConfiguration cpuAllocationConfiguration;
+  private @Nullable PhysicalTenantCpuAccounting physicalTenantCpuAccounting;
 
   private ConcurrencyControl concurrencyControl;
   private DiskSpaceUsageMonitor diskSpaceUsageMonitor;
   private AtomixServerTransport gatewayBrokerTransport;
   private SnowflakeIdGenerator requestIdGenerator;
+  private ClusterBehaviorTracker clusterBehaviorTracker;
   private ManagedMessagingService commandApiMessagingService;
   private AdminApiRequestHandler adminApiService;
   private final Map<String, JobStreamService> jobStreamServices = new LinkedHashMap<>();
   private final Map<String, PartitionManager> partitionManagers = new ConcurrentHashMap<>();
   private final Map<String, BrokerAdminServiceImpl> brokerAdminServices = new LinkedHashMap<>();
   private RocksDbResources sharedRocksDbResources;
+  private final BackupReadRateLimiter backupReadRateLimiter;
+  private final BackupCompressionBudget backupCompressionBudget = BackupCompressionBudget.create();
   private ClusterConfigurationService clusterConfigurationService;
   private CheckpointSchedulingService checkpointSchedulingService;
+  private @Nullable SystemPartition systemPartition;
+  private @Nullable SystemPartitionMetaStore metaStore;
 
   public BrokerStartupContextImpl(
       final BrokerInfo brokerInfo,
@@ -103,6 +120,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
       final List<PartitionListener> additionalPartitionListeners,
       final Duration shutdownTimeout,
       final MeterRegistry meterRegistry,
+      final OpenTelemetry openTelemetry,
       final Map<String, PhysicalTenantContext> physicalTenantContexts,
       final Function<String, UserServices> userServicesForTenant,
       final PasswordEncoder passwordEncoder,
@@ -111,7 +129,8 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
       final SearchClientsProxy searchClientsProxy,
       final Map<String, IntFunction<Long>> exportedPositionSuppliers,
       final NodeIdProvider nodeIdProvider,
-      final PhysicalTenantIds physicalTenantIds) {
+      final PhysicalTenantIds physicalTenantIds,
+      final CpuAllocationConfiguration cpuAllocationConfiguration) {
 
     this.brokerInfo = requireNonNull(brokerInfo);
     this.configuration = requireNonNull(configuration);
@@ -123,6 +142,7 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.brokerClient = brokerClient;
     this.shutdownTimeout = shutdownTimeout;
     this.meterRegistry = requireNonNull(meterRegistry);
+    this.openTelemetry = requireNonNull(openTelemetry);
     this.physicalTenantContexts = Map.copyOf(physicalTenantContexts);
     this.userServicesForTenant = userServicesForTenant;
     this.passwordEncoder = passwordEncoder;
@@ -132,7 +152,14 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
     this.exportedPositionSuppliers = Map.copyOf(exportedPositionSuppliers);
     this.nodeIdProvider = requireNonNull(nodeIdProvider);
     this.physicalTenantIds = requireNonNull(physicalTenantIds);
+    this.cpuAllocationConfiguration = requireNonNull(cpuAllocationConfiguration);
     partitionListeners.addAll(additionalPartitionListeners);
+    backupReadRateLimiter =
+        BackupStoreFactory.createReadRateLimiter(
+            configuration.getData().getBackup(),
+            this.physicalTenantContexts.values().stream()
+                .map(context -> context.config().getData().getBackup())
+                .toList());
   }
 
   @Override
@@ -306,6 +333,16 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   }
 
   @Override
+  public BackupReadRateLimiter getBackupReadRateLimiter() {
+    return backupReadRateLimiter;
+  }
+
+  @Override
+  public BackupCompressionBudget getBackupCompressionBudget() {
+    return backupCompressionBudget;
+  }
+
+  @Override
   public BrokerAdminServiceImpl getBrokerAdminService(final String physicalTenantId) {
     return brokerAdminServices.get(physicalTenantId);
   }
@@ -353,8 +390,23 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   }
 
   @Override
+  public ClusterBehaviorTracker getClusterBehaviorTracker() {
+    return clusterBehaviorTracker;
+  }
+
+  @Override
+  public void setClusterBehaviorTracker(final ClusterBehaviorTracker clusterBehaviorTracker) {
+    this.clusterBehaviorTracker = clusterBehaviorTracker;
+  }
+
+  @Override
   public MeterRegistry getMeterRegistry() {
     return meterRegistry;
+  }
+
+  @Override
+  public OpenTelemetry getOpenTelemetry() {
+    return openTelemetry;
   }
 
   @Override
@@ -402,7 +454,43 @@ public final class BrokerStartupContextImpl implements BrokerStartupContext {
   }
 
   @Override
+  public CpuAllocationConfiguration getCpuAllocationConfiguration() {
+    return cpuAllocationConfiguration;
+  }
+
+  @Override
+  public @Nullable PhysicalTenantCpuAccounting getPhysicalTenantCpuAccounting() {
+    return physicalTenantCpuAccounting;
+  }
+
+  @Override
+  public void setPhysicalTenantCpuAccounting(
+      final @Nullable PhysicalTenantCpuAccounting accounting) {
+    physicalTenantCpuAccounting = accounting;
+  }
+
+  @Override
   public PhysicalTenantIds getPhysicalTenantIds() {
     return physicalTenantIds;
+  }
+
+  @Override
+  public @Nullable SystemPartition getSystemPartition() {
+    return systemPartition;
+  }
+
+  @Override
+  public void setSystemPartition(final @Nullable SystemPartition systemPartition) {
+    this.systemPartition = systemPartition;
+  }
+
+  @Override
+  public @Nullable SystemPartitionMetaStore getMetaStore() {
+    return metaStore;
+  }
+
+  @Override
+  public void setMetaStore(final @Nullable SystemPartitionMetaStore metaStore) {
+    this.metaStore = metaStore;
   }
 }

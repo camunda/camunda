@@ -27,6 +27,7 @@ import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.testcontainers.junit.jupiter.Container;
@@ -41,6 +42,7 @@ import org.testcontainers.utility.MountableFile;
  * relies on native libraries, only a test running the real image proves that the production
  * classpath can actually serve TLS on the REST, gRPC, command and internal ports.
  */
+@Tag("container")
 @Testcontainers
 final class SecuredContainerClusterCommunicationIT {
   private static final String CERTIFICATE_FQDN = "cluster.camunda.local";

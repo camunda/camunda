@@ -11,6 +11,7 @@ import {publicTest as test} from 'fixtures';
 import {navigateToApp} from '@pages/UtilitiesPage';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {LOGIN_CREDENTIALS} from 'utils/constants';
+import {isLegacyAdmin} from 'utils/adminUi';
 import {mockOIDCModeUI} from 'utils/mockOIDCModeUI';
 import {relativizePath, Paths} from 'utils/relativizePath';
 import {createGroup} from 'utils/requestHelpers/group-requestHelpers';
@@ -28,6 +29,10 @@ test.describe('mapping rules visibility on SaaS', () => {
     identityMappingRulesPage,
   }) => {
     await navigateToApp(page, 'admin');
+    test.skip(
+      !(await isLegacyAdmin(page)),
+      'The unified Admin reads SaaS and IdP state from the boot config and the admin client config, which mockOIDCModeUI does not mock.',
+    );
     await mockOIDCModeUI(page, {
       isOidc: 'true',
       organizationId: 'test-org',
@@ -49,6 +54,10 @@ test.describe('mapping rules visibility on SaaS', () => {
     identityMappingRulesPage,
   }) => {
     await navigateToApp(page, 'admin');
+    test.skip(
+      !(await isLegacyAdmin(page)),
+      'The unified Admin reads SaaS and IdP state from the boot config and the admin client config, which mockOIDCModeUI does not mock.',
+    );
     await mockOIDCModeUI(page, {
       isOidc: 'true',
       organizationId: 'test-org',
@@ -100,6 +109,10 @@ test.describe('mapping rules tab of role and group details on SaaS', () => {
       loginPage,
     }) => {
       await navigateToApp(page, 'admin');
+      test.skip(
+        !(await isLegacyAdmin(page)),
+        'The unified Admin reads SaaS and IdP state from the boot config and the admin client config, which mockOIDCModeUI does not mock.',
+      );
       await mockOIDCModeUI(page, {
         isOidc: 'true',
         organizationId: 'test-org',

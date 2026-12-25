@@ -189,7 +189,7 @@ public class BasicAuthWebSecurityConfigTest extends AbstractWebSecurityConfigTes
   }
 
   protected static HttpHeaders basicAuthDemo() {
-    final HttpHeaders headers = new HttpHeaders();
+    final var headers = new HttpHeaders();
 
     headers.add(HttpHeaders.AUTHORIZATION, basicAuthentication("demo", "demo"));
 

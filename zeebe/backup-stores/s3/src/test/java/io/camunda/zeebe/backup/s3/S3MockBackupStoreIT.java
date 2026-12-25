@@ -7,7 +7,8 @@
  */
 package io.camunda.zeebe.backup.s3;
 
-import io.camunda.zeebe.backup.s3.S3BackupConfig.Builder;
+import static io.camunda.zeebe.backup.s3.S3BackupStoreTests.s3MockConfig;
+
 import io.camunda.zeebe.test.testcontainers.S3MockTestContainer;
 import java.nio.file.NoSuchFileException;
 import org.apache.commons.lang3.RandomStringUtils;
@@ -35,14 +36,7 @@ final class S3MockBackupStoreIT implements S3BackupStoreTests {
 
   @BeforeAll
   static void setupBucket() {
-    final var config =
-        new Builder()
-            .withBucketName(BUCKET_NAME)
-            .withEndpoint(S3.externalEndpoint())
-            .withRegion(S3.region())
-            .withCredentials(S3.accessKey(), S3.secretKey())
-            .forcePathStyleAccess(true)
-            .build();
+    final var config = s3MockConfig(S3, BUCKET_NAME).build();
     try (final var client = S3BackupStore.buildClient(config)) {
       client.createBucket(CreateBucketRequest.builder().bucket(config.bucketName()).build()).join();
     }
@@ -51,15 +45,7 @@ final class S3MockBackupStoreIT implements S3BackupStoreTests {
   @BeforeEach
   void setup(final TestInfo testInfo) {
     final String basePath = RandomStringUtils.randomAlphabetic(10).toLowerCase();
-    config =
-        new Builder()
-            .withBucketName(BUCKET_NAME)
-            .withBasePath(basePath)
-            .withEndpoint(S3.externalEndpoint())
-            .withRegion(S3.region())
-            .withCredentials(S3.accessKey(), S3.secretKey())
-            .forcePathStyleAccess(true)
-            .build();
+    config = s3MockConfig(S3, BUCKET_NAME).withBasePath(basePath).build();
     client = S3BackupStore.buildClient(config);
     store = new S3BackupStore(config, client);
 
@@ -68,7 +54,7 @@ final class S3MockBackupStoreIT implements S3BackupStoreTests {
 
   @AfterEach
   void tearDown() {
-    store.closeAsync();
+    store.closeAsync().join();
   }
 
   @Override

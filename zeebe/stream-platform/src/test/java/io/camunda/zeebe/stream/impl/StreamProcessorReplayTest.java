@@ -353,7 +353,7 @@ final class StreamProcessorReplayTest {
             invocationOnMock -> {
               // writing error event on failure
               final var builder = (ProcessingResultBuilder) invocationOnMock.getArgument(2);
-              final RecordMetadata recordMetadata = new RecordMetadata();
+              final var recordMetadata = new RecordMetadata();
               recordMetadata
                   .valueType(ValueType.ERROR)
                   .intent(ErrorIntent.CREATED)

@@ -1,0 +1,114 @@
+{
+  "action" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "assignee" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "bpmnProcessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "businessId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "candidateGroupsList" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "candidateUsersList" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "changedAttributes" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "creationTimestamp" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "customHeaders" : {
+    "type" : "raw",
+    "hasDefault" : true
+  },
+  "deniedReason" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "displayName" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "dueDate" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "elementInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "externalFormReference" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "followUpDate" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "formKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "listenersConfigKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "priority" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processDefinitionKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "processDefinitionVersion" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "processInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "rootProcessInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "storageOrdinal" : {
+    "type" : "int",
+    "hasDefault" : true
+  },
+  "tags" : {
+    "type" : "list<string>",
+    "hasDefault" : true
+  },
+  "tenantId" : {
+    "type" : "string",
+    "hasDefault" : true
+  },
+  "userTaskKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
+  "variables" : {
+    "type" : "document",
+    "hasDefault" : true
+  }
+}

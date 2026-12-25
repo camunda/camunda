@@ -242,6 +242,16 @@ const mockDeleteResourceEndpoint = createEndpointMock({
 	method: endpoints.deleteResource.method,
 });
 
+const mockSuspendProcessDefinitionsEndpoint = createEndpointMock({
+	endpoint: endpoints.suspendProcessDefinitions.getUrl(),
+	method: endpoints.suspendProcessDefinitions.method,
+});
+
+const mockResumeProcessDefinitionsEndpoint = createEndpointMock({
+	endpoint: endpoints.resumeProcessDefinitions.getUrl(),
+	method: endpoints.resumeProcessDefinitions.method,
+});
+
 const mockGetDecisionDefinitionXmlEndpoint = createEndpointMock({
 	endpoint: endpoints.getDecisionDefinitionXml.getUrl({decisionDefinitionKey: ':decisionDefinitionKey'}),
 	method: endpoints.getDecisionDefinitionXml.method,
@@ -326,6 +336,17 @@ const mockGetVariableEndpoint = createEndpointMock({
 	endpoint: endpoints.getVariable.getUrl({variableKey: ':variableKey'}),
 	method: endpoints.getVariable.method,
 });
+
+const mockQueryVariableHistoryEndpoint = createEndpointMock({
+	endpoint: endpoints.queryVariableHistory.getUrl(),
+	method: endpoints.queryVariableHistory.method,
+});
+
+const mockGetVariableHistoryItemEndpoint = (variableHistoryItemKey: string) =>
+	createEndpointMock({
+		endpoint: endpoints.getVariableHistoryItem.getUrl({variableHistoryItemKey}),
+		method: endpoints.getVariableHistoryItem.method,
+	});
 
 const mockQueryVariablesEndpoint = createEndpointMock({
 	endpoint: endpoints.queryVariables.getUrl(),
@@ -811,6 +832,8 @@ export {
 	mockQueryVariablesByUserTaskEndpoint,
 	mockGetDocumentEndpoint,
 	mockGetVariableEndpoint,
+	mockQueryVariableHistoryEndpoint,
+	mockGetVariableHistoryItemEndpoint,
 	mockQueryVariablesEndpoint,
 	mockUpdateElementInstanceVariablesEndpoint,
 	mockQueryJobsEndpoint,
@@ -865,6 +888,8 @@ export {
 	mockCreateDecisionInstancesDeletionBatchOperationEndpoint,
 	mockGetDecisionDefinitionXmlEndpoint,
 	mockDeleteResourceEndpoint,
+	mockSuspendProcessDefinitionsEndpoint,
+	mockResumeProcessDefinitionsEndpoint,
 	mockQueryAuditLogsEndpoint,
 	mockGetProcessInstanceCallHierarchyEndpoint,
 	mockGetProcessInstanceWaitStateStatisticsEndpoint,

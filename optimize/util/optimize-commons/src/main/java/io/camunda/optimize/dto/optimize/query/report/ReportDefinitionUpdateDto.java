@@ -98,7 +98,7 @@ public class ReportDefinitionUpdateDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ReportDefinitionUpdateDto that = (ReportDefinitionUpdateDto) o;
+    final var that = (ReportDefinitionUpdateDto) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(description, that.description)

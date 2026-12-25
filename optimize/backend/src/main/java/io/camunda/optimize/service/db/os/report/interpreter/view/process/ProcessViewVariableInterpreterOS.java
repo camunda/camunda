@@ -79,7 +79,7 @@ public class ProcessViewVariableInterpreterOS
                         null, getNestedVariableValueFieldForType(variableType)))
             .collect(MapUtil.pairCollector());
 
-    final Aggregation filteredVariablesAggregation =
+    final var filteredVariablesAggregation =
         new Aggregation.Builder()
             .filter(
                 and(
@@ -89,7 +89,7 @@ public class ProcessViewVariableInterpreterOS
             .aggregations(aggs)
             .build();
 
-    final Aggregation aggregation =
+    final var aggregation =
         new Aggregation.Builder()
             .nested(n -> n.path(VARIABLES))
             .aggregations(FILTERED_VARIABLES_AGGREGATION, filteredVariablesAggregation)

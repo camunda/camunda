@@ -64,7 +64,7 @@ class ZeebeAgentInstanceImportServiceTest {
   @Test
   void shouldGroupRecordsByProcessInstanceKey() {
     // given
-    final List<ZeebeAgentInstanceRecordDto> records =
+    final var records =
         List.of(
             record(
                 AGENT_KEY, 1000L, PROCESS_INSTANCE_KEY, AgentInstanceStatus.INITIALIZING, CREATED),
@@ -91,7 +91,7 @@ class ZeebeAgentInstanceImportServiceTest {
   @Test
   void shouldFilterOutCommandsAndOnlyImportEvents() {
     // given: Mix of commands (CREATE, UPDATE, COMPLETE) and events (CREATED, UPDATED, COMPLETED)
-    final List<ZeebeAgentInstanceRecordDto> records =
+    final var records =
         List.of(
             record(
                 AGENT_KEY,
@@ -501,7 +501,7 @@ class ZeebeAgentInstanceImportServiceTest {
       final AgentInstanceStatus status,
       final AgentInstanceIntent intent) {
     data.setStatus(status);
-    final ZeebeAgentInstanceRecordDto dto = new ZeebeAgentInstanceRecordDto();
+    final var dto = new ZeebeAgentInstanceRecordDto();
     dto.setKey(key);
     dto.setTimestamp(timestamp);
     dto.setIntent(intent);
@@ -510,7 +510,7 @@ class ZeebeAgentInstanceImportServiceTest {
   }
 
   private ZeebeAgentInstanceDataDto baseData(final long processInstanceKey) {
-    final ZeebeAgentInstanceDataDto data = new ZeebeAgentInstanceDataDto();
+    final var data = new ZeebeAgentInstanceDataDto();
     data.setProcessInstanceKey(processInstanceKey);
     data.setProcessDefinitionKey(999L);
     data.setBpmnProcessId("testProcess");
@@ -523,8 +523,7 @@ class ZeebeAgentInstanceImportServiceTest {
 
   private ZeebeAgentInstanceDataDto.AgentDefinitionValueDto definition(
       final String model, final String provider) {
-    final ZeebeAgentInstanceDataDto.AgentDefinitionValueDto def =
-        new ZeebeAgentInstanceDataDto.AgentDefinitionValueDto();
+    final var def = new ZeebeAgentInstanceDataDto.AgentDefinitionValueDto();
     def.setModel(model);
     def.setProvider(provider);
     return def;
@@ -532,7 +531,7 @@ class ZeebeAgentInstanceImportServiceTest {
 
   private AgentMetricsValueDto metrics(
       final long inputTokens, final long outputTokens, final int modelCalls, final int toolCalls) {
-    final AgentMetricsValueDto m = new AgentMetricsValueDto();
+    final var m = new AgentMetricsValueDto();
     m.setInputTokens(inputTokens);
     m.setOutputTokens(outputTokens);
     m.setModelCalls(modelCalls);
@@ -541,7 +540,7 @@ class ZeebeAgentInstanceImportServiceTest {
   }
 
   private AgentToolValueDto tool(final String name) {
-    final AgentToolValueDto t = new AgentToolValueDto();
+    final var t = new AgentToolValueDto();
     t.setName(name);
     return t;
   }

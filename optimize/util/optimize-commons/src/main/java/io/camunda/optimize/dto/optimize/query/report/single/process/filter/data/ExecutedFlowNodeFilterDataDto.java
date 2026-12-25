@@ -44,7 +44,7 @@ public class ExecutedFlowNodeFilterDataDto implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExecutedFlowNodeFilterDataDto that = (ExecutedFlowNodeFilterDataDto) o;
+    final var that = (ExecutedFlowNodeFilterDataDto) o;
     return operator == that.operator && Objects.equals(values, that.values);
   }
 

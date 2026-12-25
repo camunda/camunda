@@ -93,7 +93,7 @@ public class DashboardServiceFilterValidationTest {
   @ValueSource(strings = {" "})
   public void shouldRejectVariableFilterWithoutName(final String variableName) {
     // given
-    final DashboardVariableFilterDto filter = new DashboardVariableFilterDto();
+    final var filter = new DashboardVariableFilterDto();
     filter.setData(
         new DashboardStringVariableFilterDataDto(
             variableName, new DashboardVariableFilterSubDataDto(null, List.of(), true), List.of()));
@@ -104,7 +104,7 @@ public class DashboardServiceFilterValidationTest {
   }
 
   private static List<DashboardFilterDto<?>> variableFilters() {
-    final DashboardVariableFilterDto filter = new DashboardVariableFilterDto();
+    final var filter = new DashboardVariableFilterDto();
     filter.setData(
         new DashboardStringVariableFilterDataDto(
             VARIABLE_NAME,
@@ -114,7 +114,7 @@ public class DashboardServiceFilterValidationTest {
   }
 
   private static List<DashboardReportTileDto> tiles() {
-    final DashboardReportTileDto tile = new DashboardReportTileDto();
+    final var tile = new DashboardReportTileDto();
     tile.setId(IdGenerator.getNextId());
     tile.setType(DashboardTileType.OPTIMIZE_REPORT);
     return List.of(tile);

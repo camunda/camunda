@@ -24,12 +24,10 @@ policy:
     - path: AGENTS.md
     - path: .agents/skills/operate-frontend/SKILL.md
   instructions: |
-    - This review covers the Operate & Admin pod: operate/, identity/, and the
+    - This review covers the Operate & Admin pod: identity/ and the
       webapp's Operate and Admin UIs under
       webapp/client/apps/orchestration-cluster-webapp/src/{operate,admin}/.
       Other teams own the rest of the monorepo; focus findings on this scope.
-    - operate/client/ is the legacy Operate frontend. New Operate UI work goes
-      to the orchestration cluster webapp.
 
 escalation:
   # Changed paths that always need a human, whatever the agent says.

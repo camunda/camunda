@@ -27,6 +27,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,15 +59,19 @@ public class RaftServerReceiverSubjectsTest {
             new PartitionId(group, PARTITION_ID.number()), Set.of(), Map.of(), 1, MEMBER_ID);
     final var raftPartition =
         new RaftPartition(metadata, raftPartitionConfig, tempDir.toFile(), meterRegistry);
-    return new RaftPartitionServer(
-        raftPartition,
-        raftPartitionConfig,
-        MEMBER_ID,
-        clusterMembershipService,
-        clusterCommunicationService,
-        receivableSnapshotStore,
-        metadata,
-        meterRegistry);
+    final var server =
+        new RaftPartitionServer(
+            raftPartition,
+            raftPartitionConfig,
+            MEMBER_ID,
+            clusterMembershipService,
+            clusterCommunicationService,
+            receivableSnapshotStore,
+            metadata,
+            meterRegistry);
+    // the handlers are registered by the start, once the server owns its directory
+    server.startWithoutConfiguration().orTimeout(30, TimeUnit.SECONDS).join();
+    return server;
   }
 
   @ParameterizedTest
@@ -80,10 +85,14 @@ public class RaftServerReceiverSubjectsTest {
     final var config = createConfig(receiveOnLegacySubject);
 
     // when
-    createRaftPartitionServer(group, config, tempDir);
+    final var server = createRaftPartitionServer(group, config, tempDir);
 
     // then
-    expectedHandlersByGroup.forEach(this::assertSubjectsRegistered);
+    try {
+      expectedHandlersByGroup.forEach(this::assertSubjectsRegistered);
+    } finally {
+      server.stop().join();
+    }
   }
 
   @ParameterizedTest

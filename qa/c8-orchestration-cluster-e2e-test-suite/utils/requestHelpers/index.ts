@@ -15,6 +15,7 @@ export * from './process-instance-requestHelpers';
 export * from './process-definition-requestHelpers';
 export * from './get-value-from-state-requestHelpers';
 export * from './batch-operation-requestHelpers';
+export * from './start-event-requestHelpers';
 export {createRoleAndStoreResponseFields} from './role-requestHelpers';
 export {createRole} from './role-requestHelpers';
 export {assignRolesToMappingRules} from './role-requestHelpers';
@@ -48,19 +49,28 @@ export {assignRoleToUsers} from './user-requestHelpers';
 export {createUsersAndStoreResponseFields} from './user-requestHelpers';
 export {
   createComponentAuthorization,
-  grantUserResourceAuthorization,
+  createUserWithProcessDefinitionGrant,
+  createUserWithResourceGrant,
+  type UserWithToken,
   grantUserTaskAuthorization,
   cleanupAuthorizations,
   expectAuthorizationCanBeFound,
   verifyAuthorizationFields,
   type Authorization,
   expectAuthorizationCanNotBeFound,
+  waitUntilUserHasComponentAccess,
 } from './authorization-requestHelpers';
 export {
   searchVariableByNameAndProcessInstanceKey,
   expectVariableValue,
   expectVariableValues,
 } from './variable-requestHelpers';
+export {
+  createProcessInstanceWithVariables,
+  setVariablesViaApi,
+  expectVariableHistoryCount,
+  expectVariableListed,
+} from './variable-history-requestHelpers';
 export {assertRoleInResponse} from './role-requestHelpers';
 export {assertClientsInResponse} from './clients-requestHelpers';
 export {
@@ -104,9 +114,19 @@ export {
 export {
   deployMammalDecisionAndStoreResponse,
   deployTwoSimpleDecisionsAndStoreResponse,
+  deployUniqueDecisionRequirements,
+  getDecisionRequirements,
+  getDecisionRequirementsXml,
+  searchDecisionRequirementsById,
 } from './decision-requirement-requestHelper';
 export {
   createMammalProcessInstanceAndDeployMammalDecision,
+  deleteDecisionInstance,
+  deleteDecisionInstancesBatch,
+  deployAndEvaluateUniqueDecision,
+  getDecisionEvaluationKey,
+  getDecisionInstance,
+  searchDecisionInstancesByDecisionDefinitionId,
   searchDecisionInstancesByProcessInstanceKey,
   type DecisionInstance,
 } from './decision-instance-requestHelpers';
@@ -124,7 +144,7 @@ export {
   createGlobalTaskListener,
   type GlobalTaskListenerBody,
 } from './global-task-listener-requestHelpers';
-export {type AuditLog} from './audit-log-requestHelpers';
+export {type AuditLog, searchAuditLogItems} from './audit-log-requestHelpers';
 export {evaluateExpression, EXPRESSION_URL} from './expression-requestHelpers';
 export {
   seedUniqueProcessDefinitions,

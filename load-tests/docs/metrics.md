@@ -43,14 +43,15 @@ directly:
 
 ## SLO targets by test variant
 
-|        Variant         | PI/s target | FNI/s target |                                                                      Notes                                                                       |
-|------------------------|-------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
-| `typical`              | 50          | 500          | Straight-through process, 10 tasks, 2 timers                                                                                                     |
-| `realistic`            | 50          | 100          | 1 PI/s created; multi-instance inflates FNI                                                                                                      |
-| `max` / stress         | 300         | 300          | Minimal process, stress ceiling                                                                                                                  |
-| `max` / stress, `none` | 650         | 650          | Minimal process, below the capacity on purpose, see [regression test](../../docs/testing/reliability-testing.md#regression-test-vs-maximum-test) |
-| `latency`              | 1           | —            | No throughput SLO; focus on latency metrics                                                                                                      |
-| `rdbms-realistic`      | 50          | 100          | Same as realistic, PostgreSQL backend                                                                                                            |
+|      Variant      | PI/s target | FNI/s target |                                                                      Notes                                                                       |
+|-------------------|-------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| `typical`         | 50          | 500          | Straight-through process, 10 tasks, 2 timers                                                                                                     |
+| `realistic`       | 50          | 100          | 1 PI/s created; multi-instance inflates FNI                                                                                                      |
+| `stress`          | 650         | 650          | Minimal process, below the capacity on purpose, see [regression test](../../docs/testing/reliability-testing.md#regression-test-vs-maximum-test) |
+| `latency`         | 1           | —            | No throughput SLO; focus on latency metrics                                                                                                      |
+| `rdbms-realistic` | 50          | 100          | Same as realistic, PostgreSQL backend                                                                                                            |
+
+The `stress` target is 650 PI/s with Elasticsearch, 700 PI/s without secondary storage, and 550 PI/s with any other storage.
 
 Latency and health thresholds apply to all variants — see the sections below.
 
@@ -222,9 +223,29 @@ exporting, ES indexing, REST layer, and the ES index fresh interval.
 - **Unit:** seconds (quantiles)
 - **Measurement:** p50, p90, p99
 - **Threshold:** p99 < 5 s
+- **Sampled:** only a share of the started instances is tracked (`load-tester.monitor-data-availability-sampling-percentage`, 10 by default, as every n-th instance of each partition, derived from the starter rate, and at least one instance per second at the configured rate), so the histogram count is lower than the number of started instances. The effective share is exposed as `starter_data_availability_sampling_percentage`. The pending gauge `starter_data_availability_pending_process_instances` counts only tracked instances.
 
 ```promql
 histogram_quantile(0.99, sum by (le) (rate(starter_data_availability_latency_seconds_bucket{namespace=~"$namespace"}[$__rate_interval])))
+```
+
+Instances that are not found within the 90 s limit are still recorded in this histogram (at the
+limit) so a plateau at the limit stays visible. To tell true timeouts apart from instances
+genuinely found at the limit, they are additionally counted here:
+
+```promql
+sum(rate(starter_data_availability_timed_out_total{namespace=~"$namespace"}[$__rate_interval])) by (partition)
+```
+
+A single availability check queries the oldest pending instances and confirms at most one search
+page of them (2,500). When a full batch of 2,500 is queried and every instance of it is found, the result page is
+full: the number of confirmed instances per check hit its cap and the next check runs
+immediately. A sustained non-zero
+rate means the checks barely keep up with the instances that become available, so the measured
+latency may include waiting for a check:
+
+```promql
+sum(rate(starter_data_availability_full_page_total{namespace=~"$namespace"}[$__rate_interval]))
 ```
 
 ---

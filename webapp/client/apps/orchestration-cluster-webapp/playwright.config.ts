@@ -46,7 +46,7 @@ export default defineConfig({
 	fullyParallel: true,
 	forbidOnly: IS_CI,
 	retries: IS_CI ? 2 : 0,
-	workers: IS_CI ? 1 : undefined,
+	workers: IS_CI ? 2 : undefined,
 	webServer,
 	reporter: IS_CI
 		? [
@@ -124,6 +124,7 @@ export default defineConfig({
 		{
 			name: 'integration',
 			testMatch: 'integration/**/*.test.ts',
+			timeout: 20_000,
 			use: {
 				...devices['Desktop Chrome'],
 				colorScheme: 'light',

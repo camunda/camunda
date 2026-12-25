@@ -101,7 +101,7 @@ public class UserTaskVariableHandler
     processVariable.setId(
         ID_PATTERN.formatted(record.getValue().getScopeKey(), record.getValue().getName()));
 
-    final TaskJoinRelationship joinRelationship = new TaskJoinRelationship();
+    final var joinRelationship = new TaskJoinRelationship();
     joinRelationship.setParent(processVariable.getProcessInstanceId());
     joinRelationship.setName(TaskJoinRelationshipType.PROCESS_VARIABLE.getType());
     processVariable.setJoin(joinRelationship);
@@ -113,7 +113,7 @@ public class UserTaskVariableHandler
           ID_PATTERN.formatted(record.getValue().getScopeKey(), record.getValue().getName())
               + TaskTemplate.LOCAL_VARIABLE_SUFFIX);
 
-      final TaskJoinRelationship localTaskJoinRelationship = new TaskJoinRelationship();
+      final var localTaskJoinRelationship = new TaskJoinRelationship();
       localTaskJoinRelationship.setParent(taskVariable.getScopeKey());
       localTaskJoinRelationship.setName(TaskJoinRelationshipType.LOCAL_VARIABLE.getType());
       taskVariable.setJoin(localTaskJoinRelationship);

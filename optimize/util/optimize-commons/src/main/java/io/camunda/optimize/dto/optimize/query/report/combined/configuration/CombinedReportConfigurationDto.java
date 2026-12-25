@@ -34,7 +34,7 @@ public class CombinedReportConfigurationDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final CombinedReportConfigurationDto that = (CombinedReportConfigurationDto) o;
+    final var that = (CombinedReportConfigurationDto) o;
     return Objects.equals(pointMarkers, that.pointMarkers)
         && Objects.equals(hideRelativeValue, that.hideRelativeValue)
         && Objects.equals(hideAbsoluteValue, that.hideAbsoluteValue)

@@ -56,7 +56,7 @@ public class DecisionInstanceInputEntity {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final DecisionInstanceInputEntity that = (DecisionInstanceInputEntity) o;
+    final var that = (DecisionInstanceInputEntity) o;
     return Objects.equals(id, that.id)
         && Objects.equals(name, that.name)
         && Objects.equals(value, that.value);

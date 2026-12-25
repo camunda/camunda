@@ -93,7 +93,7 @@ public abstract class VariableFilterDataDto<DATA> implements FilterDataDto {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final VariableFilterDataDto<?> that = (VariableFilterDataDto<?>) o;
+    final var that = (VariableFilterDataDto<?>) o;
     return type == that.type && Objects.equals(name, that.name) && Objects.equals(data, that.data);
   }
 

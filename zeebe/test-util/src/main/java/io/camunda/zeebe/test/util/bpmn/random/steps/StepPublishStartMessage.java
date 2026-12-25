@@ -65,7 +65,7 @@ public final class StepPublishStartMessage extends AbstractExecutionStep
       return false;
     }
 
-    final StepPublishStartMessage that = (StepPublishStartMessage) o;
+    final var that = (StepPublishStartMessage) o;
 
     return messageName.equals(that.messageName);
   }

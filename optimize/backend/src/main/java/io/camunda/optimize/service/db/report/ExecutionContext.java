@@ -240,7 +240,7 @@ public class ExecutionContext<D extends SingleReportDataDto, P extends Execution
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    final ExecutionContext<?, ?> that = (ExecutionContext<?, ?>) o;
+    final var that = (ExecutionContext<?, ?>) o;
     return unfilteredTotalInstanceCount == that.unfilteredTotalInstanceCount
         && isCsvExport == that.isCsvExport
         && isJsonExport == that.isJsonExport

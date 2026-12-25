@@ -175,4 +175,30 @@ public class UserTaskSortTest extends AbstractSortTransformerTest {
 
     assertThat(businessIdDesc).isTrue();
   }
+
+  @Test
+  public void shouldApplySortConditionByDisplayName() {
+    // given
+    final var userTaskStateFilter = FilterBuilders.userTask((f) -> f.states("CREATED"));
+    final var request =
+        SearchQueryBuilders.userTaskSearchQuery(
+            (q) -> q.filter(userTaskStateFilter).sort((s) -> s.displayName().desc()));
+
+    // when
+    final var sort = transformRequest(request);
+
+    // then
+    Assertions.assertThat(sort).isNotNull();
+    Assertions.assertThat(sort).hasSize(2); // Assert has key + displayName
+
+    // Check if "displayName" is present in any position
+    final boolean displayNameDesc =
+        sort.stream()
+            .anyMatch(
+                s ->
+                    s.field().field().equals("displayName")
+                        && s.field().order().equals(SortOrder.DESC));
+
+    assertThat(displayNameDesc).isTrue();
+  }
 }

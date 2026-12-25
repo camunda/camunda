@@ -18,15 +18,15 @@ public final class DbCompositeKeyTest {
   @Test
   public void shouldWriteLongLongCompositeKey() {
     // given
-    final DbLong firstLong = new DbLong();
-    final DbLong secondLong = new DbLong();
+    final var firstLong = new DbLong();
+    final var secondLong = new DbLong();
     final DbCompositeKey<DbLong, DbLong> compositeKey = new DbCompositeKey<>(firstLong, secondLong);
 
     firstLong.wrapLong(23);
     secondLong.wrapLong(121);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     compositeKey.write(buffer, 0);
 
     // then
@@ -38,15 +38,15 @@ public final class DbCompositeKeyTest {
   @Test
   public void shouldWrapLongLongCompositeKey() {
     // given
-    final DbLong firstLong = new DbLong();
-    final DbLong secondLong = new DbLong();
+    final var firstLong = new DbLong();
+    final var secondLong = new DbLong();
     final DbCompositeKey<DbLong, DbLong> compositeKey = new DbCompositeKey<>(firstLong, secondLong);
 
     firstLong.wrapLong(23);
     secondLong.wrapLong(121);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = compositeKey.getLength();
     compositeKey.write(buffer, 0);
     compositeKey.wrap(buffer, 0, length);
@@ -62,8 +62,8 @@ public final class DbCompositeKeyTest {
   @Test
   public void shouldWriteStringLongCompositeKey() {
     // given
-    final DbString firstString = new DbString();
-    final DbLong secondLong = new DbLong();
+    final var firstString = new DbString();
+    final var secondLong = new DbLong();
     final DbCompositeKey<DbString, DbLong> compositeKey =
         new DbCompositeKey<>(firstString, secondLong);
 
@@ -71,7 +71,7 @@ public final class DbCompositeKeyTest {
     secondLong.wrapLong(121);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     compositeKey.write(buffer, 0);
 
     // then
@@ -88,8 +88,8 @@ public final class DbCompositeKeyTest {
   @Test
   public void shouldWrapStringLongCompositeKey() {
     // given
-    final DbString firstString = new DbString();
-    final DbLong secondLong = new DbLong();
+    final var firstString = new DbString();
+    final var secondLong = new DbLong();
     final DbCompositeKey<DbString, DbLong> compositeKey =
         new DbCompositeKey<>(firstString, secondLong);
 
@@ -97,7 +97,7 @@ public final class DbCompositeKeyTest {
     secondLong.wrapLong(121);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = compositeKey.getLength();
     compositeKey.write(buffer, 0);
     compositeKey.wrap(buffer, 0, length);
@@ -113,9 +113,9 @@ public final class DbCompositeKeyTest {
   @Test
   public void shouldWriteNestedCompositeKey() {
     // given
-    final DbString firstString = new DbString();
-    final DbLong secondLong = new DbLong();
-    final DbLong thirdLong = new DbLong();
+    final var firstString = new DbString();
+    final var secondLong = new DbLong();
+    final var thirdLong = new DbLong();
 
     final DbCompositeKey<DbString, DbLong> compositeKey =
         new DbCompositeKey<>(firstString, secondLong);
@@ -127,7 +127,7 @@ public final class DbCompositeKeyTest {
     thirdLong.wrapLong(100_234L);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     nestedCompositeKey.write(buffer, 0);
 
     // then
@@ -153,9 +153,9 @@ public final class DbCompositeKeyTest {
   public void shouldWrapNestedCompositeKey() {
     // given
 
-    final DbString firstString = new DbString();
-    final DbLong secondLong = new DbLong();
-    final DbLong thirdLong = new DbLong();
+    final var firstString = new DbString();
+    final var secondLong = new DbLong();
+    final var thirdLong = new DbLong();
 
     final DbCompositeKey<DbString, DbLong> compositeKey =
         new DbCompositeKey<>(firstString, secondLong);
@@ -167,7 +167,7 @@ public final class DbCompositeKeyTest {
     thirdLong.wrapLong(100_234L);
 
     // when
-    final ExpandableArrayBuffer buffer = new ExpandableArrayBuffer();
+    final var buffer = new ExpandableArrayBuffer();
     final int length = compositeKey.getLength();
     compositeKey.write(buffer, 0);
     compositeKey.wrap(buffer, 0, length);

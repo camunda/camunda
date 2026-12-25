@@ -46,8 +46,8 @@ public class SecurityHeadersBasicAuthIT extends SecurityHeadersBaseIT {
   private static final String USERNAME = "demo";
   private static final String PASSWORD = "demo";
 
-  private static AuthorizationsUtil authUtil;
-  @AutoClose private static CamundaClient camundaClient;
+  @AutoClose private AuthorizationsUtil authUtil;
+  @AutoClose private CamundaClient camundaClient;
 
   @TestZeebe(autoStart = false)
   private final TestStandaloneBroker broker =
@@ -81,7 +81,7 @@ public class SecurityHeadersBasicAuthIT extends SecurityHeadersBaseIT {
 
   @Override
   protected HttpResponse<String> makeAuthenticatedRequest(final String path) throws Exception {
-    final HttpRequest request =
+    final var request =
         HttpRequest.newBuilder()
             .uri(createUri(camundaClient, path))
             .header(HttpHeaders.AUTHORIZATION, basicAuthentication())

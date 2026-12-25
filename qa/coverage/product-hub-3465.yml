@@ -2,17 +2,13 @@
 #
 # Seeded from the QA issue's T1–T7 scope, then scored against what exists.
 #
-# The scoring contradicts the QA issue's own framing, which is the reason this
-# file is worth having. That issue plans T1 to T6 as "Functional — Manual",
-# analytics as "Manual testing with browser dev tools", and negative and edge
-# cases as manual too. In fact 64 tests already cover them: the variables-tab
-# rendering, the list modal with its lower-bound count, both buttons, the
-# expired state, the analytics events, and every preview type through visual
-# regression. Only the manual-only framing was written down.
-#
-# One structural note. This feature lives in the LEGACY Operate client
-# (operate/client/), not the target orchestration-cluster webapp. A reader who
-# greps webapp/client for it finds nothing and concludes it is untested.
+# The QA issue plans T1 to T6 as "Functional — Manual", analytics as "Manual
+# testing with browser dev tools", and negative and edge cases as manual too.
+# Most of it is automated: the end-to-end case, the visual cases, and component
+# and unit tests in the orchestration-cluster webapp, which replaced the legacy
+# Operate client deleted in camunda/camunda#71259. Still planned: the PDF
+# preview screenshot, the analytics events, which the webapp's document buttons
+# do not emit, and that a live document shows no Expired badge.
 
 epic: camunda/product-hub#3465
 qa_issue: camunda/product-hub#3647
@@ -50,11 +46,12 @@ specs:
   # ---------------------------------------------------------------------------
   # UI — visual regression (T7)
   # ---------------------------------------------------------------------------
-  - path: operate/client/e2e-playwright/visual/documentVariables.spec.ts
+  - path: webapp/client/apps/orchestration-cluster-webapp/test/visual/operate/operate-document-variables.test.ts
     framework: playwright
     covers: >
-      Screenshots of every key state: the variables panel, the list modal, and
-      each preview type including its error state.
+      Screenshots of the variables panel, the list modal, the JSON and image
+      previews with their error states, and the download. The PDF preview is
+      asserted without a screenshot.
     cases:
       - id: DOC-VIS-01
         traces_to: >
@@ -66,48 +63,65 @@ specs:
 
       - id: DOC-VIS-02
         traces_to: >
-          The JSON, image and PDF previews match their approved screenshots,
-          and the JSON and image previews do so in their error states too
+          The JSON and image previews match their approved screenshots, in their
+          loaded and error states
         surface: ui
-        count: 5
+        count: 4
         status: automated
         notes: >
-          This is T3, T4 and T5 — the three preview types the QA issue planned
-          as manual. There is no PDF error-state screenshot, which is the one
-          asymmetry in the set; the browser's built-in viewer owns that state.
+          This is T3 and T4 — two of the three preview types the QA issue
+          planned as manual. T5, the PDF preview, is DOC-VIS-04.
 
       - id: DOC-VIS-03
         traces_to: The download affordance matches its approved screenshot
         surface: ui
         status: automated
 
+      - id: DOC-VIS-04
+        traces_to: The PDF preview matches its approved screenshot
+        surface: ui
+        status: planned
+        notes: >
+          This is T5. The spec opens the PDF preview and asserts its frame, but
+          takes no screenshot, and neither did the legacy spec it was ported
+          from. There is no PDF error-state screenshot either; the browser's
+          built-in viewer owns that state.
+
   # ---------------------------------------------------------------------------
-  # Component — the variables tab and the documents view
+  # Component — the variables list and the documents view
   # ---------------------------------------------------------------------------
-  - path: operate/client/src/App/ProcessInstance/BottomPanelTabs/VariablesTab/tests/documentVariable.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/pages/ProcessInstance/ProcessInstanceVariables.test.tsx
     framework: vitest
     covers: >
-      How a document reference variable renders in the Variables tab: which
-      buttons appear for a single document versus an array, the expired badge,
-      and that a plain variable gets none of it.
+      How a document reference variable renders in the variables list: which
+      buttons appear for a single document versus a list, the expired badge,
+      and that a variable that only mentions the document marker gets none of
+      it.
     cases:
       - id: DOC-C-01
         traces_to: >
           A single-document variable offers download and preview, an array
-          offers "view documents" instead, an unsupported type disables
-          preview, and a regular variable offers nothing
+          offers "view documents" instead, and a regular variable offers nothing
         surface: component
-        count: 7
+        count: 3
         status: automated
+        notes: >
+          That an unsupported type disables preview is asserted on the preview
+          button itself, DOC-C-07.
 
       - id: DOC-C-02
         traces_to: >
           An expired document shows the Expired badge and has its preview and
-          download disabled, and a live one shows no badge
+          download disabled
         surface: component
-        count: 2
         status: automated
-        notes: T6. The list-modal half of the same behaviour is DOC-C-05.
+        notes: T6. The list-modal half is DOC-C-06.
+
+      - id: DOC-C-11
+        traces_to: A live document shows no Expired badge
+        surface: component
+        status: planned
+        notes: T6. No test asserts the absence of the badge today.
 
       - id: DOC-C-03
         traces_to: A variable that is not a document reference renders unchanged
@@ -117,7 +131,7 @@ specs:
           The QA issue's "Regression — ensure existing Variables tab behavior is
           unaffected" line, which it planned as part of a manual pass.
 
-  - path: operate/client/src/App/ProcessInstance/DocumentsView/DocumentListModal/index.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/DocumentListModal.test.tsx
     framework: vitest
     covers: >
       The document list modal — rows, per-row buttons, the exact and
@@ -128,7 +142,6 @@ specs:
           The list shows a row per document with its filename and size, each
           with preview and download, and middle-truncates a long filename
         surface: component
-        count: 3
         status: automated
 
       - id: DOC-C-05
@@ -137,7 +150,7 @@ specs:
           count with a plus sign when the value was truncated, plus loading and
           error hints
         surface: component
-        count: 4
+        count: 3
         status: automated
         notes: >
           The "3+ documents" case of T1. The QA issue lists it under Known
@@ -148,62 +161,73 @@ specs:
         surface: component
         status: automated
 
-  - path: operate/client/src/App/ProcessInstance/DocumentsView/DocumentPreview/PreviewDocumentButton.test.tsx
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/PreviewDocumentButton.test.tsx
     framework: vitest
     covers: >
-      The preview button and the modal shell every preview type reuses,
-      including the analytics event.
+      The preview button and the preview modal for each previewable type,
+      including their error states.
     cases:
       - id: DOC-C-07
         traces_to: >
-          The preview button opens the shared modal for a previewable type,
-          stays disabled otherwise, and emits its analytics event
+          The preview button opens the shared modal for a previewable type and
+          stays disabled otherwise
         surface: component
-        count: 13
+        count: 10
         status: automated
-        notes: >
-          Covers the QA issue's "Analytics Verification", planned as manual
-          testing with the network tab — the test spies on `tracking.track`.
 
-  - path: operate/client/src/App/ProcessInstance/DocumentsView/DownloadDocumentButton/index.test.tsx
+      - id: DOC-C-09
+        traces_to: The preview button emits its analytics event
+        surface: component
+        status: planned
+        notes: The webapp's preview button emits no analytics event today.
+
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/DownloadDocumentButton.test.tsx
     framework: vitest
-    covers: The download button — link, filename, disabled states, analytics.
+    covers: The download button — link, filename, disabled states.
     cases:
       - id: DOC-C-08
         traces_to: >
-          The download button links with the right href and filename, is
-          disabled when there is no link and when the document is expired, and
-          emits its analytics event
+          The download button links with the right href and filename, and is
+          disabled when there is no link and when the document is expired
         surface: component
-        count: 4
+        count: 3
         status: automated
-        notes: T2, plus the second half of the analytics coverage.
+        notes: T2.
+
+      - id: DOC-C-10
+        traces_to: The download button emits its analytics event
+        surface: component
+        status: planned
+        notes: The webapp's download button emits no analytics event today.
 
   # ---------------------------------------------------------------------------
   # Unit — the metadata the rendering depends on
   # ---------------------------------------------------------------------------
-  - path: operate/client/src/App/ProcessInstance/DocumentsView/documentInfo.test.ts
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/documentInfo.test.ts
     framework: vitest
     covers: >
       Reading a document reference — name, MIME type, size, expiry — and
-      deciding whether it can be previewed.
+      mapping its type to the preview it gets.
     cases:
       - id: DOC-U-01
         traces_to: >
-          A document reference yields its filename, type and size, and whether
-          its type can be previewed
+          A document reference yields its filename, type and size, and its MIME
+          type maps to an image, PDF, JSON or unknown document type
         surface: unit
-        count: 14
+        count: 8
         status: automated
+        notes: >
+          That an unknown type disables preview is asserted on the preview
+          button, DOC-C-07.
 
-  - path: operate/client/src/App/ProcessInstance/DocumentsView/humanReadableBytes.test.ts
+  - path: webapp/client/apps/orchestration-cluster-webapp/src/operate/shared/Documents/humanReadableBytes.test.ts
     framework: vitest
     covers: Formatting a byte count for display.
     cases:
       - id: DOC-U-02
         traces_to: A document's size renders in human-readable units
         surface: unit
-        count: 6
+        count: 11
         status: automated
 
 # ---------------------------------------------------------------------------
@@ -222,7 +246,7 @@ out_of_scope:
   - what: Preview for types beyond JPG, PNG, GIF, WebP, PDF and JSON
     why: >
       Named out of scope. That an unsupported type offers no preview IS tested
-      — DOC-C-01 and DOC-C-07.
+      — DOC-C-07.
   - what: Safety of rendering document content in the application origin
     why: >
       Covered by
@@ -236,10 +260,12 @@ prerequisites:
       Decide what happens to this coverage when Operate's process instance page
       moves from operate/client to the orchestration-cluster webapp.
     why: >
-      Every component, unit and visual case here lives in the legacy client.
-      The migration will either carry them across or silently drop them, and
-      nothing currently watches which.
-    status: not started
+      No case points at operate/client anymore: the component and unit cases
+      moved to the orchestration-cluster webapp's tests, and the visual cases
+      were ported in #71809. What the webapp does not cover yet is planned:
+      DOC-VIS-04, the analytics events (DOC-C-09 and DOC-C-10) and the
+      live-document badge (DOC-C-11).
+    status: done
 
 lifecycle:
   isolation: >
