@@ -121,6 +121,9 @@ public final class EventAppliers implements EventApplier {
     registerBufferedCommandAppliers(state);
     register(ProcessInstanceResultIntent.COMPLETED, NOOP_EVENT_APPLIER);
     register(ProcessInstanceBatchIntent.ACTIVATED, NOOP_EVENT_APPLIER);
+    register(
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_RESERVED,
+        new ProcessInstanceBatchChildActivationReservedApplier(state.getElementInstanceState()));
     register(ProcessInstanceBatchIntent.TERMINATED, NOOP_EVENT_APPLIER);
     register(ElementInstanceWalkIntent.SUSPENDED, NOOP_EVENT_APPLIER);
 
@@ -473,7 +476,8 @@ public final class EventAppliers implements EventApplier {
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATING,
         4,
-        new ProcessInstanceElementActivatingV4Applier(elementActivatingV3, executionCounterState));
+        new ProcessInstanceElementActivatingV4Applier(
+            elementActivatingV3, executionCounterState, state.getElementInstanceState()));
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATED,
         new ProcessInstanceElementActivatedApplier(elementInstanceState));

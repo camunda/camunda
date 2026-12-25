@@ -54,6 +54,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
       new StringValue("completionConditionFulfilled");
   private static final StringValue MULTI_INSTANCE_INPUT_SIZE =
       new StringValue("multiInstanceInputSize");
+  private static final StringValue RESERVED_CHILDREN = new StringValue("reservedChildren");
   private static final StringValue PROCESS_DEPTH = new StringValue("processDepth");
   private static final StringValue AGENT_INSTANCE_KEY = new StringValue("agentInstanceKey");
   private final LongProperty parentKeyProp = new LongProperty(PARENT_KEY, -1L);
@@ -89,6 +90,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
       new BooleanProperty(COMPLETION_CONDITION_FULFILLED, false);
   private final IntegerProperty multiInstanceInputSizeProp =
       new IntegerProperty(MULTI_INSTANCE_INPUT_SIZE, -1);
+  private final IntegerProperty reservedChildrenProp = new IntegerProperty(RESERVED_CHILDREN, 0);
   private final LongProperty agentInstanceKeyProp = new LongProperty(AGENT_INSTANCE_KEY, -1L);
 
   /**
@@ -106,7 +108,7 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
    *     the property existed, will not have a correct depth.
    */
   public ElementInstance() {
-    super(20);
+    super(21);
     declareProperty(parentKeyProp)
         .declareProperty(childCountProp)
         .declareProperty(childActivatedCountProp)
@@ -126,7 +128,8 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
         .declareProperty(interruptedByRuntimeInstructionProp)
         .declareProperty(completionConditionFulfilledProp)
         .declareProperty(agentInstanceKeyProp)
-        .declareProperty(multiInstanceInputSizeProp);
+        .declareProperty(multiInstanceInputSizeProp)
+        .declareProperty(reservedChildrenProp);
   }
 
   public ElementInstance(
@@ -393,6 +396,18 @@ public final class ElementInstance extends UnpackedObject implements DbValue {
 
   public void setMultiInstanceInputSize(final int size) {
     multiInstanceInputSizeProp.setValue(size);
+  }
+
+  public int getReservedChildren() {
+    return reservedChildrenProp.getValue();
+  }
+
+  public void reserveChild() {
+    reservedChildrenProp.increment();
+  }
+
+  public void consumeChildReservation() {
+    reservedChildrenProp.decrement();
   }
 
   public void setCompletionConditionFulfilled(final boolean fulfilled) {

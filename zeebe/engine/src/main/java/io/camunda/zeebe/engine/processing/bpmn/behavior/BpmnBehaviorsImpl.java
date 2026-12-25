@@ -19,6 +19,7 @@ import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceStateTransitionGuard;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
 import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
@@ -67,6 +68,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   private final BpmnJobBehavior jobBehavior;
   private final MultiInstanceInputCollectionBehavior multiInstanceInputCollectionBehavior;
   private final MultiInstanceOutputCollectionBehavior multiInstanceOutputCollectionBehavior;
+  private final MultiInstanceChildActivator multiInstanceChildActivator;
   private final CatchEventBehavior catchEventBehavior;
   private final EventTriggerBehavior eventTriggerBehavior;
   private final VariableBehavior variableBehavior;
@@ -264,6 +266,8 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             expressionProcessor, stateBehavior, writers.state());
     multiInstanceOutputCollectionBehavior =
         new MultiInstanceOutputCollectionBehavior(stateBehavior, expressionProcessor());
+    multiInstanceChildActivator =
+        new MultiInstanceChildActivator(writers, processingState.getKeyGenerator());
 
     elementActivationBehavior =
         new ElementActivationBehavior(
@@ -464,6 +468,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   @Override
   public MultiInstanceOutputCollectionBehavior outputCollectionBehavior() {
     return multiInstanceOutputCollectionBehavior;
+  }
+
+  @Override
+  public MultiInstanceChildActivator multiInstanceChildActivator() {
+    return multiInstanceChildActivator;
   }
 
   @Override
