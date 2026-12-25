@@ -515,7 +515,10 @@ public enum ZbColumnFamilies implements EnumValue, ScopedColumnFamily {
   COMMAND_DISTRIBUTION_REFERENCE_BY_DISTRIBUTION_KEY(184, PARTITION_LOCAL),
 
   // tracks per-scope activation counters used for loop detection
-  ELEMENT_ACTIVATION_COUNTERS(185, PARTITION_LOCAL);
+  ELEMENT_ACTIVATION_COUNTERS(185, PARTITION_LOCAL),
+
+  // tracks unresolved loop-detection incidents by process instance and element id
+  LOOP_DETECTION_INCIDENTS(186, PARTITION_LOCAL);
 
   private final int value;
   private final ColumnFamilyScope columnFamilyScope;

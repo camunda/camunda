@@ -10,36 +10,96 @@ package io.camunda.zeebe.engine.state.instance;
 import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.engine.state.appliers.EventAppliers;
 import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableIncidentState;
 import io.camunda.zeebe.engine.state.mutable.MutableJobState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
-import io.camunda.zeebe.engine.util.ProcessingStateRule;
+import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.impl.record.value.incident.IncidentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.job.JobRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
+@ExtendWith(ProcessingStateExtension.class)
 public final class IncidentStateTest {
-
-  @Rule public final ProcessingStateRule stateRule = new ProcessingStateRule();
 
   private MutableIncidentState incidentState;
   private MutableElementInstanceState elementInstanceState;
   private MutableJobState jobState;
   private MutableProcessingState processingState;
 
-  @Before
+  @BeforeEach
   public void setUp() {
-    processingState = stateRule.getProcessingState();
     elementInstanceState = processingState.getElementInstanceState();
     jobState = processingState.getJobState();
     incidentState = processingState.getIncidentState();
+  }
+
+  @Test
+  void shouldTrackOpenLoopIncidentsAcrossResolutionAndMigration() {
+    // given
+    final var appliers = new EventAppliers().registerEventAppliers(processingState);
+    final var first = createConditionIncident(1235, "Expected to activate element 'process'");
+    final var second = createConditionIncident(1236, "Expected to activate element 'process'");
+    final var routing = createConditionIncident(1237, "No outgoing sequence flow matched");
+    appliers.applyState(5_000, IncidentIntent.CREATED, routing, 3);
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "process")).isFalse();
+    appliers.applyState(5_001, IncidentIntent.CREATED, first, 3);
+    appliers.applyState(5_002, IncidentIntent.CREATED, second, 3);
+
+    // when
+    appliers.applyState(5_001, IncidentIntent.RESOLVED, first, 5);
+    appliers.applyState(5_001, IncidentIntent.RESOLVED, first, 5);
+
+    // then
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "process")).isTrue();
+
+    // when
+    final var migrated =
+        incidentState.getIncidentRecord(5_002).setElementId(wrapString("migrated"));
+    appliers.applyState(5_002, IncidentIntent.MIGRATED, migrated, 2);
+
+    // then
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "process")).isFalse();
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "migrated")).isTrue();
+    appliers.applyState(5_002, IncidentIntent.RESOLVED, migrated, 5);
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "migrated")).isFalse();
+  }
+
+  @Test
+  void shouldNotIndexIncidentsOnLegacyReplay() {
+    // given
+    final var appliers = new EventAppliers().registerEventAppliers(processingState);
+    final var incident = createConditionIncident(1235, "Expected to activate element 'process'");
+
+    // when
+    appliers.applyState(5_000, IncidentIntent.CREATED, incident, 2);
+    incident.setElementId(wrapString("migrated"));
+    appliers.applyState(5_000, IncidentIntent.MIGRATED, incident, 1);
+
+    // then
+    assertIncident(incident, incidentState.getIncidentRecord(5_000));
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "process")).isFalse();
+    assertThat(incidentState.hasUnresolvedLoopDetectionIncident(4321, "migrated")).isFalse();
+  }
+
+  private IncidentRecord createConditionIncident(final long elementKey, final String message) {
+    elementInstanceState.createInstance(
+        new ElementInstance(
+            elementKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, new ProcessInstanceRecord()));
+    return new IncidentRecord()
+        .setProcessInstanceKey(4321)
+        .setElementInstanceKey(elementKey)
+        .setElementId(wrapString("process"))
+        .setErrorType(ErrorType.CONDITION_ERROR)
+        .setErrorMessage(message);
   }
 
   @Test

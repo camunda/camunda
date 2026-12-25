@@ -8,10 +8,6 @@
 package io.camunda.zeebe.engine.processing.bpmn.behavior;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -19,12 +15,9 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
-import io.camunda.zeebe.protocol.impl.record.value.incident.IncidentRecord;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
-import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Map;
-import java.util.function.Function;
 import org.agrona.DirectBuffer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,8 +43,6 @@ final class BpmnLoopDetectionBehaviorTest {
     when(serviceTaskContext.getProcessInstanceKey()).thenReturn(PROCESS_INSTANCE_KEY);
     when(serviceTaskContext.getElementId()).thenReturn(ELEMENT_ID);
     when(serviceTaskContext.getBpmnElementType()).thenReturn(BpmnElementType.SERVICE_TASK);
-    when(incidentState.getProcessInstanceIncidentKey(anyLong()))
-        .thenReturn((long) IncidentState.MISSING_INCIDENT);
   }
 
   private BpmnLoopDetectionBehavior behavior(
@@ -60,27 +51,9 @@ final class BpmnLoopDetectionBehaviorTest {
         elementInstanceState, incidentState, max, byType, cooldown);
   }
 
-  private void unresolvedConditionIncident(final long elementInstanceKey, final String elementId) {
-    doAnswer(
-            invocation -> {
-              final Function<Long, Boolean> visitor = invocation.getArgument(1);
-              visitor.apply(elementInstanceKey);
-              return null;
-            })
-        .when(elementInstanceState)
-        .forEachChildKey(eq(PROCESS_INSTANCE_KEY), any());
-    final long incidentKey = elementInstanceKey + 1000;
-    when(incidentState.getProcessInstanceIncidentKey(elementInstanceKey)).thenReturn(incidentKey);
-    when(incidentState.getIncidentRecord(incidentKey))
-        .thenReturn(
-            new IncidentRecord()
-                .setErrorType(ErrorType.CONDITION_ERROR)
-                .setElementId(BufferUtil.wrapString(elementId)));
-  }
-
-  private void resolveIncident(final long elementInstanceKey) {
-    when(incidentState.getProcessInstanceIncidentKey(elementInstanceKey))
-        .thenReturn((long) IncidentState.MISSING_INCIDENT);
+  private void unresolvedLoopIncident(final String elementId) {
+    when(incidentState.hasUnresolvedLoopDetectionIncident(PROCESS_INSTANCE_KEY, elementId))
+        .thenReturn(true);
   }
 
   private void activationCount(final long count) {
@@ -179,7 +152,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldNotGrantCooldownWhileEarlierBreachIsUnresolved() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
-    unresolvedConditionIncident(7L, "mi-task");
+    unresolvedLoopIncident("mi-task");
 
     // when / then
     assertThat(regularRaisesAt(behavior, 5)).isTrue();
@@ -190,10 +163,11 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldGrantCooldownOnceEarlierBreachIsResolved() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
-    unresolvedConditionIncident(7L, "mi-task");
+    unresolvedLoopIncident("mi-task");
 
     // when
-    resolveIncident(7L);
+    when(incidentState.hasUnresolvedLoopDetectionIncident(PROCESS_INSTANCE_KEY, "mi-task"))
+        .thenReturn(false);
 
     // then
     assertThat(regularRaisesAt(behavior, 5)).isFalse();
@@ -204,7 +178,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldGrantCooldownWhileOnlyOtherElementsHaveUnresolvedIncidents() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
-    unresolvedConditionIncident(7L, "other-task");
+    unresolvedLoopIncident("other-task");
 
     // when / then
     assertThat(regularRaisesAt(behavior, 5)).isFalse();
@@ -214,7 +188,7 @@ final class BpmnLoopDetectionBehaviorTest {
   void shouldNotCheckUnresolvedBreachesWithinThreshold() {
     // given
     final var behavior = behavior(3, Map.of(), 3);
-    unresolvedConditionIncident(7L, "mi-task");
+    unresolvedLoopIncident("mi-task");
 
     // when / then
     assertThat(regularRaisesAt(behavior, 3)).isFalse();

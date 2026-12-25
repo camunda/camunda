@@ -16,7 +16,6 @@ import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.buffer.BufferUtil;
-import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
@@ -197,40 +196,14 @@ public final class BpmnLoopDetectionBehavior {
 
   /**
    * Returns whether an instance of the element in the process instance still holds an unresolved
-   * condition incident, e.g. from an earlier threshold breach. While such a breach is unresolved,
-   * no new cooldown budget is granted, so concurrent tokens reproducing the loop are each stopped
-   * instead of passing between the cooldown breach points.
+   * loop-detection incident. While such a breach is unresolved, no new cooldown budget is granted,
+   * so concurrent tokens reproducing the loop are each stopped instead of passing between the
+   * cooldown breach points.
    *
-   * <p>Only runs once the element is beyond its threshold. It reads the parent-child and incident
-   * column families only, so element instances read by the caller remain valid.
+   * <p>Only runs once the element is beyond its threshold and reads only the incident index.
    */
   private boolean hasUnresolvedBreach(final long processInstanceKey, final String elementId) {
-    final var pendingScopes = new ArrayDeque<Long>();
-    pendingScopes.push(processInstanceKey);
-    while (!pendingScopes.isEmpty()) {
-      final long scopeKey = pendingScopes.pop();
-      if (scopeKey != processInstanceKey && isUnresolvedBreach(scopeKey, elementId)) {
-        return true;
-      }
-      elementInstanceState.forEachChildKey(
-          scopeKey,
-          childKey -> {
-            pendingScopes.push(childKey);
-            return true;
-          });
-    }
-    return false;
-  }
-
-  private boolean isUnresolvedBreach(final long elementInstanceKey, final String elementId) {
-    final long incidentKey = incidentState.getProcessInstanceIncidentKey(elementInstanceKey);
-    if (incidentKey == IncidentState.MISSING_INCIDENT) {
-      return false;
-    }
-    final var incident = incidentState.getIncidentRecord(incidentKey);
-    return incident != null
-        && incident.getErrorType() == ErrorType.CONDITION_ERROR
-        && elementId.equals(incident.getElementId());
+    return incidentState.hasUnresolvedLoopDetectionIncident(processInstanceKey, elementId);
   }
 
   /**
