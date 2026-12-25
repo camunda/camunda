@@ -123,7 +123,7 @@ public class ElasticsearchSearchClient
       return transformScrollResponseHits(totalHits);
 
     } catch (final IOException | ElasticsearchException e) {
-      LOGGER.warn(ErrorMessages.ERROR_FAILED_FIND_ALL_QUERY, e);
+      LOGGER.debug(ErrorMessages.ERROR_FAILED_FIND_ALL_QUERY, e);
       throw new CamundaSearchException(
           ErrorMessages.ERROR_FAILED_FIND_ALL_QUERY, e, searchExceptionToReason(e));
     } finally {
