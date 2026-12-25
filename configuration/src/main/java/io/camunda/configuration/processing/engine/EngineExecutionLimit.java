@@ -21,8 +21,8 @@ public class EngineExecutionLimit {
   private int maxActivations = DEFAULT_EXECUTION_LIMIT_MAX_ACTIVATIONS;
 
   /**
-   * New activations allowed after resolving an execution limit incident. Defaults to 100; zero
-   * imposes no cap.
+   * Activations allowed after resolving an execution limit incident, including the resumed
+   * activation. Defaults to 100; zero imposes no cap.
    */
   private int retryActivations = DEFAULT_EXECUTION_LIMIT_RETRY_ACTIVATIONS;
 

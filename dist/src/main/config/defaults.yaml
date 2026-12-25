@@ -1766,8 +1766,8 @@ camunda: # Type: io.camunda.configuration.Camunda
         max-activations: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_EXECUTIONLIMIT_MAXACTIVATIONS
         # Activation caps by BPMN element type, overriding the global engine cap for those types.
         max-activations-by-type: null # Type: Map<String,Integer>, Env: CAMUNDA_PROCESSING_ENGINE_EXECUTIONLIMIT_MAXACTIVATIONSBYTYPE
-        # New activations allowed after resolving an execution limit incident. Defaults to 100; zero imposes
-        # no cap.
+        # Activations allowed after resolving an execution limit incident, including the resumed activation.
+        # Defaults to 100; zero imposes no cap.
         retry-activations: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_EXECUTIONLIMIT_RETRYACTIVATIONS
       
       job: # Type: io.camunda.configuration.processing.engine.EngineJob  
