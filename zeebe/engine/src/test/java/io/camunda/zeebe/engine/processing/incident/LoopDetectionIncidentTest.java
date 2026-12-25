@@ -18,12 +18,14 @@ import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.IncidentRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
+import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -169,6 +171,76 @@ public final class LoopDetectionIncidentTest {
 
     assertThat(incident.getValue().getElementId()).isEqualTo(TASK_ID);
     assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.CONDITION_ERROR);
+  }
+
+  @Test
+  public void shouldPauseRepeatingBoundaryTimerAndKeepItsRemainingOccurrence() {
+    // given
+    final var processId = "repeating-boundary-loop";
+    final var boundaryId = "repeating-loop-timer";
+    final var unrelatedTimerId = "unrelated-timer";
+    final var interval = Duration.ofMinutes(1);
+    engine
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(TASK_ID, t -> t.zeebeJobType(JOB_TYPE))
+                .boundaryEvent(boundaryId)
+                .cancelActivity(false)
+                .timerWithCycle("R5/PT1M")
+                .endEvent()
+                .moveToActivity(TASK_ID)
+                .boundaryEvent(unrelatedTimerId)
+                .cancelActivity(false)
+                .timerWithDuration("PT5M30S")
+                .endEvent()
+                .moveToActivity(TASK_ID)
+                .endEvent()
+                .done())
+        .deploy();
+    final var processInstanceKey = engine.processInstance().ofBpmnProcessId(processId).create();
+    for (int i = 0; i <= MAX_ACTIVATIONS; i++) {
+      RecordingExporter.timerRecords(TimerIntent.CREATED)
+          .withProcessInstanceKey(processInstanceKey)
+          .withHandlerNodeId(boundaryId)
+          .skip(i)
+          .getFirst();
+      engine.increaseTime(interval);
+    }
+    final var breach =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId(boundaryId)
+            .getFirst();
+
+    // when
+    engine.increaseTime(interval.plusSeconds(30));
+
+    // then
+    final var unrelatedOccurrence =
+        RecordingExporter.timerRecords(TimerIntent.TRIGGERED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withHandlerNodeId(unrelatedTimerId)
+            .getFirst();
+    assertThat(
+            RecordingExporter.timerRecords(TimerIntent.TRIGGERED)
+                .withProcessInstanceKey(processInstanceKey)
+                .takeWhile(record -> record.getPosition() < unrelatedOccurrence.getPosition()))
+        .hasSize(MAX_ACTIVATIONS + 1);
+
+    // when
+    engine.incident().ofInstance(processInstanceKey).withKey(breach.getKey()).resolve();
+    engine.increaseTime(interval);
+
+    // then
+    final var lastOccurrence =
+        RecordingExporter.timerRecords(TimerIntent.TRIGGERED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withHandlerNodeId(boundaryId)
+            .skip(MAX_ACTIVATIONS + 1)
+            .getFirst();
+    assertThat(lastOccurrence.getValue().getRepetitions()).isOne();
   }
 
   @Test

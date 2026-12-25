@@ -19,25 +19,92 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.TriggerTimersSideEffect;
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.YieldingDecorator;
+import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState.TimerVisitor;
+import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.engine.state.instance.TimerInstance;
+import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
+import io.camunda.zeebe.engine.util.ProcessingStateExtension;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.stream.api.scheduling.TaskResultBuilder;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 
 class DueDateTimerCheckSchedulerTest {
 
   @Nested
+  @ExtendWith(ProcessingStateExtension.class)
   final class TriggerTimersSideEffectTest {
+
+    private MutableProcessingState processingState;
+
+    @Test
+    void shouldReachUnblockedTimersAfterYieldingOnBlockedTimers() {
+      // given
+      final var clock = new TestActorClock();
+      clock.setTime(100);
+      final var instanceKey = 42L;
+      processingState
+          .getElementInstanceState()
+          .createInstance(
+              new ElementInstance(
+                  instanceKey,
+                  ProcessInstanceIntent.ELEMENT_ACTIVATED,
+                  new ProcessInstanceRecord()));
+      final var timerState = processingState.getTimerState();
+      final var timer = new TimerInstance();
+      timer.setProcessInstanceKey(instanceKey);
+      timer.setElementInstanceKey(instanceKey);
+      timer.setDueDate(100);
+      timer.setHandlerNodeId(BufferUtil.wrapString("blocked"));
+      for (long key = 1; key <= 12; key++) {
+        timer.setKey(key);
+        timerState.store(timer);
+      }
+      timer.setKey(13);
+      timer.setHandlerNodeId(BufferUtil.wrapString("unrelated"));
+      timerState.store(timer);
+
+      final var incidents = mock(IncidentState.class);
+      when(incidents.hasUnresolvedLoopDetectionIncident(instanceKey, "blocked"))
+          .thenAnswer(invocation -> clock.update());
+      final List<Long> triggers = new ArrayList<>();
+      final var builder = mock(TaskResultBuilder.class);
+      when(builder.appendCommandRecord(anyLong(), eq(TimerIntent.TRIGGER), any()))
+          .thenAnswer(invocation -> triggers.add(invocation.getArgument(0)));
+      final var checker = new TriggerTimersSideEffect(timerState, incidents, clock, true);
+
+      // when
+      checker.apply(builder);
+      checker.apply(builder);
+      final var nextCheck = checker.apply(builder);
+
+      // then
+      assertThat(triggers).containsExactly(13L);
+      assertThat(nextCheck).isGreaterThanOrEqualTo(clock.millis() + 900);
+
+      // when
+      when(incidents.hasUnresolvedLoopDetectionIncident(instanceKey, "blocked")).thenReturn(false);
+      checker.apply(builder);
+
+      // then
+      assertThat(triggers).contains(1L);
+    }
 
     @Test
     void shouldAbortIterationAndGiveYieldAfterSomeTimeHasPassed() {
@@ -64,7 +131,9 @@ class DueDateTimerCheckSchedulerTest {
           new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(
               mockTimer, testActorClock);
 
-      final var sut = new TriggerTimersSideEffect(testTimerInstanceState, testActorClock, true);
+      final var sut =
+          new TriggerTimersSideEffect(
+              testTimerInstanceState, mock(IncidentState.class), testActorClock, true);
 
       // when
       sut.apply(mockTaskResultBuilder);
@@ -108,7 +177,9 @@ class DueDateTimerCheckSchedulerTest {
           new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(
               mockTimer, testActorClock);
 
-      final var sut = new TriggerTimersSideEffect(testTimerInstanceState, testActorClock, true);
+      final var sut =
+          new TriggerTimersSideEffect(
+              testTimerInstanceState, mock(IncidentState.class), testActorClock, true);
 
       // when
       sut.apply(mockTaskResultBuilder);
@@ -220,7 +291,8 @@ class DueDateTimerCheckSchedulerTest {
     }
 
     @Override
-    public long processTimersWithDueDateBefore(final long timestamp, final TimerVisitor consumer) {
+    public long processTimersWithDueDateBefore(
+        final long timestamp, final @Nullable TimerPosition startAt, final TimerVisitor consumer) {
       var yield = false;
 
       while (!yield) {

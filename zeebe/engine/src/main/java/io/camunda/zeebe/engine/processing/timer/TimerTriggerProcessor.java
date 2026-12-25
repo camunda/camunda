@@ -22,6 +22,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.ElementInstanceState;
+import io.camunda.zeebe.engine.state.immutable.IncidentState;
 import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.instance.TimerInstance;
@@ -56,6 +57,7 @@ public final class TimerTriggerProcessor
   private final ProcessState processState;
   private final ElementInstanceState elementInstanceState;
   private final TimerInstanceState timerInstanceState;
+  private final IncidentState incidentState;
   private final ExpressionProcessor expressionProcessor;
   private final KeyGenerator keyGenerator;
   private final StateWriter stateWriter;
@@ -80,6 +82,7 @@ public final class TimerTriggerProcessor
     processState = processingState.getProcessState();
     elementInstanceState = processingState.getElementInstanceState();
     timerInstanceState = processingState.getTimerState();
+    incidentState = processingState.getIncidentState();
     keyGenerator = processingState.getKeyGenerator();
     eventHandle =
         new EventHandle(
@@ -106,6 +109,14 @@ public final class TimerTriggerProcessor
     }
 
     restoreStorageOrdinal(timer, timerInstance);
+    if (DueDateTimerCheckScheduler.isBlockedByLoopIncident(timerInstance, incidentState)) {
+      rejectionWriter.appendRejection(
+          record,
+          RejectionType.INVALID_STATE,
+          "Expected to trigger timer with key '%d', but its target has an unresolved loop incident."
+              .formatted(record.getKey()));
+      return;
+    }
 
     final var tenantId = timer.getTenantId();
     // this is an additional safeguard to avoid banning unrelated instances

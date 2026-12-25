@@ -21,6 +21,8 @@ public interface ScheduledTaskState {
 
   TimerInstanceState getTimerState();
 
+  IncidentState getIncidentState();
+
   JobState getJobState();
 
   DeploymentState getDeploymentState();

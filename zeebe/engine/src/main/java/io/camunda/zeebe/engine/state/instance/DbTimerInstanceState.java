@@ -18,6 +18,7 @@ import io.camunda.zeebe.db.impl.DbNil;
 import io.camunda.zeebe.engine.state.mutable.MutableTimerInstanceState;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 public final class DbTimerInstanceState implements MutableTimerInstanceState {
 
@@ -111,10 +112,15 @@ public final class DbTimerInstanceState implements MutableTimerInstanceState {
   }
 
   @Override
-  public long processTimersWithDueDateBefore(final long timestamp, final TimerVisitor consumer) {
+  public long processTimersWithDueDateBefore(
+      final long timestamp, final @Nullable TimerPosition startAt, final TimerVisitor consumer) {
     nextDueDate = -1L;
+    if (startAt != null) {
+      wrapDueDateKey(startAt.elementInstanceKey(), startAt.timerKey(), startAt.dueDate());
+    }
 
     dueDateColumnFamily.whileTrue(
+        startAt == null ? null : dueDateCompositeKey,
         key -> {
           final var dueDate = key.first().getValue();
           final var elementAndTimerKey = key.second();

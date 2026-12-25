@@ -55,7 +55,10 @@ final class DueDateTimerCheckSchedulerWriteFailureTest {
     featureFlags.setEnableTimerDueDateCheckerAsync(false);
     final var scheduler =
         new DueDateTimerCheckScheduler(
-            processingState.getTimerState(), featureFlags, actorScheduler.getClock());
+            processingState.getTimerState(),
+            processingState.getIncidentState(),
+            featureFlags,
+            actorScheduler.getClock());
 
     harness = new ScheduledTaskTestHarness(actorScheduler, scheduler);
   }
