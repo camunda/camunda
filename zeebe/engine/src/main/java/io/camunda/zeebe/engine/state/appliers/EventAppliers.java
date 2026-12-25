@@ -843,10 +843,7 @@ public final class EventAppliers implements EventApplier {
         IncidentIntent.CREATED,
         1,
         new IncidentCreatedApplier(state.getIncidentState(), state.getJobState()));
-    register(
-        IncidentIntent.CREATED,
-        2,
-        new IncidentCreatedV2Applier(state.getIncidentState(), state.getJobState()));
+    register(IncidentIntent.CREATED, 2, new IncidentCreatedV2Applier(state));
     register(
         IncidentIntent.RESOLVED,
         1,
@@ -866,8 +863,12 @@ public final class EventAppliers implements EventApplier {
         IncidentIntent.RESOLVED,
         4,
         new IncidentResolvedV4Applier(
-            state.getIncidentState(), state.getJobState(), state.getElementInstanceState()));
+            state.getIncidentState(),
+            state.getJobState(),
+            state.getElementInstanceState(),
+            state.getExecutionCounterState()));
     register(IncidentIntent.MIGRATED, new IncidentMigratedApplier(state.getIncidentState()));
+    register(IncidentIntent.MIGRATED, 2, new IncidentMigratedV2Applier(state));
   }
 
   private void registerProcessMessageSubscriptionEventAppliers(final MutableProcessingState state) {

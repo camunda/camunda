@@ -69,9 +69,68 @@ public final class DbExecutionCounterState implements MutableExecutionCounterSta
   }
 
   @Override
+  public void markBreach(
+      final long processInstanceKey,
+      final ExecutionCounterKind kind,
+      final DirectBuffer elementId) {
+    wrapKey(processInstanceKey, kind, elementId);
+    final var counter = getOrCreate();
+    counter.markBreach();
+    counters.upsert(counterKey, counter);
+  }
+
+  @Override
+  public void clearBreach(
+      final long processInstanceKey,
+      final ExecutionCounterKind kind,
+      final DirectBuffer elementId) {
+    wrapKey(processInstanceKey, kind, elementId);
+    clearOpenIncident();
+  }
+
+  @Override
+  public void moveBreach(
+      final long processInstanceKey,
+      final ExecutionCounterKind kind,
+      final DirectBuffer source,
+      final DirectBuffer target) {
+    if (source.equals(target)) {
+      return;
+    }
+    wrapKey(processInstanceKey, kind, source);
+    if (!clearOpenIncident()) {
+      throw new IllegalStateException(
+          "Cannot move a missing execution limit incident in process instance "
+              + processInstanceKey);
+    }
+    wrapKey(processInstanceKey, kind, target);
+    final var counter = getOrCreate();
+    counter.addOpenIncident();
+    counters.upsert(counterKey, counter);
+  }
+
+  @Override
   public void removeAll(final long processInstanceKey) {
     instanceKey.wrapLong(processInstanceKey);
     counters.whileEqualPrefix(instanceKey, counters::deleteExisting);
+  }
+
+  private ExecutionCounterValue getOrCreate() {
+    final var counter = counters.get(counterKey);
+    return counter == null ? new ExecutionCounterValue() : counter;
+  }
+
+  private boolean clearOpenIncident() {
+    final var counter = counters.get(counterKey);
+    if (counter == null || !counter.clearBreach()) {
+      return false;
+    }
+    if (counter.hasNoActivationsOrIncidents()) {
+      counters.deleteExisting(counterKey);
+    } else {
+      counters.upsert(counterKey, counter);
+    }
+    return true;
   }
 
   private void wrapKey(

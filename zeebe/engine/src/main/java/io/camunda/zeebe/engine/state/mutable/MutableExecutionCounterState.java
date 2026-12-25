@@ -16,5 +16,12 @@ import org.jspecify.annotations.NullMarked;
 public interface MutableExecutionCounterState extends ExecutionCounterState {
   void increment(long processInstanceKey, ExecutionCounterKind kind, DirectBuffer elementId);
 
+  void markBreach(long processInstanceKey, ExecutionCounterKind kind, DirectBuffer elementId);
+
+  void clearBreach(long processInstanceKey, ExecutionCounterKind kind, DirectBuffer elementId);
+
+  void moveBreach(
+      long processInstanceKey, ExecutionCounterKind kind, DirectBuffer source, DirectBuffer target);
+
   void removeAll(long processInstanceKey);
 }

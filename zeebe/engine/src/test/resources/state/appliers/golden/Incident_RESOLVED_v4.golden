@@ -7,10 +7,14 @@
  */
 package io.camunda.zeebe.engine.state.appliers;
 
+import static java.util.Objects.requireNonNull;
+
 import io.camunda.zeebe.engine.processing.job.JobThrowErrorProcessor;
 import io.camunda.zeebe.engine.state.TypedEventApplier;
+import io.camunda.zeebe.engine.state.executionlimit.ExecutionCounterKind;
 import io.camunda.zeebe.engine.state.immutable.JobState.State;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
+import io.camunda.zeebe.engine.state.mutable.MutableExecutionCounterState;
 import io.camunda.zeebe.engine.state.mutable.MutableIncidentState;
 import io.camunda.zeebe.engine.state.mutable.MutableJobState;
 import io.camunda.zeebe.protocol.impl.record.value.incident.IncidentRecord;
@@ -33,23 +37,43 @@ final class IncidentResolvedV4Applier implements TypedEventApplier<IncidentInten
   private final MutableIncidentState incidentState;
   private final MutableJobState jobState;
   private final MutableElementInstanceState elementInstanceState;
+  private final MutableExecutionCounterState counters;
 
   IncidentResolvedV4Applier(
       final MutableIncidentState incidentState,
       final MutableJobState jobState,
-      final MutableElementInstanceState elementInstanceState) {
+      final MutableElementInstanceState elementInstanceState,
+      final MutableExecutionCounterState counters) {
     this.incidentState = incidentState;
     this.jobState = jobState;
     this.elementInstanceState = elementInstanceState;
+    this.counters = counters;
   }
 
   @Override
   public void applyState(final long incidentKey, final IncidentRecord value) {
     if (value.getErrorType() == ErrorType.EXTRACT_VALUE_ERROR) {
       resetListenerIndices(value);
+    } else if (value.getErrorType() == ErrorType.EXECUTION_LIMIT_EXCEEDED) {
+      clearExecutionLimitBreach(value);
     }
     reactivateJobIfNeeded(value);
     incidentState.deleteIncident(incidentKey);
+  }
+
+  private void clearExecutionLimitBreach(final IncidentRecord value) {
+    final var element = elementInstanceState.getInstance(value.getElementInstanceKey());
+    final long instance = value.getProcessInstanceKey();
+    final var elementId = value.getElementIdBuffer();
+    if (element == null) {
+      for (final var kind : ExecutionCounterKind.values()) {
+        counters.clearBreach(instance, kind, elementId);
+      }
+    } else {
+      final var kind =
+          requireNonNull(ExecutionCounterKind.of(element.getValue().getBpmnElementType()));
+      counters.clearBreach(instance, kind, elementId);
+    }
   }
 
   private void reactivateJobIfNeeded(final IncidentRecord value) {

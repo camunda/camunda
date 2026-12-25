@@ -27,6 +27,27 @@ final class ExecutionCounterValue extends UnpackedObject implements DbValue {
     count.setValue(count.getValue() + 1);
   }
 
+  void markBreach() {
+    lastBreach.setValue(count.getValue());
+    addOpenIncident();
+  }
+
+  void addOpenIncident() {
+    unresolved.setValue(unresolved.getValue() + 1);
+  }
+
+  boolean clearBreach() {
+    if (unresolved.getValue() == 0) {
+      return false;
+    }
+    unresolved.setValue(unresolved.getValue() - 1);
+    return true;
+  }
+
+  boolean hasNoActivationsOrIncidents() {
+    return count.getValue() == 0 && unresolved.getValue() == 0;
+  }
+
   ActivationCount snapshot() {
     return new ActivationCount(count.getValue(), lastBreach.getValue(), unresolved.getValue());
   }
