@@ -1,0 +1,1013 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.zeebe.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
+
+import jakarta.annotation.PostConstruct;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.context.event.ApplicationPreparedEvent;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.mock.env.MockEnvironment;
+
+class EffectiveConfigListenerTest {
+
+  private static final String SECRET = "s3cr3t-sentinel";
+  private static final String MASKED = "****";
+  private static final String REST = "camunda.client.rest-address";
+  private static final String GRPC = "camunda.client.grpc-address";
+  private static final String BASE_URL = "load-tester.optimize.base-url";
+  private static final String KEYCLOAK_URL = "load-tester.optimize.keycloak-url";
+  private static final List<String> NOTHING = List.of();
+
+  @ParameterizedTest(name = "{argumentSetName}")
+  @MethodSource("environments")
+  void shouldDescribeTheSettingsOfAnEnvironmentTheWayTheApplicationUsesThem(
+      final MockEnvironment environment,
+      final List<String> printed,
+      final List<String> notPrinted) {
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description)).containsAll(printed);
+    assertThat(notPrinted).filteredOn(description::contains).isEmpty();
+    assertThat(description).doesNotContain(SECRET, "\n", "\r");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "camunda.client.rest-address",
+        "camunda.client.restAddress",
+        "camunda.client.rest_address"
+      })
+  void shouldDescribeASettingOnceUnderItsDashedNameWhicheverWayItIsSpelled(final String spelling) {
+    // given
+    final var environment = new MockEnvironment().withProperty(spelling, "http://gateway:8080");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.contains("rest-address"))
+        .containsExactly("camunda.client.rest-address=http://gateway:8080");
+  }
+
+  @Test
+  @Timeout(30)
+  void shouldDescribeASettingThatIsGivenByItsLegacyName() {
+    // given
+    final var logged = new ArrayList<String>();
+    final var listener =
+        new EffectiveConfigListener() {
+          @Override
+          void log(final String description) {
+            logged.add(description);
+          }
+        };
+
+    // when
+    try (final var ignored =
+        new SpringApplicationBuilder(WaitingForTheCluster.class)
+            .web(WebApplicationType.NONE)
+            .listeners(listener)
+            .run("--zeebe.client.job.poll-interval=7s")) {
+
+      // then
+      assertThat(logged)
+          .singleElement()
+          .satisfies(
+              line ->
+                  assertThat(entriesOf(line))
+                      .contains("camunda.client.worker.defaults.poll-interval=7s")
+                      .noneMatch(entry -> entry.startsWith("zeebe.")));
+    }
+  }
+
+  @Test
+  void shouldWalkTheSettingsOfAnyPropertiesClassWithoutAListOfThem() {
+    // given
+    final var properties = new SettingsOfAnyClass();
+
+    // when
+    final var settings = EffectiveConfigListener.walk(properties);
+
+    // then
+    assertThat(settings.printed().keySet())
+        .containsExactlyInAnyOrder(
+            "threads", "names", "section.timeout", "sections.first.timeout", "mode");
+    assertThat(settings.notPrinted()).containsExactlyInAnyOrder("headers", "blob", "objects");
+    assertThat(EffectiveConfigListener.printed(properties))
+        .containsEntry("threads", "2")
+        .containsEntry("names", "a,b")
+        .containsEntry("section.timeout", "5s")
+        .containsEntry("sections.first.timeout", "5s")
+        .containsEntry("mode", "first-mode")
+        .doesNotContainKeys("headers", "blob", "objects");
+  }
+
+  @Test
+  void shouldMaskASettingWhoseGetterThrowsAndStillPrintTheOthers() {
+    // given
+    final var properties = new SettingsWithAThrowingGetter();
+
+    // when
+    final var printed = EffectiveConfigListener.printed(properties);
+
+    // then
+    assertThat(printed).containsEntry("broken", "****").containsEntry("fine", "ok");
+    assertThat(printed.values()).noneMatch(value -> value.contains(SECRET));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "camunda.client.auth.client-secret",
+        "camunda.client.auth.clientSecret",
+        "camunda.client.AUTH.CLIENT_SECRET",
+        "camunda.client.auth.password",
+        "camunda.client.auth.token-url",
+        "camunda.client.auth.keystore-password",
+        "camunda.client.mtls.key-passphrase",
+        "camunda.client.mtls.key",
+        "camunda.client.mtls.cert-path",
+        "camunda.client.cloud.cluster-id",
+        "camunda.client.cluster-variables.variables[0].name",
+        "camunda.client.cluster-variables.variables[0].value",
+        "camunda.client.ca-certificate-path",
+        "camunda.clients.query.auth.client-secret",
+        "camunda.clients.query.auth.password",
+        "camunda.clients.query.mtls.key",
+        "camunda.clients.query.ca-certificate-path",
+        "load-tester.optimize.client-secret",
+        "load-tester.optimize.client-id",
+        "load-tester.optimize.audience"
+      })
+  void shouldNeverPrintASettingOfACredentialSectionWhicheverWayItIsSpelled(final String spelling) {
+    // given
+    final var environment = new MockEnvironment().withProperty(spelling, SECRET);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).doesNotContain(SECRET);
+  }
+
+  @Test
+  void shouldDescribeTheAuthenticationMethodAndNoOtherSettingOfTheSection() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.auth.method", "oidc")
+            .withProperty("camunda.client.auth.client-secret", SECRET)
+            .withProperty("camunda.client.auth.token-url", "https://idp/token/" + SECRET);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.startsWith("camunda.client.auth."))
+        .containsExactly("camunda.client.auth.method=oidc");
+    assertThat(description).doesNotContain(SECRET);
+  }
+
+  @ParameterizedTest(name = "unprintable name #{index}")
+  @ValueSource(strings = {"alpha\nbravo", "charlie delta"})
+  void shouldNotLetTheNameOfAWorkerOverrideBreakTheLine(final String name) {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[" + name + "].max-jobs-active", "6")
+            .withProperty("camunda.client.worker.override.plain-task.max-jobs-active", "7");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(description).doesNotContain("\n", "alpha", "bravo", "charlie delta");
+    assertThat(entriesOf(description))
+        .contains(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.plain-task.max-jobs-active=7");
+  }
+
+  @Test
+  void shouldDescribeEveryWorkerOverrideWhoseNameIsNotPrinted() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[charlie delta].max-jobs-active", "8")
+            .withProperty("camunda.client.worker.override[alpha\nbravo].max-jobs-active", "6")
+            .withProperty("camunda.client.worker.override[echo\tfoxtrot].max-jobs-active", "9")
+            .withProperty("camunda.client.worker.override.plain-task.max-jobs-active", "7");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override."))
+        .containsExactlyInAnyOrder(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.****2.max-jobs-active=8",
+            "camunda.client.worker.override.****3.max-jobs-active=9",
+            "camunda.client.worker.override.plain-task.max-jobs-active=7");
+    assertThat(description).doesNotContain("alpha", "bravo", "charlie", "echo", "foxtrot");
+  }
+
+  @Test
+  void shouldDescribeTwoWorkerOverridesWhoseNamesHaveTheSameHash() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[Aa task].max-jobs-active", "6")
+            .withProperty("camunda.client.worker.override[BB task].max-jobs-active", "8");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat("Aa task".hashCode()).isEqualTo("BB task".hashCode());
+    assertThat(entriesOf(description))
+        .filteredOn(entry -> entry.startsWith("camunda.client.worker.override."))
+        .containsExactlyInAnyOrder(
+            "camunda.client.worker.override.****.max-jobs-active=6",
+            "camunda.client.worker.override.****2.max-jobs-active=8");
+  }
+
+  @Test
+  void shouldNotDescribeAnInheritedWorkerOverrideWhoseNameIsNotPrintedAsOverridden() {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.client.worker.override[bravo charlie].max-jobs-active", "6")
+            .withProperty("camunda.clients.main.primary", "true")
+            .withProperty("camunda.clients.main.worker.override[alpha bravo].max-jobs-active", "8");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    final var shared =
+        entriesOf(description).stream()
+            .filter(entry -> entry.startsWith("camunda.client.worker.override."))
+            .toList();
+    final var named =
+        entriesOf(description).stream()
+            .filter(entry -> entry.startsWith("camunda.clients.main.worker.override."))
+            .toList();
+    assertThat(shared).hasSize(1).allMatch(entry -> entry.endsWith(".max-jobs-active=6"));
+    assertThat(named).hasSize(1).allMatch(entry -> entry.endsWith(".max-jobs-active=8"));
+    assertThat(named.get(0).substring("camunda.clients.main.".length()))
+        .isNotEqualTo(shared.get(0).substring("camunda.client.".length()));
+  }
+
+  @ParameterizedTest(name = "{0} model at 100 per {1} -> {2} in flight")
+  @CsvSource({"open,1s,1000", "closed,1s,100", "closed,10s,10", "open,10s,100"})
+  void shouldDescribeTheMaxInFlightRequestsOfTheWorkloadModelAndTheRatePerSecond(
+      final String workloadModel, final String rateDuration, final String maxInFlight) {
+    // given
+    final var environment =
+        new MockEnvironment()
+            .withProperty("load-tester.starter.rate", "100")
+            .withProperty("load-tester.starter.rate-duration", rateDuration)
+            .withProperty("load-tester.starter.workload-model", workloadModel);
+    environment.setActiveProfiles("starter");
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description))
+        .contains(
+            "load-tester.starter.max-in-flight-requests=" + maxInFlight,
+            "load-tester.starter.rate-duration=" + rateDuration);
+  }
+
+  @ParameterizedTest(name = "{0}: {1} -> {2}")
+  @MethodSource("addresses")
+  void shouldPrintAnAddressWithoutAnythingThatCouldBeACredentialOrMaskIt(
+      final String setting, final String address, final String printed) {
+    // given
+    final var environment = new MockEnvironment().withProperty(setting, address);
+
+    // when
+    final var description = EffectiveConfigListener.describe(environment);
+
+    // then
+    assertThat(entriesOf(description)).contains(setting + "=" + printed);
+    assertThat(description).doesNotContain(SECRET, "\n", "\r");
+  }
+
+  @ParameterizedTest(name = "{0} = {1}")
+  @MethodSource("valuesOfAddressSettings")
+  void shouldMaskTheValueOfAnAddressSettingWhateverItsSyntax(
+      final String setting, final String value) {
+    // given
+    final var environment = new MockEnvironment().withProperty(setting, value);
+
+    // when
+    final var description = describeUnlessItCannotBeBound(environment);
+
+    // then
+    assertThat(description).doesNotContain(SECRET);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"48151623", "s3cr3tsentinel", "alpha@bravo#charlie"})
+  void shouldNeverPrintAPasswordPlacedInAnAddress(final String password) {
+    // given
+    final var passwordParts = List.of(password.split("[@#]"));
+    final var addresses = addressesContaining(password);
+
+    // when
+    final var leaks =
+        addresses.stream()
+            .filter(
+                address -> {
+                  final var environment = new MockEnvironment().withProperty(BASE_URL, address);
+                  final var description = EffectiveConfigListener.describe(environment);
+                  return passwordParts.stream().anyMatch(description::contains);
+                })
+            .toList();
+
+    // then
+    assertThat(leaks).isEmpty();
+  }
+
+  @Test
+  void shouldNotFailTheStartupWhenAValueCannotBeBound() {
+    // given
+    final var failures = new ArrayList<String>();
+    final var listener =
+        new EffectiveConfigListener() {
+          @Override
+          void logFailure(final String errorType) {
+            failures.add(errorType);
+          }
+        };
+    final var environment =
+        new MockEnvironment().withProperty("load-tester.starter.rate", "fast " + SECRET);
+
+    // when / then
+    assertThatCode(() -> listener.onApplicationEvent(preparedEventOf(environment)))
+        .doesNotThrowAnyException();
+    assertThat(failures).singleElement().isEqualTo(BindException.class.getName());
+  }
+
+  @Test
+  void shouldNotFailTheStartupWhenThePropertiesCannotBeRead() {
+    // given
+    final var listener = new EffectiveConfigListener();
+
+    // when / then
+    assertThatCode(() -> listener.onApplicationEvent(unreadableEvent("cannot read")))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldReportAFailureWithoutItsMessage() {
+    // given
+    final var failures = new ArrayList<String>();
+    final var listener =
+        new EffectiveConfigListener() {
+          @Override
+          void logFailure(final String errorType) {
+            failures.add(errorType);
+          }
+        };
+
+    // when
+    listener.onApplicationEvent(unreadableEvent("cannot read " + SECRET));
+
+    // then
+    assertThat(failures)
+        .singleElement()
+        .isEqualTo(IllegalStateException.class.getName())
+        .satisfies(failure -> assertThat(failure).doesNotContain(SECRET));
+  }
+
+  @Test
+  @Timeout(30)
+  void shouldLogBeforeAnyBeanIsCreated() {
+    // given
+    final var events = new ArrayList<String>();
+    WaitingForTheCluster.events = events;
+    final var listener =
+        new EffectiveConfigListener() {
+          @Override
+          void log(final String description) {
+            events.add("configuration logged");
+          }
+        };
+
+    // when
+    try (final var ignored =
+        new SpringApplicationBuilder(WaitingForTheCluster.class)
+            .web(WebApplicationType.NONE)
+            .listeners(listener)
+            .run()) {
+
+      // then
+      assertThat(events).containsExactly("configuration logged", "waiting for the cluster");
+    }
+  }
+
+  /**
+   * An environment, the entries that the line has for it, and the text that is nowhere in the line.
+   * That no secret and no line break is in the line is checked for every environment.
+   */
+  static Stream<Arguments> environments() {
+    return Stream.of(
+        // values
+        argumentSet(
+            "a property of the load tester and of the client",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.threads", "3")
+                .withProperty("camunda.client.rest-address", "http://gateway:8080"),
+            List.of(
+                "load-tester.starter.threads=3", "camunda.client.rest-address=http://gateway:8080"),
+            NOTHING),
+        argumentSet(
+            "the default of a setting that is not set",
+            new MockEnvironment(),
+            List.of(
+                "load-tester.starter.rate=300",
+                "load-tester.starter.process-id=benchmark",
+                "load-tester.monitor-data-availability-interval=250ms",
+                "camunda.client.enabled=true"),
+            NOTHING),
+        argumentSet(
+            "every job worker default",
+            new MockEnvironment()
+                .withProperty("camunda.client.worker.defaults.stream-inactivity-timeout", "45s")
+                .withProperty("camunda.client.worker.defaults.max-retries", "2")
+                .withProperty("camunda.client.worker.defaults.max-jobs-active", "30")
+                .withProperty("camunda.client.worker.defaults.poll-interval", "100ms")
+                .withProperty("camunda.client.worker.defaults.fetch-variables", "a,b"),
+            List.of(
+                "camunda.client.worker.defaults.stream-inactivity-timeout=45s",
+                "camunda.client.worker.defaults.max-retries=2",
+                "camunda.client.worker.defaults.max-jobs-active=30",
+                "camunda.client.worker.defaults.poll-interval=100ms",
+                "camunda.client.worker.defaults.fetch-variables=a,b"),
+            NOTHING),
+        argumentSet(
+            "the worker overrides by their name",
+            new MockEnvironment()
+                .withProperty("camunda.client.worker.override.benchmark-task.max-jobs-active", "5")
+                .withProperty("camunda.client.worker.override.other-task.timeout", "2m"),
+            List.of(
+                "camunda.client.worker.override.benchmark-task.max-jobs-active=5",
+                "camunda.client.worker.override.other-task.timeout=2m"),
+            NOTHING),
+        argumentSet(
+            "the message and request limits of the client",
+            new MockEnvironment()
+                .withProperty("camunda.client.max-message-size", "10MB")
+                .withProperty("camunda.client.message-time-to-live", "2h")
+                .withProperty("camunda.client.request-timeout-offset", "1500ms")
+                .withProperty("camunda.client.prefix-physical-tenant-path", "false"),
+            List.of(
+                "camunda.client.max-message-size=10485760B",
+                "camunda.client.message-time-to-live=2h",
+                "camunda.client.request-timeout-offset=1500ms",
+                "camunda.client.prefix-physical-tenant-path=false"),
+            NOTHING),
+        argumentSet(
+            "values the way they are configured",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.rate", "1.5")
+                .withProperty("load-tester.starter.rate-duration", "1000ms")
+                .withProperty("load-tester.starter.with-results-timeout", "PT90S")
+                .withProperty("load-tester.starter.workload-model", "CLOSED")
+                .withProperty("camunda.client.mode", "self-managed")
+                .withProperty("camunda.client.auth.method", "oidc"),
+            List.of(
+                "load-tester.starter.rate=1.5",
+                "load-tester.starter.rate-duration=1s",
+                "load-tester.starter.with-results-timeout=90s",
+                "load-tester.starter.workload-model=closed",
+                "camunda.client.mode=self-managed",
+                "camunda.client.auth.method=oidc"),
+            NOTHING),
+        argumentSet(
+            "a duration with a fraction of a millisecond, not rounded",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.rate-duration", "PT0.0015S")
+                .withProperty("load-tester.starter.with-results-timeout", "PT0.0005S"),
+            List.of(
+                "load-tester.starter.rate-duration=PT0.0015S",
+                "load-tester.starter.with-results-timeout=PT0.0005S"),
+            NOTHING),
+        argumentSet(
+            "the shared physical tenant id as the application uses it",
+            new MockEnvironment().withProperty("camunda.client.physical-tenant-id", " finance "),
+            List.of("camunda.client.physical-tenant-id=finance"),
+            NOTHING),
+        argumentSet(
+            "a setting that an environment variable sets",
+            withVariables(
+                new MockEnvironment(),
+                Map.of(
+                    "CAMUNDA_CLIENT_REST_ADDRESS", "http://gateway:8080",
+                    "CAMUNDA_CLIENT_KEEP_ALIVE", "9s",
+                    "LOAD_TESTER_STARTER_RATE", "500")),
+            List.of(
+                "camunda.client.rest-address=http://gateway:8080",
+                "camunda.client.keep-alive=9s",
+                "load-tester.starter.rate=500"),
+            NOTHING),
+        argumentSet(
+            "the value of an environment variable that overrides a property",
+            withVariables(
+                new MockEnvironment()
+                    .withProperty("camunda.client.rest-address", "http://property:8080"),
+                Map.of("CAMUNDA_CLIENT_REST_ADDRESS", "http://variable:8080")),
+            List.of("camunda.client.rest-address=http://variable:8080"),
+            List.of("http://property:8080")),
+        argumentSet(
+            "a setting that is given by a placeholder",
+            new MockEnvironment()
+                .withProperty("camunda.client.rest-address", "${GATEWAY:http://fallback:8080}")
+                .withProperty("load-tester.starter.threads", "${THREADS}")
+                .withProperty("THREADS", "7"),
+            List.of(
+                "camunda.client.rest-address=http://fallback:8080",
+                "load-tester.starter.threads=7"),
+            NOTHING),
+
+        // lists
+        argumentSet(
+            "the extra BPMN models of indexed properties",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.extra-bpmn-models[0]", "bpmn/first.bpmn")
+                .withProperty("load-tester.starter.extra-bpmn-models[1]", "bpmn/second.bpmn"),
+            List.of("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,bpmn/second.bpmn"),
+            NOTHING),
+        argumentSet(
+            "the extra BPMN models of a comma separated value",
+            new MockEnvironment()
+                .withProperty(
+                    "load-tester.starter.extra-bpmn-models", "bpmn/first.bpmn, bpmn/second.bpmn"),
+            List.of("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,bpmn/second.bpmn"),
+            NOTHING),
+        argumentSet(
+            "a list with an entry that holds a comma, so its entries can be told apart",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.extra-bpmn-models[0]", "bpmn/first,second.bpmn")
+                .withProperty("load-tester.starter.extra-bpmn-models[1]", "bpmn/third.bpmn"),
+            List.of("load-tester.starter.extra-bpmn-models=****"),
+            NOTHING),
+        argumentSet(
+            "the entry of a list that is not plain text",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.extra-bpmn-models[0]", "bpmn/first.bpmn")
+                .withProperty(
+                    "load-tester.starter.extra-bpmn-models[1]", "bpmn/second?x=" + SECRET),
+            List.of("load-tester.starter.extra-bpmn-models=bpmn/first.bpmn,****"),
+            NOTHING),
+
+        // text that is not plain
+        argumentSet(
+            "a value that is neither plain text nor an address",
+            new MockEnvironment().withProperty("load-tester.worker.message-name", "ready?#1"),
+            List.of("load-tester.worker.message-name=****"),
+            NOTHING),
+        argumentSet(
+            "a value with line breaks",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.payload-path", "first\nsecond\r\nthird"),
+            List.of("load-tester.starter.payload-path=****"),
+            NOTHING),
+        argumentSet(
+            "the relative path of a setting that is not an address",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.payload-path", "bpmn/big_payload.json"),
+            List.of("load-tester.starter.payload-path=bpmn/big_payload.json"),
+            NOTHING),
+        argumentSet(
+            "a value with a placeholder that cannot be resolved",
+            new MockEnvironment()
+                .withProperty(
+                    "load-tester.optimize.base-url", "https://user:" + SECRET + "@${MISSING}")
+                .withProperty("load-tester.starter.threads", "3"),
+            List.of("load-tester.optimize.base-url=****", "load-tester.starter.threads=3"),
+            NOTHING),
+
+        // the starter and the worker
+        argumentSet(
+            "the settings of the starter and the worker when neither profile is active",
+            new MockEnvironment(),
+            List.of("load-tester.starter.threads=2", "load-tester.worker.completion-delay=300ms"),
+            NOTHING),
+        argumentSet(
+            "no settings of the worker in the starter",
+            withProfile(new MockEnvironment(), "starter"),
+            List.of("load-tester.starter.threads=2"),
+            List.of("load-tester.worker.")),
+        argumentSet(
+            "no settings of the starter in the worker",
+            withProfile(new MockEnvironment(), "worker"),
+            List.of("load-tester.worker.completion-delay=300ms"),
+            List.of("load-tester.starter.")),
+        argumentSet(
+            "the derived max in-flight requests of the starter, with the defaults",
+            withProfile(new MockEnvironment(), "starter"),
+            List.of("load-tester.starter.max-in-flight-requests=3000"),
+            NOTHING),
+        argumentSet(
+            "the settings when the rate duration is zero",
+            withProfile(
+                new MockEnvironment()
+                    .withProperty("load-tester.starter.rate", "100")
+                    .withProperty("load-tester.starter.rate-duration", "0s")
+                    .withProperty("camunda.client.rest-address", "http://gateway:8080"),
+                "starter"),
+            List.of(
+                "load-tester.starter.rate-per-second=Infinity",
+                "load-tester.starter.rate-duration=0ms",
+                "camunda.client.rest-address=http://gateway:8080"),
+            NOTHING),
+        argumentSet(
+            "no max in-flight requests outside the starter",
+            withProfile(
+                new MockEnvironment().withProperty("load-tester.starter.rate", "100"), "worker"),
+            NOTHING,
+            List.of("max-in-flight-requests")),
+
+        // named clients
+        argumentSet(
+            "the settings of each named client that differ from the shared ones",
+            new MockEnvironment()
+                .withProperty("camunda.client.request-timeout", "5s")
+                .withProperty("camunda.client.keep-alive", "9s")
+                .withProperty("camunda.clients.main.primary", "true")
+                .withProperty("camunda.clients.main.request-timeout", "3s")
+                .withProperty("camunda.clients.query.primary", "false"),
+            List.of(
+                "camunda.client.request-timeout=5s",
+                "camunda.clients.main.primary=true",
+                "camunda.clients.main.request-timeout=3s",
+                "camunda.clients.query.primary=false"),
+            List.of("camunda.clients.query.request-timeout", "camunda.clients.main.keep-alive")),
+        argumentSet(
+            "a setting that a named client clears, as unset",
+            new MockEnvironment()
+                .withProperty("camunda.client.physical-tenant-id", "finance")
+                .withProperty("camunda.clients.main.primary", "true")
+                .withProperty("camunda.clients.main.physical-tenant-id", " ")
+                .withProperty("camunda.clients.query.primary", "false"),
+            List.of(
+                "camunda.client.physical-tenant-id=finance",
+                "camunda.clients.main.physical-tenant-id=<unset>"),
+            List.of("camunda.clients.query.physical-tenant-id")),
+        argumentSet(
+            "an address of a named client that differs only where it is not printed",
+            new MockEnvironment()
+                .withProperty("camunda.client.rest-address", "http://gateway:8080/blue")
+                .withProperty("camunda.client.grpc-address", "http://gateway:26500")
+                .withProperty("camunda.clients.main.primary", "true")
+                .withProperty("camunda.clients.main.rest-address", "http://gateway:8080/green")
+                .withProperty(
+                    "camunda.clients.main.grpc-address", "http://" + SECRET + "@gateway:26500")
+                .withProperty("camunda.clients.query.primary", "false"),
+            List.of(
+                "camunda.client.rest-address=http://gateway:8080/****",
+                "camunda.clients.main.rest-address=http://gateway:8080/****",
+                "camunda.clients.main.grpc-address=http://gateway:26500"),
+            List.of(
+                "camunda.clients.query.rest-address",
+                "camunda.clients.query.grpc-address",
+                "blue",
+                "green")),
+        argumentSet(
+            "no blank shared physical tenant id for any client",
+            new MockEnvironment()
+                .withProperty("camunda.client.physical-tenant-id", " ")
+                .withProperty("camunda.clients.main.primary", "true")
+                .withProperty("camunda.clients.query.primary", "false"),
+            List.of("camunda.clients.main.primary=true"),
+            List.of("physical-tenant-id")),
+        argumentSet(
+            "no named clients when only the shared client is configured",
+            new MockEnvironment().withProperty("camunda.client.request-timeout", "5s"),
+            NOTHING,
+            List.of("camunda.clients")),
+
+        // settings that are not printed
+        argumentSet(
+            "settings outside the load tester and the clients",
+            new MockEnvironment()
+                .withProperty("spring.application.name", "outside")
+                .withProperty("server.port", "9999")
+                .withProperty("camunda.other.thing", "outside")
+                .withProperty("load-tester-other.thing", "outside"),
+            NOTHING,
+            List.of("outside", "9999", "spring", "server")),
+        argumentSet(
+            "a setting that nothing reads",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.brand-new-setting", "unread")
+                .withProperty("camunda.client.brand-new-setting", "unread")
+                .withProperty("camunda.client.worker.defaults.brand-new-setting", "unread"),
+            NOTHING,
+            List.of("brand-new-setting", "unread")),
+        argumentSet(
+            "a setting that no properties class defines",
+            new MockEnvironment()
+                .withProperty("camunda.client.api-key", SECRET)
+                .withProperty("camunda.client.auth.new-credential", SECRET)
+                .withProperty("camunda.client.worker.defaults.token", SECRET)
+                .withProperty("camunda.clients.query.password", SECRET)
+                .withProperty("load-tester.starter.password", SECRET)
+                .withProperty("load-tester.optimize.token", SECRET),
+            NOTHING,
+            NOTHING),
+        argumentSet(
+            "a setting of a credential section that an environment variable sets",
+            withVariables(
+                new MockEnvironment(),
+                Map.of(
+                    "CAMUNDA_CLIENT_AUTH_CLIENT_SECRET", SECRET,
+                    "CAMUNDA_CLIENT_AUTH_PASSWORD", SECRET,
+                    "CAMUNDA_CLIENT_MTLS_KEY_PASSPHRASE", SECRET,
+                    "CAMUNDA_CLIENTS_QUERY_AUTH_CLIENT_SECRET", SECRET,
+                    "CAMUNDA_CLIENTS_MY_CLIENT_AUTH_CLIENT_SECRET", SECRET,
+                    "LOAD_TESTER_OPTIMIZE_CLIENT_SECRET", SECRET)),
+            NOTHING,
+            NOTHING));
+  }
+
+  /** An address setting, a value it is given, and the text that is printed for the value. */
+  static Stream<Arguments> addresses() {
+    return Stream.of(
+        // user info, query and fragment are never printed, a path only as a mask
+        Arguments.of(GRPC, "http://user:" + SECRET + "@gateway:26500", "http://gateway:26500"),
+        Arguments.of(REST, "https://" + SECRET + "@gateway:8080/api", "https://gateway:8080/****"),
+        Arguments.of(
+            REST,
+            "https://gateway:8080/api?access_token=" + SECRET + "#" + SECRET,
+            "https://gateway:8080/****"),
+        Arguments.of(GRPC, "http://gateway:26500?key=" + SECRET, "http://gateway:26500"),
+        Arguments.of(
+            REST, "https://gateway:8080/api/access-token/" + SECRET, "https://gateway:8080/****"),
+        Arguments.of(GRPC, "https://gateway:26500/line%0Abreak", "https://gateway:26500/****"),
+        Arguments.of(BASE_URL, "http://optimize/a;b=c/d", "http://optimize/****"),
+        // no path or the root path, and the highest valid port, are printed as they are
+        Arguments.of(REST, "http://gateway:8080", "http://gateway:8080"),
+        Arguments.of(GRPC, "http://gateway:26500/", "http://gateway:26500/"),
+        Arguments.of(REST, "http://gateway:65535", "http://gateway:65535"),
+        // an at sign that is not the end of the user info
+        Arguments.of(REST, "https://gateway/api?token=x@" + SECRET, MASKED),
+        Arguments.of(GRPC, "https://gateway:26500/#x@" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "http://user:12345#tail@gateway:8080", MASKED),
+        Arguments.of(KEYCLOAK_URL, "http://user:12345?tail@keycloak:80", MASKED),
+        // more than one at sign
+        Arguments.of(REST, "https://user:alpha@bravo#charlie@gateway:1", MASKED),
+        Arguments.of(BASE_URL, "https://user:alpha@bravo/charlie@gateway", MASKED),
+        Arguments.of(KEYCLOAK_URL, "https://user:alpha@bravo@gateway", MASKED),
+        // no host
+        Arguments.of(BASE_URL, "http://user:" + SECRET + "?x=1", MASKED),
+        Arguments.of(KEYCLOAK_URL, "https://user:" + SECRET + "/api", MASKED),
+        // a port out of range, which is a password
+        Arguments.of(REST, "http://user:48151623", MASKED),
+        Arguments.of(GRPC, "https://user:48151623/api", MASKED),
+        Arguments.of(BASE_URL, "http://user:65536", MASKED),
+        Arguments.of(KEYCLOAK_URL, "http://user:99999999999999999999", MASKED),
+        // that a client could read differently
+        Arguments.of(BASE_URL, "http://user:" + SECRET + "#tail@gateway:1", MASKED),
+        Arguments.of(KEYCLOAK_URL, "//user:" + SECRET + "@gateway:8080", MASKED),
+        // a scheme without the slashes after it, or none
+        Arguments.of(BASE_URL, "https:/user:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "https:alice:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, " https:/user:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "//user:" + SECRET, MASKED),
+        Arguments.of(BASE_URL, "user:" + SECRET, MASKED));
+  }
+
+  /** Every address setting with every value that no address has. */
+  static Stream<Arguments> valuesOfAddressSettings() {
+    final var settings =
+        List.of(REST, GRPC, "camunda.clients.query.rest-address", BASE_URL, KEYCLOAK_URL);
+    final var values =
+        List.of("/api/access-token/" + SECRET, "api/" + SECRET, SECRET, "gateway:8080/" + SECRET);
+    return settings.stream()
+        .flatMap(setting -> values.stream().map(value -> Arguments.of(setting, value)));
+  }
+
+  private static List<String> entriesOf(final String description) {
+    return List.of(description.split(", "));
+  }
+
+  /** A value that a setting of the type of an address cannot take is not bound, so not printed. */
+  private static String describeUnlessItCannotBeBound(final ConfigurableEnvironment environment) {
+    try {
+      return EffectiveConfigListener.describe(environment);
+    } catch (final BindException e) {
+      return "";
+    }
+  }
+
+  private static List<String> addressesContaining(final String password) {
+    final var addresses = new ArrayList<String>();
+    for (final var scheme :
+        List.of("http://", "https://", "//", "https:/", "", " http://", "\thttp://")) {
+      for (final var separator :
+          List.of("", "#tail", "?tail", "/tail", ":tail", "@tail", "%40tail")) {
+        addresses.addAll(addressesContaining(password, scheme, separator));
+      }
+    }
+    return addresses;
+  }
+
+  private static List<String> addressesContaining(
+      final String password, final String scheme, final String separator) {
+    final var addresses = new ArrayList<String>();
+    for (final var suffix : List.of("", "/api", ":8080", ":8080/api?x=1#y")) {
+      addresses.add(scheme + "user:" + password + separator + "@gateway" + suffix);
+      addresses.add(scheme + password + separator + "@gateway" + suffix);
+      addresses.add(scheme + "gateway" + suffix + "?token=" + password + separator);
+      addresses.add(scheme + "gateway" + suffix + "#" + password + separator + "@x");
+      addresses.add(scheme + "gateway" + suffix + "?x=a@" + password + separator);
+    }
+    return addresses;
+  }
+
+  private static MockEnvironment withVariables(
+      final MockEnvironment environment, final Map<String, Object> variables) {
+    environment
+        .getPropertySources()
+        .addFirst(new SystemEnvironmentPropertySource("systemEnvironment", variables));
+    return environment;
+  }
+
+  private static MockEnvironment withProfile(
+      final MockEnvironment environment, final String profile) {
+    environment.setActiveProfiles(profile);
+    return environment;
+  }
+
+  private static ApplicationPreparedEvent unreadableEvent(final String message) {
+    return new ApplicationPreparedEvent(
+        new SpringApplication(), new String[0], new GenericApplicationContext()) {
+      @Override
+      public ConfigurableApplicationContext getApplicationContext() {
+        throw new IllegalStateException(message);
+      }
+    };
+  }
+
+  private static ApplicationPreparedEvent preparedEventOf(
+      final ConfigurableEnvironment environment) {
+    final var context = new GenericApplicationContext();
+    context.setEnvironment(environment);
+    return new ApplicationPreparedEvent(new SpringApplication(), new String[0], context);
+  }
+
+  static class WaitingForTheCluster {
+
+    static List<String> events = new ArrayList<>();
+
+    @PostConstruct
+    void waitForTheCluster() {
+      events.add("waiting for the cluster");
+    }
+  }
+
+  public enum Mode {
+    FIRST_MODE,
+    SECOND_MODE
+  }
+
+  public static class Section {
+    private Duration timeout = Duration.ofSeconds(5);
+
+    public Duration getTimeout() {
+      return timeout;
+    }
+
+    public void setTimeout(final Duration timeout) {
+      this.timeout = timeout;
+    }
+  }
+
+  /** Properties of which one getter throws, with a message that holds a secret. */
+  public static class SettingsWithAThrowingGetter {
+
+    public String getFine() {
+      return "ok";
+    }
+
+    public String getBroken() {
+      throw new IllegalStateException("cannot derive " + SECRET);
+    }
+  }
+
+  /**
+   * Properties with a section of the package, a map of sections, and types that are not printed.
+   */
+  public static class SettingsOfAnyClass {
+    private int threads = 2;
+    private List<String> names = List.of("a", "b");
+    private Mode mode = Mode.FIRST_MODE;
+    private Section section = new Section();
+    private Map<String, Section> sections = Map.of("first", new Section());
+    private Map<String, String> headers = Map.of("Authorization", SECRET);
+    private Object blob = new Object();
+    private List<Object> objects = List.of();
+
+    public int getThreads() {
+      return threads;
+    }
+
+    public void setThreads(final int threads) {
+      this.threads = threads;
+    }
+
+    public List<String> getNames() {
+      return names;
+    }
+
+    public void setNames(final List<String> names) {
+      this.names = names;
+    }
+
+    public Mode getMode() {
+      return mode;
+    }
+
+    public void setMode(final Mode mode) {
+      this.mode = mode;
+    }
+
+    public Section getSection() {
+      return section;
+    }
+
+    public void setSection(final Section section) {
+      this.section = section;
+    }
+
+    public Map<String, Section> getSections() {
+      return sections;
+    }
+
+    public void setSections(final Map<String, Section> sections) {
+      this.sections = sections;
+    }
+
+    public Map<String, String> getHeaders() {
+      return headers;
+    }
+
+    public void setHeaders(final Map<String, String> headers) {
+      this.headers = headers;
+    }
+
+    public Object getBlob() {
+      return blob;
+    }
+
+    public void setBlob(final Object blob) {
+      this.blob = blob;
+    }
+
+    public List<Object> getObjects() {
+      return objects;
+    }
+
+    public void setObjects(final List<Object> objects) {
+      this.objects = objects;
+    }
+  }
+}
