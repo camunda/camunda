@@ -21,6 +21,9 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_DURATION_P50_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_INCIDENT_RATE_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_TOKENS_PER_RUN_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgenticReportFilters.rollingEndDateFilter;
 import static io.camunda.optimize.service.db.DatabaseConstants.ZEEBE_DATA_SOURCE;
 import static io.camunda.optimize.service.util.importing.ZeebeConstants.ZEEBE_DEFAULT_TENANT_ID;
@@ -59,9 +62,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -197,6 +202,89 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
   }
 
   @Test
+  void shouldReturnTokensPerAgentInstanceOfEachVersionOfTheSelectedProcess() {
+    // given two runs of version 1, one of version 2, and a run of another process
+    final String selectedKey = uniqueKey();
+    final String otherKey = uniqueKey();
+    persistAgenticProcess(selectedKey, "1", "2");
+    persistAgenticProcess(otherKey, "1");
+    persistAgentRuns(
+        completedRun(selectedKey, "1", 1L),
+        completedRun(selectedKey, "1", 3L),
+        completedRun(selectedKey, "2", 5L),
+        completedRun(otherKey, "1", 100L));
+
+    // when
+    final List<MeasureDto<?>> measures =
+        evaluateMeasures(
+            VERSION_TOKENS_PER_RUN_REPORT_ID, lastThirtyDaysOf(selectedKey, List.of()));
+
+    // then each version averages the total tokens of its own runs
+    assertThat(measures)
+        .singleElement()
+        .extracting(AgentInsightsProcessFilterIT::mapValues)
+        .isEqualTo(Map.of("1", 20.0, "2", 50.0));
+  }
+
+  @Test
+  void shouldMatchTheProcessTilesWhenOnlyThatVersionIsSelected() {
+    // given version 1 with one-hour instances, one incident in four and two non-agentic
+    // instances; version 2 with five-hour instances that all had an incident; and another process
+    final String selectedKey = uniqueKey();
+    final String otherKey = uniqueKey();
+    final List<ProcessInstanceDto> instances = new ArrayList<>();
+    instances.add(resolvedIncident(agenticInstance(selectedKey, "1", 1L, 1L).duration(HOUR_MS)));
+    instances.addAll(
+        repeat(3, () -> agenticInstance(selectedKey, "1", 1L, 1L).duration(HOUR_MS).build()));
+    instances.addAll(
+        repeat(2, () -> completedInstance(selectedKey).duration(10 * HOUR_MS).build()));
+    instances.addAll(
+        repeat(
+            2,
+            () ->
+                resolvedIncident(agenticInstance(selectedKey, "2", 1L, 1L).duration(5 * HOUR_MS))));
+    instances.addAll(
+        repeat(
+            4,
+            () -> resolvedIncident(agenticInstance(otherKey, "1", 1L, 1L).duration(10 * HOUR_MS))));
+    persistProcessInstances(instances);
+    final AdditionalProcessReportEvaluationFilterDto allVersions =
+        lastThirtyDaysOf(selectedKey, List.of());
+    final AdditionalProcessReportEvaluationFilterDto onlyVersionTwo =
+        lastThirtyDaysOf(selectedKey, List.of("2"));
+
+    // when
+    final List<MeasureDto<?>> durationByVersion =
+        evaluateMeasures(VERSION_DURATION_P50_REPORT_ID, allVersions);
+    final List<MeasureDto<?>> incidentRateByVersion =
+        evaluateMeasures(VERSION_INCIDENT_RATE_REPORT_ID, allVersions);
+    final List<MeasureDto<?>> durationOfVersionTwo =
+        evaluateMeasures(PROCESS_DURATION_REPORT_ID, onlyVersionTwo);
+    final List<MeasureDto<?>> incidentRateOfVersionTwo =
+        evaluateMeasures(INCIDENT_RATE_REPORT_ID, onlyVersionTwo);
+
+    // then every version is divided by its own completed agentic instances only
+    assertThat(durationByVersion)
+        .singleElement()
+        .extracting(AgentInsightsProcessFilterIT::mapValues)
+        .isEqualTo(Map.of("1", (double) HOUR_MS, "2", 5.0 * HOUR_MS));
+    assertThat(incidentRateByVersion)
+        .singleElement()
+        .extracting(AgentInsightsProcessFilterIT::mapValues)
+        .isEqualTo(Map.of("1", 25.0, "2", 100.0));
+    // and a version's row is what the process tiles show with only that version selected
+    assertThat(durationOfVersionTwo)
+        .filteredOn(measure -> measure.getAggregationType().getValue() == 50.0)
+        .singleElement()
+        .extracting(MeasureDto::getData)
+        .isEqualTo(mapValues(durationByVersion.get(0)).get("2"));
+    assertThat(incidentRateOfVersionTwo)
+        .singleElement()
+        .extracting(MeasureDto::getData)
+        .isEqualTo(mapValues(incidentRateByVersion.get(0)).get("2"));
+  }
+
+  @Test
   void shouldRejectAProcessOnATenantTheUserMayNotSee() {
     // given a process that only exists on a tenant the user is not authorized for
     final String hiddenTenant = "tenant-hidden-" + UUID.randomUUID();
@@ -252,6 +340,12 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
     return measure.getProperty() == property
         && measure.getAggregationType() != null
         && measure.getAggregationType().getType() == SUM;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Double> mapValues(final MeasureDto<?> measure) {
+    return ((List<MapResultEntryDto>) measure.getData())
+        .stream().collect(Collectors.toMap(MapResultEntryDto::getKey, MapResultEntryDto::getValue));
   }
 
   @SuppressWarnings("unchecked")
