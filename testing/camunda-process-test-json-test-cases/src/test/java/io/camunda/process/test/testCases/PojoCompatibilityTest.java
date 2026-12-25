@@ -390,8 +390,8 @@ public class PojoCompatibilityTest {
                             .elementId("task1")
                             .build())
                     .state(IncidentState.IS_ACTIVE)
-                    .errorType(IncidentErrorType.JOB_NO_RETRIES)
-                    .errorMessage("No retries left")
+                    .errorType(IncidentErrorType.EXECUTION_LIMIT_EXCEEDED)
+                    .errorMessage("Execution limit exceeded")
                     .elementId("task1")
                     .build())),
         // ===== COMPLETE_USER_TASK =====
