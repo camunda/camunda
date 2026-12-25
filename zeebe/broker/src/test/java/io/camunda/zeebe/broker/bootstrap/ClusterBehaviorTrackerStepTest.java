@@ -92,9 +92,7 @@ class ClusterBehaviorTrackerStepTest {
 
   private LocalViewTracker startTracker() {
     assertThat(sut.startup(testBrokerStartupContext)).succeedsWithin(TIME_OUT);
-    assertThat(testBrokerStartupContext.getClusterBehaviorTracker())
-        .isInstanceOf(LocalViewTracker.class);
-    return (LocalViewTracker) testBrokerStartupContext.getClusterBehaviorTracker();
+    return testBrokerStartupContext.getClusterBehaviorTracker();
   }
 
   private void useDataDirectory(final Path directory) {

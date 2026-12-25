@@ -201,6 +201,7 @@ final class PartitionLeaveTest {
     brokerCfg.init(tmp.toAbsolutePath().toString());
     final var actorScheduler = TestActorSchedulerFactory.ofBrokerConfig(brokerCfg);
     final var atomixCluster = TestClusterFactory.createAtomixCluster(brokerCfg, METER_REGISTRY);
+    final var clusterGossiper = TestClusterFactory.createClusterGossiper(atomixCluster);
     final var brokerClient =
         TestBrokerClientFactory.createBrokerClient(atomixCluster, actorScheduler);
     final var systemContext =
@@ -210,6 +211,7 @@ final class PartitionLeaveTest {
             null,
             actorScheduler,
             atomixCluster,
+            clusterGossiper,
             brokerClient,
             new SimpleMeterRegistry(),
             EngineSecurityConfigurations.unauthenticatedAndUnauthorized(),

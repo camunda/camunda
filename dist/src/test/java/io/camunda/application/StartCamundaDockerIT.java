@@ -62,6 +62,7 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
             {
               "status": "UP",
               "components": {
+                "brokerLive": {"status": "UP"},
                 "brokerReady": {"status": "UP"},
                 "brokerStartup": {"status": "UP"},
                 "brokerStatus": {
@@ -162,7 +163,7 @@ public class StartCamundaDockerIT extends AbstractCamundaDockerIT {
             {
               "status": "UP",
               "components": {
-                "brokerReady": {"status": "UP"},
+                "brokerLive": {"status": "UP"},
                 "nodeIdProviderReady": {"status": "UP"}
               }
             }

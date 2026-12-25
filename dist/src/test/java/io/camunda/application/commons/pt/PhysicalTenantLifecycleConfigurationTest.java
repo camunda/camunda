@@ -67,6 +67,38 @@ class PhysicalTenantLifecycleConfigurationTest {
     final var service = mock(BrokerHealthCheckService.class);
     broker.registerBrokerHealthCheckServiceSupplier(() -> service);
     beans.registerSingleton(role, "broker".equals(role) ? broker : gateway);
+    final var indicator = indicatorWithAHealthyLeader(beans);
+    assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");
+
+    // when
+    when(service.isBrokerStarted()).thenReturn(true);
+    gateway.registerGatewayStatusSupplier(() -> Status.RUNNING);
+
+    // then
+    assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
+  }
+
+  @Test
+  void shouldReportTheTenantsDownOnARefusedBrokerEvenWithAHealthyLeader() {
+    // given - a refused broker counts as started, but runs none of the partitions
+    final var beans = new DefaultListableBeanFactory();
+    final var broker = new SpringBrokerBridge();
+    final var service = mock(BrokerHealthCheckService.class);
+    when(service.isBrokerStarted()).thenReturn(true);
+    when(service.isRefused()).thenReturn(true);
+    broker.registerBrokerHealthCheckServiceSupplier(() -> service);
+    beans.registerSingleton("broker", broker);
+    final var indicator = indicatorWithAHealthyLeader(beans);
+
+    // when
+    final var health = indicator.health();
+
+    // then
+    assertThat(health.getStatus().getCode()).isEqualTo("DOWN");
+  }
+
+  private PhysicalTenantLifecycleHealthIndicator indicatorWithAHealthyLeader(
+      final DefaultListableBeanFactory beans) {
     final var manager = mock(BrokerTopologyManager.class);
     final var topology = mock(BrokerClusterState.class);
     final var leader = BrokerMemberId.from(0);
@@ -77,20 +109,11 @@ class PhysicalTenantLifecycleConfigurationTest {
     when(topology.getPartitionHealth(leader, 1)).thenReturn(PartitionHealthStatus.HEALTHY);
     beans.registerSingleton("manager", manager);
     configuration.onApplicationReady(mock(ApplicationReadyEvent.class));
-    final var indicator =
-        configuration.physicalTenantsHealthIndicator(
-            configuration.physicalTenantLifecycleRegistry(() -> Set.of("a")),
-            beans.getBeanProvider(BrokerTopologyManager.class),
-            beans.getBeanProvider(SpringBrokerBridge.class),
-            beans.getBeanProvider(SpringGatewayBridge.class),
-            SecondaryStorageReadiness.ALWAYS_READY);
-    assertThat(indicator.health().getStatus().getCode()).isEqualTo("DOWN");
-
-    // when
-    when(service.isBrokerStarted()).thenReturn(true);
-    gateway.registerGatewayStatusSupplier(() -> Status.RUNNING);
-
-    // then
-    assertThat(indicator.health().getStatus().getCode()).isEqualTo("UP");
+    return configuration.physicalTenantsHealthIndicator(
+        configuration.physicalTenantLifecycleRegistry(() -> Set.of("a")),
+        beans.getBeanProvider(BrokerTopologyManager.class),
+        beans.getBeanProvider(SpringBrokerBridge.class),
+        beans.getBeanProvider(SpringGatewayBridge.class),
+        SecondaryStorageReadiness.ALWAYS_READY);
   }
 }

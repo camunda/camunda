@@ -44,6 +44,7 @@ import io.camunda.zeebe.broker.system.configuration.engine.GlobalListenerCfg;
 import io.camunda.zeebe.broker.system.configuration.engine.GlobalListenersCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.GlobalListenerConfiguration;
@@ -117,6 +118,7 @@ public final class SystemContext {
   private final ActorScheduler scheduler;
   private final PhysicalTenantActorSchedulers physicalTenantActorSchedulers;
   private final AtomixCluster cluster;
+  private final ClusterGossiper clusterGossiper;
   private final BrokerClient brokerClient;
   private final MeterRegistry meterRegistry;
   private final OpenTelemetry openTelemetry;
@@ -141,6 +143,7 @@ public final class SystemContext {
       final ActorScheduler scheduler,
       final PhysicalTenantActorSchedulers physicalTenantActorSchedulers,
       final AtomixCluster cluster,
+      final ClusterGossiper clusterGossiper,
       final BrokerClient brokerClient,
       final MeterRegistry meterRegistry,
       final OpenTelemetry openTelemetry,
@@ -159,6 +162,8 @@ public final class SystemContext {
     this.scheduler = scheduler;
     this.physicalTenantActorSchedulers = physicalTenantActorSchedulers;
     this.cluster = cluster;
+    this.clusterGossiper =
+        Objects.requireNonNull(clusterGossiper, "clusterGossiper must not be null");
     this.brokerClient = brokerClient;
     this.meterRegistry = meterRegistry;
     this.openTelemetry = Objects.requireNonNull(openTelemetry, "openTelemetry must not be null");
@@ -799,6 +804,11 @@ public final class SystemContext {
 
   public AtomixCluster getCluster() {
     return cluster;
+  }
+
+  /** The gossiper that the whole process shares; the broker does not own it. */
+  public ClusterGossiper getClusterGossiper() {
+    return clusterGossiper;
   }
 
   public Map<String, String> getDiagnosticContext() {

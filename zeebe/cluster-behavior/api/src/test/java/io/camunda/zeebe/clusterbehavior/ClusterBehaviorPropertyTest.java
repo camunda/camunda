@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.IntStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -28,7 +29,8 @@ import net.jqwik.api.statistics.Statistics;
 
 /**
  * Checks the operations of {@link ClusterBehavior} against a naive set of ordinals ({@code
- * Set<Integer>}), whose {@code containsAll} and {@code equals} are obviously right.
+ * Set<Integer>}), whose {@code containsAll}, {@code removeAll} and {@code equals} are obviously
+ * right.
  *
  * <p>jqwik runs each {@link Property} method about 1000 times with new generated values.
  * {@code @ForAll("pairs")} takes them from the {@link Provide} method {@code pairs}, which returns
@@ -39,7 +41,8 @@ import net.jqwik.api.statistics.Statistics;
  * <ul>
  *   <li>{@link #ordinalSets()}: one set shaped like a real cluster behavior, e.g. {@code {0..41,
  *       45, 130}}. The other generators start from it.
- *   <li>{@link #pairs()}: two sets, for the superset check and the comparison.
+ *   <li>{@link #pairs()}: two sets, for the superset check, the missing ordinals and the
+ *       comparison.
  *   <li>{@link #versionPairs()}: two behavior versions, for the comparison of equal sets.
  *   <li>{@link #setsInAnyOrder()}: a set and its ordinals as a shuffled list, for equality.
  *   <li>{@link #setsWithAnOrdinal()}: a set and an ordinal to add or remove, for inequality.
@@ -50,6 +53,7 @@ final class ClusterBehaviorPropertyTest {
   // patch versions of one release, which may enable different capabilities in either direction
   private static final SemanticVersion V1 = new SemanticVersion(8, 11, 0, null, null);
   private static final SemanticVersion V2 = new SemanticVersion(8, 11, 1, null, null);
+  private static final int NO_LIMIT = Integer.MAX_VALUE;
 
   @Property
   void shouldAgreeWithTheNaiveSupersetCheck(
@@ -72,6 +76,24 @@ final class ClusterBehaviorPropertyTest {
     assertThat(superset)
         .as("superset of %s and %s", pair.get1(), pair.get2())
         .isEqualTo(pair.get1().containsAll(pair.get2()));
+  }
+
+  @Property
+  void shouldAgreeWithTheNaiveDifference(
+      @ForAll("pairs") final Tuple2<Set<Integer>, Set<Integer>> pair) {
+    // given the two sets with different versions
+    final var supported = ofOrdinalSet(V1, pair.get1());
+    final var enabled = ofOrdinalSet(V2, pair.get2());
+
+    // when
+    final int[] missing = ClusterBehavior.missing(supported, enabled, NO_LIMIT);
+
+    // then
+    final var naiveMissing = new TreeSet<>(pair.get2());
+    naiveMissing.removeAll(pair.get1());
+    assertThat(missing)
+        .as("ordinals of %s missing from %s", pair.get2(), pair.get1())
+        .containsExactly(naiveMissing.stream().mapToInt(Integer::intValue).toArray());
   }
 
   @Property

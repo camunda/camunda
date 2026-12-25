@@ -58,6 +58,8 @@ import io.camunda.zeebe.broker.system.configuration.ConfigManagerCfg;
 import io.camunda.zeebe.broker.system.configuration.RocksdbCfg;
 import io.camunda.zeebe.broker.system.management.BrokerAdminService;
 import io.camunda.zeebe.broker.system.management.PartitionStatus;
+import io.camunda.zeebe.broker.test.TestClusterFactory;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration.MemoryAllocationStrategy;
 import io.camunda.zeebe.dynamic.config.GatewayClusterConfigurationService;
 import io.camunda.zeebe.dynamic.config.gossip.ClusterConfigurationGossiperConfig;
@@ -168,6 +170,7 @@ public class ClusteringRule extends ExternalResource {
   private final Map<Integer, Leader> partitionLeader;
   private final Map<Integer, SpringBrokerBridge> springBrokerBridge;
   private final Map<Integer, SystemContext> systemContexts;
+  private final Map<Integer, ClusterGossiper> clusterGossipers;
   private final ActorClockConfiguration actorClockConfiguration;
   private List<InetSocketAddress> internalApiAddresses;
 
@@ -231,6 +234,7 @@ public class ClusteringRule extends ExternalResource {
     brokers = new HashMap<>();
     brokerCfgs = new HashMap<>();
     systemContexts = new HashMap<>();
+    clusterGossipers = new HashMap<>();
     partitionLeader = new ConcurrentHashMap<>();
     logstreams = new ConcurrentHashMap<>();
     springBrokerBridge = new HashMap<>();
@@ -335,6 +339,8 @@ public class ClusteringRule extends ExternalResource {
               }
             });
     systemContexts.clear();
+    clusterGossipers.values().forEach(ClusterGossiper::close);
+    clusterGossipers.clear();
     brokers.clear();
     brokerCfgs.clear();
     logstreams.clear();
@@ -380,6 +386,8 @@ public class ClusteringRule extends ExternalResource {
             Version.from(VersionUtil.getVersion()),
             "Broker",
             meterRegistry);
+    final var clusterGossiper = TestClusterFactory.createClusterGossiper(atomixCluster);
+    clusterGossipers.put(nodeId, clusterGossiper);
 
     final var dataDirectory = new ResolvedDataDirectory(brokerCfg.getData().getDirectory());
     final var scheduler =
@@ -409,6 +417,7 @@ public class ClusteringRule extends ExternalResource {
             null,
             scheduler,
             atomixCluster,
+            clusterGossiper,
             brokerClient,
             meterRegistry,
             EngineSecurityConfigurations.unauthenticatedAndUnauthorized(),
@@ -757,6 +766,10 @@ public class ClusteringRule extends ExternalResource {
     final Broker broker = brokers.remove(nodeId);
     if (broker != null) {
       broker.close();
+      final var clusterGossiper = clusterGossipers.remove(nodeId);
+      if (clusterGossiper != null) {
+        clusterGossiper.close();
+      }
       waitForTopology(assertion -> assertion.doesNotContainBroker(nodeId));
       try {
         final var systemContext = systemContexts.remove(nodeId);

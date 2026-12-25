@@ -41,6 +41,7 @@ import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionC
 import io.camunda.zeebe.broker.system.configuration.partitioning.FixedPartitionCfg.NodeCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.config.gossip.ClusterConfigurationGossiperConfig;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.api.FanoutFactories;
@@ -578,6 +579,7 @@ final class SystemContextTest {
             mock(ActorScheduler.class),
             PhysicalTenantActorSchedulers.shared(mock(ActorScheduler.class)),
             mock(AtomixCluster.class),
+            mock(ClusterGossiper.class),
             mock(BrokerClient.class),
             new SimpleMeterRegistry(),
             OpenTelemetry.noop(),
@@ -868,6 +870,7 @@ final class SystemContextTest {
         brokerCfgsByTenant,
         mock(ActorScheduler.class),
         mock(AtomixCluster.class),
+        mock(ClusterGossiper.class),
         mock(BrokerClient.class),
         new SimpleMeterRegistry(),
         EngineSecurityConfigurations.defaultConfig(),
@@ -888,6 +891,7 @@ final class SystemContextTest {
         null,
         mock(ActorScheduler.class),
         mock(AtomixCluster.class),
+        mock(ClusterGossiper.class),
         mock(BrokerClient.class),
         new SimpleMeterRegistry(),
         EngineSecurityConfigurations.defaultConfig(),
@@ -939,6 +943,7 @@ final class SystemContextTest {
         mock(ActorScheduler.class),
         PhysicalTenantActorSchedulers.shared(mock(ActorScheduler.class)),
         mock(AtomixCluster.class),
+        mock(ClusterGossiper.class),
         mock(BrokerClient.class),
         new SimpleMeterRegistry(),
         OpenTelemetry.noop(),

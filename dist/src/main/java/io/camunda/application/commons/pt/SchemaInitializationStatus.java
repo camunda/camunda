@@ -33,6 +33,11 @@ public record SchemaInitializationStatus(
     RETRYING,
     /** Held back without an attempt while the tenant is in recovery mode; not a failure. */
     RECOVERING,
+    /**
+     * Held back without an attempt because this broker refused to start: its binary misses a
+     * capability that the cluster has enabled. Not a failure.
+     */
+    BROKER_REFUSED,
     /** The schema has been applied, so the tenant can be served. */
     INITIALIZED,
     /** An attempt failed with a cause retrying cannot repair, so no further one is made. */

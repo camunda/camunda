@@ -21,6 +21,7 @@ import io.camunda.zeebe.broker.exporter.repo.ExporterRepository;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.api.FanoutFactories;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -54,6 +55,7 @@ public final class SystemContextTestFactory {
       final IdentityConfiguration identityConfiguration,
       final ActorScheduler scheduler,
       final AtomixCluster cluster,
+      final ClusterGossiper clusterGossiper,
       final BrokerClient brokerClient,
       final MeterRegistry meterRegistry,
       final EngineSecurityConfig securityConfiguration,
@@ -71,6 +73,7 @@ public final class SystemContextTestFactory {
         identityConfiguration,
         scheduler,
         cluster,
+        clusterGossiper,
         brokerClient,
         meterRegistry,
         securityConfiguration,
@@ -91,6 +94,7 @@ public final class SystemContextTestFactory {
       final IdentityConfiguration identityConfiguration,
       final ActorScheduler scheduler,
       final AtomixCluster cluster,
+      final ClusterGossiper clusterGossiper,
       final BrokerClient brokerClient,
       final MeterRegistry meterRegistry,
       final EngineSecurityConfig securityConfiguration,
@@ -121,6 +125,7 @@ public final class SystemContextTestFactory {
         scheduler,
         PhysicalTenantActorSchedulers.shared(scheduler),
         cluster,
+        clusterGossiper,
         brokerClient,
         meterRegistry,
         OpenTelemetry.noop(),
@@ -163,6 +168,7 @@ public final class SystemContextTestFactory {
       final Map<String, BrokerCfg> brokerCfgsByTenant,
       final ActorScheduler scheduler,
       final AtomixCluster cluster,
+      final ClusterGossiper clusterGossiper,
       final BrokerClient brokerClient,
       final MeterRegistry meterRegistry,
       final EngineSecurityConfig securityConfiguration,
@@ -213,6 +219,7 @@ public final class SystemContextTestFactory {
         scheduler,
         PhysicalTenantActorSchedulers.shared(scheduler),
         cluster,
+        clusterGossiper,
         brokerClient,
         meterRegistry,
         OpenTelemetry.noop(),

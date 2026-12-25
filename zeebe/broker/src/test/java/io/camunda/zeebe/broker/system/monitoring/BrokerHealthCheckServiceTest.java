@@ -246,6 +246,24 @@ public class BrokerHealthCheckServiceTest {
   }
 
   @Test
+  public void shouldNeverBeReadyWhenRefused() {
+    // given
+    final var healthCheckService = newHealthCheckService(DEFAULT_PHYSICAL_TENANT_ID);
+    healthCheckService.refuse();
+
+    // when everything else that readiness needs is there
+    scheduler.submitActor(healthCheckService);
+    healthCheckService.setBrokerStarted();
+    healthCheckService.registerBootstrapPartitions(
+        DEFAULT_PHYSICAL_TENANT_ID, List.of(partition(DEFAULT_PHYSICAL_TENANT_ID, 1)));
+    healthCheckService.onBecameRaftLeader(new PartitionId(DEFAULT_PHYSICAL_TENANT_ID, 1), 1);
+    scheduler.workUntilDone();
+
+    // then
+    assertThat(healthCheckService.isBrokerReady()).isFalse();
+  }
+
+  @Test
   public void shouldNotLogBrokerReadyWhileAnExpectedPhysicalTenantNeverRegistered() {
     // given a broker with two physical tenants where only the default tenant registers and fully
     // installs its partition; "all known partitions installed" is true but the broker is not ready

@@ -19,6 +19,7 @@ import io.camunda.db.rdbms.config.VendorDatabaseProperties;
 import io.camunda.db.rdbms.sql.ParameterMetaDataInterceptor;
 import io.camunda.db.rdbms.write.RdbmsMapperBundle;
 import io.camunda.zeebe.broker.Broker;
+import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.util.VersionUtil;
@@ -73,7 +74,8 @@ public class MyBatisConfiguration {
       final LazyInitializedRdbmsSchemaRegistry rdbmsSchemaManagerRegistry,
       // if present, then it will ensure that the broker is started first, so that the recovery
       // check reads the broker's own cluster configuration
-      @Autowired(required = false) final @Nullable Broker broker) {
+      @Autowired(required = false) final @Nullable Broker broker,
+      @Autowired(required = false) final @Nullable SpringBrokerBridge brokerBridge) {
     // VersionUtil.getVersion() may not be a valid semantic version during local development;
     // the schema-version check is skipped in that case.
     final var initializer =
@@ -83,7 +85,8 @@ public class MyBatisConfiguration {
                 VersionUtil.getVersion()),
             physicalTenantId -> retryConfiguration(physicalTenantResolver, physicalTenantId),
             PerTenantSchemaInitialization.DeferralCheck.of(
-                new SchemaInitializationRecoveryCheck(brokerTopologyManager)::shouldDefer));
+                new SchemaInitializationRecoveryCheck(brokerTopologyManager, brokerBridge)
+                    ::shouldDefer));
     rdbmsSchemaManagerRegistry.bind(initializer);
     return initializer;
   }

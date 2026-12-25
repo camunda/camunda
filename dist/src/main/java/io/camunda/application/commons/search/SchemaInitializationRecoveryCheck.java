@@ -8,12 +8,15 @@
 package io.camunda.application.commons.search;
 
 import io.camunda.application.commons.pt.PerTenantSchemaInitialization.Deferral;
+import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
+import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.dynamic.config.state.Mode;
 import io.camunda.zeebe.util.VisibleForTesting;
 import java.time.Duration;
 import java.util.function.Predicate;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Whether a physical tenant's schema must be left alone because the tenant is being recovered.
@@ -39,10 +42,23 @@ import org.jspecify.annotations.NullMarked;
  * left waiting. An unbounded wait would only add a second, redundant signal on the readiness probe
  * - and would never get to lift.
  *
- * <p>A broker is covered by the same wait rather than by a guarantee of its own. Its cluster
- * configuration is loaded by the second step of its startup, so the grace is ample; the residual
+ * <p>A broker is covered by the same wait rather than by a guarantee of its own. It loads its
+ * cluster configuration early in the gated part of its startup, so the grace is ample; the residual
  * case is a broker so wedged that it has not read a local file within the grace, which is a node in
  * trouble for reasons this check cannot repair.
+ *
+ * <p>A broker that refused to start, because its binary misses a capability that the cluster has
+ * enabled, never runs the gated part, so it never learns whether a tenant is recovering. When every
+ * broker refused, none of them publishes its partitions either, and the wait above would run out
+ * into creating the indices of a tenant that is being restored. Such a broker runs no partitions,
+ * so it has nothing to gain from the schema: it holds back every tenant until it is restarted with
+ * a binary that supports the cluster, and reports the refusal, not a recovery, as the reason. The
+ * refusal is known at the end of the core part of its startup, before the point where it would load
+ * the configuration, so the same grace covers it.
+ *
+ * <p>A node without a broker has no such answer. When every broker refused, it sees neither a
+ * configuration nor a broker, and after the grace it creates the schema, as for a cluster that does
+ * not exist.
  */
 @NullMarked
 public final class SchemaInitializationRecoveryCheck implements Predicate<String> {
@@ -55,16 +71,25 @@ public final class SchemaInitializationRecoveryCheck implements Predicate<String
   @VisibleForTesting static final Duration DEFAULT_DISCOVERY_GRACE = Duration.ofSeconds(5);
 
   private final BrokerTopologyManager topologyManager;
+  private final @Nullable SpringBrokerBridge brokerBridge;
   private final long graceExpiresAtNanos;
 
-  public SchemaInitializationRecoveryCheck(final BrokerTopologyManager topologyManager) {
-    this(topologyManager, DEFAULT_DISCOVERY_GRACE);
+  /**
+   * @param brokerBridge the bridge to the local broker, or {@code null} on a node without a broker
+   */
+  public SchemaInitializationRecoveryCheck(
+      final BrokerTopologyManager topologyManager,
+      final @Nullable SpringBrokerBridge brokerBridge) {
+    this(topologyManager, brokerBridge, DEFAULT_DISCOVERY_GRACE);
   }
 
   @VisibleForTesting
   SchemaInitializationRecoveryCheck(
-      final BrokerTopologyManager topologyManager, final Duration discoveryGrace) {
+      final BrokerTopologyManager topologyManager,
+      final @Nullable SpringBrokerBridge brokerBridge,
+      final Duration discoveryGrace) {
     this.topologyManager = topologyManager;
+    this.brokerBridge = brokerBridge;
     graceExpiresAtNanos = System.nanoTime() + discoveryGrace.toNanos();
   }
 
@@ -75,6 +100,10 @@ public final class SchemaInitializationRecoveryCheck implements Predicate<String
 
   /** Returns whether initialization should proceed, be deferred, or wait for discovery. */
   public Deferral shouldDefer(final String physicalTenantId) {
+    if (isLocalBrokerRefused()) {
+      return Deferral.BROKER_REFUSED;
+    }
+
     final var partitionGroup =
         topologyManager.getClusterConfiguration().partitionGroup(physicalTenantId);
     final boolean recovering =
@@ -94,6 +123,14 @@ public final class SchemaInitializationRecoveryCheck implements Predicate<String
       return Deferral.DEFERRED;
     }
     return withinDiscoveryGrace() ? Deferral.PENDING : Deferral.NONE;
+  }
+
+  private boolean isLocalBrokerRefused() {
+    return brokerBridge != null
+        && brokerBridge
+            .getBrokerHealthCheckService()
+            .filter(BrokerHealthCheckService::isRefused)
+            .isPresent();
   }
 
   private boolean withinDiscoveryGrace() {
