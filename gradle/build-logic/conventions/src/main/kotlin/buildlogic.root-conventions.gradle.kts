@@ -52,6 +52,7 @@ extensions.configure<SpotlessExtension> {
           "webapp/client/**",
           ".github/instructions/**",
           ".claude/agents/**",
+          ".claude/rules/**",
           ".claude/skills/**",
           ".agents/skills/**",
           ".github/agents/**",

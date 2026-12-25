@@ -90,6 +90,7 @@
               -->
               <exclude>.github/instructions/**</exclude>
               <exclude>.claude/agents/**</exclude>
+              <exclude>.claude/rules/**</exclude>
               <exclude>.claude/skills/**</exclude>
               <exclude>.agents/skills/**</exclude>
               <exclude>.github/agents/**</exclude>
