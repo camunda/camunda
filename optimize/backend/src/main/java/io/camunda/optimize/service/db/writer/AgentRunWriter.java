@@ -68,8 +68,9 @@ public class AgentRunWriter {
 
   // A page that holds only records at or below the stored position was already applied (re-import
   // after a restart), so it is a noop. Otherwise the page's newest state replaces the stored one,
-  // except for the start date, which the oldest record set, and the end date, which only COMPLETED
-  // sets. Fields this script does not touch, such as the enrichment fields, are kept.
+  // except for the start date, which the oldest record set, the end date, which only COMPLETED
+  // sets, and the tools, which a page without a record that carries them leaves null. Fields this
+  // script does not touch, such as the enrichment fields, are kept.
   private static final String MERGE_SCRIPT =
       """
       def doc = ctx._source;
@@ -99,6 +100,9 @@ public class AgentRunWriter {
         }
         if (run.model != null) {
           doc.model = run.model;
+        }
+        if (run.toolFlowNodeIds != null) {
+          doc.toolFlowNodeIds = run.toolFlowNodeIds;
         }
         if (run.provider != null) {
           doc.provider = run.provider;

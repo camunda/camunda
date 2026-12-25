@@ -22,6 +22,8 @@ import io.camunda.optimize.service.importing.engine.service.ImportService;
 import io.camunda.optimize.service.importing.job.AgentRunDatabaseImportJob;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.zeebe.protocol.record.intent.AgentInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.AgentInstanceRecordValue;
+import io.camunda.zeebe.protocol.record.value.AgentInstanceRecordValue.AgentInstanceToolValue;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -32,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 
@@ -173,6 +176,7 @@ public class ZeebeAgentRunImportService implements ImportService<ZeebeAgentInsta
     }
     mapLimits(run, value.getLimits());
     mapUsage(run, value.getMetrics());
+    run.setToolFlowNodeIds(toolFlowNodeIds(records));
     run.setLimitHit(limitsHit(run));
 
     if (value.getStatus() != null) {
@@ -188,6 +192,34 @@ public class ZeebeAgentRunImportService implements ImportService<ZeebeAgentInsta
         .ifPresent(completed -> run.setEndDate(dateForTimestamp(completed.getTimestamp())));
     run.setLastRecordPosition(newest.getPosition());
     return run;
+  }
+
+  /**
+   * Takes the tools of the newest record that carries them. An UPDATED record carries the tools
+   * only when they changed; otherwise Zeebe sends an empty list. Null when no record carries them,
+   * so the writer keeps the stored tools. Runtime tools have no BPMN element, so they cannot carry
+   * an incident and are left out.
+   */
+  private static List<String> toolFlowNodeIds(final List<ZeebeAgentInstanceRecordDto> records) {
+    return records.reversed().stream()
+        .filter(ZeebeAgentRunImportService::carriesTools)
+        .findFirst()
+        .map(
+            zeebeRecord ->
+                zeebeRecord.getValue().getTools().stream()
+                    .map(AgentInstanceToolValue::getElementId)
+                    .filter(StringUtils::isNotBlank)
+                    .distinct()
+                    .collect(Collectors.toCollection(ArrayList::new)))
+        .orElse(null);
+  }
+
+  private static boolean carriesTools(final ZeebeAgentInstanceRecordDto zeebeRecord) {
+    return zeebeRecord.getIntent() != AgentInstanceIntent.UPDATED
+        || zeebeRecord
+            .getValue()
+            .getChangedAttributes()
+            .contains(AgentInstanceRecordValue.ATTR_TOOLS);
   }
 
   private static void mapLimits(final AgentRunDto run, final AgentLimitsValueDto limits) {
