@@ -105,10 +105,11 @@ the journey of a command record begins, once it enters the engine domain.
 
 Multi-instance bodies use the same child activation step with a window of one for sequential
 execution and no concurrency cap for parallel execution. An event reserves each pending activation
-until its command is applied. A child with an execution limit incident stops new activations in
-its body without stopping already active children. Resolving or skipping that child lets the body
-continue. Child activation counts are shared by all bodies of the same activity in one process
-instance, but are separate from the body activation count.
+until its command is applied. Migration is rejected while a child activation is reserved because
+the queued command still refers to the source definition. A child with an execution limit incident
+stops new activations in its body without stopping already active children. Resolving or skipping
+that child lets the body continue. Child activation counts are shared by all bodies of the same
+activity in one process instance, but are separate from the body activation count.
 
 ### `state` package
 

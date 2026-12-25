@@ -1188,7 +1188,7 @@ public final class ProcessInstanceMigrationPreconditions {
     // An active sequence flow indicates a concurrent command. It is created when taking a
     // sequence flow and writing an ACTIVATE command for the next element.
     // We allow migrating joining parallel gateway with at least one incoming sequence flow is taken
-    if (eventTrigger != null) {
+    if (eventTrigger != null || elementInstance.getReservedChildren() > 0) {
       final String reason = String.format(ERROR_CONCURRENT_COMMAND, processInstanceKey);
       throw new ProcessInstanceMigrationPreconditionFailedException(
           reason, RejectionType.INVALID_STATE);
