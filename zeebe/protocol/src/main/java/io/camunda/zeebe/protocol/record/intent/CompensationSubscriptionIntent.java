@@ -20,7 +20,8 @@ public enum CompensationSubscriptionIntent implements Intent {
   TRIGGERED((short) 1),
   COMPLETED((short) 2),
   DELETED((short) 3),
-  MIGRATED((short) 4);
+  MIGRATED((short) 4),
+  HANDLER_ASSIGNED((short) 5);
 
   private final short value;
 
@@ -40,6 +41,8 @@ public enum CompensationSubscriptionIntent implements Intent {
         return DELETED;
       case 4:
         return MIGRATED;
+      case 5:
+        return HANDLER_ASSIGNED;
       default:
         return UNKNOWN;
     }

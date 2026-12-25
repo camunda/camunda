@@ -11,12 +11,14 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCompensationSubscriptionBehaviour;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBoundaryEvent;
+import io.camunda.zeebe.protocol.record.value.BpmnEventType;
 import io.camunda.zeebe.util.Either;
 
 public final class BoundaryEventProcessor implements BpmnElementProcessor<ExecutableBoundaryEvent> {
@@ -25,6 +27,7 @@ public final class BoundaryEventProcessor implements BpmnElementProcessor<Execut
   private final BpmnVariableMappingBehavior variableMappingBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
   private final BpmnJobBehavior jobBehavior;
+  private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
 
   public BoundaryEventProcessor(
       final BpmnBehaviors bpmnBehaviors,
@@ -33,6 +36,7 @@ public final class BoundaryEventProcessor implements BpmnElementProcessor<Execut
     variableMappingBehavior = bpmnBehaviors.variableMappingBehavior();
     incidentBehavior = bpmnBehaviors.incidentBehavior();
     jobBehavior = bpmnBehaviors.jobBehavior();
+    compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
   }
 
   @Override
@@ -53,12 +57,19 @@ public final class BoundaryEventProcessor implements BpmnElementProcessor<Execut
   @Override
   public Either<Failure, ?> onComplete(
       final ExecutableBoundaryEvent element, final BpmnElementContext context) {
+    if (element.getEventType() == BpmnEventType.COMPENSATION) {
+      return SUCCESS;
+    }
     return variableMappingBehavior.applyOutputMappings(context, element);
   }
 
   @Override
   public Either<Failure, ?> finalizeCompletion(
       final ExecutableBoundaryEvent element, final BpmnElementContext context) {
+    if (element.getEventType() == BpmnEventType.COMPENSATION) {
+      compensationSubscriptionBehaviour.completeCompensationBoundary(element, context);
+      return SUCCESS;
+    }
 
     return stateTransitionBehavior
         .transitionToCompleted(element, context)

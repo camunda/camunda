@@ -318,7 +318,12 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
 
     compensationSubscriptionBehaviour =
         new BpmnCompensationSubscriptionBehaviour(
-            processingState.getKeyGenerator(), processingState, writers, stateBehavior);
+            processingState.getKeyGenerator(),
+            processingState,
+            writers,
+            stateBehavior,
+            executionLimitBehavior,
+            incidentBehavior);
 
     jobUpdateBehaviour =
         new JobUpdateBehaviour(processingState, clock, cslCheck, tenantCheck, writers);

@@ -1060,6 +1060,10 @@ public final class EventAppliers implements EventApplier {
         new CompensationSubscriptionTriggeredApplier(
             processingState.getCompensationSubscriptionState()));
     register(
+        CompensationSubscriptionIntent.HANDLER_ASSIGNED,
+        new CompensationSubscriptionHandlerAssignedApplier(
+            processingState.getCompensationSubscriptionState()));
+    register(
         CompensationSubscriptionIntent.COMPLETED,
         new CompensationSubscriptionCompletedApplier(
             processingState.getCompensationSubscriptionState()));

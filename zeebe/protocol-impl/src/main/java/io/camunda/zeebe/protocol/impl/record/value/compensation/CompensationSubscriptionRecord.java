@@ -41,6 +41,8 @@ public class CompensationSubscriptionRecord extends UnifiedRecordValue
       new StringProperty("compensationHandlerId", EMPTY_STRING);
   private final LongProperty compensationHandlerInstanceKeyProperty =
       new LongProperty("compensationHandlerInstanceKey", -1L);
+  private final LongProperty boundaryEventInstanceKeyProperty =
+      new LongProperty("boundaryEventInstanceKey", -1L);
 
   private final LongProperty compensableActivityScopeKeyProperty =
       new LongProperty("compensableActivityScopeKey", -1);
@@ -53,7 +55,7 @@ public class CompensationSubscriptionRecord extends UnifiedRecordValue
   private final DocumentProperty variablesProperty = new DocumentProperty("variables");
 
   public CompensationSubscriptionRecord() {
-    super(12);
+    super(13);
     declareProperty(tenantIdProperty)
         .declareProperty(processInstanceKeyProperty)
         .declareProperty(processDefinitionKeyProperty)
@@ -62,6 +64,7 @@ public class CompensationSubscriptionRecord extends UnifiedRecordValue
         .declareProperty(throwEventInstanceKeyProperty)
         .declareProperty(compensationHandlerIdProperty)
         .declareProperty(compensationHandlerInstanceKeyProperty)
+        .declareProperty(boundaryEventInstanceKeyProperty)
         .declareProperty(compensableActivityScopeKeyProperty)
         .declareProperty(compensableActivityInstanceKeyProperty)
         .declareProperty(storageOrdinalProperty)
@@ -77,6 +80,7 @@ public class CompensationSubscriptionRecord extends UnifiedRecordValue
     throwEventInstanceKeyProperty.setValue(record.getThrowEventInstanceKey());
     compensationHandlerIdProperty.setValue(record.getCompensationHandlerId());
     compensationHandlerInstanceKeyProperty.setValue(record.getCompensationHandlerInstanceKey());
+    boundaryEventInstanceKeyProperty.setValue(record.getBoundaryEventInstanceKey());
     compensableActivityScopeKeyProperty.setValue(record.getCompensableActivityScopeKey());
     compensableActivityInstanceKeyProperty.setValue(record.getCompensableActivityInstanceKey());
     storageOrdinalProperty.setValue(record.getStorageOrdinal());
@@ -136,6 +140,17 @@ public class CompensationSubscriptionRecord extends UnifiedRecordValue
   @Override
   public long getCompensationHandlerInstanceKey() {
     return compensationHandlerInstanceKeyProperty.getValue();
+  }
+
+  @JsonIgnore
+  public long getBoundaryEventInstanceKey() {
+    return boundaryEventInstanceKeyProperty.getValue();
+  }
+
+  public CompensationSubscriptionRecord setBoundaryEventInstanceKey(
+      final long boundaryEventInstanceKey) {
+    boundaryEventInstanceKeyProperty.setValue(boundaryEventInstanceKey);
+    return this;
   }
 
   @Override
