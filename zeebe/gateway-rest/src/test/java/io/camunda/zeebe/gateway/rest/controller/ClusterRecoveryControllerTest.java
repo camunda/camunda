@@ -250,6 +250,25 @@ class ClusterRecoveryControllerTest extends RestControllerTest {
   }
 
   @Test
+  void shouldRestoreEveryPhysicalTenantToItsLatestPointWithoutARequestBody() {
+    // given
+    givenRestoreAccepted(9L);
+
+    // when
+    webClient
+        .post()
+        .uri(RESTORE_URL)
+        .contentType(MediaType.APPLICATION_JSON)
+        .exchange()
+        .expectStatus()
+        .isAccepted();
+
+    // then - an absent body selects no backups, leaving the restore point to each tenant
+    Mockito.verify(clusterRecoveryServices)
+        .restore(Optional.empty(), new RestoreParameters(List.of(), null, null), Map.of(), false);
+  }
+
+  @Test
   void shouldRestoreTheOverriddenPhysicalTenantsWithTheirOwnParameters() {
     // given
     givenRestoreAccepted(9L);

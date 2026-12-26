@@ -431,6 +431,11 @@ paths:
         of the request body.
 
 
+        Without a request body, or with neither backup IDs nor a time range, the restore point of
+        each physical tenant is resolved from the positions exported to its RDBMS secondary storage.
+        An Elasticsearch or OpenSearch secondary storage requires a backup ID.
+
+
         Requires the cluster-admin security chain. Although this operation lists `bearerAuth` /
         `basicAuth` like the rest of the Orchestration Cluster API, it does not accept an
         Orchestration Cluster user's credentials — only the separate cluster-admin credentials are
@@ -443,7 +448,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ClusterRestoreRequest'
-        required: true
+        required: false
       responses:
         "202":
           description: >-
