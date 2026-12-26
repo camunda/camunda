@@ -18,7 +18,7 @@ The workflows are `c8-orchestration-cluster-nightly-<version>-<type>.yml`. Each 
 
 ## Who owns which test
 
-`.codeowners` names the owner of each test area. CI Analytics attributes a nightly failure to the code owner of the failing specs, if all of them have the same owner. Failing specs owned by the workflow's `TEST_OWNER`, `@camunda/test-automation-team`, do not count against one area owner: a `common-flows/` spec usually fails because of a change in an area. Otherwise CI Analytics attributes the failure to `TEST_OWNER`, and the job log lists the candidate owners.
+`.codeowners` names the owner of each test area. CI Analytics attributes a nightly failure to the code owner of the failing specs, if all of them have the same owner. Failing specs owned by the workflow's `TEST_OWNER`, `@camunda/qa-automation-platform`, do not count against one area owner: a `common-flows/` spec usually fails because of a change in an area. Otherwise CI Analytics attributes the failure to `TEST_OWNER`, and the job log lists the candidate owners.
 
 The proposed area owners are not live yet. They wait for the area teams to approve [#65326](https://github.com/camunda/camunda/pull/65326):
 
@@ -29,7 +29,7 @@ The proposed area owners are not live yet. They wait for the area teams to appro
 | `tasklist/`                                                                               | `@camunda/employee-engagement-tasklist` |
 | `api/`                                                                                    | `@camunda/core-features`                |
 | `api/v2/` authorization, group, role, tenant, user, mapping rule and authentication specs | `@camunda/identity`                     |
-| `common-flows/`, page objects, fixtures and the suite framework                           | `@camunda/test-automation-team`         |
+| `common-flows/`, page objects, fixtures and the suite framework                           | `@camunda/qa-automation-platform`         |
 
 ## Where results appear
 

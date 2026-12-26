@@ -7,7 +7,7 @@
 #              Each shard runs through c8-orchestration-cluster-flakiness-shard.yml.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster - Flakiness Shards
 
@@ -70,7 +70,7 @@ permissions:
   contents: read
 
 env:
-  TEST_OWNER: '@camunda/test-automation-team'
+  TEST_OWNER: '@camunda/qa-automation-platform'
 
 jobs:
   # One reusable run per shard: its secrets job logs in to Vault and wraps the

@@ -7,7 +7,7 @@
 #                - utils/_generated/apiPaths.ts (the `ApiPath` union consumed by
 #                  `buildUrl`), via `npm run paths:regenerate`
 #              Each artifact is diffed, committed, and PR'd independently
-#              (reviewer: @camunda/test-automation-team) — a PR is opened only
+#              (reviewer: @camunda/qa-automation-platform) — a PR is opened only
 #              when that artifact's own content actually changed, so a rename or
 #              removal in rest-api.yaml can no longer hide behind a stale-but-
 #              internally-consistent apiPaths.ts indefinitely (see #60109).
@@ -15,7 +15,7 @@
 #              specSha256) is ignored and never opens a PR; apiPaths.ts carries
 #              no such metadata, so any diff there is a real path change.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Responses Regeneration
 
@@ -485,7 +485,7 @@ jobs:
             --head "$BRANCH" \
             --title "test: regenerate API response assertions from latest ${TARGET_REF} OpenAPI spec" \
             --body-file /tmp/pr-body.md \
-            --reviewer "camunda/test-automation-team")
+            --reviewer "camunda/qa-automation-platform")
           echo "url=${url}" >> "$GITHUB_OUTPUT"
 
           number=$(gh pr view "$url" --repo "$GITHUB_REPOSITORY" --json number --jq '.number')
@@ -524,7 +524,7 @@ jobs:
             --head "$BRANCH" \
             --title "test: regenerate API path union from latest ${TARGET_REF} OpenAPI spec" \
             --body-file /tmp/pr-body-paths.md \
-            --reviewer "camunda/test-automation-team")
+            --reviewer "camunda/qa-automation-platform")
           echo "url=${url}" >> "$GITHUB_OUTPUT"
 
           number=$(gh pr view "$url" --repo "$GITHUB_REPOSITORY" --json number --jq '.number')

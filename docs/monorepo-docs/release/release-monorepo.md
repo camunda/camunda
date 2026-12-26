@@ -387,8 +387,8 @@ Ownership model:
 
 #### 12. Notify downstream teams
 
-- [ ] Tell `@camunda/test-automation-team` the branch exists — they own the per-branch nightly QA workflows that need a new-minor equivalent.
-- [ ] Kick off the Helm-chart-split / `SM-<next-minor>` chain early with the Helm team and `@camunda/test-automation-team`: `main` is now `<next-minor>.0-SNAPSHOT` and needs a chart split (unblocks the next `SM-<next-minor>` folder). This chain has taken ~3 weeks — the value is the lead time.
+- [ ] Tell `@camunda/qa-automation-platform` the branch exists — they own the per-branch nightly QA workflows that need a new-minor equivalent.
+- [ ] Kick off the Helm-chart-split / `SM-<next-minor>` chain early with the Helm team and `@camunda/qa-automation-platform`: `main` is now `<next-minor>.0-SNAPSHOT` and needs a chart split (unblocks the next `SM-<next-minor>` folder). This chain has taken ~3 weeks — the value is the lead time.
 - [ ] Grep the repo for the previous minor's branch/version string and route hardcoded-branch workflow hits to their owners.
 
 #### 13. Backports, RCs, and merge-backs (ongoing)

@@ -16,7 +16,7 @@
 #              - finalize labels, proposes a backport to a frozen release branch and
 #                reports in the Slack thread.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Nightly Fix Agent
 

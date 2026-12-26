@@ -2,7 +2,7 @@
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # called by: c8-orchestration-cluster-e2e-tests-pr.yml (main: the PR's own copy; stable branches: main's copy)
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster E2E Tests PR Check (reusable)
 
@@ -18,7 +18,7 @@ permissions: {}
 
 env:
   GHA_BEST_PRACTICES_LINTER: enabled
-  TEST_OWNER: "@camunda/test-automation-team"
+  TEST_OWNER: "@camunda/qa-automation-platform"
   TEST_PRODUCT: Orchestration Cluster
   TEST_TYPE: E2E
 

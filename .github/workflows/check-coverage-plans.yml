@@ -74,7 +74,7 @@ env:
   # Default owner for CI Analytics / incident routing. observe-build-status
   # falls back to this when it cannot attribute a failure, so an auto-created
   # incident pings the test-automation medic instead of landing with no owner.
-  TEST_OWNER: '@camunda/test-automation-team'
+  TEST_OWNER: '@camunda/qa-automation-platform'
 
 jobs:
   validate:

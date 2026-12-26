@@ -671,7 +671,7 @@ jobs:
           if [[ "$E2E_ARTIFACTS" -gt 0 ]]; then
             {
               echo "failure_category=test-infra"
-              echo "owner_team=@camunda/test-automation-team"
+              echo "owner_team=@camunda/qa-automation-platform"
               echo "evidence=Playwright E2E tests failed after Helm install."
             } >> "$GITHUB_OUTPUT"
           else
@@ -1014,7 +1014,7 @@ jobs:
           echo "Resolved downstream conclusion from API: $DOWNSTREAM_CONCLUSION"
 
           DOWNSTREAM_CATEGORY="unknown"
-          DOWNSTREAM_OWNER="@camunda/test-automation-team"
+          DOWNSTREAM_OWNER="@camunda/qa-automation-platform"
           DOWNSTREAM_FAILED_JOB=""
 
           case "$DOWNSTREAM_CONCLUSION" in
@@ -1233,7 +1233,7 @@ jobs:
           # a parent-side permissions/integration problem owned by Distribution.
           OWNER="${DOWNSTREAM_OWNER:-}"
           if [[ -z "$OWNER" || "$OWNER" == "none" ]]; then
-            OWNER="@camunda/test-automation-team"
+            OWNER="@camunda/qa-automation-platform"
           fi
 
           if [[ -n "${DOWNSTREAM_URL:-}" ]]; then
@@ -1261,7 +1261,7 @@ jobs:
         with:
           failure_category: ${{ steps.map-category.outputs.failure_category || 'unknown' }}
           stage: saas-e2e
-          owner_team: ${{ steps.map-category.outputs.owner_team || '@camunda/test-automation-team' }}
+          owner_team: ${{ steps.map-category.outputs.owner_team || '@camunda/qa-automation-platform' }}
           run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           status: failure
           evidence: ${{ steps.map-category.outputs.evidence || 'SaaS E2E tests failed.' }}
@@ -1299,7 +1299,7 @@ jobs:
             # SaaS E2E is owned end-to-end by test-automation-team, including
             # this job's own dispatch/wait mechanism -- always route here
             # rather than splitting on downstream_conclusion.
-            OWNER_TEAM="@camunda/test-automation-team"
+            OWNER_TEAM="@camunda/qa-automation-platform"
             FAILURE_CATEGORY="saas_e2e"
           fi
 

@@ -9,7 +9,7 @@
 #              row there when it reaches a verdict.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Flakiness Fix Agent
 
@@ -78,7 +78,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TEST_OWNER: '@camunda/test-automation-team'
+  TEST_OWNER: '@camunda/qa-automation-platform'
   STATE_BRANCH: oc-flakiness-state
   # The OC suite's own channel, where the nightly triage message already lands.
   SLACK_CHANNEL: c8-orchestration-cluster-e2e-test-results
