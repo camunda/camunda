@@ -3357,7 +3357,7 @@ jobs:
       id-token: write # Vault JWT login
     env:
       # renovate: datasource=npm depName=renovate
-      RENOVATE_VERSION: '45.44.4'
+      RENOVATE_VERSION: '45.49.7'
     steps:
       - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
