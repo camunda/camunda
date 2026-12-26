@@ -27,6 +27,8 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -42,7 +44,8 @@ class AdminUserPresenceAdapterTest {
   private final AdminUserPresenceAdapter port =
       new AdminUserPresenceAdapter(
           DefaultServiceRegistry.of(b -> b.roleServices("default", roleServices)),
-          initializationConfiguration);
+          initializationConfiguration,
+          new MockEnvironment());
 
   @BeforeEach
   void setUp() {
@@ -133,7 +136,8 @@ class AdminUserPresenceAdapterTest {
                 b ->
                     b.roleServices("default", defaultRoleServices)
                         .roleServices("tenanta", tenantARoleServices)),
-            initializationConfiguration);
+            initializationConfiguration,
+            new MockEnvironment());
     final var request = new MockHttpServletRequest();
     PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -147,5 +151,146 @@ class AdminUserPresenceAdapterTest {
     assertThat(exists).isTrue();
     verify(tenantARoleServices).hasMembers(eq(ADMIN_ROLE_ID), any(CamundaAuthentication.class));
     verifyNoInteractions(defaultRoleServices);
+  }
+
+  @Test
+  void shouldNotApplyRootInitializationToOtherPhysicalTenants() {
+    // given — the root initialization has an admin, "tenanta" has none
+    final var defaultRoles = new HashMap<>(initializationConfiguration.getDefaultRoles());
+    defaultRoles.put(ADMIN_ROLE_ID, Map.of(USER_MEMBERS, Set.of("admin")));
+    initializationConfiguration.setDefaultRoles(defaultRoles);
+    final var tenantARoleServices = mock(RoleServices.class);
+    final var adapter = adapterForTenantA(tenantARoleServices, new MockEnvironment());
+
+    // when
+    final var exists = adapter.adminUserExists();
+
+    // then
+    assertThat(exists).isFalse();
+    verify(tenantARoleServices).hasMembers(eq(ADMIN_ROLE_ID), any(CamundaAuthentication.class));
+  }
+
+  @Test
+  void shouldReturnTrueWhenPhysicalTenantInitializationConfiguresAdminUser() {
+    // given
+    final var tenantARoleServices = mock(RoleServices.class);
+    final var environment =
+        new MockEnvironment()
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.default-roles.admin.users[0]",
+                "alice");
+    final var adapter = adapterForTenantA(tenantARoleServices, environment);
+
+    // when
+    final var exists = adapter.adminUserExists();
+
+    // then
+    assertThat(exists).isTrue();
+    verifyNoInteractions(tenantARoleServices);
+  }
+
+  @Test
+  void shouldReturnTrueWhenPhysicalTenantKeepsTheRootAdminOfAPartialInitialization() {
+    // given — "tenanta" declares an initialization that does not override the root admin
+    final var tenantARoleServices = mock(RoleServices.class);
+    final var environment =
+        new MockEnvironment()
+            .withProperty("camunda.security.initialization.default-roles.admin.users[0]", "demo")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].group-id",
+                "staff")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].name", "Staff");
+    final var adapter = adapterForTenantA(tenantARoleServices, environment);
+
+    // when
+    final var exists = adapter.adminUserExists();
+
+    // then
+    assertThat(exists).isTrue();
+    verifyNoInteractions(tenantARoleServices);
+  }
+
+  @Test
+  void shouldReturnTrueWhenAConfiguredGroupHasTheAdminRole() {
+    // given
+    final var tenantARoleServices = mock(RoleServices.class);
+    final var environment =
+        new MockEnvironment()
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].group-id",
+                "admins")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].name", "Admins")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].roles[0]",
+                ADMIN_ROLE_ID);
+    final var adapter = adapterForTenantA(tenantARoleServices, environment);
+
+    // when
+    final var exists = adapter.adminUserExists();
+
+    // then
+    assertThat(exists).isTrue();
+    verifyNoInteractions(tenantARoleServices);
+  }
+
+  @Test
+  void shouldReturnFalseWhenNoConfiguredGroupHasTheAdminRole() {
+    // given — the group declares no roles at all
+    final var environment =
+        new MockEnvironment()
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].group-id",
+                "staff")
+            .withProperty(
+                "camunda.physical-tenants.tenanta.security.initialization.groups[0].name", "Staff");
+    final var adapter = adapterForTenantA(mock(RoleServices.class), environment);
+
+    // when / then
+    assertThat(adapter.adminUserExists()).isFalse();
+  }
+
+  @Test
+  void shouldApplyTheDeclaredInitializationOfTheDefaultTenant() {
+    // given — the root group has the admin role, the "default" tenant replaces it with one that
+    // has not
+    final var root = "camunda.security.initialization.groups[0].";
+    final var defaultTenant = "camunda.physical-tenants.default.security.initialization.groups[0].";
+    final var environment =
+        new MockEnvironment()
+            .withProperty(root + "group-id", "admins")
+            .withProperty(root + "name", "Admins")
+            .withProperty(root + "roles[0]", ADMIN_ROLE_ID)
+            .withProperty(defaultTenant + "group-id", "staff")
+            .withProperty(defaultTenant + "name", "Staff");
+    final var rootInitialization =
+        Binder.get(environment)
+            .bind("camunda.security.initialization", InitializationConfiguration.class)
+            .get();
+    final var adapter =
+        new AdminUserPresenceAdapter(
+            DefaultServiceRegistry.of(b -> b.roleServices("default", roleServices)),
+            rootInitialization,
+            environment);
+
+    // when / then
+    assertThat(adapter.adminUserExists()).isFalse();
+    verify(roleServices).hasMembers(eq(ADMIN_ROLE_ID), any(CamundaAuthentication.class));
+  }
+
+  /** The adapter, with the current request bound to "tenanta". */
+  private AdminUserPresenceAdapter adapterForTenantA(
+      final RoleServices tenantARoleServices, final MockEnvironment environment) {
+    final var request = new MockHttpServletRequest();
+    PhysicalTenantContext.setPhysicalTenantId(request, "tenanta");
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    return new AdminUserPresenceAdapter(
+        DefaultServiceRegistry.of(
+            b ->
+                b.roleServices("default", roleServices)
+                    .roleServices("tenanta", tenantARoleServices)),
+        initializationConfiguration,
+        environment);
   }
 }
