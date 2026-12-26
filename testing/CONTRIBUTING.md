@@ -118,6 +118,19 @@ all tests, and `begin(...)` and `end(...)` of a `TestCaseLifecycle` around each 
 a test (stop the conditional behaviors, collect the coverage, print the result, clean up, reset the
 clock, delete the data) can also be called one by one, for example, to skip the data deletion.
 
+An integration that runs many JSON test cases against one runtime, for example, all files of a
+directory, can call `newTestSuiteRunner()` instead of looping over the lifecycle itself. The
+`TestSuiteRunner` creates the `TestCaseLifecycle` of each test case itself, runs the test case with
+its `TestCaseRunner`, ends the test case with `TestCaseLifecycle#end`, and returns one
+JSON-serializable report: the result of each test case, a summary and the coverage. Each test run is
+identified as `fileName#testCaseName`, so the runner finds the coverage of a test case in the report
+of the coverage collector, next to the suite of the run by its generated suite ID. The
+`TestCaseRunner` that a test injects is created by the `TestCaseLifecycle` as well, and returns only
+the result of the test case. The suite runner adds the process instances and the coverage to it
+(`TestCaseFileSuiteResult`). The result types are Immutables interfaces in
+`io.camunda.process.test.api.testCases` and `io.camunda.process.test.api.testresult`, so they
+contain no client objects.
+
 The lifecycle reaches the package-private state of `CamundaAssert` through the package-private
 `CamundaAssertStateAccessor`, so integrations don't need reflection. That is why the lifecycle types
 are in `io.camunda.process.test.api`, next to `CamundaAssert`, and not in a package of their own.

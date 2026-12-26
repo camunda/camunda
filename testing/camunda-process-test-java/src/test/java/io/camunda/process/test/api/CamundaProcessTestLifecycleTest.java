@@ -39,6 +39,7 @@ import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.coverage.model.CoverageReport;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.testresult.ImmutableProcessTestResult;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
@@ -46,7 +47,6 @@ import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleBuilder
 import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleImpl;
 import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResultImpl;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -117,7 +117,7 @@ class CamundaProcessTestLifecycleTest {
 
     // then
     assertThatThrownBy(lifecycle::getContext).isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(lifecycle::createTestCaseRunner).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(lifecycle::newTestSuiteRunner).isInstanceOf(IllegalStateException.class);
     assertThatThrownBy(lifecycle::newTestCase).isInstanceOf(IllegalStateException.class);
   }
 
@@ -157,10 +157,11 @@ class CamundaProcessTestLifecycleTest {
     final CamundaProcessTestLifecycle lifecycle =
         CamundaProcessTestLifecycle.newBuilder().runtime(runtime).build();
     lifecycle.start();
+    final TestCaseLifecycle testCase = lifecycle.newTestCase();
 
     // when
-    final Object firstRunner = lifecycle.createTestCaseRunner();
-    final Object secondRunner = lifecycle.createTestCaseRunner();
+    final Object firstRunner = testCase.newTestCaseRunner();
+    final Object secondRunner = testCase.newTestCaseRunner();
 
     // then
     assertThat(firstRunner).isNotNull().isNotSameAs(secondRunner);
@@ -193,7 +194,8 @@ class CamundaProcessTestLifecycleTest {
     final StringBuilder output = new StringBuilder();
     final CamundaProcessTestLifecycleImpl lifecycle =
         startLifecycle(DataDeletionMode.NONE, output::append);
-    when(resultCollector.collect()).thenReturn(new ProcessTestResultImpl());
+    when(resultCollector.collectWithJsonVariables())
+        .thenReturn(ImmutableProcessTestResult.builder().build());
 
     final TestCaseLifecycle testCase = lifecycle.newTestCase();
     testCase.begin();
@@ -203,7 +205,7 @@ class CamundaProcessTestLifecycleTest {
     testCase.end(TEST_RUN, false);
 
     // then
-    verify(resultCollector, never()).collect();
+    verify(resultCollector, never()).collectWithJsonVariables();
 
     // when
     final TestCaseLifecycle failedTestCase = lifecycle.newTestCase();
@@ -212,7 +214,7 @@ class CamundaProcessTestLifecycleTest {
     failedTestCase.end(TEST_RUN, true);
 
     // then
-    verify(resultCollector).collect();
+    verify(resultCollector).collectWithJsonVariables();
     assertThat(output.toString()).startsWith("Process test results");
   }
 
@@ -220,7 +222,7 @@ class CamundaProcessTestLifecycleTest {
   void shouldCollectTestResult() {
     // given
     final CamundaProcessTestLifecycleImpl lifecycle = startLifecycle(DataDeletionMode.NONE);
-    final ProcessTestResultImpl expectedResult = new ProcessTestResultImpl();
+    final ProcessTestResult expectedResult = ImmutableProcessTestResult.builder().build();
     when(resultCollector.collect()).thenReturn(expectedResult);
 
     final TestCaseLifecycle testCase = lifecycle.newTestCase();

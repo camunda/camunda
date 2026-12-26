@@ -38,6 +38,7 @@ import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.api.similarity.EmbeddingModelAdapter;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
+import io.camunda.process.test.api.testresult.ImmutableProcessTestResult;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.configuration.CamundaProcessTestRuntimeConfiguration;
@@ -47,7 +48,6 @@ import io.camunda.process.test.impl.proxy.CamundaProcessTestContextProxy;
 import io.camunda.process.test.impl.proxy.TestCaseRunnerProxy;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResultImpl;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.time.Duration;
@@ -329,7 +329,8 @@ public class ExecutionListenerTest {
         new CamundaProcessTestExecutionListener(
             camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append);
 
-    when(camundaProcessTestResultCollector.collect()).thenReturn(new ProcessTestResultImpl());
+    when(camundaProcessTestResultCollector.collectWithJsonVariables())
+        .thenReturn(ImmutableProcessTestResult.builder().build());
 
     // when
     listener.beforeTestClass(testContext);
@@ -344,7 +345,7 @@ public class ExecutionListenerTest {
 
     // then
     assertThat(outputBuilder.toString()).startsWith("Process test results");
-    verify(camundaProcessTestResultCollector).collect();
+    verify(camundaProcessTestResultCollector).collectWithJsonVariables();
   }
 
   @Test
@@ -368,7 +369,7 @@ public class ExecutionListenerTest {
 
     // then
     assertThat(outputBuilder.toString()).isEmpty();
-    verify(camundaProcessTestResultCollector, never()).collect();
+    verify(camundaProcessTestResultCollector, never()).collectWithJsonVariables();
   }
 
   @AfterEach

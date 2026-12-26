@@ -36,12 +36,12 @@ import io.camunda.process.test.api.runtime.CamundaProcessTestContainerProvider;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntimeBuilder;
 import io.camunda.process.test.api.similarity.SemanticSimilarityConfig;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
+import io.camunda.process.test.api.testresult.ImmutableProcessTestResult;
 import io.camunda.process.test.impl.client.CamundaClockClient;
 import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.lifecycle.TestCaseLifecycleImpl;
 import io.camunda.process.test.impl.runtime.CamundaProcessTestContainerRuntime;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultCollector;
-import io.camunda.process.test.impl.testresult.ProcessTestResultImpl;
 import io.camunda.process.test.utils.FakeChatModelAdapterProvider;
 import java.lang.reflect.Method;
 import java.net.URI;
@@ -534,7 +534,8 @@ public class JunitExtensionTest {
                   camundaRuntimeBuilder, processCoverageBuilder, outputBuilder::append)
               .withDataDeletionMode(DataDeletionMode.NONE);
 
-      when(camundaProcessTestResultCollector.collect()).thenReturn(new ProcessTestResultImpl());
+      when(camundaProcessTestResultCollector.collectWithJsonVariables())
+          .thenReturn(ImmutableProcessTestResult.builder().build());
 
       // when
       extension.beforeAll(extensionContext);
@@ -550,7 +551,7 @@ public class JunitExtensionTest {
 
       // then
       assertThat(outputBuilder.toString()).startsWith("Process test results");
-      verify(camundaProcessTestResultCollector).collect();
+      verify(camundaProcessTestResultCollector).collectWithJsonVariables();
     }
 
     @Test
@@ -575,7 +576,7 @@ public class JunitExtensionTest {
 
       // then
       assertThat(outputBuilder.toString()).isEmpty();
-      verify(camundaProcessTestResultCollector, never()).collect();
+      verify(camundaProcessTestResultCollector, never()).collectWithJsonVariables();
     }
 
     private void setTestResultCollectorMock(final CamundaProcessTestExtension extension) {

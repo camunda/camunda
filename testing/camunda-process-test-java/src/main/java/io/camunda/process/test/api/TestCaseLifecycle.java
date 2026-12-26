@@ -16,6 +16,7 @@
 package io.camunda.process.test.api;
 
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
+import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
 import java.lang.reflect.Method;
 
@@ -62,6 +63,14 @@ public interface TestCaseLifecycle {
    * @param testMethod the test method
    */
   void begin(Class<?> testClass, Method testMethod);
+
+  /**
+   * Creates a runner for JSON test cases that runs within this test case. Call {@link #begin()}
+   * before the runner runs a test case.
+   *
+   * @return a new test case runner
+   */
+  TestCaseRunner newTestCaseRunner();
 
   /**
    * Stops the conditional behaviors of the test case, so that they don't react while the test case

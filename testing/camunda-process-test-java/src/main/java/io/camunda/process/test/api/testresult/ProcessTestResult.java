@@ -13,15 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package io.camunda.process.test.api.testresult;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.List;
+import org.immutables.value.Value;
 
 /**
  * The result of a test case, to analyze it if the test case failed. It contains the process
  * instances that were created during the test case, including their current state.
  */
+@Value.Immutable
+@JsonDeserialize(builder = ImmutableProcessTestResult.Builder.class)
 public interface ProcessTestResult {
 
   /** Returns the results of the process instances that were created during the test case. */

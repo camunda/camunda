@@ -26,10 +26,14 @@ import io.camunda.process.test.api.assertions.ProcessInstanceAssert;
 import io.camunda.process.test.api.assertions.ProcessInstanceSelector;
 import io.camunda.process.test.api.assertions.UserTaskAssert;
 import io.camunda.process.test.api.assertions.UserTaskSelector;
+import io.camunda.process.test.api.testCases.ImmutableTestCaseFailure;
+import io.camunda.process.test.api.testCases.ImmutableTestCaseFileResult;
 import io.camunda.process.test.api.testCases.TestCase;
 import io.camunda.process.test.api.testCases.TestCaseFailure;
+import io.camunda.process.test.api.testCases.TestCaseFile;
+import io.camunda.process.test.api.testCases.TestCaseFileResult;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
-import io.camunda.process.test.api.testCases.TestCaseRunResult;
+import io.camunda.process.test.api.testCases.TestCaseRunStatus;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import java.time.Duration;
 import java.time.Instant;
@@ -81,18 +85,32 @@ public class CamundaTestCaseRunner implements TestCaseRunner {
   }
 
   @Override
-  public TestCaseRunResult execute(final TestCase testCase) {
+  public void run(final TestCaseFile testCaseFile) {
+    run(testCaseFile.getTestCase());
+  }
+
+  @Override
+  public TestCaseFileResult execute(final TestCaseFile testCaseFile) {
+    final TestCase testCase = testCaseFile.getTestCase();
     final Execution execution = runInstructions(testCase);
 
-    TestCaseFailure failure = null;
+    final ImmutableTestCaseFileResult.Builder result =
+        ImmutableTestCaseFileResult.builder()
+            .fileName(testCaseFile.getFileName())
+            .name(testCase.getName())
+            .duration(execution.duration)
+            .status(TestCaseRunStatus.PASSED);
+
     if (execution.cause != null) {
-      failure =
-          new TestCaseFailureImpl(
-              getFailureMessage(execution.cause),
-              testCase.getInstructions().get(execution.failedInstructionIndex),
-              execution.failedInstructionIndex);
+      final TestCaseFailure failure =
+          ImmutableTestCaseFailure.builder()
+              .message(getFailureMessage(execution.cause))
+              .instruction(testCase.getInstructions().get(execution.failedInstructionIndex))
+              .instructionIndex(execution.failedInstructionIndex)
+              .build();
+      result.status(TestCaseRunStatus.FAILED).failure(failure);
     }
-    return new TestCaseRunResultImpl(testCase, execution.duration, failure);
+    return result.build();
   }
 
   private Execution runInstructions(final TestCase testCase) {

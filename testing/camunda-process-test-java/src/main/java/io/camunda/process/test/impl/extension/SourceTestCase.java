@@ -16,20 +16,34 @@
 package io.camunda.process.test.impl.extension;
 
 import io.camunda.process.test.api.testCases.TestCase;
+import io.camunda.process.test.api.testCases.TestCaseFile;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * A test case delegate with a modified toString implementation that returns only the name of the
- * test case.
+ * A test case that knows its source file, so a parameterized test can declare either a {@link
+ * TestCase} or a {@link TestCaseFile} parameter. It has a modified toString implementation that
+ * returns only the name of the test case.
  */
-public final class SourceTestCase implements TestCase {
+public final class SourceTestCase implements TestCase, TestCaseFile {
 
   private final TestCase delegate;
+  private final String fileName;
 
-  public SourceTestCase(final TestCase delegate) {
+  public SourceTestCase(final TestCase delegate, final String fileName) {
     this.delegate = delegate;
+    this.fileName = fileName;
+  }
+
+  @Override
+  public String getFileName() {
+    return fileName;
+  }
+
+  @Override
+  public TestCase getTestCase() {
+    return delegate;
   }
 
   @Override

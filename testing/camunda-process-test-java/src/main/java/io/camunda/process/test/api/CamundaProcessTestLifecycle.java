@@ -17,7 +17,7 @@ package io.camunda.process.test.api;
 
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.coverage.model.CoverageReport;
-import io.camunda.process.test.api.testCases.TestCaseRunner;
+import io.camunda.process.test.api.testCases.TestSuiteRunner;
 import io.camunda.process.test.impl.lifecycle.CamundaProcessTestLifecycleBuilderImpl;
 
 /**
@@ -75,13 +75,13 @@ public interface CamundaProcessTestLifecycle extends AutoCloseable {
   CamundaProcessTestContext getContext();
 
   /**
-   * Creates a runner for JSON test cases. The runner uses the {@link #getContext() context} of the
-   * lifecycle.
+   * Creates a runner for a suite of JSON test cases that returns one report with the results of the
+   * test cases. The runner manages the {@link #newTestCase() lifecycle} of each test case itself.
    *
-   * @return a new test case runner
+   * @return a new test suite runner
    * @throws IllegalStateException if the lifecycle is not started
    */
-  TestCaseRunner createTestCaseRunner();
+  TestSuiteRunner newTestSuiteRunner();
 
   /**
    * Creates the lifecycle of a new test case. It does nothing until {@link

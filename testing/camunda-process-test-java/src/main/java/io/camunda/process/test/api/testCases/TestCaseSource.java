@@ -35,6 +35,17 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
  *     testCaseRunner.run(testCase);
  *   }
  * </pre>
+ *
+ * <p>The test method can declare a {@link TestCaseFile} instead of the {@link TestCase}. It
+ * provides the name of the file together with the test case:
+ *
+ * <pre>
+ *   &#064;ParameterizedTest
+ *   &#064;TestCaseSource
+ *   void shouldPass(final TestCaseFile testCaseFile) {
+ *     testCaseRunner.run(testCaseFile);
+ *   }
+ * </pre>
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

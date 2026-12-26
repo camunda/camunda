@@ -205,7 +205,7 @@ public class CamundaProcessTestExtension
     try {
       injectField(context, CamundaClient.class, camundaProcessTestContext::createClient);
       injectField(context, CamundaProcessTestContext.class, () -> camundaProcessTestContext);
-      injectField(context, TestCaseRunner.class, lifecycle::createTestCaseRunner);
+      injectField(context, TestCaseRunner.class, testCase::newTestCaseRunner);
     } catch (final Exception e) {
       testCase.cleanup();
       runtime.close();

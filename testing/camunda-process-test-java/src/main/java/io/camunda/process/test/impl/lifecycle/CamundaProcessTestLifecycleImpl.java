@@ -26,7 +26,7 @@ import io.camunda.process.test.api.coverage.model.CoverageReport;
 import io.camunda.process.test.api.judge.JudgeConfig;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
 import io.camunda.process.test.api.similarity.SemanticSimilarityConfig;
-import io.camunda.process.test.api.testCases.TestCaseRunner;
+import io.camunda.process.test.api.testCases.TestSuiteRunner;
 import io.camunda.process.test.impl.assertions.CamundaDataSource;
 import io.camunda.process.test.impl.cleanup.CleanupStrategy;
 import io.camunda.process.test.impl.cleanup.DefaultCleanupStrategyFactory;
@@ -36,11 +36,11 @@ import io.camunda.process.test.impl.client.CamundaManagementClient;
 import io.camunda.process.test.impl.deployment.TestDeploymentService;
 import io.camunda.process.test.impl.extension.CamundaProcessTestContextImpl;
 import io.camunda.process.test.impl.extension.ConditionalBehaviorEngine;
-import io.camunda.process.test.impl.testCases.CamundaTestCaseRunner;
 import io.camunda.process.test.impl.testresult.CamundaProcessTestResultPrinter;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -155,9 +155,9 @@ public class CamundaProcessTestLifecycleImpl implements CamundaProcessTestLifecy
   }
 
   @Override
-  public TestCaseRunner createTestCaseRunner() {
+  public TestSuiteRunner newTestSuiteRunner() {
     ensureStarted();
-    return new CamundaTestCaseRunner(context);
+    return new TestSuiteRunnerImpl(this, Optional.ofNullable(coverageCollector));
   }
 
   @Override
