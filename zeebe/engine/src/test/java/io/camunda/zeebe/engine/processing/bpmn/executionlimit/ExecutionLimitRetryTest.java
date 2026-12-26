@@ -18,6 +18,7 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
+import io.camunda.zeebe.protocol.record.intent.VariableIntent;
 import io.camunda.zeebe.protocol.record.value.IncidentRecordValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.Strings;
@@ -45,6 +46,7 @@ public class ExecutionLimitRetryTest {
                 .exclusiveGateway("join")
                 .serviceTask(task)
                 .zeebeJobType(task)
+                .zeebeInputExpression("42", "mapped")
                 .zeebeMaxActivations(1)
                 .zeebeRetryActivations(1)
                 .connectTo("join")
@@ -68,6 +70,18 @@ public class ExecutionLimitRetryTest {
 
     // then
     assertThat(firstBreach.getValue().getErrorMessage()).contains("at most 1");
+    assertThat(
+            RecordingExporter.records()
+                .limit(record -> record.getPosition() == resumedJob.getPosition())
+                .variableRecords()
+                .withScopeKey(firstBreach.getValue().getElementInstanceKey())
+                .withName("mapped"))
+        .singleElement()
+        .satisfies(
+            mapping -> {
+              assertThat(mapping.getIntent()).isEqualTo(VariableIntent.CREATED);
+              assertThat(mapping.getPosition()).isGreaterThan(firstBreach.getPosition());
+            });
     assertThat(secondBreach.getValue().getElementInstanceKey())
         .isNotEqualTo(firstBreach.getValue().getElementInstanceKey());
     assertThat(

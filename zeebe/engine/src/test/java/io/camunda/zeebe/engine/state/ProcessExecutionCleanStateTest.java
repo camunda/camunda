@@ -21,6 +21,7 @@ import io.camunda.zeebe.protocol.record.intent.MessageStartEventSubscriptionInte
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.JobKind;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
@@ -68,6 +69,43 @@ public final class ProcessExecutionCleanStateTest {
 
   @Before
   public void init() {
+    assertThatStateIsEmpty();
+  }
+
+  @Test
+  public void shouldCleanUpWhenAParallelGatewayExceedsItsExecutionLimit() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    engineRule
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .exclusiveGateway("loop")
+                .parallelGateway("fork")
+                .zeebeMaxActivations(1)
+                .serviceTask("work", t -> t.zeebeJobType("work"))
+                .connectTo("loop")
+                .moveToNode("fork")
+                .endEvent()
+                .done())
+        .deploy();
+    final long instance = engineRule.processInstance().ofBpmnProcessId(processId).create();
+    engineRule.job().ofInstance(instance).withType("work").complete();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(instance)
+            .getFirst();
+    assertThat(incident.getValue().getElementId()).isEqualTo("fork");
+    assertThat(incident.getValue().getErrorType()).isEqualTo(ErrorType.EXECUTION_LIMIT_EXCEEDED);
+
+    // when
+    engineRule.processInstance().withInstanceKey(instance).cancel();
+
+    // then
+    RecordingExporter.incidentRecords(IncidentIntent.RESOLVED)
+        .withRecordKey(incident.getKey())
+        .await();
     assertThatStateIsEmpty();
   }
 
