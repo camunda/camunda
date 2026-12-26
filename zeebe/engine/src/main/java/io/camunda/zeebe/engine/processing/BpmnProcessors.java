@@ -359,7 +359,7 @@ public final class BpmnProcessors {
         .onCommand(
             ValueType.TIMER,
             TimerIntent.TRIGGER,
-            new TimerTriggerProcessor(processingState, bpmnBehaviors, writers, clock))
+            new TimerTriggerProcessor(processingState, bpmnBehaviors, writers, timerChecker, clock))
         .onCommand(
             ValueType.TIMER,
             TimerIntent.CANCEL,

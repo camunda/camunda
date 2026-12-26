@@ -25,6 +25,7 @@ import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
 import java.time.Duration;
+import java.util.List;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
@@ -119,6 +120,74 @@ public class ExecutionLimitTimerTest {
     ENGINE.incident().ofInstance(instance).withKey(incident.getKey()).resolve();
     ENGINE.increaseTime(Duration.ofSeconds(10));
     RecordingExporter.timerRecords(TRIGGERED).withRecordKey(pendingTimer.getKey()).await();
+    ENGINE.processInstance().withInstanceKey(instance).cancel();
+  }
+
+  @Test
+  public void shouldRecheckRejectedFinalTimerOccurrenceAfterIncidentResolution() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .subProcess("scopes")
+                .multiInstance(mi -> mi.parallel().zeebeInputCollection("=items"))
+                .embeddedSubProcess()
+                .startEvent()
+                .serviceTask("wait", task -> task.zeebeJobType(processId))
+                .boundaryEvent("cycle")
+                .cancelActivity(false)
+                .timerWithCycle("R2/PT1M")
+                .zeebeMaxActivations(2)
+                .endEvent()
+                .moveToActivity("wait")
+                .endEvent()
+                .subProcessDone()
+                .endEvent()
+                .done())
+        .deploy();
+    final long instance =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("items", List.of(1, 2))
+            .create();
+    RecordingExporter.timerRecords(TimerIntent.CREATED)
+        .withProcessInstanceKey(instance)
+        .withHandlerNodeId("cycle")
+        .skip(1)
+        .getFirst();
+    ENGINE.increaseTime(Duration.ofMinutes(1));
+    RecordingExporter.timerRecords(TimerIntent.CREATED)
+        .withProcessInstanceKey(instance)
+        .withHandlerNodeId("cycle")
+        .skip(3)
+        .getFirst();
+
+    // when
+    ENGINE.increaseTime(Duration.ofMinutes(1));
+    final var incident =
+        RecordingExporter.incidentRecords(CREATED)
+            .withProcessInstanceKey(instance)
+            .withElementId("cycle")
+            .getFirst();
+    final var rejected =
+        RecordingExporter.timerRecords(TimerIntent.TRIGGER)
+            .withProcessInstanceKey(instance)
+            .withHandlerNodeId("cycle")
+            .onlyCommandRejections()
+            .getFirst();
+    final var resolved =
+        ENGINE.incident().ofInstance(instance).withKey(incident.getKey()).resolve();
+    ENGINE.increaseTime(Duration.ofSeconds(2));
+
+    // then
+    final var triggered =
+        RecordingExporter.timerRecords(TRIGGERED).withRecordKey(rejected.getKey()).getFirst();
+    assertThat(triggered.getPosition()).isGreaterThan(resolved.getPosition());
+    assertThat(triggered.getValue().getRepetitions()).isOne();
     ENGINE.processInstance().withInstanceKey(instance).cancel();
   }
 
