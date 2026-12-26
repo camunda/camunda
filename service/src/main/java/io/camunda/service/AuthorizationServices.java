@@ -10,8 +10,12 @@ package io.camunda.service;
 import static io.camunda.security.core.auth.RequiredAuthorization.withRequiredAuthorization;
 import static io.camunda.service.authorization.Authorizations.AUTHORIZATION_READ_AUTHORIZATION;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonToken;
 import io.camunda.search.clients.AuthorizationSearchClient;
 import io.camunda.search.entities.AuthorizationEntity;
+import io.camunda.search.exception.CamundaSearchException;
+import io.camunda.search.exception.CamundaSearchException.Reason;
 import io.camunda.search.filter.AuthorizationFilter;
 import io.camunda.search.query.AuthorizationQuery;
 import io.camunda.search.query.SearchQueryResult;
@@ -31,6 +35,7 @@ import io.camunda.zeebe.gateway.impl.broker.request.BrokerAuthorizationRequest;
 import io.camunda.zeebe.protocol.impl.record.value.authorization.AuthorizationRecord;
 import io.camunda.zeebe.protocol.record.intent.AuthorizationIntent;
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
+import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -38,6 +43,7 @@ import java.util.concurrent.CompletableFuture;
 public class AuthorizationServices
     extends SearchQueryService<AuthorizationServices, AuthorizationQuery, AuthorizationEntity> {
 
+  private static final JsonFactory JSON_FACTORY = new JsonFactory();
   private final AuthorizationSearchClient authorizationSearchClient;
 
   public AuthorizationServices(
@@ -86,25 +92,52 @@ public class AuthorizationServices
    */
   public SearchQueryResult<AuthorizationEntity> searchOwnAuthorizations(
       final AuthorizationQuery callerQuery, final CamundaAuthentication authentication) {
-    final var ownerTypeToOwnerIds = AuthenticatedOwnerIdsUtil.collect(authentication);
-    if (ownerTypeToOwnerIds.isEmpty()) {
-      return SearchQueryResult.empty();
-    }
-    final var query = scopeToOwnAuthorizations(callerQuery, ownerTypeToOwnerIds);
     return executeSearchRequest(
-        () ->
-            authorizationSearchClient
-                // The query above is already unconditionally scoped to the caller's own owner
-                // ids, so no further per-record authorization check is needed or desired here.
-                // We use an anonymous security context (the established pattern for this, see
-                // e.g. ResourceServices#getResourceContent, ProcessInstanceServices) purely to
-                // tell the generic search pipeline to skip its resource-access filtering;
-                // `authentication` above (the real caller) is still what determines the owner
-                // ids the query is scoped to.
-                .withSecurityContext(
-                    securityContextProvider.provideSecurityContext(
-                        CamundaAuthentication.anonymous()))
-                .searchAuthorizations(query));
+        () -> {
+          final var page = callerQuery.page();
+          if (page != null) {
+            validatePaginationCursor(page.after());
+            validatePaginationCursor(page.before());
+          }
+          final var ownerTypeToOwnerIds = AuthenticatedOwnerIdsUtil.collect(authentication);
+          if (ownerTypeToOwnerIds.isEmpty()) {
+            return SearchQueryResult.empty();
+          }
+          final var query = scopeToOwnAuthorizations(callerQuery, ownerTypeToOwnerIds);
+          return authorizationSearchClient
+              // The query above is already unconditionally scoped to the caller's own owner
+              // ids, so no further per-record authorization check is needed or desired here.
+              // We use an anonymous security context (the established pattern for this, see
+              // e.g. ResourceServices#getResourceContent, ProcessInstanceServices) purely to
+              // tell the generic search pipeline to skip its resource-access filtering;
+              // `authentication` above (the real caller) is still what determines the owner
+              // ids the query is scoped to.
+              .withSecurityContext(
+                  securityContextProvider.provideSecurityContext(
+                      CamundaAuthentication.anonymous()))
+              .searchAuthorizations(query);
+        });
+  }
+
+  private static void validatePaginationCursor(final String cursor) {
+    if (cursor == null || cursor.isEmpty()) {
+      return;
+    }
+    try {
+      final var decoded = Base64.getDecoder().decode(cursor);
+      try (final var parser = JSON_FACTORY.createParser(decoded)) {
+        if (parser.nextToken() != JsonToken.START_ARRAY) {
+          throw new IllegalArgumentException("Cursor must be a JSON array");
+        }
+        parser.skipChildren();
+        if (parser.nextToken() != null) {
+          throw new IllegalArgumentException("Unexpected trailing tokens in cursor");
+        }
+      }
+    } catch (final Exception e) {
+      throw new CamundaSearchException(
+          "Cannot decode pagination cursor '%s'".formatted(cursor), e, Reason.INVALID_ARGUMENT);
+    }
   }
 
   private static AuthorizationQuery scopeToOwnAuthorizations(
