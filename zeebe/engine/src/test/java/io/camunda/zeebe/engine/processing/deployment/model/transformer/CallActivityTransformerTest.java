@@ -45,6 +45,47 @@ class CallActivityTransformerTest {
   }
 
   @Test
+  void shouldHaveNoTargetTenantByDefault() {
+    // when
+    final var callActivity = transform(processWithCallActivity(c -> c.zeebeProcessId("child")));
+
+    // then
+    assertThat(callActivity.getTargetTenantId()).isEmpty();
+  }
+
+  @Test
+  void shouldTransformStaticTargetTenant() {
+    // when
+    final var callActivity =
+        transform(processWithCallActivity(c -> c.zeebeProcessId("child").zeebeTenantId("billing")));
+
+    // then
+    assertThat(callActivity.getTargetTenantId())
+        .hasValueSatisfying(
+            expression -> {
+              assertThat(expression.isStatic()).isTrue();
+              assertThat(expression.getExpression()).isEqualTo("billing");
+            });
+  }
+
+  @Test
+  void shouldTransformTargetTenantExpression() {
+    // when
+    final var callActivity =
+        transform(
+            processWithCallActivity(
+                c -> c.zeebeProcessId("child").zeebeTenantIdExpression("routing.tenant")));
+
+    // then
+    assertThat(callActivity.getTargetTenantId())
+        .hasValueSatisfying(
+            expression -> {
+              assertThat(expression.isStatic()).isFalse();
+              assertThat(expression.getExpression()).isEqualTo("routing.tenant");
+            });
+  }
+
+  @Test
   void shouldInheritBusinessIdWhenAttributeIsAbsent() {
     // given - no businessId attribute
     final var model = processWithCallActivity(c -> c.zeebeProcessId("child"));

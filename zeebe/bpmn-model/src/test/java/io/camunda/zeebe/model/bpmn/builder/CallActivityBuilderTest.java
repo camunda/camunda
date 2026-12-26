@@ -74,6 +74,45 @@ public class CallActivityBuilderTest {
   }
 
   @Test
+  void shouldSetTenantId() {
+    // when
+    final BpmnModelInstance instance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .callActivity("callActivity", c -> c.zeebeProcessId("child").zeebeTenantId("tenant-b"))
+            .done();
+
+    // then
+    final ModelElementInstance callActivity = instance.getModelElementById("callActivity");
+    final ExtensionElements extensionElements =
+        (ExtensionElements) callActivity.getUniqueChildElementByType(ExtensionElements.class);
+    assertThat(extensionElements.getChildElementsByType(ZeebeCalledElement.class))
+        .hasSize(1)
+        .extracting(ZeebeCalledElement::getTenantId)
+        .containsExactly("tenant-b");
+  }
+
+  @Test
+  void shouldSetTenantIdExpression() {
+    // when
+    final BpmnModelInstance instance =
+        Bpmn.createExecutableProcess("process")
+            .startEvent()
+            .callActivity(
+                "callActivity", c -> c.zeebeProcessId("child").zeebeTenantIdExpression("tenant"))
+            .done();
+
+    // then
+    final ModelElementInstance callActivity = instance.getModelElementById("callActivity");
+    final ExtensionElements extensionElements =
+        (ExtensionElements) callActivity.getUniqueChildElementByType(ExtensionElements.class);
+    assertThat(extensionElements.getChildElementsByType(ZeebeCalledElement.class))
+        .hasSize(1)
+        .extracting(ZeebeCalledElement::getTenantId)
+        .containsExactly("=tenant");
+  }
+
+  @Test
   void shouldSetBusinessId() {
     // when
     final BpmnModelInstance instance =

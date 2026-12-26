@@ -35,6 +35,15 @@ public interface ZeebeCalledElement extends BpmnModelElementInstance {
    */
   boolean hasBusinessId();
 
+  /**
+   * Returns the tenant to call the process in, either a static tenant id or a FEEL expression
+   * (prefixed with {@code =}). {@code null} if absent: the process is called in the caller's
+   * tenant.
+   */
+  String getTenantId();
+
+  void setTenantId(String tenantId);
+
   boolean isPropagateAllChildVariablesEnabled();
 
   void setPropagateAllChildVariablesEnabled(boolean propagateAllChildVariablesEnabled);

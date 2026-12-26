@@ -46,6 +46,7 @@ public final class FeatureFlags {
   private static final boolean ENABLE_MESSAGE_BODY_ON_EXPIRED = false;
   // Kill-switch for a bug fix; intentionally enabled by default.
   private static final boolean EVALUATE_BOUNDARY_EVENT_CORRELATION_KEY_IN_ACTIVITY_SCOPE = true;
+  private static final boolean ENABLE_CROSS_TENANT_CALL_ACTIVITIES = false;
 
   private boolean yieldingDueDateChecker;
   private boolean enableActorMetrics;
@@ -54,6 +55,7 @@ public final class FeatureFlags {
   private boolean enableStraightThroughProcessingLoopDetector;
   private boolean enableMessageBodyOnExpired;
   private boolean evaluateBoundaryEventCorrelationKeyInActivityScope;
+  private boolean enableCrossTenantCallActivities;
 
   public FeatureFlags(
       final boolean yieldingDueDateChecker,
@@ -62,7 +64,8 @@ public final class FeatureFlags {
       final boolean enableTimerDueDateCheckerAsync,
       final boolean enableStraightThroughProcessingLoopDetector,
       final boolean enableMessageBodyOnExpired,
-      final boolean evaluateBoundaryEventCorrelationKeyInActivityScope
+      final boolean evaluateBoundaryEventCorrelationKeyInActivityScope,
+      final boolean enableCrossTenantCallActivities
       /*, boolean foo*/ ) {
     this.yieldingDueDateChecker = yieldingDueDateChecker;
     this.enableActorMetrics = enableActorMetrics;
@@ -72,6 +75,7 @@ public final class FeatureFlags {
     this.enableMessageBodyOnExpired = enableMessageBodyOnExpired;
     this.evaluateBoundaryEventCorrelationKeyInActivityScope =
         evaluateBoundaryEventCorrelationKeyInActivityScope;
+    this.enableCrossTenantCallActivities = enableCrossTenantCallActivities;
   }
 
   public static FeatureFlags createDefault() {
@@ -82,7 +86,8 @@ public final class FeatureFlags {
         ENABLE_DUE_DATE_CHECKER_ASYNC,
         ENABLE_STRAIGHT_THOUGH_PROCESSING_LOOP_DETECTOR,
         ENABLE_MESSAGE_BODY_ON_EXPIRED,
-        EVALUATE_BOUNDARY_EVENT_CORRELATION_KEY_IN_ACTIVITY_SCOPE
+        EVALUATE_BOUNDARY_EVENT_CORRELATION_KEY_IN_ACTIVITY_SCOPE,
+        ENABLE_CROSS_TENANT_CALL_ACTIVITIES
         /*, FOO_DEFAULT*/ );
   }
 
@@ -99,7 +104,8 @@ public final class FeatureFlags {
         true, /* ENABLE_DUE_DATE_CHECKER_ASYNC */
         true, /* ENABLE_STRAIGHT_THOUGH_PROCESSING_LOOP_DETECTOR */
         false, /* ENABLE_MESSAGE_BODY_ON_EXPIRED */
-        true /* EVALUATE_BOUNDARY_EVENT_CORRELATION_KEY_IN_ACTIVITY_SCOPE */
+        true, /* EVALUATE_BOUNDARY_EVENT_CORRELATION_KEY_IN_ACTIVITY_SCOPE */
+        false /* ENABLE_CROSS_TENANT_CALL_ACTIVITIES */
         /*, FOO_DEFAULT*/ );
   }
 
@@ -129,6 +135,14 @@ public final class FeatureFlags {
 
   public boolean evaluateBoundaryEventCorrelationKeyInActivityScope() {
     return evaluateBoundaryEventCorrelationKeyInActivityScope;
+  }
+
+  public boolean enableCrossTenantCallActivities() {
+    return enableCrossTenantCallActivities;
+  }
+
+  public void setEnableCrossTenantCallActivities(final boolean enableCrossTenantCallActivities) {
+    this.enableCrossTenantCallActivities = enableCrossTenantCallActivities;
   }
 
   public void setYieldingDueDateChecker(final boolean yieldingDueDateChecker) {
@@ -174,6 +188,7 @@ public final class FeatureFlags {
         + (",enableMessageBodyOnExpired=" + enableMessageBodyOnExpired)
         + (",evaluateBoundaryEventCorrelationKeyInActivityScope="
             + evaluateBoundaryEventCorrelationKeyInActivityScope)
+        + (",enableCrossTenantCallActivities=" + enableCrossTenantCallActivities)
         + "]";
   }
 }

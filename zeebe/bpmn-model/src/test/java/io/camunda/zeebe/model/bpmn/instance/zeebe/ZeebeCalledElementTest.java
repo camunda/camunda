@@ -46,6 +46,7 @@ public class ZeebeCalledElementTest extends BpmnModelElementInstanceTest {
     return Arrays.asList(
         new AttributeAssumption(BpmnModelConstants.ZEEBE_NS, "processId", false, false),
         new AttributeAssumption(BpmnModelConstants.ZEEBE_NS, "businessId", false, false),
+        new AttributeAssumption(BpmnModelConstants.ZEEBE_NS, "tenantId", false, false),
         new AttributeAssumption(
             BpmnModelConstants.ZEEBE_NS, "propagateAllChildVariables", false, false, true),
         new AttributeAssumption(

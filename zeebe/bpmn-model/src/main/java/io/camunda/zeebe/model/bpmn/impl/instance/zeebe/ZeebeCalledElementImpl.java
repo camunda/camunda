@@ -30,6 +30,7 @@ public class ZeebeCalledElementImpl extends BpmnModelElementInstanceImpl
 
   private static Attribute<String> processIdAttribute;
   private static Attribute<String> businessIdAttribute;
+  private static Attribute<String> tenantIdAttribute;
   private static Attribute<Boolean> propagateAllChildVariablesAttribute;
   private static Attribute<Boolean> propagateAllParentVariablesAttribute;
   private static Attribute<ZeebeBindingType> bindingTypeAttribute;
@@ -68,6 +69,16 @@ public class ZeebeCalledElementImpl extends BpmnModelElementInstanceImpl
     return getDomElement().hasAttribute(ZeebeConstants.ATTRIBUTE_BUSINESS_ID)
         || getDomElement()
             .hasAttribute(BpmnModelConstants.ZEEBE_NS, ZeebeConstants.ATTRIBUTE_BUSINESS_ID);
+  }
+
+  @Override
+  public String getTenantId() {
+    return tenantIdAttribute.getValue(this);
+  }
+
+  @Override
+  public void setTenantId(final String tenantId) {
+    tenantIdAttribute.setValue(this, tenantId);
   }
 
   @Override
@@ -128,6 +139,12 @@ public class ZeebeCalledElementImpl extends BpmnModelElementInstanceImpl
     businessIdAttribute =
         typeBuilder
             .stringAttribute(ZeebeConstants.ATTRIBUTE_BUSINESS_ID)
+            .namespace(BpmnModelConstants.ZEEBE_NS)
+            .build();
+
+    tenantIdAttribute =
+        typeBuilder
+            .stringAttribute(ZeebeConstants.ATTRIBUTE_TENANT_ID)
             .namespace(BpmnModelConstants.ZEEBE_NS)
             .build();
 

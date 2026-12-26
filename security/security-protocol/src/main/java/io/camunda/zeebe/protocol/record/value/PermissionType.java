@@ -12,6 +12,7 @@ public enum PermissionType {
 
   ANSWER,
 
+  CALL_PROCESSES,
   CANCEL_PROCESS_INSTANCE,
   CLAIM,
   CLAIM_USER_TASK,

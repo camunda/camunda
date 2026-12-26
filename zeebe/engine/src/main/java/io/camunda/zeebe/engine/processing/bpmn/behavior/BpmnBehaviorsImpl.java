@@ -83,6 +83,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   private final AgentDefinitionBehavior agentDefinitionBehavior;
   private final StorageOrdinalProvider storageOrdinalProvider;
   private final CaseBehavior caseBehavior;
+  private final BpmnCrossTenantCallBehavior crossTenantCallBehavior;
 
   public BpmnBehaviorsImpl(
       final MutableProcessingState processingState,
@@ -105,9 +106,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final SecretStoreRegistry secretStoreRegistry,
-      final SecretResolutionScheduler secretResolutionScheduler) {
+      final SecretResolutionScheduler secretResolutionScheduler,
+      final BpmnCrossTenantCallBehavior crossTenantCallBehavior) {
 
     this.storageOrdinalProvider = storageOrdinalProvider;
+    this.crossTenantCallBehavior = crossTenantCallBehavior;
 
     // The expression endpoint reports which trusted secrets an evaluation touched; only its
     // contexts record into the collector. The BPMN path uses collector-free contexts, so its
@@ -519,6 +522,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   @Override
   public CaseBehavior caseBehavior() {
     return caseBehavior;
+  }
+
+  @Override
+  public BpmnCrossTenantCallBehavior crossTenantCallBehavior() {
+    return crossTenantCallBehavior;
   }
 
   public ExpressionBehavior expressionBehavior() {
