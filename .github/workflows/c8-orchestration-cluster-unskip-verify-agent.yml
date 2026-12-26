@@ -260,6 +260,8 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/start-verify-env.sh "$DATABASE" "$TASKLIST_MODE"
+          # The baseline already runs repairs an earlier cell's agent pushed.
+          bash "$GITHUB_WORKSPACE/.github/scripts/oc-agent-container-egress-check.sh"
           # The H2 cell runs a JVM as the runner from files built after the sandbox
           # setup, which inherited Claude Code's user's default ACL entries. Each
           # directory is mounted on itself, so it cannot be moved aside and replaced

@@ -321,3 +321,88 @@ def test_renaming_node_modules_away_and_back_changes_the_listing(tmp_path):
     after = subprocess.run(listing, capture_output=True, text=True, check=True).stdout
     assert before.split()[0] == after.split()[0]
     assert before != after
+
+
+dns_probe = load("oc_agent_dns_probe", "oc-agent-dns-probe.py")
+
+
+def dns_server(answer):
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind(("127.0.0.1", 0))
+
+    def serve():
+        data, peer = server.recvfrom(4096)
+        server.sendto(answer(data), peer)
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server
+
+
+def reply(query, rcode=0, addresses=()):
+    flags = 0x8180 | rcode
+    head = query[:2] + flags.to_bytes(2, "big") + b"\x00\x01" + len(addresses).to_bytes(2, "big")
+    records = b"".join(
+        b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + socket.inet_aton(a) for a in addresses
+    )
+    return head + b"\x00\x00\x00\x00" + query[12:] + records
+
+
+def probe(monkeypatch, capsys, server, name):
+    monkeypatch.setattr(dns_probe, "PORT", server.getsockname()[1])
+    monkeypatch.setattr("sys.argv", ["oc-agent-dns-probe.py", "127.0.0.1", name])
+    rc = dns_probe.main()
+    return rc, capsys.readouterr().out.split()
+
+
+def test_the_dns_probe_prints_the_addresses_it_got(monkeypatch, capsys):
+    server = dns_server(lambda q: reply(q, addresses=("172.18.0.3", "172.18.0.4")))
+    assert probe(monkeypatch, capsys, server, "elasticsearch") == (0, ["172.18.0.3", "172.18.0.4"])
+
+
+@pytest.mark.parametrize("answer", [lambda q: reply(q, rcode=2), lambda q: reply(q, rcode=3), lambda q: reply(q)])
+def test_the_dns_probe_fails_without_an_address(monkeypatch, capsys, answer):
+    assert probe(monkeypatch, capsys, dns_server(answer), "github.com")[0] == 1
+
+
+def test_the_dns_probe_ignores_an_answer_to_another_query(monkeypatch, capsys):
+    server = dns_server(lambda q: reply(bytes([q[0] ^ 0xFF]) + q[1:], addresses=("1.2.3.4",)))
+    assert probe(monkeypatch, capsys, server, "github.com")[0] == 1
+
+
+def test_the_container_rules_the_setup_adds_are_the_ones_checked():
+    setup = (SCRIPTS / "oc-agent-sandbox-setup.sh").read_text()
+    check = (SCRIPTS / "oc-agent-container-egress-check.sh").read_text()
+    sink = re.search(r"^dns_sink=(\S+)$", setup, re.M).group(1)
+    assert f'["{sink}"]' in check and f"-d {sink} -j REJECT" in check
+    for text in (setup, check):
+        assert "for bridge in docker0 'br-+'; do" in text
+        assert '-C DOCKER-USER -i "$bridge" -j OC_CONTAINER_OUT' in text
+    # The check compares the whole chain with what the setup builds.
+    built = re.findall(r'sudo "\$ipt" -A OC_CONTAINER_OUT (.*)$', setup, re.M)
+    assert built == ["-o docker0 -j RETURN", "-o br-+ -j RETURN", "-j REJECT"]
+    expected = re.search(r'expected="-N OC_CONTAINER_OUT\n(.*?)"\n', check, re.S).group(1).splitlines()
+    assert [line.removeprefix("-A OC_CONTAINER_OUT ") for line in expected] == [
+        *built[:-1], "-j REJECT --reject-with ${reject}"]
+
+
+def test_the_container_check_runs_wherever_the_agents_code_meets_a_stack():
+    for script in ("oc-agent-boundary-check.sh", "nightly-fix-verify.sh"):
+        assert "oc-agent-container-egress-check.sh" in (SCRIPTS / script).read_text()
+
+
+def test_the_unskip_verify_stack_is_checked_before_the_baseline_runs():
+    workflow = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-unskip-verify-agent.yml").read_text()
+    start = workflow.index("- name: Start verify environment")
+    check = workflow.index("oc-agent-container-egress-check.sh", start)
+    assert check < workflow.index("- name: Baseline run", start)
+    assert "if:" not in workflow[start:check].split("run: |", 1)[1]
+
+
+def test_a_leaking_nightly_verify_stack_stops_publish():
+    workflow = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-e2e-nightly-fix.yml").read_text()
+    verify = (SCRIPTS / "nightly-fix-verify.sh").read_text()
+    assert re.search(r"oc-agent-container-egress-check\.sh\"; then\n(?:.*\n){0,4}\s+exit 3\n", verify)
+    assert verify.count("exit 3") == 1
+    assert '"$rc" -eq 3' in workflow and "container_egress=open" in workflow
+    publish = workflow[workflow.index("\n  publish:") :].split("\n    runs-on:", 1)[0]
+    assert "needs.verify.outputs.container_egress != 'open'" in publish
