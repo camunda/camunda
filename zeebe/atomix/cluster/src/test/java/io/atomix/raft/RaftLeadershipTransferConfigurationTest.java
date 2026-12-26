@@ -217,7 +217,7 @@ public class RaftLeadershipTransferConfigurationTest {
 
   private static LongAdder dropTimeoutNow(final RaftServer leader) {
     final var sends = new LongAdder();
-    ((TestRaftServerProtocol) leader.getContext().getProtocol())
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol())
         .interceptRequest(
             TimeoutNowRequest.class,
             request -> {

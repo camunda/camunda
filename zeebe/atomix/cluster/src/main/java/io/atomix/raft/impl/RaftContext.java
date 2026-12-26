@@ -92,6 +92,7 @@ import io.camunda.zeebe.snapshots.PersistedSnapshotListener;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
 import io.camunda.zeebe.util.CheckedRunnable;
 import io.camunda.zeebe.util.Either;
+import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
 import io.camunda.zeebe.util.health.FailureListener;
 import io.camunda.zeebe.util.health.HealthMonitorable;
@@ -136,6 +137,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   protected final RaftClusterContext cluster;
   protected final RaftServerProtocol protocol;
   protected final RaftStorage storage;
+  private final RaftServerProtocol transport;
   private final RaftElectionConfig electionConfig;
   private final Set<RaftRoleChangeListener> roleChangeListeners = new CopyOnWriteArraySet<>();
   private final Set<Consumer<State>> stateChangeListeners = new CopyOnWriteArraySet<>();
@@ -209,7 +211,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
       final MeterRegistry meterRegistry) {
     this.name = checkNotNull(name, "name cannot be null");
     this.membershipService = checkNotNull(membershipService, "membershipService cannot be null");
-    this.protocol = checkNotNull(protocol, "protocol cannot be null");
+    transport = checkNotNull(protocol, "protocol cannot be null");
+    this.protocol =
+        new IncarnationStampingProtocol(transport, localMemberId, this::getLocalIncarnation);
     this.storage = checkNotNull(storage, "storage cannot be null");
     random = randomFactory.get();
     this.partitionId = partitionId;
@@ -284,7 +288,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
     lastHeartbeat = System.currentTimeMillis();
 
     // Register protocol listeners.
-    registerHandlers(protocol);
+    registerHandlers(this.protocol);
     started = true;
 
     if (meta.hasCommitIndex()) {
@@ -522,10 +526,11 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
 
   private <T extends Builder<T, R>, R extends RaftResponse>
       CompletableFuture<R> handleRequestOnContext(
-          final RaftRequest request,
+          final AbstractRaftRequest request,
           final Supplier<CompletableFuture<R>> function,
           final Supplier<RaftResponse.Builder<T, R>> responseBuilder) {
 
+    request.markReceived();
     final CompletableFuture<R> future = new CompletableFuture<>();
     threadContext.execute(
         () ->
@@ -1479,12 +1484,23 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   }
 
   /**
-   * Returns the server protocol.
+   * Returns the server protocol, which stamps the incarnation of this server on each request that
+   * this server sends.
    *
    * @return The server protocol.
    */
   public RaftServerProtocol getProtocol() {
     return protocol;
+  }
+
+  /**
+   * Returns the protocol that this server was given, which does not stamp the incarnation on the
+   * requests sent through it. Senders use {@link #getProtocol()}; this one is for tests that
+   * control the transport.
+   */
+  @VisibleForTesting
+  public RaftServerProtocol getTransportProtocol() {
+    return transport;
   }
 
   /**

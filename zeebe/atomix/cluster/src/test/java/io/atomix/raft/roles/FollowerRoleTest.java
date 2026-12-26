@@ -91,6 +91,35 @@ final class FollowerRoleTest {
   }
 
   @Test
+  void shouldCampaignImmediatelyWhenStartingAsTheOnlyVoter() {
+    // given
+    when(raft.getLeader()).thenReturn(null);
+    when(raft.getCluster().isSingleMemberCluster()).thenReturn(true);
+
+    // when
+    role.start().join();
+
+    // then
+    verify(raft).transition(Role.CANDIDATE);
+    verify(role.getElectionTimer(), never()).reset();
+  }
+
+  @Test
+  void shouldWaitForTheElectionTimerWhenSteppingDownAsTheOnlyVoter() {
+    // given a running server whose configuration still has no other voter
+    when(raft.getCluster().isSingleMemberCluster()).thenReturn(true);
+    when(raft.getCluster().isStarted()).thenReturn(true);
+
+    // when
+    final var started = role.start().join();
+
+    // then
+    assertThat(started).isSameAs(role);
+    verify(raft, never()).transition(Role.CANDIDATE);
+    verify(role.getElectionTimer()).reset();
+  }
+
+  @Test
   void shouldRejectTimeoutNowWhenCampaigningIsDisallowed() {
     // given
     when(raft.isCampaigningDisallowed()).thenReturn(true);

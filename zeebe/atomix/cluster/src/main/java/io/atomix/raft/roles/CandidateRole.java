@@ -202,7 +202,6 @@ public final class CandidateRole extends ActiveRole {
       final Configuration configuration,
       final RaftMember member,
       final VoteRequest request) {
-    request.stampIncarnation(raft.getLocalIncarnation());
     raft.getProtocol()
         .vote(member.memberId(), request)
         .whenCompleteAsync(

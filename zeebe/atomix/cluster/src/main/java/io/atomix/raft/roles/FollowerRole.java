@@ -67,7 +67,11 @@ public final class FollowerRole extends ActiveRole {
   public synchronized CompletableFuture<RaftRole> start() {
     raft.getMembershipService().addListener(clusterListener);
 
-    if (raft.getCluster().isSingleMemberCluster() && !raft.isCampaigningDisallowed()) {
+    // Only skip the election timeout at startup. A higher-term leader that made us step down
+    // may still be passive or absent in our local configuration.
+    if (!raft.getCluster().isStarted()
+        && raft.getCluster().isSingleMemberCluster()
+        && !raft.isCampaigningDisallowed()) {
       log.info("Single member cluster. Transitioning directly to candidate.");
       raft.transition(RaftServer.Role.CANDIDATE);
       return CompletableFuture.completedFuture(this);
@@ -92,6 +96,17 @@ public final class FollowerRole extends ActiveRole {
   @Override
   public CompletableFuture<InstallResponse> onInstall(final InstallRequest request) {
     final CompletableFuture<InstallResponse> future = super.onInstall(request);
+    // A stale configuration can leave the sender unknown even after accepting its higher term.
+    // Count actual snapshot traffic, not rejected or unnecessary chunks, as contact in that term.
+    if (raft.getLeader() == null && request.currentTerm() == raft.getTerm()) {
+      return future.thenApply(
+          response -> {
+            if (response.status() == RaftResponse.Status.OK && !response.snapshotNotNeeded()) {
+              onHeartbeatFromLeader();
+            }
+            return response;
+          });
+    }
     if (isRequestFromCurrentLeader(request.currentTerm(), request.leader())) {
       onHeartbeatFromLeader();
     }
@@ -177,7 +192,6 @@ public final class FollowerRole extends ActiveRole {
               .withLastLogIndex(lastEntry != null ? lastEntry.index() : 0)
               .withLastLogTerm(lastTerm)
               .build();
-      request.stampIncarnation(raft.getLocalIncarnation());
       raft.getProtocol()
           .poll(member.memberId(), request)
           .whenCompleteAsync(

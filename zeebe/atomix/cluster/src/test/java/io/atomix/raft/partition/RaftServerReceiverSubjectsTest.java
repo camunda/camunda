@@ -8,8 +8,10 @@
 package io.atomix.raft.partition;
 
 import static io.atomix.raft.partition.RaftPartition.PARTITION_NAME_FORMAT;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,8 @@ import io.atomix.cluster.MemberId;
 import io.atomix.cluster.messaging.ClusterCommunicationService;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.atomix.raft.partition.impl.RaftPartitionServer;
+import io.atomix.raft.protocol.LeadershipTransferResultResponse;
+import io.atomix.raft.protocol.RaftResponse.Status;
 import io.camunda.cluster.PartitionId;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.zeebe.snapshots.ReceivableSnapshotStore;
@@ -27,14 +31,17 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -97,10 +104,10 @@ public class RaftServerReceiverSubjectsTest {
 
   @ParameterizedTest
   @MethodSource("provideScenarios")
-  void shouldUnregisterSubjects(
+  void shouldUnregisterEverySubjectRegisteredAtStart(
       final String group,
       final boolean receiveOnLegacySubject,
-      final Map<String, Integer> expectedHandlersByGroup,
+      final Map<String, Integer> ignored,
       @TempDir final Path tempDir) {
     // given
     final var config = createConfig(receiveOnLegacySubject);
@@ -110,7 +117,38 @@ public class RaftServerReceiverSubjectsTest {
     server.stop().join();
 
     // then
-    expectedHandlersByGroup.forEach(this::assertSubjectsUnregistered);
+    final var registered = ArgumentCaptor.forClass(String.class);
+    final var unregistered = ArgumentCaptor.forClass(String.class);
+    verify(clusterCommunicationService, atLeastOnce())
+        .replyTo(registered.capture(), any(), any(), any());
+    verify(clusterCommunicationService, atLeastOnce()).unsubscribe(unregistered.capture());
+    assertThat(unregistered.getAllValues())
+        .containsExactlyInAnyOrderElementsOf(registered.getAllValues());
+  }
+
+  @Test
+  void shouldLetTheCoordinatorSubscribeAndUnsubscribeToTransferResults(
+      @TempDir final Path tempDir) {
+    // given the coordinator owns the result subscription separately from the server handlers
+    final var server = createRaftPartitionServer(PARTITION_GROUP, createConfig(false), tempDir);
+    try {
+      final var protocol = server.getServer().getContext().getProtocol();
+      final var subject =
+          PARTITION_NAME_FORMAT.formatted(PARTITION_GROUP, 1) + "-leadership-transfer-result";
+
+      // when
+      protocol.registerLeadershipTransferResultHandler(
+          request ->
+              CompletableFuture.completedFuture(
+                  LeadershipTransferResultResponse.builder().withStatus(Status.OK).build()));
+      protocol.unregisterLeadershipTransferResultHandler();
+
+      // then
+      verify(clusterCommunicationService).replyTo(eq(subject), any(), any(), any());
+      verify(clusterCommunicationService).unsubscribe(subject);
+    } finally {
+      server.stop().join();
+    }
   }
 
   void assertSubjectsRegistered(final String prefix, final int expected) {
@@ -140,35 +178,10 @@ public class RaftServerReceiverSubjectsTest {
         .replyTo(eq(subjectPrefix.formatted("vote")), any(), any(), any());
     verify(clusterCommunicationService, expectedNumberOfInvocations)
         .replyTo(eq(subjectPrefix.formatted("transfer")), any(), any(), any());
-  }
-
-  void assertSubjectsUnregistered(final String prefix, final int expected) {
-    final var partitionName =
-        PARTITION_NAME_FORMAT.formatted(prefix, PARTITION_ID.number()) + "-%s";
-    final var expectedNumberOfInvocations = expected > 0 ? times(expected) : never();
-
     verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("append")));
+        .replyTo(eq(subjectPrefix.formatted("timeout-now")), any(), any(), any());
     verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("append-versioned")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("configure")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("force-configure")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("install")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("join")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("leave")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("poll")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("reconfigure")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("vote")));
-    verify(clusterCommunicationService, expectedNumberOfInvocations)
-        .unsubscribe(eq(partitionName.formatted("transfer")));
+        .replyTo(eq(subjectPrefix.formatted("leadership-transfer-initiate")), any(), any(), any());
   }
 
   static Stream<Arguments> provideScenarios() {

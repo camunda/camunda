@@ -151,7 +151,7 @@ public class LeadershipTransferAttemptTest {
   private TestRaftServerProtocol protocolOf(final MemberId memberId) {
     return raftRule.getServers().stream()
         .filter(server -> memberId(server).equals(memberId))
-        .map(server -> (TestRaftServerProtocol) server.getContext().getProtocol())
+        .map(server -> (TestRaftServerProtocol) server.getContext().getTransportProtocol())
         .findFirst()
         .orElseThrow();
   }
