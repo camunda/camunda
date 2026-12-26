@@ -96,7 +96,7 @@ public class ArchiveByIdPipeline {
             (val, err) -> {
               if (err != null) {
                 final var stats = statsConsumer.get();
-                logger.warn(
+                logger.debug(
                     "Failed archiving {} to the {} index, moved {} docs so far in {}s, error={}",
                     sourceIdx,
                     destinationIdx,
