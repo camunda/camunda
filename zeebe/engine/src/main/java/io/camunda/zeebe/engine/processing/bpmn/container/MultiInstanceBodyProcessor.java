@@ -266,6 +266,11 @@ public final class MultiInstanceBodyProcessor
       final var body = stateBehavior.getElementInstance(flowScopeContext);
       if (body.isCompletionConditionFulfilled()) {
         childActivator.completeIfReady(body, body.getMultiInstanceInputSize());
+      } else if (body.getMultiInstanceInputSize() < 0) {
+        // Older bodies did not persist completion-condition fulfillment.
+        if (stateBehavior.canBeCompleted(childContext)) {
+          stateTransitionBehavior.completeElement(flowScopeContext);
+        }
       } else {
         childActivator.resume(body);
       }
