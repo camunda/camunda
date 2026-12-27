@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.TriggerTimersSideEffect;
 import io.camunda.zeebe.engine.processing.timer.DueDateTimerCheckScheduler.YieldingDecorator;
+import io.camunda.zeebe.engine.state.immutable.ProcessState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState.TimerPosition;
 import io.camunda.zeebe.engine.state.immutable.TimerInstanceState.TimerVisitor;
@@ -45,6 +46,38 @@ class DueDateTimerCheckSchedulerTest {
 
   @Nested
   final class TriggerTimersSideEffectTest {
+
+    @Test
+    void shouldCheckAKnownBoundaryTimerWithoutLoadingItsProcessDefinition() {
+      // given
+      final var timer = new TimerInstance().setElementType(BpmnElementType.BOUNDARY_EVENT);
+      timer.setElementInstanceKey(1);
+      final var check = new TimerExecutionLimitCheck(processingState.getExecutionCounterState());
+
+      // when / then
+      assertThat(
+              check.isBlocked(
+                  timer,
+                  () -> {
+                    throw new AssertionError(
+                        "A boundary timer does not need its process definition");
+                  }))
+          .isFalse();
+    }
+
+    @Test
+    void shouldLoadTheProcessDefinitionForATimerWithoutARecordedElementType() {
+      // given
+      final var timer = new TimerInstance();
+      timer.setElementInstanceKey(1);
+      timer.setProcessDefinitionKey(2);
+      final var processState = mock(ProcessState.class);
+      final var check = new TimerExecutionLimitCheck(processingState.getExecutionCounterState());
+
+      // when / then
+      assertThat(check.isBlocked(timer, () -> processState)).isFalse();
+      verify(processState).getProcessByKeyAndTenant(2, timer.getTenantId());
+    }
 
     @Test
     void shouldContinuePastHeldTimersAfterYielding() {

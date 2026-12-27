@@ -31,6 +31,10 @@ final class TimerExecutionLimitCheck {
     if (isTargetBlocked(timer.getProcessInstanceKey(), timer.getHandlerNodeId())) {
       return true;
     }
+    final var elementType = timer.getElementType();
+    if (elementType != BpmnElementType.START_EVENT && elementType != BpmnElementType.UNSPECIFIED) {
+      return false;
+    }
     final var process =
         processState
             .get()
