@@ -111,6 +111,11 @@ stops new activations in its body without stopping already active children. Reso
 that child lets the body continue. Child activation counts are shared by all bodies of the same
 activity in one process instance, but are separate from the body activation count.
 
+Execution limits are configured under `camunda.processing.engine.execution-limit` or with a
+`zeebe:executionLimitDefinition` on a BPMN process or element. A node can override either process
+default with zero, meaning unlimited on the BPMN side. The engine still applies any stricter
+configured value.
+
 ### `state` package
 
 The `state` package contains the state model of the engine. This is the next stop after a command

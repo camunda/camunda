@@ -30,12 +30,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ZeebeExecutionLimitDefinitionValidationTest {
 
   @Test
-  void shouldAcceptOptionalPositiveIntegersOnProcessAndFlowNode() {
+  void shouldAcceptOptionalNonNegativeIntegersOnProcessAndFlowNode() {
     // given
     final BpmnModelInstance model =
         readModel(
             "<zeebe:executionLimitDefinition maxActivations=\"2147483647\"/>",
-            "<zeebe:executionLimitDefinition retryActivations=\"1\"/>");
+            "<zeebe:executionLimitDefinition maxActivations=\"0\" retryActivations=\"0\"/>");
 
     // when / then
     ProcessValidationUtil.assertThatProcessIsValid(model);
@@ -43,7 +43,6 @@ class ZeebeExecutionLimitDefinitionValidationTest {
 
   @ParameterizedTest
   @CsvSource({
-    "maxActivations, 0",
     "maxActivations, -1",
     "maxActivations, 2147483648",
     "maxActivations, ''",
@@ -60,7 +59,7 @@ class ZeebeExecutionLimitDefinitionValidationTest {
         model,
         expect(
             ZeebeExecutionLimitDefinition.class,
-            "Expected '" + attribute + "' to be a positive integer"));
+            "Expected '" + attribute + "' to be a non-negative integer"));
   }
 
   @ParameterizedTest

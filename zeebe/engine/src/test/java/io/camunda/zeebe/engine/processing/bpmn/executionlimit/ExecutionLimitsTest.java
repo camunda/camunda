@@ -54,6 +54,21 @@ class ExecutionLimitsTest {
   }
 
   @Test
+  void shouldUseEngineLimitsWhenBpmnZerosOverrideFiniteProcessDefaults() {
+    // given
+    final var activity = new ExecutableActivity("task");
+    activity.setElementType(BpmnElementType.SERVICE_TASK);
+    activity.setExecutionLimit(new ExecutionLimit(0, 0).orElse(new ExecutionLimit(2, 1)));
+    final var config = new EngineConfiguration();
+
+    // when / then
+    assertThat(ExecutionLimits.resolve(activity, config).isEnabled()).isFalse();
+
+    config.setExecutionLimitMaxActivations(5).setExecutionLimitRetryActivations(3);
+    assertThat(ExecutionLimits.resolve(activity, config)).isEqualTo(new ExecutionLimits(5, 3));
+  }
+
+  @Test
   void shouldUseInnerActivityLimitsAndTypeForTheMultiInstanceBody() {
     // given
     final var activity = new ExecutableActivity("task");

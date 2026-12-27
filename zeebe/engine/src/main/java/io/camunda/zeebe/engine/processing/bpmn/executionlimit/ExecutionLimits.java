@@ -34,14 +34,14 @@ record ExecutionLimits(long maxActivations, long retryActivations) {
     final long engineMax =
         configuredMax == Integer.MAX_VALUE ? UNLIMITED : zeroAsUnlimited(configuredMax);
     final var definition = source.getExecutionLimit();
-    final long max = Math.min(engineMax, unsetAsUnlimited(definition.maxActivations()));
+    final long max = Math.min(engineMax, bpmnValueOrUnlimited(definition.maxActivations()));
     if (max == UNLIMITED) {
       return DISABLED;
     }
 
     final long engineRetry = zeroAsUnlimited(configuration.getExecutionLimitRetryActivations());
     return new ExecutionLimits(
-        max, Math.min(engineRetry, unsetAsUnlimited(definition.retryActivations())));
+        max, Math.min(engineRetry, bpmnValueOrUnlimited(definition.retryActivations())));
   }
 
   boolean isEnabled() {
@@ -52,7 +52,7 @@ record ExecutionLimits(long maxActivations, long retryActivations) {
     return value == 0 ? UNLIMITED : value;
   }
 
-  private static long unsetAsUnlimited(final @Nullable Integer value) {
-    return value == null ? UNLIMITED : value;
+  private static long bpmnValueOrUnlimited(final @Nullable Integer value) {
+    return value == null ? UNLIMITED : zeroAsUnlimited(value);
   }
 }

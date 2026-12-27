@@ -48,18 +48,18 @@ public final class ZeebeExecutionLimitDefinitionValidator
 
   private static void validateAttribute(
       final String attribute, final String value, final ValidationResultCollector results) {
-    if (value != null && !isPositiveInteger(value)) {
+    if (value != null && !isNonNegativeInteger(value)) {
       results.addError(
           0,
           String.format(
-              "Expected '%s' to be a positive integer from 1 to %d, but got '%s'.",
+              "Expected '%s' to be a non-negative integer from 0 to %d, but got '%s'.",
               attribute, Integer.MAX_VALUE, value));
     }
   }
 
-  private static boolean isPositiveInteger(final String value) {
+  private static boolean isNonNegativeInteger(final String value) {
     try {
-      return Integer.parseInt(value) > 0;
+      return Integer.parseInt(value) >= 0;
     } catch (final NumberFormatException ignored) {
       return false;
     }
