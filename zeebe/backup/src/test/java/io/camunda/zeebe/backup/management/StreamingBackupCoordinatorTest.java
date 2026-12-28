@@ -302,7 +302,7 @@ final class StreamingBackupCoordinatorTest {
   }
 
   @Test
-  void shouldNotProveReplayWhenTheSnapshotIsAtTheUploadTarget() {
+  void shouldProveReplayOnlyOnceTheUploadTargetExtendsPastTheSnapshot() {
     // given - the exporter position is covered but restore would start its walk at index 51
     segment(1, 50, 1);
     archived("50-1-40-40-0", 50, 40, 40, 40);
@@ -310,6 +310,11 @@ final class StreamingBackupCoordinatorTest {
 
     // when / then
     assertThat(prepare(coordinator(50), -1, 50).requiredSegmentEnd()).isEmpty();
+
+    // A single replay index suffices, but the exporter still needs the segment ending at 50.
+    segment(51, 51, 51);
+    uploaded(51, 51, true);
+    assertThat(prepare(coordinator(51), -1, 51).requiredSegmentEnd()).hasValue(50);
   }
 
   @Test

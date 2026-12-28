@@ -1145,8 +1145,10 @@ final class RetentionSweepTest {
     log.snapshot(ROOT, 4, 8);
     log.snapshot(ROOT, 7, 14);
     final var abandoned = LOG_ID.snapshotPrefix(id(3)) + SST;
+    final var sameIndex = LOG_ID.snapshotPrefix("4-1-8-7-0") + SST;
     final var eligible = LOG_ID.snapshotPrefix(id(5)) + SST;
     log.store.put(abandoned, new byte[0]);
+    log.store.put(sameIndex, new byte[0]);
     log.store.put(eligible, new byte[0]);
     final var catalog = new BackupCatalog(LOG_ID, ROOT);
     catalog.confirm(100, BackupCatalogTest.proposal(1, 4, 3));
@@ -1154,10 +1156,9 @@ final class RetentionSweepTest {
     final var sweep =
         new RetentionSweep(log.backups, GRACE, InstantSource.fixed(START.plus(GRACE)));
     final var plan = sweep.plan(catalog.projection());
-    assertThat(plan.result()).isEqualTo(new RetentionSweep.Result(2, 0, 1, 0, List.of()));
-    assertThat(log.keys()).contains(abandoned, eligible);
+    assertThat(log.keys()).contains(abandoned, sameIndex, eligible);
 
-    // when: both uploads finish under the same keys after the sweep's final inventory check
+    // when: the lower and higher uploads finish after the sweep's final inventory check
     log.snapshot(ROOT, 3, 6);
     log.snapshot(ROOT, 5, 10);
     assertThatThrownBy(() -> catalog.confirm(120, BackupCatalogTest.proposal(2, 3, 3)))
@@ -1167,8 +1168,9 @@ final class RetentionSweepTest {
 
     // then
     assertThat(log.keys())
-        .contains(eligible, LOG_ID.snapshotManifestKey(id(4)))
+        .contains(sameIndex, eligible, LOG_ID.snapshotManifestKey(id(4)))
         .doesNotContain(abandoned);
+    assertThat(plan.result()).isEqualTo(new RetentionSweep.Result(2, 0, 1, 0, List.of()));
     assertThat(sweep.plan(catalog.projection()).result().brokenBackups()).isEmpty();
   }
 

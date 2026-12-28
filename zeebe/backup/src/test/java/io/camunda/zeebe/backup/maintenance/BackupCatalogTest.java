@@ -18,6 +18,7 @@ import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.backup.maintenance.BackupCatalog.Entry;
 import io.camunda.zeebe.backup.maintenance.BackupCatalog.Projection;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
+import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.time.Instant;
 import java.util.List;
@@ -102,6 +103,23 @@ final class BackupCatalogTest {
     replay.delete(110, 1);
     replay.confirm(123, proposal(2, 4, 3));
     assertThat(replay.projection()).isEqualTo(catalog.projection());
+  }
+
+  @Test
+  void shouldRejectProposalsFromAnotherPartitionClusterOrTenant() {
+    // given
+    final var prepared = proposal(1, 4, 3);
+    final var otherPartition = new LogId(LOG_ID.clusterId(), LOG_ID.tenantId(), 2);
+    final var otherCluster = new LogId("other", LOG_ID.tenantId(), LOG_ID.partitionId());
+    final var otherTenant = new LogId(LOG_ID.clusterId(), "other", LOG_ID.partitionId());
+
+    // when / then
+    assertThatThrownBy(() -> new BackupCatalog(otherPartition, ROOT).confirm(100, prepared))
+        .hasMessageContaining("partitionId 1 does not match catalog partition 2");
+    assertThatThrownBy(() -> new BackupCatalog(otherCluster, ROOT).confirm(100, prepared))
+        .hasMessageContaining("clusterId does not match catalog");
+    assertThatThrownBy(() -> new BackupCatalog(otherTenant, ROOT).confirm(100, prepared))
+        .hasMessageContaining("tenantId does not match catalog");
   }
 
   @Test
