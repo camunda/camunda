@@ -232,6 +232,14 @@ public final class MultiInstanceBodyProcessor
       final BpmnElementContext childContext,
       final Boolean satisfiesCompletionCondition) {
 
+    if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATING) {
+      // No child is left to trigger onChildTerminated, so the last one to finish ends the body.
+      if (stateBehavior.canBeTerminated(childContext)) {
+        terminate(element, flowScopeContext);
+      }
+      return;
+    }
+
     final var scope = stateBehavior.getFlowScopeInstance(flowScopeContext);
     if (scope.getState() != ProcessInstanceIntent.ELEMENT_ACTIVATED || scope.isInterrupted()) {
       // The surrounding scope is ending: let its termination finish the body.
@@ -258,11 +266,6 @@ public final class MultiInstanceBodyProcessor
         stateTransitionBehavior.terminateChildInstances(flowScopeContext);
         // complete the multi-instance body immediately
         stateTransitionBehavior.completeElement(flowScopeContext);
-        return;
-      }
-
-      if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_TERMINATING) {
-        // the termination of the body is already in progress and finishes it
         return;
       }
 
@@ -317,7 +320,11 @@ public final class MultiInstanceBodyProcessor
         terminate(element, flowScopeContext);
       }
     } else if (flowScopeContext.getIntent() == ProcessInstanceIntent.ELEMENT_COMPLETING) {
-      if (stateBehavior.canBeTerminated(childContext)) {
+      // If the surrounding scope is ending, let its termination finish the body.
+      final var scope = stateBehavior.getFlowScopeInstance(flowScopeContext);
+      if (scope.getState() == ProcessInstanceIntent.ELEMENT_ACTIVATED
+          && !scope.isInterrupted()
+          && stateBehavior.canBeTerminated(childContext)) {
         finishCompletion(element, flowScopeContext);
       }
     } else if (stateBehavior.canBeCompleted(childContext)) {
