@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.github.luben.zstd.Zstd;
 import com.github.luben.zstd.ZstdInputStreamNoFinalizer;
 import io.camunda.zeebe.log.format.MalformedLogEntryException;
+import io.camunda.zeebe.log.format.RawLogRecord;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -42,6 +43,88 @@ final class BackupSegmentWriterTest {
 
   /** The .seg v1 limit on the zstd window: 2^23 bytes = 8 MiB. */
   private static final int V1_MAX_WINDOW_LOG = 23;
+
+  @Test
+  void shouldDiscardIndexAfterRejectedAppend() throws IOException {
+    // given
+    final var out = new ByteArrayOutputStream();
+    final var index =
+        new BackupSegmentWriter.RecordIndex() {
+          @Override
+          public void onRecord(final long index, final RawLogRecord record) {
+            if (record.position() == 2) {
+              throw new IllegalArgumentException("rejected");
+            }
+          }
+
+          @Override
+          public Map<Integer, byte[]> finish(final IndexRange indices) {
+            return Map.of(900, new byte[] {1});
+          }
+        };
+    try (final var writer =
+        BackupSegmentWriter.open(
+            out,
+            TestJournals.LOG_ID,
+            TestJournals.HISTORY,
+            BackupSegmentWriter.Options.DEFAULT,
+            index)) {
+      // when
+      assertThatThrownBy(() -> writer.append(TestJournals.journal(List.of(2), 1, 1).getFirst()))
+          .hasMessage("rejected");
+      writer.append(TestJournals.entryWithTimestamp(1, 1, 1));
+      writer.finish();
+    }
+
+    // then
+    assertThat(readExtraMetadata(out.toByteArray())).isEmpty();
+  }
+
+  @Test
+  void shouldWriteRecordIndexWithoutExtraMetadata() throws IOException {
+    // given
+    final var out = new ByteArrayOutputStream();
+    try (var writer = indexedWriter(out, Map.of())) {
+      writer.append(TestJournals.entryWithTimestamp(1, 1, 1));
+
+      // when
+      writer.finish();
+    }
+
+    // then
+    assertThat(readExtraMetadata(out.toByteArray()).get(900)).containsExactly(1);
+  }
+
+  @Test
+  void shouldMergeRecordIndexWithExtraMetadata() throws IOException {
+    // given
+    final var out = new ByteArrayOutputStream();
+    try (var writer = indexedWriter(out, Map.of(901, new byte[] {2}))) {
+      writer.append(TestJournals.entryWithTimestamp(1, 1, 1));
+
+      // when
+      writer.finish();
+    }
+
+    // then
+    final var metadata = readExtraMetadata(out.toByteArray());
+    assertThat(metadata).containsOnlyKeys(900, 901);
+    assertThat(metadata.get(900)).containsExactly(1);
+    assertThat(metadata.get(901)).containsExactly(2);
+  }
+
+  @Test
+  void shouldRejectDuplicateMetadataKeyFromRecordIndex() throws IOException {
+    // given
+    try (var writer = indexedWriter(new ByteArrayOutputStream(), Map.of(900, new byte[] {2}))) {
+      writer.append(TestJournals.entryWithTimestamp(1, 1, 1));
+
+      // when / then
+      assertThatThrownBy(writer::finish)
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessage("Duplicate metadata key 900");
+    }
+  }
 
   @Test
   void shouldDefensivelyCopyExtraMetadataInOptions() {
@@ -742,6 +825,32 @@ final class BackupSegmentWriterTest {
     }
     final var name = value.getClass().getName();
     return name.startsWith("io.camunda.") || name.startsWith("org.agrona.");
+  }
+
+  private static Map<Integer, byte[]> readExtraMetadata(final byte[] bytes) throws IOException {
+    final var segment =
+        BackupSegment.open(
+            bytes.length,
+            (offset, length) -> Arrays.copyOfRange(bytes, (int) offset, (int) (offset + length)));
+    return segment.metadata().unknown();
+  }
+
+  private static BackupSegmentWriter indexedWriter(
+      final OutputStream out, final Map<Integer, byte[]> extraMetadata) {
+    return BackupSegmentWriter.open(
+        out,
+        TestJournals.LOG_ID,
+        TestJournals.HISTORY,
+        BackupSegmentWriter.Options.DEFAULT.withExtraMetadata(extraMetadata),
+        new BackupSegmentWriter.RecordIndex() {
+          @Override
+          public void onRecord(final long index, final RawLogRecord record) {}
+
+          @Override
+          public Map<Integer, byte[]> finish(final IndexRange indices) {
+            return Map.of(900, new byte[] {1});
+          }
+        });
   }
 
   private static BackupSegmentWriter writer(final OutputStream out) {
