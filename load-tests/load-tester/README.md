@@ -96,9 +96,10 @@ pair is `****` too. Durations are printed in their largest whole unit (`90s`, `2
 (`PT0.0015S`) when they have a fraction of a millisecond, and enums as they are configured
 (`self-managed`). The client cuts some of its durations to whole milliseconds, so these are printed
 as cut: `camunda.client.connect-timeout=PT0.0005S` is `0ms`, which disables the timeout. They are
-`keep-alive`, `connect-timeout`, `message-time-to-live`, `request-timeout`, `request-timeout-offset`,
-`worker.defaults.timeout` and `worker.defaults.poll-interval`. The name of a worker override that is not made of letters, digits,
-dots, dashes and underscores is printed as `****`, `****2`, `****3` and so on, in the order of the
+`keep-alive`, `connect-timeout`, `message-time-to-live`, `request-timeout`, `request-timeout-offset`
+and `worker.defaults.poll-interval`. The `worker.defaults.timeout` is not cut, as the worker checks
+with the full duration whether a job has expired. The name of a worker override that is not made of
+letters, digits, dots, dashes and underscores is printed as `****`, `****2`, `****3` and so on, in the order of the
 names, the shared client first and then the named clients by name. Two names never get the same key,
 and a name gets the same key in every client, so that an inherited override is not taken for an
 overridden one. The numbers can differ between two runs whose overrides differ.

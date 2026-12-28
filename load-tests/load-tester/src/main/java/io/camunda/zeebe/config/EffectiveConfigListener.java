@@ -133,7 +133,6 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           "message-time-to-live",
           "request-timeout",
           "request-timeout-offset",
-          "worker.defaults.timeout",
           "worker.defaults.poll-interval");
 
   private static final Logger LOGGER = LoggerFactory.getLogger(EffectiveConfigListener.class);
