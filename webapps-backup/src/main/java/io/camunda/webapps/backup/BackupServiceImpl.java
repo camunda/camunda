@@ -126,7 +126,20 @@ public class BackupServiceImpl implements BackupService {
 
   @Override
   public GetBackupStateResponseDto getBackupState(final Long backupId) {
-    return repository.getBackupState(backupProps.repositoryName(), backupId);
+    // Must be read before querying the repository: the first snapshot may be created, and the
+    // queue drained, between the two reads.
+    final boolean hasPendingSnapshots =
+        requestsQueue.stream().anyMatch(r -> r.metadata().backupId().equals(backupId));
+    try {
+      return repository.getBackupState(backupProps.repositoryName(), backupId);
+    } catch (final ResourceNotFoundException e) {
+      if (!hasPendingSnapshots) {
+        throw e;
+      }
+      return new GetBackupStateResponseDto(backupId)
+          .setState(BackupStateDto.IN_PROGRESS)
+          .setDetails(List.of());
+    }
   }
 
   @Override

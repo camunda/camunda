@@ -146,8 +146,6 @@ public class StandaloneBackupManager implements CommandLineRunner {
     LOG.info("Will observe snapshot creation...");
     Map<String, GetBackupStateResponseDto> backupStates;
     do {
-      // we need to sleep here already otherwise the getBackupState fails, as it can't
-      // handle empty snapshot responses...
       Thread.sleep(5 * 1_000);
       backupStates = fetchBackupStates(backupId);
       logBackupStates(backupStates);
