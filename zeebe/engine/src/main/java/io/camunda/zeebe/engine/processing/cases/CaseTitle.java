@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.engine.processing.cases;
 
+import io.camunda.zeebe.engine.util.TextTruncator;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -15,7 +16,9 @@ import org.jspecify.annotations.Nullable;
  * Normalizes the text of a case title into the title of a case. Text that is {@code null} or blank
  * leads to the fallback.
  *
- * <p>The title is truncated to {@link #MAX_LENGTH} characters.
+ * <p>A title longer than {@link #MAX_LENGTH} UTF-16 units is cut like a user task display name: it
+ * never splits a character, including emoji sequences, and ends with an ellipsis. See {@link
+ * TextTruncator}.
  */
 @NullMarked
 public final class CaseTitle {
@@ -27,10 +30,10 @@ public final class CaseTitle {
   /**
    * @param text the title text, or {@code null} if there is none
    * @param fallback provides the title if the text is missing or blank; only called in that case
-   * @return the title, at most {@link #MAX_LENGTH} characters long
+   * @return the title, at most {@link #MAX_LENGTH} UTF-16 units long
    */
   public static String of(final @Nullable String text, final Supplier<String> fallback) {
     final var title = text == null || text.isBlank() ? fallback.get() : text;
-    return title.substring(0, Math.min(title.length(), MAX_LENGTH));
+    return TextTruncator.truncate(title, MAX_LENGTH);
   }
 }
