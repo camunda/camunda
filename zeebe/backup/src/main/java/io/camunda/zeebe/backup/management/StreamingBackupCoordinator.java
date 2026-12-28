@@ -346,9 +346,9 @@ public final class StreamingBackupCoordinator {
 
   /**
    * Selects a snapshot preceding the checkpoint whose log tail through the required index is
-   * covered: the uploader's last snapshot, the archive hint, the newest archived one, or else the
-   * newest local one, uploaded on demand. Returns {@code null} if the partition has no snapshot at
-   * all, so the log must be covered from index 1.
+   * covered: the uploader's last snapshot, the newest archived one, or else the newest local one,
+   * uploaded on demand. Returns {@code null} if the partition has no snapshot at all, so the log
+   * must be covered from index 1.
    *
    * @throws SnapshotNotFoundException if local snapshots exist but none can back the backup, as one
    *     of them may hold state the log never held, such as a scaled up partition's bootstrap
@@ -360,14 +360,16 @@ public final class StreamingBackupCoordinator {
     final Optional<SnapshotManifest> lastArchived =
         uploader == null ? Optional.empty() : uploader.lastArchivedSnapshot().filter(eligible);
     if (lastArchived.isPresent()
-        && snapshotArchive.getManifest(logId, lastArchived.get().snapshotId()).equals(lastArchived)
-        && tail.coversHint(lastArchived.get())) {
-      return lastArchived.get();
-    }
-
-    final var hinted = snapshotArchive.hintedSnapshot(logId).filter(eligible);
-    if (hinted.isPresent() && tail.coversHint(hinted.get())) {
-      return hinted.get();
+        && tail.coversTailOf(lastArchived.get().index())
+        && snapshotArchive
+            .getManifest(logId, lastArchived.get().snapshotId())
+            .equals(lastArchived)) {
+      // Retention may have swept the exporter's log even if the standalone tail is intact.
+      final var snapshot = lastArchived.get();
+      tail.extendUntilPosition(computeFirstLogPosition(snapshot));
+      if (tail.coversExporters(snapshot)) {
+        return snapshot;
+      }
     }
 
     // older snapshots have longer tails, so if the newest one's is not covered, neither are theirs
@@ -639,15 +641,6 @@ public final class StreamingBackupCoordinator {
     /** Whether the log tail after a snapshot at {@code snapshotIndex} is covered. */
     boolean coversTailOf(final long snapshotIndex) {
       return coversFrom(Math.max(1L, snapshotIndex + 1L));
-    }
-
-    /** An older hint may still have its standalone tail but no longer cover exporter recovery. */
-    boolean coversHint(final SnapshotManifest snapshot) {
-      if (!coversTailOf(snapshot.index())) {
-        return false;
-      }
-      extendUntilPosition(computeFirstLogPosition(snapshot));
-      return coversExporters(snapshot);
     }
 
     boolean coversExporters(final SnapshotManifest snapshot) {

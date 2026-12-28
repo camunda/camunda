@@ -435,19 +435,28 @@ final class StreamingBackupCoordinatorTest {
       assertThat(prepared.backup().descriptor().snapshotId()).contains("at-target");
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void shouldReuseSnapshotWithoutListingTheArchive(final boolean coldStart) {
+    @Test
+    void shouldUploadLocalSnapshotAtButNotBeyondTheRequiredIndex() {
+      // given
+      segment(1, 100, 1);
+      final var beyond = local("beyond", 91, 71, 71, 71);
+      available(beyond, local("at-target", 90, 70, 70, 70));
+
+      // when
+      final var prepared = prepare(coordinator(90), -1, 80);
+
+      // then
+      assertThat(prepared.backup().descriptor().snapshotId()).contains("at-target");
+      verify(uploader, never()).uploadNow(beyond);
+    }
+
+    @Test
+    void shouldReuseSnapshotArchivedLastByUploaderWithoutListingTheArchive() {
       // given - the exporter needs a segment before the standalone tail
       final var exporterLog = segment(1, 60, 1);
       segment(61, 100, 61);
-      if (coldStart) {
-        archive.uploadIfAbsent(LOG_ID, local("recent", 60, 50, 50, 50), Optional.of(HISTORY_ID));
-        store.awaited.clear();
-      } else {
-        final var last = archived("recent", 60, 50, 50, 50);
-        when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(last));
-      }
+      final var last = archived("recent", 60, 50, 50, 50);
+      when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(last));
 
       // when
       final var prepared = prepare(coordinator(90), -1, 80);
@@ -460,19 +469,33 @@ final class StreamingBackupCoordinatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"deleted", "wrong-history", "past-target", "past-checkpoint", "gap"})
-    void shouldEnumerateWhenHintCannotBackCheckpoint(final String reason) {
+    @ValueSource(
+        strings = {"deleted", "replaced", "wrong-history", "past-target", "past-checkpoint", "gap"})
+    void shouldScanArchiveWhenUploaderSnapshotCannotBackCheckpoint(final String reason) {
       // given - only the tail after index 60 is available
       segment(61, 100, 61);
-      archive.uploadIfAbsent(LOG_ID, local("hint", 50, 50, -1, 50), Optional.of(HISTORY_ID));
-      switch (reason) {
-        case "deleted" -> archive.delete(LOG_ID, "hint");
-        case "wrong-history" ->
-            archive(manifest("hint", 70, 50, -1, 50, Optional.of(OTHER_HISTORY_ID)));
-        case "past-target" -> archived("hint", 91, 50, -1, 50);
-        case "past-checkpoint" -> archived("hint", 70, 80, -1, 80);
-        default -> {} // hint needs indices 51..60
-      }
+      final var cached =
+          switch (reason) {
+            case "deleted" -> manifest("last", 70, 50, -1, 50, Optional.of(HISTORY_ID));
+            case "replaced" -> {
+              archived("last", 70, 80, -1, 80);
+              yield manifest("last", 70, 50, -1, 50, Optional.of(HISTORY_ID));
+            }
+            case "wrong-history" -> {
+              final var other = manifest("last", 70, 50, -1, 50, Optional.of(OTHER_HISTORY_ID));
+              archive(other);
+              yield other;
+            }
+            case "past-target" -> archived("last", 91, 50, -1, 50);
+            case "past-checkpoint" -> archived("last", 70, 80, -1, 80);
+            case "gap" -> {
+              // Missing indices 51..60 rule this out before reading the corrupt manifest.
+              memory.put(LOG_ID.snapshotManifestKey("last"), new byte[0]);
+              yield manifest("last", 50, 50, -1, 50, Optional.of(HISTORY_ID));
+            }
+            default -> throw new AssertionError(reason);
+          };
+      when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(cached));
       archived("usable", 60, 55, -1, 55);
 
       // when
@@ -485,11 +508,11 @@ final class StreamingBackupCoordinatorTest {
 
     @ParameterizedTest
     @ValueSource(longs = {0, 10})
-    void shouldFallBackWhenOnlyTheHintedSnapshotsExporterLogWasSwept(final long exported) {
-      // given - the hinted snapshot's standalone tail is intact, but its exporter needs older
-      // records
+    void shouldFallBackWhenTheCachedSnapshotLacksExporterCoverage(final long exported) {
+      // given - the standalone tail is intact, but the exporter needs older records
       segment(61, 100, 61);
-      archive.uploadIfAbsent(LOG_ID, local("hint", 60, 60, exported, 60), Optional.of(HISTORY_ID));
+      final var last = archived("last", 60, 60, exported, 60);
+      when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(last));
       archived("newer", 70, 70, 65, 70);
 
       // when
@@ -727,6 +750,22 @@ final class StreamingBackupCoordinatorTest {
               LOG_ID.historyManifestKey(HISTORY_ID),
               LOG_ID.snapshotManifestKey(snapshot.snapshotId()),
               next);
+    }
+
+    @Test
+    void shouldReuseCoverageAtBothPageBoundaries() {
+      // given - the first index of the last segment is the required index
+      segment(1, 49, 1);
+      segment(50, 60, 50);
+      final var coordinator = coordinator(50);
+      prepare(coordinator, -1, 49);
+      store.probed.clear();
+
+      // when - still starting at index 1
+      prepare(coordinator, 49, 50);
+
+      // then
+      assertThat(store.probed).isEmpty();
     }
 
     @Test
