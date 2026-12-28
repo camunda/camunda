@@ -28,15 +28,25 @@ import {
 } from '../../../../utils/constants';
 import {
   deployServiceTaskProcess,
+  expectBatchState,
   expectProcessInstanceCount,
   expectProcessState,
-  runBatchAndExpectItemsCompleted,
 } from '@requestHelpers';
 
 /* eslint-disable playwright/expect-expect */
 test.describe.parallel('Create Process Instance Batch to Cancel Tests', () => {
+  const instancesToCancel: string[] = [];
+
   test.beforeAll(async () => {
     await deploy(['./resources/process_with_task_listener.bpmn']);
+  });
+
+  test.afterAll(async () => {
+    for (const processInstanceKey of instancesToCancel) {
+      await cancelProcessInstance(processInstanceKey).catch(() => {
+        // Already terminal.
+      });
+    }
   });
 
   test('Create a Batch Operation to Cancel Process Instances - Unauthorized', async ({
@@ -148,6 +158,7 @@ test.describe.parallel('Create Process Instance Batch to Cancel Tests', () => {
     const [named, other] = (
       await createInstances(processDefinitionId, 1, 2)
     ).map((instance) => String(instance.processInstanceKey));
+    instancesToCancel.push(named, other);
 
     await test.step('Both instances are visible as ACTIVE', async () => {
       await expectProcessInstanceCount(
@@ -182,12 +193,18 @@ test.describe.parallel('Create Process Instance Batch to Cancel Tests', () => {
     }
 
     await test.step('The same list without null cancels only the named instance', async () => {
-      await runBatchAndExpectItemsCompleted(
-        request,
-        '/process-instances/cancellation',
-        {filter: {processDefinitionId, processInstanceKey: {$in: [named]}}},
-        1,
+      const res = await request.post(
+        buildUrl('/process-instances/cancellation'),
+        {
+          headers: jsonHeaders(),
+          data: {
+            filter: {processDefinitionId, processInstanceKey: {$in: [named]}},
+          },
+        },
       );
+      await assertStatusCode(res, 200);
+      const {batchOperationKey} = await res.json();
+      await expectBatchState(request, batchOperationKey, 'COMPLETED');
       await expectProcessState(
         request,
         named,
@@ -196,8 +213,6 @@ test.describe.parallel('Create Process Instance Batch to Cancel Tests', () => {
       );
       await expectProcessState(request, other, 'ACTIVE');
     });
-
-    await cancelProcessInstance(other);
   });
 
   test('Create a Batch Operation to Cancel Process Instances - With Multiple Filters', async ({
