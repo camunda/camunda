@@ -577,10 +577,14 @@ public final class LogUploader {
       final var view = new BackupLogView(objectStore, Runnable::run);
       view.resolveLineage(logId, historyId, tail.index());
       manifestVerifiedForHistory = historyId;
-      // A same-history cursor at or behind the tail avoids rechecking the retained prefix on
-      // failover. This assumes a manual migration copied the whole range, not just the tail.
+      // The previous leader awaited replication through a contiguous cursor. A manual migration
+      // must copy that prefix. Beyond it, even a valid tail may hide an interrupted replay.
       final boolean cursorCovered = sameHistory.isPresent() && !storeChanged;
-      if (!cursorCovered && !verifyPrefix(view, logId, historyId, freshStartIndex, tail)) {
+      final long verifyFrom =
+          cursorCovered && sameHistory.get().contiguous()
+              ? Math.max(freshStartIndex, sameHistory.get().index() + 1L)
+              : freshStartIndex;
+      if (!verifyPrefix(view, logId, historyId, verifyFrom, tail)) {
         LOG.warn(
             "Incomplete upload range on partition {}; replaying from index {}",
             partitionId,

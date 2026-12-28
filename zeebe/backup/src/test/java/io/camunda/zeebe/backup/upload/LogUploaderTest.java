@@ -760,7 +760,7 @@ final class LogUploaderTest {
 
   @ParameterizedTest
   @ValueSource(longs = {2L, 5L})
-  void shouldSkipPrefixWhenPersistedCursorIsAtOrBehindStoreTail(final long diskIndex) {
+  void shouldSkipPrefixWhenPersistedCursorReachesOrOverlapsTailSegment(final long diskIndex) {
     // given
     final var store = new InMemoryObjectStore();
     final var journal = FakeJournal.withApplications(1, 5);
@@ -783,9 +783,72 @@ final class LogUploaderTest {
     assertThat(progress.verified()).contains(tail);
   }
 
+  @Test
+  void shouldAwaitOnlyTheBridgeAndTailOnFailover() {
+    // given - the previous leader persisted 1, but the store has 1, 2..3 and 4..5
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
+    FileUploadProgress.open(dir).advance(upload(writer, 1L).position());
+    writer.uploadUpTo(3L);
+    final var tail = upload(writer, 5L).position();
+    final var segments = segmentKeys(store);
+    final var progress = FileUploadProgress.open(dir);
+    final var recovering = new HookedStore(store);
+    recovering.onAwait = keys -> assertThat(progress.verified()).isEmpty();
+
+    // when
+    uploader(recovering, journal).progress(progress).build().uploadUpTo(5L);
+
+    // then
+    assertThat(recovering.awaited)
+        .containsExactly(
+            List.of(segments.get(1)),
+            List.of(LOG_ID.historyManifestKey(HISTORY_ID), segments.getLast()));
+    assertThat(progress.verified()).contains(tail);
+  }
+
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void shouldReplayMissingPrefixWhenCursorIsMissingOrAheadOfStore(final boolean ahead) {
+  @ValueSource(longs = {0L, 1L})
+  void shouldNotReleaseMissingEntriesForCompactionAfterInterruptedPrefixReplay(
+      final long checkpoint) {
+    // given - replay of a missing 1..2 stopped after persisting index 1
+    final var store = new HookedStore(new InMemoryObjectStore());
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
+    writer.uploadUpTo(2L);
+    writer.uploadUpTo(5L);
+    store.delete(segmentKeys(store).getFirst());
+    final var replay =
+        uploader(store, journal)
+            .progress(FileUploadProgress.open(dir))
+            .checkpoint(checkpoint)
+            .build();
+    final var first = upload(replay, 1L).position();
+    final var progress = FileUploadProgress.open(dir);
+    assertThat(progress.current()).contains(first);
+    final var restarted =
+        uploader(store, journal).progress(progress).checkpoint(checkpoint).build();
+    store.beforeWrite =
+        () -> {
+          throw new IllegalStateException("replay unavailable");
+        };
+
+    // when / then - the tail at 5 cannot authorize compaction past the hole at 2
+    assertThatThrownBy(() -> restarted.uploadUpTo(5L)).hasMessage("replay unavailable");
+    assertThat(progress.verified()).isEmpty();
+    assertThat(progress.current()).contains(first);
+
+    store.beforeWrite = () -> {};
+    restarted.uploadUpTo(5L);
+    assertThat(new BackupLogView(store).segmentsCovering(LOG_ID, HISTORY_ID, 1, 5)).isPresent();
+    assertThat(progress.verified()).get().extracting(UploadedPosition::index).isEqualTo(5L);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0, false", "2, false", "6, true"})
+  void shouldReplayMissingPrefixWhenCursorIsMissingNonContiguousOrAhead(
+      final long diskIndex, final boolean contiguous) {
     // given
     final var store = new InMemoryObjectStore();
     final var journal = FakeJournal.withApplications(1, 5);
@@ -793,9 +856,9 @@ final class LogUploaderTest {
     writer.uploadUpTo(2L);
     writer.uploadUpTo(5L);
     store.delete(segmentKeys(store).getFirst());
-    if (ahead) {
+    if (diskIndex > 0L) {
       FileUploadProgress.open(dir)
-          .advance(UploadedPosition.of(HISTORY_ID.toString(), 6L, 6L, true));
+          .advance(UploadedPosition.of(HISTORY_ID.toString(), diskIndex, diskIndex, contiguous));
     }
     final var progress = FileUploadProgress.open(dir);
 
