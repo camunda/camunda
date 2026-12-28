@@ -426,6 +426,8 @@ jobs:
     needs: [prepare, agent]
     if: always() && needs.agent.result == 'success' && needs.prepare.outputs.mode == 'tests'
     runs-on: ubuntu-latest
+    outputs:
+      container_egress: ${{ steps.verify.outputs.container_egress }}
     # An H2 group builds Camunda from source before its tests run.
     timeout-minutes: 120
     permissions:
@@ -539,6 +541,7 @@ jobs:
         run: bash .github/scripts/oc-agent-boundary-check.sh
 
       - name: Verify each fix
+        id: verify
         if: steps.plan.outputs.fixes != '0'
         env:
           LOCAL_TEST: "false"
@@ -549,8 +552,13 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           mkdir -p "$RUNNER_TEMP/verify"
+          rc=0
           .github/scripts/nightly-fix-verify.sh /srv/oc-agent/base "$RUNNER_TEMP/agent-output" \
-            "$RUNNER_TEMP/inputs/test_specs.json" "$RUNNER_TEMP/verify/verify.json"
+            "$RUNNER_TEMP/inputs/test_specs.json" "$RUNNER_TEMP/verify/verify.json" || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "container_egress=open" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
 
       # The verdicts quote titles of failed tests, which code the agent wrote
       # can set: a hit withholds them, and publish then drops every change.
@@ -571,7 +579,11 @@ jobs:
   publish:
     name: Publish (${{ inputs.version }})
     needs: [prepare, agent, verify]
-    if: always() && needs.agent.result == 'success' && needs.verify.result != 'cancelled'
+    # A test stack that reached the internet may have carried anything out: the
+    # run's product bugs and skips are not published either.
+    if: >-
+      always() && needs.agent.result == 'success' && needs.verify.result != 'cancelled'
+      && needs.verify.outputs.container_egress != 'open'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

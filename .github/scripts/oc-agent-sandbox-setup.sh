@@ -169,6 +169,51 @@ for ipt in iptables ip6tables; do
   fi
 done
 
+# The test stack's containers run as Docker's own processes, outside the limits
+# on both users, and the agent's tests can steer them. They may reach each
+# other and the host, nothing beyond. Docker runs DOCKER-USER first in FORWARD
+# and keeps it when it restarts; image pulls go out from the host and pass.
+for ipt in iptables ip6tables; do
+  sudo "$ipt" -L DOCKER-USER >/dev/null 2>&1 || sudo "$ipt" -N DOCKER-USER
+  if ! sudo "$ipt" -L OC_CONTAINER_OUT >/dev/null 2>&1; then
+    sudo "$ipt" -N OC_CONTAINER_OUT
+    sudo "$ipt" -A OC_CONTAINER_OUT -o docker0 -j RETURN
+    sudo "$ipt" -A OC_CONTAINER_OUT -o br-+ -j RETURN
+    sudo "$ipt" -A OC_CONTAINER_OUT -j REJECT
+  fi
+  for bridge in docker0 'br-+'; do
+    if ! sudo "$ipt" -C DOCKER-USER -i "$bridge" -j OC_CONTAINER_OUT 2>/dev/null; then
+      sudo "$ipt" -I DOCKER-USER 1 -i "$bridge" -j OC_CONTAINER_OUT
+    fi
+  done
+done
+# Docker's resolver sends the containers' outside lookups from the host's own
+# network, past the rule above, so it gets an upstream that refuses them. Its
+# own lookups, for image pulls, keep the host's resolver. 192.0.2.53 is in a
+# range reserved for documentation.
+dns_sink=192.0.2.53
+if ! sudo iptables -C OUTPUT -d "$dns_sink" -j REJECT 2>/dev/null; then
+  sudo iptables -I OUTPUT 1 -d "$dns_sink" -j REJECT
+fi
+daemon=/etc/docker/daemon.json
+if [ "$(sudo jq -c '.dns' "$daemon" 2>/dev/null)" != "[\"${dns_sink}\"]" ]; then
+  running=$(docker ps -q) || { echo "::error::cannot list the running containers"; exit 1; }
+  if [ -n "$running" ]; then
+    echo "::error::containers already run; Docker cannot restart to refuse their lookups"
+    exit 1
+  fi
+  current=$(sudo cat "$daemon" 2>/dev/null) || true
+  [ -n "$current" ] || current='{}'
+  jq --arg sink "$dns_sink" '.dns = [$sink]' <<< "$current" | sudo tee "$daemon.oc-agent" >/dev/null
+  sudo mv "$daemon.oc-agent" "$daemon"
+  sudo systemctl restart docker
+  for _ in $(seq 60); do
+    docker info >/dev/null 2>&1 && break
+    sleep 1
+  done
+  docker info >/dev/null 2>&1 || { echo "::error::Docker did not come back after the restart"; exit 1; }
+fi
+
 # Claude Code's user has no use for the host's network: its own namespace has
 # only the proxy. Anything it starts outside that namespace, through cron, at
 # or another service that runs a user's jobs, is refused here.

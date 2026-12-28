@@ -206,6 +206,12 @@ else
   fi
 fi
 
+# 9. The containers running now, the unskip verify agent's environment among
+#    them, reach no outside host (oc-agent-container-egress-check.sh).
+if ! bash "$(dirname "${BASH_SOURCE[0]}")/oc-agent-container-egress-check.sh"; then
+  problem "the test stack's containers are not held to the local network"
+fi
+
 if [ "$fail" -eq 0 ]; then
   msg="Agent credential boundary: no OIDC token, no credential in the environment or git config, sandbox closed"
   [ "$check_claude" = 0 ] || msg+=", Claude Code on its own user with its network limited to the model endpoint"

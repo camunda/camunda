@@ -20,6 +20,8 @@
 #   skipped         -- nothing could be measured (no matching test, a test that
 #                      did not run on the base, environment down)
 # A single attempt each: there is no agent here to refine the change.
+# Exits 3 when a container of the environment reaches the internet; the
+# workflow then publishes nothing at all.
 set -uo pipefail
 
 repo="$1"
@@ -193,6 +195,12 @@ for group in "${groups[@]}"; do
     (cd "$suite" && ./scripts/stop-verify-env.sh) || true
     echo "::endgroup::"
     continue
+  fi
+  if ! bash "$(dirname "$checker")/oc-agent-container-egress-check.sh"; then
+    (cd "$suite" && ./scripts/stop-verify-env.sh) || true
+    echo "::endgroup::"
+    echo "::error::the ${env} ${mode} environment can reach the internet; nothing is verified or published"
+    exit 3
   fi
   for id in "${!checked[@]}"; do
     tests=$(jq -c --arg id "$id" --arg e "$env" --arg m "$mode" \
