@@ -370,17 +370,20 @@ jobs:
           jq '.stack_ok = true' "$RUNNER_TEMP/shard/meta.json" > "$RUNNER_TEMP/meta.tmp"
           mv "$RUNNER_TEMP/meta.tmp" "$RUNNER_TEMP/shard/meta.json"
 
-      # Same as the nightlies: resolve the newest versions in package.json's
-      # ranges. Stable branches lock Playwright releases that cannot install
-      # Chromium on the current ubuntu-latest image. Installed as this user:
-      # the flakiness agent cannot change package.json or the lock file.
+      # Installed as this user, so from the lock file and with no install
+      # scripts. Stable branches lock Playwright releases that cannot install
+      # Chromium on Ubuntu 26.04: raise anything older than 1.65.2, and only
+      # Playwright, as the unskip verify does.
       - name: Install dependencies and Chromium
         working-directory: ${{ env.REF_SUITE }}
         env:
           PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
         run: |
-          rm -rf node_modules package-lock.json
-          npm install
+          npm ci --ignore-scripts
+          installed="$(node -p "require('@playwright/test/package.json').version")"
+          if ! printf '%s\n' 1.65.2 "$installed" | sort -V -C; then
+            npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          fi
           npx playwright install --with-deps chromium
 
       # Fails the job if the sandbox the tests run in is open, if a container
@@ -428,7 +431,13 @@ jobs:
                  DATABASE_CONTAINER CAMUNDA_MODE)
           : > .env
           for name in "${names[@]}"; do
-            [[ -z "${!name+set}" ]] || printf '%s="%s"\n' "$name" "${!name}" >> .env
+            [[ -n "${!name+set}" ]] || continue
+            # dotenv does not unescape quotes, so refuse what would break the line.
+            if [[ "${!name}" == *[\"\\$'\n\r']* ]]; then
+              echo "::error::${name} holds a quote, backslash or line break, which .env cannot carry"
+              exit 1
+            fi
+            printf '%s="%s"\n' "$name" "${!name}" >> .env
           done
 
           /usr/libexec/oc-agent/oc-agent-playwright --stdout "$RUNNER_TEMP/list.json" -- --list --reporter=json \

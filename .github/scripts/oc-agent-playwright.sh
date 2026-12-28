@@ -158,6 +158,7 @@ if [ -n "$results" ] && [ -d "$run/test-results" ]; then
       tar -C "$run/test-results" -cf - . 2>/dev/null \
       | timeout 300 /usr/bin/python3 -I /usr/libexec/oc-agent/oc-agent-untar-regular "$results"; then
     rm -rf -- "$results"
+    echo "oc-agent-playwright: could not copy test-results out of the sandbox; left out" >&2
   fi
 fi
 exit "$status"
