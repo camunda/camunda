@@ -12,6 +12,7 @@ dependencies {
   implementation(libs.org.jspecify.jspecify)
   api(project(":zeebe-scheduler"))
   implementation(project(":zeebe-stream-platform"))
+  implementation(project(":zeebe-msgpack-core"))
   implementation(project(":zeebe-msgpack-value"))
   implementation(project(":zeebe-db"))
   implementation(project(":zeebe-logstreams"))

@@ -11,6 +11,7 @@ import static io.camunda.zeebe.backup.upload.JournalHeadMovedException.seekExact
 
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.log.MarkerIndex;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
@@ -52,7 +53,7 @@ final class BackupSegmentUploader {
   private static final int ENTRY_FRAME_OVERHEAD_BYTES = BackupSegmentWriter.ENTRY_HEADER_LENGTH;
 
   // At 16 bytes per v1 frame, this leaves over 750 KiB of the 16 MiB metadata block for
-  // the directory, identity (two u16-length strings) and gap marker.
+  // the directory, identity (two u16-length strings), gap marker and 9,236-byte marker index.
   private static final long MAX_FRAMES_PER_OBJECT = 1_000_000L;
 
   private final ObjectStore objectStore;
@@ -101,7 +102,8 @@ final class BackupSegmentUploader {
     }
 
     try (final var staging = new StagingBuffer(scratchDirectory, options.spillThresholdBytes());
-        final var writer = BackupSegmentWriter.open(staging, logId, historyId, writerOptions)) {
+        final var writer =
+            BackupSegmentWriter.open(staging, logId, historyId, writerOptions, new MarkerIndex())) {
       final var footer = writeFrames(new ObjectEntries(reader, firstIndex, targetIndex), writer);
       final String key = BackupSegmentKey.random(logId, historyId, footer.indices().last()).key();
       PacedJournalReader.settlePacing(reader);
