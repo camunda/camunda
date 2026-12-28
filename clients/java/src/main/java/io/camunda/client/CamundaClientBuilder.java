@@ -461,7 +461,7 @@ public interface CamundaClientBuilder {
   /**
    * Appends a token, for example {@code my-app/1.0}, to the {@code User-Agent} header of REST
    * requests. The Camunda tokens are kept and always come first. Repeated calls add tokens in call
-   * order. Null and blank values are ignored.
+   * order. Null, empty and space-only values are ignored.
    *
    * @throws IllegalArgumentException if the token contains anything but printable ASCII characters
    */

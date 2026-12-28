@@ -897,14 +897,17 @@ public final class CamundaClientBuilderImpl
 
   @Override
   public CamundaClientBuilder appendUserAgent(final String userAgent) {
-    if (userAgent == null || userAgent.trim().isEmpty()) {
+    if (userAgent == null) {
       return this;
     }
     if (!PRINTABLE_ASCII.matcher(userAgent).matches()) {
       throw new IllegalArgumentException(
           "User-Agent token must contain only printable ASCII characters");
     }
-    appendedUserAgent += " " + userAgent.trim();
+    final String token = userAgent.trim();
+    if (!token.isEmpty()) {
+      appendedUserAgent += " " + token;
+    }
     return this;
   }
 

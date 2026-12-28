@@ -315,7 +315,14 @@ public class SpringCamundaClientConfiguration
 
   @Override
   public String getUserAgent() {
-    return "camunda-spring-sdk/" + VersionUtil.getVersion() + " " + DEFAULT_USER_AGENT;
+    return "camunda-spring-sdk/" + getSpringSdkVersion() + " " + DEFAULT_USER_AGENT;
+  }
+
+  private static String getSpringSdkVersion() {
+    // The starter and the Java client can be on different versions, so read the starter's own
+    final var version =
+        SpringCamundaClientConfiguration.class.getPackage().getImplementationVersion();
+    return version != null ? version : VersionUtil.getVersion();
   }
 
   @Override

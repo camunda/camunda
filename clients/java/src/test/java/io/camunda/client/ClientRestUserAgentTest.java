@@ -90,7 +90,7 @@ class ClientRestUserAgentTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"app/1.0\r\nX-Injected: bad", "app/1.0\n", "app\u007F/1.0", "my-wörker/1.0"})
+      strings = {"app/1.0\r\nX-Injected: bad", "app/1.0\n", "app\u007F/1.0", "\0", "my-wörker/1.0"})
   void shouldRejectControlAndNonAsciiCharacters(final String invalidToken) {
     assertThatThrownBy(() -> CamundaClient.newClientBuilder().appendUserAgent(invalidToken))
         .isInstanceOf(IllegalArgumentException.class)
