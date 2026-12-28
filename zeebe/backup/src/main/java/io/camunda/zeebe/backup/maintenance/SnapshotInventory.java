@@ -107,17 +107,41 @@ final class SnapshotInventory {
         || !parsed.snapshotId().getSnapshotIdAsString().equals(id)) {
       return null;
     }
-    // The optional checksum is an unpadded hexadecimal CRC32C; the parser accepts arbitrary text.
-    final int separator = id.lastIndexOf('-');
-    if (id.chars().filter(c -> c == '-').count() == 5) {
-      final var checksum = id.substring(separator + 1);
-      if (checksum.length() > 8
-          || (checksum.length() > 1 && checksum.startsWith("0"))
-          || !checksum.chars().allMatch(c -> c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) {
-        return null;
-      }
+    if (id.chars().filter(c -> c == '-').count() == 5
+        && !validChecksum(id.substring(id.lastIndexOf('-') + 1))) {
+      return null;
     }
     return parsed.snapshotId();
+  }
+
+  // FileBasedSnapshotId renders local filenames in the JVM locale. Replicas must agree on ASCII.
+  static @Nullable FileBasedSnapshotId parseCatalogId(final String id) {
+    if (!(FileBasedSnapshotId.ofFileName(id) instanceof final Parsed parsed)) {
+      return null;
+    }
+    final var snapshot = parsed.snapshotId();
+    final var base =
+        snapshot.getIndex()
+            + "-"
+            + snapshot.getTerm()
+            + "-"
+            + snapshot.getProcessedPosition()
+            + "-"
+            + snapshot.getExportedPosition()
+            + "-"
+            + snapshot.getBrokerId();
+    return id.equals(base)
+            || (id.startsWith(base + "-") && validChecksum(id.substring(base.length() + 1)))
+        ? snapshot
+        : null;
+  }
+
+  // The optional checksum is an unpadded hexadecimal CRC32C; the parser accepts arbitrary text.
+  private static boolean validChecksum(final String checksum) {
+    return !checksum.isEmpty()
+        && checksum.length() <= 8
+        && (checksum.length() == 1 || !checksum.startsWith("0"))
+        && checksum.chars().allMatch(c -> c >= '0' && c <= '9' || c >= 'a' && c <= 'f');
   }
 
   // Without a manifest only known Zeebe and RocksDB checkpoint files belong to us.

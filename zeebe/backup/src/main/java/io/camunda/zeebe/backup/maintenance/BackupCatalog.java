@@ -180,7 +180,7 @@ public record BackupCatalog(
       requireInRange("snapshotIndex", snapshotIndex, 0, Long.MAX_VALUE - 1);
       requireInRange("requiredSegmentEnd", requiredSegmentEnd, 1, snapshotIndex + 1);
 
-      final var snapshot = descriptor.snapshotId().map(SnapshotInventory::parseId);
+      final var snapshot = descriptor.snapshotId().map(SnapshotInventory::parseCatalogId);
       require(snapshot.isPresent() == descriptor.snapshotId().isPresent(), "Malformed snapshotId");
       final long index = snapshot.map(s -> s.getIndex()).orElse(0L);
       require(
