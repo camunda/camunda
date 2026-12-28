@@ -332,7 +332,8 @@ public final class VariableBehavior {
         .setBpmnProcessId(bpmnProcessId)
         .setTenantId(tenantId)
         .setSource(source);
-    while ((parentScope = variableState.getParentScopeKey(currentScope)) > 0) {
+    while (!indexedDocument.isEmpty()
+        && (parentScope = variableState.getParentScopeKey(currentScope)) > 0) {
       final Iterator<DocumentEntry> entryIterator = indexedDocument.iterator();
 
       variableRecord.setScopeKey(currentScope);
