@@ -121,6 +121,8 @@ public class WaitStateHandler<R extends RecordValue & WaitStateRelated>
       case CREATE -> batchRequest.add(index, entity);
       case UPDATE -> update(index, entity, batchRequest);
       case DELETE -> batchRequest.delete(index, entity.getId());
+      default ->
+          throw new IllegalStateException("Unexpected pending change " + entity.getPendingChange());
     }
   }
 
