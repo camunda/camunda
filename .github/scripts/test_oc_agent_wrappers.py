@@ -342,6 +342,8 @@ def test_oc_agent_playwright_refuses_a_variable_it_does_not_accept(box, args):
 
 @pytest.mark.parametrize("args", [
     ["--env", "VERSION", "--"], ["--env"], ["--report"], ["--config", "x.js", "--"], ["tests/a.ts"],
+    ["--timeout", "3601", "--"], ["--timeout", "0", "--"], ["--timeout", "1e3", "--"], ["--timeout"],
+    ["--results"],
 ])
 def test_oc_agent_playwright_refuses_a_malformed_call(box, args):
     result = box.run(box.install("oc-agent-playwright.sh"), *args)
@@ -351,6 +353,7 @@ def test_oc_agent_playwright_refuses_a_malformed_call(box, args):
 
 def playwright_box(box, results_json):
     box.install("oc-agent-copy-regular.py", "oc-agent-copy-regular")
+    box.install("oc-agent-untar-regular.py", "oc-agent-untar-regular")
     (box.suite / "playwright.config.ts").write_text("export default {};\n")
     (box.suite / "node_modules").mkdir()
     stub(box.bin / "npx",
@@ -395,6 +398,39 @@ def test_oc_agent_playwright_does_not_copy_a_report_symlink(box):
     result = box.run(wrapper, "--report", str(report), "--", "tests/a.spec.ts")
     assert result.returncode == 0, result.stderr
     assert not report.exists()
+
+
+def test_oc_agent_playwright_stops_the_run_after_the_timeout_it_was_given(box):
+    wrapper = playwright_box(box, "")
+    result = box.run(wrapper, "--timeout", "3300", "--", "tests/a.spec.ts")
+    assert result.returncode == 0, result.stderr
+    assert "timeout --kill-after=30 3300 npx --no-install playwright test" in box.calls()
+
+
+def test_oc_agent_playwright_copies_test_results_without_links(box):
+    secret = box.root / "runner-secret.txt"
+    secret.write_text("keep")
+    wrapper = playwright_box(box, (
+        "mkdir -p test-results/a\necho zip > test-results/a/trace.zip\n"
+        f'ln -s "{secret}" test-results/a/secret.txt'))
+    results = box.root / "shard" / "test-results"
+    results.parent.mkdir()
+    result = box.run(wrapper, "--results", str(results), "--", "tests/a.spec.ts")
+    assert result.returncode == 0, result.stderr
+    assert (results / "a" / "trace.zip").read_text() == "zip\n"
+    assert not (results / "a" / "secret.txt").exists()
+    assert "oc-agent-exec --no-network -- tar -C" in box.calls()
+
+
+def test_oc_agent_playwright_refuses_a_results_path_that_exists(box):
+    wrapper = playwright_box(box, "")
+    results = box.root / "results"
+    results.mkdir()
+    (results / "keep").write_text("keep")
+    result = box.run(wrapper, "--results", str(results), "--", "tests/a.spec.ts")
+    assert result.returncode == 2
+    assert (results / "keep").read_text() == "keep"
+    assert "sudo" not in box.calls()
 
 
 # --- oc-agent-tool-hook -----------------------------------------------------

@@ -4,7 +4,9 @@
 #              which can be agent-written, so it has no id-token and logs in to nothing:
 #              the Docker Hub token arrives wrapped from
 #              c8-orchestration-cluster-flakiness-shard.yml and is logged out before the
-#              test code is installed. Called only by that workflow.
+#              test code is installed. The tests run as the sandbox user
+#              (oc-agent-sandbox-setup.sh), never as the runner user, which holds sudo
+#              and the job's runtime token. Called only by that workflow.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
 # owner: @camunda/test-automation-team
@@ -75,43 +77,55 @@ jobs:
   shard:
     name: Run the shard
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # The sandbox setup and the copy of the suite for each run add a few
+    # minutes to the stack's 15 and the run's 55.
+    timeout-minutes: 85
     permissions:
       contents: read
     env:
       VERSION: ${{ inputs.version }}
       CELL: ${{ inputs.cell }}
       SUITE: qa/c8-orchestration-cluster-e2e-test-suite
+      REF_SUITE: ref/qa/c8-orchestration-cluster-e2e-test-suite
     steps:
-      - name: Checkout test code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.test_ref }}
-          persist-credentials: false
-
-      # The checkout above is the branch under test, which on 8.9 and 8.10
-      # carries no RDBMS compose override: the agent's own CI files stay on
-      # main rather than being backported. Take the override from the ref this
-      # workflow runs on, so validating a stable branch on RDBMS needs no
-      # changes to that branch.
-      - name: Fetch the RDBMS compose override from the workflow ref
-        if: startsWith(inputs.cell, 'rdbms-')
+      # The steps and scripts come from the workflow's commit, never from the
+      # ref under test.
+      - name: Checkout the workflow's commit for tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: qa/c8-orchestration-cluster-e2e-test-suite/config
-          path: rdbms-overlay
+          sparse-checkout: |
+            .github/actions
+            .github/scripts
+            qa/c8-orchestration-cluster-e2e-test-suite/config
 
+      - name: Checkout test code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.test_ref }}
+          path: ref
+          persist-credentials: false
+
+      # The sandbox user cannot read the runner's home; `ref` stays as a link.
+      - name: Move the test code out of the runner's home
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /srv/oc-agent
+          mv ref /srv/oc-agent/ref
+          ln -s /srv/oc-agent/ref ref
+
+      # The branch under test on 8.9 and 8.10 carries no RDBMS compose
+      # override: the agent's own CI files stay on main rather than being
+      # backported. Take it from the workflow's commit, so validating a stable
+      # branch on RDBMS needs no changes to that branch.
       - name: Install the RDBMS compose override
         if: startsWith(inputs.cell, 'rdbms-')
         run: |
           set -euo pipefail
-          src="rdbms-overlay/${SUITE}/config"
-          mkdir -p "${SUITE}/config/envs"
-          cp "${src}/docker-compose.rdbms.yml" "${SUITE}/config/"
-          cp "${src}/envs/.env.database.rdbms-postgres" "${SUITE}/config/envs/"
-          rm -rf rdbms-overlay
+          mkdir -p "${REF_SUITE}/config/envs"
+          cp "${SUITE}/config/docker-compose.rdbms.yml" "${REF_SUITE}/config/"
+          cp "${SUITE}/config/envs/.env.database.rdbms-postgres" "${REF_SUITE}/config/envs/"
 
       - name: Write shard metadata
         env:
@@ -205,10 +219,27 @@ jobs:
             echo "COMPOSE_DATABASE=${compose_database}"
           } >> "$GITHUB_ENV"
 
+      # Before the sandbox setup, which hands the wrappers this Node.js. No npm
+      # cache: a job with id-token could restore an entry this job planted.
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      # Before the stack starts: the setup restarts Docker to refuse the
+      # containers' outside lookups, and stops if a container already runs.
+      - name: Set up the test sandbox
+        run: |
+          set -euo pipefail
+          bash .github/scripts/oc-agent-sandbox-setup.sh "/srv/oc-agent/${REF_SUITE}"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /opt/ms-playwright
+
       # Unwrapped here, not with vault-wrapped-secrets/unwrap, and logged in
       # without docker/login-action: the action leaves the values in the job's
       # output files and the login action hands them to a post step after the
-      # tests, both readable by the ref's test code, which runs as this user.
+      # tests, which the sandbox user could not read but the stack's
+      # containers, started from the ref's compose files, could.
       # The token checks follow vault-wrapped-secrets/unwrap 1.0.3.
       - name: Log in to Docker Hub
         env:
@@ -254,7 +285,7 @@ jobs:
       # Only images are fetched while logged in. The compose files come from the
       # ref under test, and a container they start could read the Docker config.
       - name: Pull the stack's images
-        working-directory: ${{ env.SUITE }}/config
+        working-directory: ${{ env.REF_SUITE }}/config
         run: |
           set -euo pipefail
           read -ra services <<< "$STACK_SERVICES"
@@ -278,7 +309,7 @@ jobs:
         run: docker logout
 
       - name: Start the stack
-        working-directory: ${{ env.SUITE }}/config
+        working-directory: ${{ env.REF_SUITE }}/config
         run: |
           set -euo pipefail
           read -ra services <<< "$STACK_SERVICES"
@@ -297,7 +328,7 @@ jobs:
           fi
 
       - name: Wait for the stack
-        working-directory: ${{ env.SUITE }}/config
+        working-directory: ${{ env.REF_SUITE }}/config
         run: |
           set -uo pipefail
           if [[ "$VERSION" == "8.7" ]]; then
@@ -339,23 +370,27 @@ jobs:
           jq '.stack_ok = true' "$RUNNER_TEMP/shard/meta.json" > "$RUNNER_TEMP/meta.tmp"
           mv "$RUNNER_TEMP/meta.tmp" "$RUNNER_TEMP/shard/meta.json"
 
-      # No npm cache: the ref's test code runs with sudo here and could plant an
-      # entry that a job with id-token restores.
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      # Same as the nightlies: resolve the newest versions in package.json's
-      # ranges. Stable branches lock Playwright releases that cannot install
-      # Chromium on the current ubuntu-latest image.
+      # Installed as this user, so from the lock file and with no install
+      # scripts. Stable branches lock Playwright releases that cannot install
+      # Chromium on Ubuntu 26.04: raise anything older than 1.65.2, and only
+      # Playwright, as the unskip verify does.
       - name: Install dependencies and Chromium
-        working-directory: ${{ env.SUITE }}
+        working-directory: ${{ env.REF_SUITE }}
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
         run: |
-          rm -rf node_modules package-lock.json
-          npm install
+          npm ci --ignore-scripts
+          installed="$(node -p "require('@playwright/test/package.json').version")"
+          if ! printf '%s\n' 1.65.2 "$installed" | sort -V -C; then
+            npm install --no-save --ignore-scripts @playwright/test@1.65.2
+          fi
           npx playwright install --with-deps chromium
+
+      # Fails the job if the sandbox the tests run in is open, if a container
+      # of the stack reaches the internet, or if a credential sits where the
+      # tests could reach it.
+      - name: Check the test sandbox
+        run: bash .github/scripts/oc-agent-boundary-check.sh
 
       # Each shard runs what the matching nightly runs (same projects, filters,
       # workers and retries), not the target alone: the nightly flakes come
@@ -363,8 +398,10 @@ jobs:
       # load), and the target alone or its spec file alone passed 50/50 for
       # tests flaky on most nights. The score counts the target only. The list
       # check runs on THIS ref because a fix can rename or move the test.
+      # The run starts from a clean environment (oc-agent-playwright), so the
+      # suite reads the cell's settings from .env, which dotenv loads.
       - name: Run the nightly test selection
-        working-directory: ${{ env.SUITE }}
+        working-directory: ${{ env.REF_SUITE }}
         env:
           LOCAL_TEST: "false"
           CAMUNDA_AUTH_STRATEGY: "BASIC"
@@ -381,12 +418,35 @@ jobs:
           TEST_REF: ${{ inputs.test_ref }}
         run: |
           set -euo pipefail
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/list.json" npx playwright test --list --reporter=json \
-            --no-deps --project="$PROJECT" "$SPEC" > /dev/null 2>&1 || true
+          # utils/dockerComposeControl.ts starts containers of its own, and the
+          # sandbox user cannot use Docker: the test would fail on every run.
+          if grep -q dockerComposeControl -- "$SPEC" 2>/dev/null; then
+            echo "::error::$SPEC controls Docker, which the tests cannot do in the sandbox; check it by hand"
+            exit 1
+          fi
+          names=(LOCAL_TEST CAMUNDA_AUTH_STRATEGY CAMUNDA_BASIC_AUTH_USERNAME CAMUNDA_BASIC_AUTH_PASSWORD
+                 INCLUDE_SLACK_REPORTER C8E2E_GLOBAL_TIMEOUT_MIN VERSION CORE_APPLICATION_URL
+                 CORE_APPLICATION_TASKLIST_URL CORE_APPLICATION_OPERATE_URL ZEEBE_REST_ADDRESS
+                 OPTIMIZE_BASE_URL CAMUNDA_TASKLIST_V2_MODE_ENABLED API_TESTS_ONLY DATABASE DB_NAME
+                 DATABASE_CONTAINER CAMUNDA_MODE)
+          : > .env
+          for name in "${names[@]}"; do
+            [[ -n "${!name+set}" ]] || continue
+            # dotenv does not unescape quotes, so refuse what would break the line.
+            if [[ "${!name}" == *[\"\\$'\n\r']* ]]; then
+              echo "::error::${name} holds a quote, backslash or line break, which .env cannot carry"
+              exit 1
+            fi
+            printf '%s="%s"\n' "$name" "${!name}" >> .env
+          done
+
+          /usr/libexec/oc-agent/oc-agent-playwright --stdout "$RUNNER_TEMP/list.json" -- --list --reporter=json \
+            --no-deps --project="$PROJECT" "$SPEC" > /dev/null || true
+          # dotenv 17, on older branches, prints a line before the report.
           found=$(jq --argjson path "$TITLE_PATH" '
             def walk($p): (.specs[]? | $p + [.title]), (.suites[]? as $s | $s | walk($p + [$s.title]));
             [.suites[]? | walk([])] | any(. == $path)
-          ' "$RUNNER_TEMP/list.json" 2>/dev/null || echo false)
+          ' < <(sed -n '/^{/,$p' "$RUNNER_TEMP/list.json" 2>/dev/null) 2>/dev/null || echo false)
           if [[ "$found" != "true" ]]; then
             echo "::error::test $(jq -r 'join(" › ")' <<< "$TITLE_PATH") not found in $SPEC on $TEST_REF"
             exit 1
@@ -415,8 +475,11 @@ jobs:
           esac
 
           echo "Running the ${VERSION}/${CELL} nightly selection ${REPEAT_EACH} time(s): ${args[*]}"
+          mkdir -p "$RUNNER_TEMP/shard/json-report"
           rc=0
-          npx playwright test "${args[@]}" --forbid-only --repeat-each="$REPEAT_EACH" || rc=$?
+          /usr/libexec/oc-agent/oc-agent-playwright --timeout 3300 --report "$RUNNER_TEMP/shard/json-report/results.json" \
+            --results "$RUNNER_TEMP/shard/test-results" \
+            -- "${args[@]}" --forbid-only --repeat-each="$REPEAT_EACH" || rc=$?
           echo "Playwright exited ${rc}; the score reads the report, not the exit code."
 
       # Every artifact holds one top folder named after itself and is
@@ -428,8 +491,6 @@ jobs:
           ARTIFACT: flaky-${{ inputs.label }}-${{ inputs.cell }}-s${{ inputs.shard }}
         run: |
           mkdir -p "$RUNNER_TEMP/shard/json-report" "$RUNNER_TEMP/shard/test-results"
-          cp -r "$SUITE/json-report/." "$RUNNER_TEMP/shard/json-report/" 2>/dev/null || true
-          cp -r "$SUITE/test-results/." "$RUNNER_TEMP/shard/test-results/" 2>/dev/null || true
           mkdir -p "$RUNNER_TEMP/shard-artifact"
           cp -r "$RUNNER_TEMP/shard" "$RUNNER_TEMP/shard-artifact/${ARTIFACT}"
 
