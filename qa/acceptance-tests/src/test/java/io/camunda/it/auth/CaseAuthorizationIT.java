@@ -7,6 +7,7 @@
  */
 package io.camunda.it.auth;
 
+import static io.camunda.client.api.search.enums.PermissionType.READ_CASE;
 import static io.camunda.client.api.search.enums.PermissionType.READ_PROCESS_INSTANCE;
 import static io.camunda.client.api.search.enums.ResourceType.PROCESS_DEFINITION;
 import static io.camunda.it.util.TestHelper.deployProcessAndWaitForIt;
@@ -40,6 +41,8 @@ class CaseAuthorizationIT {
   private static final String PASSWORD = "password";
   private static final String AUTHORIZED_USERNAME = "authorizedUser";
   private static final String UNAUTHORIZED_USERNAME = "unauthorizedUser";
+  private static final String CASE_WORKER_USERNAME = "caseWorker";
+  private static final String MIXED_GRANTS_USERNAME = "mixedGrantsUser";
 
   @MultiDbTestApplication
   private static final TestStandaloneBroker BROKER =
@@ -57,6 +60,23 @@ class CaseAuthorizationIT {
   @UserDefinition
   private static final TestUser UNAUTHORIZED_USER =
       new TestUser(UNAUTHORIZED_USERNAME, PASSWORD, List.of());
+
+  @UserDefinition
+  private static final TestUser CASE_WORKER =
+      new TestUser(
+          CASE_WORKER_USERNAME,
+          PASSWORD,
+          List.of(new Permissions(PROCESS_DEFINITION, READ_CASE, List.of(PROCESS_ID_A))));
+
+  // one process readable through each permission: the search must return the union of both
+  @UserDefinition
+  private static final TestUser MIXED_GRANTS_USER =
+      new TestUser(
+          MIXED_GRANTS_USERNAME,
+          PASSWORD,
+          List.of(
+              new Permissions(PROCESS_DEFINITION, READ_CASE, List.of(PROCESS_ID_A)),
+              new Permissions(PROCESS_DEFINITION, READ_PROCESS_INSTANCE, List.of(PROCESS_ID_B))));
 
   @BeforeAll
   static void setUp(@Authenticated final CamundaClient adminClient) {
@@ -164,6 +184,102 @@ class CaseAuthorizationIT {
 
     // then
     assertThat(processIds).isEmpty();
+  }
+
+  @Test
+  void shouldReturnOnlyCasesPermittedByReadCase(
+      @Authenticated(CASE_WORKER_USERNAME) final CamundaClient client) {
+    // when
+    final var processIds = searchCaseProcessIds(client);
+
+    // then
+    assertThat(processIds).containsExactly(PROCESS_ID_A);
+  }
+
+  @Test
+  void shouldGetOnlyCasesPermittedByReadCase(
+      @Authenticated final CamundaClient adminClient,
+      @Authenticated(CASE_WORKER_USERNAME) final CamundaClient client) {
+    // given
+    final var permitted = findCase(adminClient, PROCESS_ID_A);
+    final var forbidden = findCase(adminClient, PROCESS_ID_B);
+
+    // when / then
+    assertThat(client.newCaseGetRequest(permitted.getCaseKey()).execute().getProcessDefinitionId())
+        .isEqualTo(PROCESS_ID_A);
+    assertThatExceptionOfType(ProblemException.class)
+        .isThrownBy(() -> client.newCaseGetRequest(forbidden.getCaseKey()).execute())
+        .satisfies(error -> assertThat(error.code()).isEqualTo(403));
+  }
+
+  @Test
+  void shouldNotGrantProcessInstancesWithReadCase(
+      @Authenticated final CamundaClient adminClient,
+      @Authenticated(CASE_WORKER_USERNAME) final CamundaClient client) {
+    // given
+    Awaitility.await("the process instance of the case should be searchable")
+        .atMost(TIMEOUT_DATA_AVAILABILITY)
+        .ignoreExceptions()
+        .untilAsserted(
+            () ->
+                assertThat(
+                        adminClient
+                            .newProcessInstanceSearchRequest()
+                            .filter(f -> f.processDefinitionId(PROCESS_ID_A))
+                            .send()
+                            .join()
+                            .items())
+                    .hasSize(1));
+
+    // when
+    final var processInstances =
+        client
+            .newProcessInstanceSearchRequest()
+            .filter(f -> f.processDefinitionId(PROCESS_ID_A))
+            .send()
+            .join()
+            .items();
+
+    // then
+    assertThat(processInstances).isEmpty();
+  }
+
+  @Test
+  void shouldReturnCasesPermittedByEitherPermission(
+      @Authenticated(MIXED_GRANTS_USERNAME) final CamundaClient client) {
+    // when
+    final var processIds = searchCaseProcessIds(client);
+
+    // then
+    assertThat(processIds).containsExactlyInAnyOrder(PROCESS_ID_A, PROCESS_ID_B);
+  }
+
+  @Test
+  void shouldGetCasesPermittedByEitherPermission(
+      @Authenticated final CamundaClient adminClient,
+      @Authenticated(MIXED_GRANTS_USERNAME) final CamundaClient client) {
+    // given
+    final var viaReadCase = findCase(adminClient, PROCESS_ID_A);
+    final var viaReadProcessInstance = findCase(adminClient, PROCESS_ID_B);
+
+    // when / then
+    assertThat(
+            client.newCaseGetRequest(viaReadCase.getCaseKey()).execute().getProcessDefinitionId())
+        .isEqualTo(PROCESS_ID_A);
+    assertThat(
+            client
+                .newCaseGetRequest(viaReadProcessInstance.getCaseKey())
+                .execute()
+                .getProcessDefinitionId())
+        .isEqualTo(PROCESS_ID_B);
+  }
+
+  private static Case findCase(final CamundaClient adminClient, final String processId) {
+    return adminClient
+        .newCaseSearchRequest()
+        .filter(f -> f.processDefinitionId(processId))
+        .execute()
+        .singleItem();
   }
 
   private static void deployCaseProcess(final CamundaClient client, final String processId) {
