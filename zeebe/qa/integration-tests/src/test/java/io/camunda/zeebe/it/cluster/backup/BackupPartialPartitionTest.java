@@ -218,7 +218,11 @@ class BackupPartialPartitionTest {
     request.setBackupId(backupId);
     request.setPartitionGroup(DEFAULT_PHYSICAL_TENANT_ID);
     final var brokerClient = cluster.anyGateway().bean(BrokerClient.class);
-    Awaitility.await()
+    // S3Mock overwrites objects in place, so a status poll racing the manifest's COMPLETED write
+    // can read a short body and stall on the S3 read timeout (30s). The poll then hangs until the
+    // broker client's 15s request timeout, so the wait must outlast that and the retry.
+    Awaitility.await("backup must complete on partition " + partitionId)
+        .atMost(Duration.ofSeconds(60))
         .ignoreExceptions()
         .untilAsserted(
             () ->
