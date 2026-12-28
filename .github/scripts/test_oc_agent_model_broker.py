@@ -7,8 +7,12 @@ leaves the machine.
 
 import importlib.util
 import json
+import os
 import re
+import shutil
 import socket
+import ssl
+import subprocess
 import threading
 from pathlib import Path
 
@@ -306,3 +310,54 @@ def test_the_launcher_removes_the_key_however_the_run_ends():
     after = netns.rsplit("oc-agent-netns \"$sock\" \"$@\" &", 1)[1]
     assert """trap 'kill -TERM "$ns" 2>/dev/null' TERM INT HUP""" in after
     assert 'exit "$rc"' in after
+
+
+def test_a_partial_tls_record_does_not_keep_a_gone_clients_call_open(tmp_path):
+    if shutil.which("openssl") is None:
+        pytest.skip("needs openssl")
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+                    "-days", "1", "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(cert, key)
+    client_ctx = ssl.create_default_context(cafile=str(cert))
+    client_ctx.check_hostname = False
+    sent_partial = threading.Event()
+    endpoint_done = threading.Event()
+
+    def connect():
+        ours, theirs = socket.socketpair()
+
+        def serve():
+            with server_ctx.wrap_socket(theirs, server_side=True) as tls:
+                tls.settimeout(5)
+                received = b""
+                while b"\r\n\r\n" not in received:
+                    received += tls.recv(65536)
+                tls.sendall(b"HTTP/1.1 200 OK\r\n\r\nevent: ping\n\n")
+                # The first bytes of the next record only, sent below TLS.
+                raw = socket.socket(fileno=os.dup(tls.fileno()))
+                raw.sendall(b"\x17\x03\x03")
+                raw.detach()
+                sent_partial.set()
+                try:
+                    tls.recv(65536)
+                except OSError:
+                    pass
+                endpoint_done.set()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return client_ctx.wrap_socket(ours, server_hostname="localhost")
+
+    client, server_side = socket.socketpair()
+    worker = threading.Thread(target=broker.handle, args=(server_side, str(tmp_path / "model-key"), connect),
+                              daemon=True)
+    worker.start()
+    client.sendall(request())
+    client.settimeout(10)
+    assert client.recv(65536).startswith(b"HTTP/1.1 200 OK")
+    assert sent_partial.wait(5)
+    client.close()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert endpoint_done.wait(5)

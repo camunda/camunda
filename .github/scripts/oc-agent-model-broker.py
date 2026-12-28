@@ -216,7 +216,6 @@ def handle(conn, key_file, connect=connect_tls):
         except OSError:
             conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
             return
-        # A streamed answer can pause for minutes between events.
         upstream.settimeout(900)
         upstream.sendall(upstream_request(*request, read_key(key_file)))
         del request
@@ -231,19 +230,28 @@ def handle(conn, key_file, connect=connect_tls):
 
 def relay(upstream, conn):
     """Sends the answer on until it ends or the client goes away."""
+    # Non-blocking: a readable TLS socket can hold only part of a record, and a
+    # blocking read would wait on it after the client has gone.
+    upstream.setblocking(False)
     with selectors.DefaultSelector() as sel:
         sel.register(upstream, selectors.EVENT_READ)
         sel.register(conn, selectors.EVENT_READ)
         while True:
-            # TLS can hold decrypted bytes that select does not see.
-            if not getattr(upstream, "pending", lambda: 0)():
-                ready = sel.select(timeout=900)
-                if not ready or any(key.fileobj is conn for key, _ in ready):
+            try:
+                data = upstream.recv(65536)
+            except (ssl.SSLWantReadError, BlockingIOError):
+                sel.modify(upstream, selectors.EVENT_READ)
+            except ssl.SSLWantWriteError:
+                sel.modify(upstream, selectors.EVENT_WRITE)
+            else:
+                if not data:
                     return
-            data = upstream.recv(65536)
-            if not data:
+                conn.sendall(data)
+                continue
+            # A streamed answer can pause for minutes between events.
+            ready = sel.select(timeout=900)
+            if not ready or any(key.fileobj is conn for key, _ in ready):
                 return
-            conn.sendall(data)
 
 
 def handle_bounded(slots, conn, key_file, connect):
