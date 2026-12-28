@@ -415,7 +415,7 @@ def test_the_flakiness_shard_runs_the_refs_tests_only_in_a_checked_sandbox():
         return workflow.index(text)
 
     # The setup restarts Docker, so it comes before any container starts.
-    assert at("oc-agent-sandbox-setup.sh") < at("- name: Log in to Docker Hub") < at("- name: Start the stack")
+    assert at("- name: Set up the test sandbox") < at("- name: Log in to Docker Hub") < at("- name: Start the stack")
     # Checked with the stack up, so its containers are covered too.
     assert at("- name: Wait for the stack") < at("oc-agent-boundary-check.sh") < at("- name: Run the nightly test selection")
     run = workflow[at("- name: Run the nightly test selection"):at("- name: Collect the shard's report")]

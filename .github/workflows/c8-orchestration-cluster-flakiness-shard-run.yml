@@ -432,7 +432,7 @@ jobs:
           done
 
           /usr/libexec/oc-agent/oc-agent-playwright --stdout "$RUNNER_TEMP/list.json" -- --list --reporter=json \
-            --no-deps --project="$PROJECT" "$SPEC" > /dev/null 2>&1 || true
+            --no-deps --project="$PROJECT" "$SPEC" > /dev/null || true
           # dotenv 17, on older branches, prints a line before the report.
           found=$(jq --argjson path "$TITLE_PATH" '
             def walk($p): (.specs[]? | $p + [.title]), (.suites[]? as $s | $s | walk($p + [$s.title]));

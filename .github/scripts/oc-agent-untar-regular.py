@@ -5,7 +5,7 @@ The stream comes from test code an agent may have written. Only directories
 and regular files are unpacked, under names that stay inside <dest>; links,
 devices and FIFOs are skipped. <dest> must not exist: everything below it is
 created here, files with O_EXCL and nothing through a link, so no member can
-land outside it. Past the byte or file cap, <dest> is removed and the exit
+land outside it. Directories count against the file cap. Past the byte or file cap, <dest> is removed and the exit
 status is 1.
 
 Usage: oc-agent-untar-regular.py [--max-bytes N] [--max-files N] <dest>  (tar on stdin)
@@ -31,13 +31,16 @@ def safe_parts(name):
     return parts
 
 
-def make_dirs(root_fd, parts):
-    """Opens (creating as needed) each directory in parts below root_fd, never through a link."""
+def make_dirs(root_fd, parts, created):
+    """Opens (creating as needed) each directory in parts below root_fd, never through a link.
+
+    Calls created() for each directory it makes."""
     fd = os.dup(root_fd)
     try:
         for part in parts:
             try:
                 os.mkdir(part, 0o755, dir_fd=fd)
+                created()
             except FileExistsError:
                 pass
             nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
@@ -51,7 +54,14 @@ def make_dirs(root_fd, parts):
 
 def unpack(stream, dest, max_bytes, max_files):
     root_fd = os.open(dest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    total = files = 0
+    total = entries = 0
+
+    def count():
+        nonlocal entries
+        entries += 1
+        if entries > max_files:
+            raise TooBig()
+
     try:
         with tarfile.open(fileobj=stream, mode="r|") as tar:
             for member in tar:
@@ -59,15 +69,15 @@ def unpack(stream, dest, max_bytes, max_files):
                 if parts is None:
                     continue
                 if member.isdir():
-                    os.close(make_dirs(root_fd, parts))
+                    os.close(make_dirs(root_fd, parts, count))
                     continue
                 if not member.isreg():
                     continue
-                files += 1
+                count()
                 total += member.size
-                if files > max_files or total > max_bytes:
+                if total > max_bytes:
                     raise TooBig()
-                dir_fd = make_dirs(root_fd, parts[:-1])
+                dir_fd = make_dirs(root_fd, parts[:-1], count)
                 try:
                     fd = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                  0o644, dir_fd=dir_fd)

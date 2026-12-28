@@ -104,3 +104,16 @@ def test_a_stream_that_is_not_a_tar_leaves_nothing(tmp_path):
     result = untar(b"not a tar archive" * 100, dest)
     assert result.returncode == 1
     assert not dest.exists()
+
+
+def test_directories_count_against_the_file_cap(tmp_path):
+    dest = tmp_path / "out"
+    result = untar(tar_of(("a", "dir", b""), ("b", "dir", b""), ("c", "dir", b"")), dest,
+                   "--max-files", "2", "--max-bytes", "0")
+    assert result.returncode == 1
+    assert not dest.exists()
+    # Parents made for a file's path count too.
+    result = untar(tar_of(("a/b/c", "file", b"")), dest, "--max-files", "2")
+    assert result.returncode == 1
+    assert not dest.exists()
+    assert untar(tar_of(("a/b/c", "file", b"")), dest, "--max-files", "3").returncode == 0
