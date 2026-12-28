@@ -15,6 +15,7 @@ import io.atomix.cluster.Member;
 import io.atomix.cluster.MemberId;
 import io.camunda.zeebe.backup.client.api.BackupRequestHandler;
 import io.camunda.zeebe.backup.common.CheckpointIdGenerator;
+import io.camunda.zeebe.backup.common.TracingBackupStore;
 import io.camunda.zeebe.backup.retention.BackupRetention;
 import io.camunda.zeebe.backup.schedule.CheckpointScheduler;
 import io.camunda.zeebe.backup.schedule.Schedule;
@@ -32,6 +33,7 @@ import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
+import io.opentelemetry.api.OpenTelemetry;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -60,6 +62,7 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
   private final ActorSchedulingService actorScheduler;
   private final MeterRegistry meterRegistry;
   private final BrokerClient brokerClient;
+  private final OpenTelemetry openTelemetry;
   private final List<PhysicalTenantSchedulers> tenantSchedulers = new ArrayList<>();
 
   public CheckpointSchedulingService(
@@ -67,12 +70,14 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
       final ActorSchedulingService actorScheduler,
       final Map<String, BackupCfg> backupCfgByPhysicalTenant,
       final BrokerClient brokerClient,
-      final MeterRegistry meterRegistry) {
+      final MeterRegistry meterRegistry,
+      final OpenTelemetry openTelemetry) {
     this.membershipService = membershipService;
     this.actorScheduler = actorScheduler;
     this.backupCfgByPhysicalTenant = new LinkedHashMap<>(backupCfgByPhysicalTenant);
     this.meterRegistry = meterRegistry;
     this.brokerClient = brokerClient;
+    this.openTelemetry = openTelemetry;
   }
 
   @Override
@@ -172,10 +177,11 @@ public class CheckpointSchedulingService extends Actor implements ClusterMembers
         throw new IllegalStateException(
             "No backup store configured for physical tenant " + physicalTenantId);
       }
+      final var tracedStore = new TracingBackupStore(backupStore, openTelemetry, physicalTenantId);
       backupRetentionJob =
           new BackupRetention(
               physicalTenantId,
-              () -> backupStore,
+              () -> tracedStore,
               brokerClient,
               retentionCfg.getCleanupSchedule(),
               retentionCfg.getWindow(),

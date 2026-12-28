@@ -19,6 +19,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.testkit.ObjectStoreContractTest;
+import io.camunda.zeebe.backup.testkit.support.TestBackupProvider;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -29,11 +30,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -121,6 +125,30 @@ final class FilesystemObjectStoreTest implements ObjectStoreContractTest {
       assertThat(streamingDir.resolve(STAGING_DIRECTORY)).isDirectory();
     } finally {
       otherBackupStore.closeAsync().join();
+    }
+  }
+
+  @Test
+  void shouldShareTransferLimitBetweenLayeredStreamsAndBackupFiles(@TempDir final Path dir)
+      throws IOException {
+    // given
+    final var store = new FilesystemBackupStore(new FilesystemBackupConfig(dir.toString(), 1));
+    try {
+      final var backup = TestBackupProvider.simpleBackup();
+      store.objectStore().put("key", new byte[] {1});
+      final CompletableFuture<Void> save;
+      try (final var stream = store.objectStore(raw -> raw).openStream("key").orElseThrow()) {
+        // when
+        save = store.save(backup);
+
+        // then
+        assertThat(save)
+            .failsWithin(Duration.ofSeconds(1))
+            .withThrowableOfType(TimeoutException.class);
+      }
+      assertThat(save).succeedsWithin(Duration.ofSeconds(5));
+    } finally {
+      store.closeAsync().join();
     }
   }
 

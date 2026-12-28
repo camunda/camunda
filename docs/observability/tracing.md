@@ -73,6 +73,29 @@ Reading a trace:
     tail-sampling rules that match error status on any span of a trace must check the attribute on
     the parent `camunda.stream_processor` span instead.
 
+### Backups
+
+|                Span                |   Kind   |                                                                                                                                                                 What it measures                                                                                                                                                                 |
+|------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `camunda.backup.log_upload`        | INTERNAL | One non-empty log upload batch, from checking the history manifest through segment replication and progress updates. `camunda.backup.first_index` is the first attempted index; `camunda.backup.last_index` advances after each confirmed segment and is absent if none was confirmed.                                                           |
+| `objectstore.<operation>`          | CLIENT   | One streaming object request. `object_store.key` or `object_store.prefix` identifies the target. Writes include `object_store.bytes` even on failure when the size is known. `objectstore.await_replication` reports the key count and the first key as a sample.                                                                                |
+| `camunda.backup.store.<operation>` | CLIENT   | One asynchronous backup store call through completion. Manifest operations include `save`, `save_in_progress`, `complete_in_progress`, `await_manifest_replication`, `get_status`, `list`, `mark_failed`, `mark_failed_if_in_progress`, `mark_deleted` and `delete`. Metadata operations are `store_backup_metadata` and `load_backup_metadata`. |
+
+Match spans to metrics using `camunda.physical_tenant.id`, `camunda.partition.id` (when known)
+and, on streaming requests, `camunda.backup.component`. Single-backup manifest operations also
+carry `camunda.backup.id`. Check the store span's exception event for the original failure, such
+as a denied manifest write, even when streaming transfers succeeded.
+
+The upload span includes time waiting for transfer permits. Its child request spans start **after**
+admission. Gaps between children can include journal reads and compression as well as permit wait.
+Compare in-flight transfers with `zeebe.backup.object.store.inflight.limit` for the same broker and
+tenant. Exclude `await_replication`, which does not take a permit; legacy file transfers share the
+budget but are not counted by streaming request meters.
+
+Idle ticks do not start upload spans. Store-tail discovery before the uploader knows whether work
+remains can produce independent requests. To sample background batches and their children together,
+use `parent_based_trace_id_ratio` with a nonzero probability; caller-only sampling misses new roots.
+
 ## Known gaps
 
 - `traceContext` is not yet forwarded onto follow-up records, so follow-up commands processed in

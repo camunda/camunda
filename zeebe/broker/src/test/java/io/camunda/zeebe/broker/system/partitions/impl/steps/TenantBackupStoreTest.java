@@ -17,21 +17,94 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.Backup;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.common.BackupReadRateLimiter;
 import io.camunda.zeebe.broker.system.InvalidConfigurationException;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class TenantBackupStoreTest {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
+
+  @Test
+  void shouldPublishOneLimitPerInstalledStore(@TempDir final Path dir) {
+    // given
+    final var registry = new SimpleMeterRegistry();
+    final var tenant =
+        new TenantBackupStore(
+            BackupReadRateLimiter.unlimited(), registry, "tenant-a", OpenTelemetry.noop());
+    final var cfg = new BackupCfg();
+    cfg.setStore(BackupCfg.BackupStoreType.FILESYSTEM);
+    cfg.getFilesystem().setBasePath(dir.toString());
+    cfg.getFilesystem().setMaxConcurrentTransfers(3);
+    final var name = "zeebe.backup.object.store.inflight.limit";
+
+    // when
+    final var first = tenant.openPartitionHandle(1, tenant.acquire(cfg).join());
+    tenant.openPartitionHandle(2, tenant.acquire(cfg).join());
+
+    // then
+    assertThat(first.maxConcurrentObjectStoreRequests()).isEqualTo(3);
+    assertThat(registry.get(name).gauges()).hasSize(1);
+    assertThat(registry.get(name).tag("physicalTenant", "tenant-a").gauge().value()).isEqualTo(3);
+    tenant.releaseAsync().join();
+    assertThat(registry.find(name).gauges()).isEmpty();
+    cfg.getFilesystem().setMaxConcurrentTransfers(5);
+    tenant.acquire(cfg).join();
+    assertThat(registry.get(name).gauge().value()).isEqualTo(5);
+    tenant.closeAsync().join();
+    assertThat(registry.find(name).gauges()).isEmpty();
+  }
+
+  @Test
+  void shouldShareFilesystemTransferLimitAcrossNormalAndRecoveryStores(@TempDir final Path dir)
+      throws IOException {
+    // given
+    final var cfg = new BackupCfg();
+    cfg.setStore(BackupCfg.BackupStoreType.FILESYSTEM);
+    cfg.getFilesystem().setBasePath(dir.toString());
+    cfg.getFilesystem().setMaxConcurrentTransfers(1);
+    final var tenant =
+        new TenantBackupStore(
+            BackupReadRateLimiter.unlimited(),
+            new SimpleMeterRegistry(),
+            "tenant-a",
+            OpenTelemetry.noop());
+    final var store = tenant.acquire(cfg).join().objectStore();
+    store.put("key", new byte[] {1});
+    final var recovery = BackupCfg.BackupStoreFactory.createStore(cfg);
+    try {
+      final var recoveryStore = recovery.objectStore();
+      final CompletableFuture<byte[]> transfer;
+      try (final var stream = store.openStream("key").orElseThrow()) {
+        // when
+        transfer = CompletableFuture.supplyAsync(() -> recoveryStore.get("key").orElseThrow());
+
+        // then
+        assertThat(transfer)
+            .failsWithin(Duration.ofSeconds(1))
+            .withThrowableOfType(TimeoutException.class);
+      }
+      assertThat(transfer).succeedsWithin(TIMEOUT).isEqualTo(new byte[] {1});
+    } finally {
+      recovery.closeAsync().join();
+      tenant.closeAsync().join();
+    }
+  }
 
   @Test
   void shouldLazilyShareSingleStoreAcrossPartitions() {

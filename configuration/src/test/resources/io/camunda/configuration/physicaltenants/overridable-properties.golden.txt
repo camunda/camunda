@@ -45,6 +45,7 @@ data.primary-storage.backup.azure.sas-token.value
 data.primary-storage.backup.checkpoint-interval
 data.primary-storage.backup.continuous
 data.primary-storage.backup.filesystem.base-path
+data.primary-storage.backup.filesystem.max-concurrent-transfers
 data.primary-storage.backup.gcs.auth
 data.primary-storage.backup.gcs.base-path
 data.primary-storage.backup.gcs.bucket-name

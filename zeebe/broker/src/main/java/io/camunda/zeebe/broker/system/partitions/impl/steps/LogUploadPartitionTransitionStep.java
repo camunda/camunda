@@ -34,7 +34,6 @@ import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Tags;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -84,8 +83,6 @@ import org.slf4j.LoggerFactory;
 public final class LogUploadPartitionTransitionStep implements PartitionTransitionStep {
 
   static final String SCRATCH_DIR_NAME = "backup-upload-scratch";
-  static final Tags METRIC_TAGS = Tags.of("component", "log-uploader");
-  static final Tags SNAPSHOT_METRIC_TAGS = Tags.of("component", "snapshot-uploader");
 
   private static final Logger LOG = LoggerFactory.getLogger(LogUploadPartitionTransitionStep.class);
 
@@ -192,14 +189,16 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
 
     final var meterRegistry = context.getPartitionTransitionMeterRegistry();
     final var openTelemetry = context.getOpenTelemetry();
+    final var partition = context.partitionId();
     final var objectStore =
         new LazyLayeredObjectStore(
             context.getPartitionId(),
-            () -> LayeredObjectStore.open(backupStore, meterRegistry, openTelemetry, METRIC_TAGS));
+            () ->
+                LayeredObjectStore.open(
+                    backupStore, meterRegistry, openTelemetry, partition, "log-uploader"));
 
     final var historySupplier =
-        ClusterHistorySupplier.of(
-            context::getClusterConfigurationService, context.partitionId().group());
+        ClusterHistorySupplier.of(context::getClusterConfigurationService, partition.group());
 
     final Supplier<JournalReader> readerSupplier =
         () ->
@@ -224,7 +223,8 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             compressor,
             scratchDirectory,
             metrics,
-            LogUploader.Options.DEFAULT);
+            LogUploader.Options.DEFAULT,
+            openTelemetry);
 
     final var service =
         new LogUploadService(
@@ -334,12 +334,13 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
       final MeterRegistry meterRegistry,
       final HistorySupplier historySupplier) {
     final var openTelemetry = context.getOpenTelemetry();
+    final var partition = context.partitionId();
     final var objectStore =
         new LazyLayeredObjectStore(
             context.getPartitionId(),
             () ->
                 LayeredObjectStore.open(
-                    backupStore, meterRegistry, openTelemetry, SNAPSHOT_METRIC_TAGS));
+                    backupStore, meterRegistry, openTelemetry, partition, "snapshot-uploader"));
     final var metrics = new SnapshotUploadMetrics(meterRegistry, InstantSource.system());
     final var executor =
         Executors.newThreadPerTaskExecutor(

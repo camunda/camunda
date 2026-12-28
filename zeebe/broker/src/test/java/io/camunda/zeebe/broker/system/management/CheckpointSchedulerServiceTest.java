@@ -13,6 +13,8 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -30,6 +32,8 @@ import io.camunda.zeebe.backup.retention.BackupRetention;
 import io.camunda.zeebe.backup.schedule.CheckpointScheduler;
 import io.camunda.zeebe.backup.schedule.Schedule;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
+import io.camunda.zeebe.broker.client.api.BrokerClusterState;
+import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.camunda.zeebe.broker.partitioning.PartitionManager;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg;
@@ -42,9 +46,15 @@ import io.camunda.zeebe.scheduler.SchedulingHints;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanBuilder;
+import io.opentelemetry.api.trace.Tracer;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -52,6 +62,7 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
@@ -503,9 +514,49 @@ public class CheckpointSchedulerServiceTest {
     assertThat(schedulingService.schedulerActors()).allMatch(Actor::isActorClosed);
   }
 
+  @Test
+  void shouldTraceRetentionListsForThePhysicalTenant(@TempDir final Path directory) {
+    // given
+    final var cfg = retentionOnlyBackupCfg(directory.toString());
+    cfg.getRetention().setCleanupSchedule("PT0.1S");
+    backupCfgByTenant.clear();
+    backupCfgByTenant.put(OTHER_TENANT_ID, cfg);
+    doReturn(Set.of(member1)).when(membershipService).getMembers();
+    doReturn(member1).when(membershipService).getLocalMember();
+    final var topology = mock(BrokerTopologyManager.class);
+    final var state = mock(BrokerClusterState.class);
+    doReturn(topology).when(brokerClient).getTopologyManager();
+    doReturn(state).when(topology).getTopology(OTHER_TENANT_ID);
+    doReturn(List.of(1)).when(state).getPartitions();
+    final var openTelemetry = mock(OpenTelemetry.class);
+    final var tracer = mock(Tracer.class);
+    final var builder = mock(SpanBuilder.class, RETURNS_SELF);
+    doReturn(tracer).when(openTelemetry).getTracer("io.camunda.zeebe.backup");
+    doReturn(builder).when(tracer).spanBuilder("camunda.backup.store.list");
+    doReturn(Span.getInvalid()).when(builder).startSpan();
+
+    // when
+    schedulingService = createSchedulingService(openTelemetry);
+    schedulingService.onActorStarting();
+    schedulingService.onActorStarted();
+
+    // then
+    Awaitility.await().untilAsserted(() -> verify(builder, atLeastOnce()).startSpan());
+    verify(builder, atLeastOnce()).setAttribute("camunda.physical_tenant.id", OTHER_TENANT_ID);
+  }
+
   private CheckpointSchedulingService createSchedulingService() {
+    return createSchedulingService(OpenTelemetry.noop());
+  }
+
+  private CheckpointSchedulingService createSchedulingService(final OpenTelemetry openTelemetry) {
     return new CheckpointSchedulingService(
-        membershipService, scheduler, backupCfgByTenant, brokerClient, meterRegistry);
+        membershipService,
+        scheduler,
+        backupCfgByTenant,
+        brokerClient,
+        meterRegistry,
+        openTelemetry);
   }
 
   private BackupCfg backupCfg(final String basePath) {

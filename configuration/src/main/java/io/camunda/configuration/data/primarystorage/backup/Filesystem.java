@@ -24,6 +24,17 @@ public class Filesystem {
   /** Set the base path to store all related backup files in. */
   private String basePath;
 
+  /** Maximum simultaneous file transfers shared by all partitions of this tenant on a broker. */
+  private int maxConcurrentTransfers = 8;
+
+  public int getMaxConcurrentTransfers() {
+    return maxConcurrentTransfers;
+  }
+
+  public void setMaxConcurrentTransfers(final int maxConcurrentTransfers) {
+    this.maxConcurrentTransfers = maxConcurrentTransfers;
+  }
+
   public String getBasePath() {
     return UnifiedConfigurationHelper.validateLegacyConfigurationWithOrderingUnsafe(
         PREFIX + ".base-path",

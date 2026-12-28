@@ -18,9 +18,11 @@ import static io.camunda.zeebe.backup.common.TracingObjectStore.RANGE_OFFSET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.SpanKind;
@@ -39,7 +41,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
+@ResourceLock("GlobalOpenTelemetry")
 final class TracingObjectStoreTest {
 
   @RegisterExtension static final OpenTelemetryExtension OTEL = OpenTelemetryExtension.create();
@@ -174,14 +178,55 @@ final class TracingObjectStoreTest {
     final var store = traced(backing);
 
     // when
-    assertThatThrownBy(() -> store.put("/invalid", new byte[0]))
+    assertThatThrownBy(() -> store.put("/invalid", new byte[3]))
         .isInstanceOf(IllegalArgumentException.class);
 
     // then
     final var span = onlySpan();
     assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
     assertThat(span.getEvents()).anyMatch(event -> event.getName().equals("exception"));
-    assertThat(span.getAttributes().get(BYTES)).isNull();
+    assertThat(span.getAttributes().get(BYTES)).isEqualTo(3L);
+  }
+
+  @Test
+  void shouldKeepFileSizesOnFailedWrites(@TempDir final Path dir) throws IOException {
+    // given
+    final var store = traced(backing);
+    final var source = Files.write(dir.resolve("segment"), new byte[42]);
+
+    // when
+    assertThatThrownBy(() -> store.putFile("/invalid", source))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> store.putStagedFile("/invalid", source))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    // then
+    assertThat(OTEL.getSpans())
+        .hasSize(2)
+        .allSatisfy(span -> assertThat(span.getAttributes().get(BYTES)).isEqualTo(42L));
+  }
+
+  @Test
+  void shouldRecordReplicationSampleAndPartitionTags() {
+    // given
+    final var store =
+        new TracingObjectStore(
+            backing, OTEL.getOpenTelemetry(), new PartitionId("tenant", 3), "log-uploader");
+
+    // when
+    store.awaitReplication(List.of(key, "other"));
+
+    // then
+    final var span = onlySpan();
+    assertThat(span.getName()).isEqualTo("objectstore.await_replication");
+    assertThat(span.getAttributes().get(COUNT)).isEqualTo(2L);
+    assertThat(span.getAttributes().get(KEY)).isEqualTo(key);
+    assertThat(span.getAttributes().get(AttributeKey.longKey("camunda.partition.id")))
+        .isEqualTo(3L);
+    assertThat(span.getAttributes().get(AttributeKey.stringKey("camunda.physical_tenant.id")))
+        .isEqualTo("tenant");
+    assertThat(span.getAttributes().get(AttributeKey.stringKey("camunda.backup.component")))
+        .isEqualTo("log-uploader");
   }
 
   @Test
