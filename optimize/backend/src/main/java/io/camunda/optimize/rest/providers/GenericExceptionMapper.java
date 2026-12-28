@@ -27,6 +27,7 @@ public class GenericExceptionMapper implements ExceptionMapper<Throwable> {
   public static final String GENERIC_ERROR_CODE = "serverError";
   public static final String NOT_FOUND_ERROR_CODE = "notFoundError";
   public static final String BAD_REQUEST_ERROR_CODE = "badRequestError";
+  private static final String NO_INTERPRETER_MESSAGE = "No interpreter registered";
 
   private final LocalizationService localizationService;
 
@@ -81,6 +82,12 @@ public class GenericExceptionMapper implements ExceptionMapper<Throwable> {
         // OptimizeRuntimeException without a cause sends its message to the client
         || (e instanceof OptimizeRuntimeException && e.getCause() == null)) {
       return e.getMessage();
+    }
+    // The client shows a dedicated hint when it finds this text, so send only the fixed phrase
+    if (e instanceof UnsupportedOperationException
+        && e.getMessage() != null
+        && e.getMessage().startsWith(NO_INTERPRETER_MESSAGE)) {
+      return NO_INTERPRETER_MESSAGE;
     }
     return null;
   }
