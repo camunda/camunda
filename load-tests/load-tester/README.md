@@ -59,7 +59,7 @@ defaults is printed while the worker completes its jobs itself.
 A setting that nothing reads is not printed, so a misspelled name does not show up: the property is
 not printed because the application ignores it.
 
-What is printed is decided by the type of a setting, never by its value:
+What is printed is decided by `SettingsWalker`, by the type of a setting, never by its value:
 
 - Only settings of a plain type are printed: text, numbers, booleans, enums, durations, sizes, URIs
   and lists of these. A map of text, for example, is not.

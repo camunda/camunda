@@ -7,9 +7,10 @@
  */
 package io.camunda.zeebe.config;
 
+import static io.camunda.zeebe.config.ConfigTestSupport.SECRET;
+import static io.camunda.zeebe.config.ConfigTestSupport.entriesOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -26,12 +27,10 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 @ActiveProfiles("starter")
 @TestPropertySource(
     properties = {
-      "camunda.client.auth.client-secret=" + EffectiveConfigListenerApplicationYamlTest.SECRET,
-      "camunda.client.auth.password=" + EffectiveConfigListenerApplicationYamlTest.SECRET
+      "camunda.client.auth.client-secret=" + SECRET,
+      "camunda.client.auth.password=" + SECRET
     })
 class EffectiveConfigListenerApplicationYamlTest {
-
-  static final String SECRET = "s3cr3t-sentinel";
 
   @Autowired private ConfigurableEnvironment environment;
 
@@ -77,9 +76,5 @@ class EffectiveConfigListenerApplicationYamlTest {
 
     // then
     assertThat(level).isEqualTo("INFO");
-  }
-
-  private static List<String> entriesOf(final String description) {
-    return List.of(description.split(", "));
   }
 }

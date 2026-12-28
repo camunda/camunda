@@ -16,12 +16,12 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link EffectiveConfigListener} prints the settings that the properties of the client and of the
- * load tester define, except the ones that it hides. A credential that a release of the client
- * adds, or that is added to the load tester, is printed unless somebody hides it. These tests read
- * the settings from the properties classes, so they fail when a setting that looks like a
- * credential is printed, and when a setting is not printed that nobody decided to hide, so that a
- * credential is hidden before it is released.
+ * {@link EffectiveConfigListener} prints the settings that {@link SettingsWalker} finds in the
+ * properties of the client and of the load tester, which are all that they define except the ones
+ * that it hides. A credential that a release of the client adds, or that is added to the load
+ * tester, is printed unless somebody hides it. These tests read the settings from the properties
+ * classes, so they fail when a setting that looks like a credential is printed, and when a setting
+ * is not printed that nobody decided to hide, so that a credential is hidden before it is released.
  */
 class EffectiveConfigListenerCredentialsTest {
 
@@ -89,7 +89,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldNotPrintASettingOfTheClientThatLooksLikeACredential() {
     // when
-    final var printed = EffectiveConfigListener.walk(new CamundaClientProperties()).printed();
+    final var printed = SettingsWalker.walk(new CamundaClientProperties()).printed();
 
     // then
     assertThat(printed.keySet())
@@ -103,7 +103,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldNotPrintASettingOfTheLoadTesterThatLooksLikeACredential() {
     // when
-    final var printed = EffectiveConfigListener.walk(new LoadTesterProperties()).printed();
+    final var printed = SettingsWalker.walk(new LoadTesterProperties()).printed();
 
     // then
     assertThat(printed.keySet())
@@ -117,7 +117,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldHideNoSettingOfTheClientButTheCredentialsAndTheirSections() {
     // when
-    final var notPrinted = EffectiveConfigListener.walk(new CamundaClientProperties()).notPrinted();
+    final var notPrinted = SettingsWalker.walk(new CamundaClientProperties()).notPrinted();
 
     // then
     assertThat(notPrinted)
@@ -128,7 +128,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldHideNoSettingOfTheLoadTesterButTheCredentialsOfOptimize() {
     // when
-    final var notPrinted = EffectiveConfigListener.walk(new LoadTesterProperties()).notPrinted();
+    final var notPrinted = SettingsWalker.walk(new LoadTesterProperties()).notPrinted();
 
     // then
     assertThat(notPrinted)
@@ -139,7 +139,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldPrintOnlyTheSectionsOfTheClientThatAreListed() {
     // when
-    final var printed = EffectiveConfigListener.walk(new CamundaClientProperties()).printed();
+    final var printed = SettingsWalker.walk(new CamundaClientProperties()).printed();
 
     // then
     assertThat(printed.keySet())
@@ -151,7 +151,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldHideTheSettingsThatAreNotInASectionOfTheirOwn() {
     // then
-    assertThat(EffectiveConfigListener.HIDDEN_SETTINGS)
+    assertThat(SettingsWalker.HIDDEN_SETTINGS)
         .containsExactlyInAnyOrder(
             "optimize.client-id", "optimize.client-secret", "optimize.audience");
   }
@@ -159,7 +159,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldPrintTheFreeTextSettingsOfTheClientThatAreListedAndNoOther() {
     // when
-    final var freeText = EffectiveConfigListener.walk(new CamundaClientProperties()).freeText();
+    final var freeText = SettingsWalker.walk(new CamundaClientProperties()).freeText();
 
     // then
     assertThat(freeText)
@@ -173,7 +173,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldPrintNoFreeTextSettingOfTheLoadTesterThatNobodyListed() {
     // when
-    final var freeText = EffectiveConfigListener.walk(new LoadTesterProperties()).freeText();
+    final var freeText = SettingsWalker.walk(new LoadTesterProperties()).freeText();
 
     // then
     assertThat(freeText)
@@ -187,7 +187,7 @@ class EffectiveConfigListenerCredentialsTest {
   @Test
   void shouldNotPrintAFreeTextSettingOfAClassThatTheLoadTesterDoesNotOwn() {
     // when
-    final var settings = EffectiveConfigListener.walk(new ForeignProperties());
+    final var settings = SettingsWalker.walk(new ForeignProperties());
 
     // then
     assertThat(settings.printed().keySet()).containsExactlyInAnyOrder("threads", "timeout");
