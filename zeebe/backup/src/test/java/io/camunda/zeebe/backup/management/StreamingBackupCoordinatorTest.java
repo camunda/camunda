@@ -87,7 +87,7 @@ final class StreamingBackupCoordinatorTest {
   private final List<Long> flushedTargets = new CopyOnWriteArrayList<>();
   private long confirmedBackupPosition;
   private final LogFlusher immediateFlusher =
-      target -> {
+      (target, replayStart) -> {
         flushedTargets.add(target);
         return CompletableActorFuture.completed(
             new UploadResult.UpToDate(target, confirmedBackupPosition));
@@ -241,6 +241,72 @@ final class StreamingBackupCoordinatorTest {
 
   @Nested
   final class SnapshotSelection {
+
+    @Test
+    void shouldCoverAnOlderReservationEvenWhenTheNewerBackupFlushesFirst() {
+      // given - the older checkpoint is still waiting on its store lookup
+      final var older = reserve(7L, local("50-1-65-50-55", 50, 65, 50, 55), 80L);
+      final var newer = reserve(8L, local("90-1-95-90-95", 90, 95, 90, 95), 110L);
+      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(50L));
+      final var coordinator =
+          coordinator(
+              CompletableFuture::completedFuture,
+              (target, replayStart) -> {
+                if (flushedTargets.isEmpty()) {
+                  segment(replayStart, target, replayStart);
+                }
+                return immediateFlusher.uploadUpTo(target, replayStart);
+              },
+              Runnable::run);
+
+      // when - separate runs, with the verified tail already at 110 for the second run
+      final var second =
+          coordinator.prepare(new BackupIdentifierImpl(0, PARTITION_ID, 8L), newer).join();
+      final var first =
+          coordinator.prepare(new BackupIdentifierImpl(0, PARTITION_ID, 7L), older).join();
+
+      // then
+      assertThat(flushedTargets).containsExactly(110L, 80L);
+      assertThat(first.backup().descriptor().snapshotId()).isEqualTo(older.snapshotId());
+      assertThat(second.backup().descriptor().snapshotId()).isEqualTo(newer.snapshotId());
+      assertThat(store.awaited)
+          .contains(LOG_ID.snapshotManifestKey(older.snapshotId().orElseThrow()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldRejectMismatchedArchiveForReservedSnapshot(final boolean wrongIndex) {
+      // given - same ID, but the manifest does not describe the snapshot restore would install
+      segment(51, 100, 51);
+      final var reserved = local("50-1-65-50-55", 50, 65, 50, 55);
+      final var descriptor = reserve(7L, reserved, 80L);
+      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(50L));
+      final var mismatch =
+          archived(reserved.getId(), wrongIndex ? 51 : 50, 65, 50, wrongIndex ? 55 : 56);
+      doReturn(CompletableFuture.completedFuture(mismatch)).when(uploader).uploadNow(reserved);
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  coordinator(90)
+                      .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 7L), descriptor)
+                      .join())
+          .hasCauseInstanceOf(SnapshotNotFoundException.class);
+    }
+
+    private BackupDescriptorImpl reserve(
+        final long id, final PersistedSnapshot snapshot, final long checkpoint) {
+      when(snapshotStore.getReservedSnapshot(id, snapshot.getId()))
+          .thenReturn(CompletableActorFuture.completed(Optional.of(snapshot)));
+      return new BackupDescriptorImpl(
+          Optional.of(snapshot.getId()),
+          OptionalLong.empty(),
+          checkpoint,
+          1,
+          "8.11.0",
+          T0,
+          CheckpointType.MANUAL_BACKUP);
+    }
 
     @Test
     void shouldPrepareManifestReusingArchivedSnapshotAndAwaitingItsDependencies() {
@@ -553,7 +619,8 @@ final class StreamingBackupCoordinatorTest {
       final var coordinator =
           coordinator(
               position -> CompletableFuture.completedFuture(90L),
-              target -> CompletableActorFuture.completed(UploadResult.Deferred.INSTANCE),
+              (target, replayStart) ->
+                  CompletableActorFuture.completed(UploadResult.Deferred.INSTANCE),
               Runnable::run);
 
       // when / then
@@ -1069,7 +1136,9 @@ final class StreamingBackupCoordinatorTest {
       final var flush = new CompletableActorFuture<UploadResult>();
       final var coordinator =
           coordinator(
-              position -> CompletableFuture.completedFuture(90L), target -> flush, Runnable::run);
+              position -> CompletableFuture.completedFuture(90L),
+              (target, replayStart) -> flush,
+              Runnable::run);
       final var handle = start(coordinator, -1, 80);
 
       // when

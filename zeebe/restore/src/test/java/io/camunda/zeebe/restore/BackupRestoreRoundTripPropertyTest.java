@@ -1273,7 +1273,8 @@ final class BackupRestoreRoundTripPropertyTest {
                 HISTORY,
                 uploadProgress,
                 position -> CompletableFuture.completedFuture(journal.getLastIndex()),
-                target -> CompletableActorFuture.completed(logUploader.uploadUpTo(target)),
+                (target, replayStart) ->
+                    CompletableActorFuture.completed(logUploader.uploadUpTo(target, replayStart)),
                 snapshotUploader,
                 preparationWorker);
         logUploads =

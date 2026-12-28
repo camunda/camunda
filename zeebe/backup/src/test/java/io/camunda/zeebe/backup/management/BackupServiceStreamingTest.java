@@ -274,7 +274,8 @@ final class BackupServiceStreamingTest {
             Optional::empty,
             UploadProgress.empty(),
             () -> 10L,
-            target -> CompletableActorFuture.completed(UploadResult.Deferred.INSTANCE),
+            (target, replayStart) ->
+                CompletableActorFuture.completed(UploadResult.Deferred.INSTANCE),
             null,
             Runnable::run);
     final var service = service(() -> coordinator);
@@ -616,7 +617,8 @@ final class BackupServiceStreamingTest {
         HISTORY,
         uploadProgress,
         commitAwaiter,
-        target -> CompletableActorFuture.completed(new UploadResult.UpToDate(50L, 10L)),
+        (target, replayStart) ->
+            CompletableActorFuture.completed(new UploadResult.UpToDate(50L, 10L)),
         null,
         workerExecutor);
   }

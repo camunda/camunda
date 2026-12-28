@@ -145,8 +145,7 @@ public final class StreamingBackupCoordinator {
   }
 
   /**
-   * @param snapshotUploader uploads local snapshots on demand when no archived snapshot can back a
-   *     backup; without it, such backups fail
+   * @param snapshotUploader uploads reserved local snapshots and fills in for missing archives
    * @param workerExecutor runs the blocking preparation steps and probes segment tails; a {@link
    *     BoundedVirtualThreadExecutor} bounds both together
    */
@@ -279,7 +278,11 @@ public final class StreamingBackupCoordinator {
             : CheckpointRecord.NOT_CONTIGUOUS;
     final var tail = new UploadedTail(logId, historyId, requiredIndex);
     final var eligible = new EligibleSnapshots(logId, historyId, checkpointPosition, requiredIndex);
-    final @Nullable SnapshotManifest snapshot = selectOrUploadSnapshot(logId, tail, eligible);
+    final @Nullable SnapshotManifest snapshot =
+        descriptor.snapshotId().isPresent()
+            ? uploadReservedSnapshot(
+                backupId.checkpointId(), descriptor.snapshotId().orElseThrow(), eligible, tail)
+            : selectOrUploadSnapshot(logId, tail, eligible);
 
     final long standaloneStartIndex = snapshot != null ? Math.max(1L, snapshot.index() + 1L) : 1L;
     if (!tail.coversFrom(standaloneStartIndex)) {
@@ -346,6 +349,37 @@ public final class StreamingBackupCoordinator {
         backup,
         firstLogPosition,
         resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS);
+  }
+
+  private SnapshotManifest uploadReservedSnapshot(
+      final long checkpointId,
+      final String snapshotId,
+      final EligibleSnapshots eligible,
+      final UploadedTail tail) {
+    final var reserved =
+        Objects.requireNonNull(await(snapshotStore.getReservedSnapshot(checkpointId, snapshotId)))
+            .filter(local -> isLocalSnapshotBefore(local, eligible.checkpointPosition))
+            .orElseThrow(
+                () ->
+                    new SnapshotNotFoundException(
+                        "Missing or ineligible checkpoint snapshot " + snapshotId));
+    // uploadNow holds its own reservation, even if this preparation is cancelled.
+    final var manifest =
+        Objects.requireNonNull(await(Objects.requireNonNull(snapshotUploader).uploadNow(reserved)));
+    // uploadNow can reuse a manifest by ID. Restore checks these fields against the local files.
+    final var metadata = reserved.getMetadata();
+    if (manifest.index() != reserved.getIndex()
+        || manifest.processedPosition() != metadata.processedPosition()
+        || manifest.lastFollowupEventPosition() != metadata.lastFollowupEventPosition()
+        || manifest.minExportedPosition() != metadata.minExportedPosition()
+        || manifest.maxExportedPosition() != metadata.maxExportedPosition()
+        || !eligible.test(manifest)
+        || !tail.coversTailOf(manifest.index())) {
+      throw new SnapshotNotFoundException(
+          "Reserved snapshot %s cannot back checkpoint at position %d"
+              .formatted(snapshotId, eligible.checkpointPosition));
+    }
+    return manifest;
   }
 
   /**
@@ -937,9 +971,14 @@ public final class StreamingBackupCoordinator {
       final long targetIndex = Math.max(0L, Objects.requireNonNull(committedIndex));
       final ActorFuture<UploadResult> flush;
       try {
+        // A newer checkpoint can reach the uploader first. The oldest pinned snapshot also
+        // covers earlier reservations still waiting on the store or on Raft commitment.
         flush =
-            Objects.requireNonNull(
-                logFlusher.uploadUpTo(targetIndex), "logFlusher returned null future");
+            descriptor.snapshotId().isPresent()
+                ? snapshotStore
+                    .getCompactionBound()
+                    .andThen(bound -> logFlusher.uploadUpTo(targetIndex, bound + 1L), Runnable::run)
+                : logFlusher.uploadUpTo(targetIndex, 0L);
       } catch (final RuntimeException e) {
         fail(e);
         return;
@@ -1156,12 +1195,12 @@ public final class StreamingBackupCoordinator {
   }
 
   /**
-   * Flushes continuous log uploads through at least {@code targetIndex}, coalescing concurrent
-   * requests, such as {@code LogUploadService#uploadUpTo}.
+   * Flushes through {@code targetIndex}, coalescing concurrent requests from the earliest {@code
+   * replayStart} (inclusive, or zero for the normal periodic start).
    */
   @FunctionalInterface
   public interface LogFlusher {
-    ActorFuture<UploadResult> uploadUpTo(long targetIndex);
+    ActorFuture<UploadResult> uploadUpTo(long targetIndex, long replayStart);
   }
 
   /**
