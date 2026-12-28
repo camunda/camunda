@@ -2493,6 +2493,29 @@ final class LogUploaderTest {
     }
 
     @Test
+    void shouldNotReportJournalCompactionAsAnUploadError() {
+      // given - compaction during the first write forces the uploader to retry
+      final var journal = FakeJournal.withApplications(1, 10, 200);
+      final var uploader =
+          uploader(compactingOnFirstSegmentWrite(journal, 6L), journal)
+              .options(Options.DEFAULT.withMaxObjectBytes(300).withAllowGaps(true))
+              .build(OTEL.getOpenTelemetry());
+
+      // when
+      final var result = upload(uploader, 10L);
+
+      // then
+      assertThat(result.position().index()).isEqualTo(10L);
+      assertThat(OTEL.getSpans())
+          .hasSize(2)
+          .allSatisfy(
+              span -> {
+                assertThat(span.getStatus().getStatusCode()).isNotEqualTo(StatusCode.ERROR);
+                assertThat(span.getEvents()).isEmpty();
+              });
+    }
+
+    @Test
     void shouldEndFailedBatchWithoutReportingUnreplicatedIndices() {
       // given
       final var store = new HookedStore(new InMemoryObjectStore());

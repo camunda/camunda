@@ -369,6 +369,9 @@ public final class LogUploader {
         return new UploadResult.UpToDate(lastUploadedIndex);
       }
       return new UploadResult.Uploaded(latestUploaded, objectsWritten, totalCompressedBytes);
+    } catch (final JournalHeadMovedException retry) {
+      // Compaction can move the journal head mid-batch. uploadUpTo retries from the new head.
+      throw retry;
     } catch (final IOException | RuntimeException | Error error) {
       span.setStatus(StatusCode.ERROR);
       span.recordException(error);
