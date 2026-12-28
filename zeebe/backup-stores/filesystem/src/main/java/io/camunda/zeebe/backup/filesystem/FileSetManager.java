@@ -24,6 +24,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -136,7 +137,10 @@ final class FileSetManager {
   private void copyAndFlush(final Path source, final Path target, final CopyOption... options)
       throws IOException {
     try {
-      transferPermits.acquire();
+      if (!transferPermits.tryAcquire(15, TimeUnit.SECONDS)) {
+        LOGGER.warn("Still waiting for a filesystem backup transfer permit after 15 seconds");
+        transferPermits.acquire();
+      }
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
       final var interrupted =

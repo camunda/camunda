@@ -11,8 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.backup.api.BackupIdentifier;
@@ -22,6 +25,7 @@ import io.camunda.zeebe.backup.common.FileSet;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,6 +69,28 @@ class FileSetManagerTest {
       assertThat(savedFilePath).exists();
       fileUtil.verify(() -> FileUtil.flush(savedFilePath));
     }
+  }
+
+  @Test
+  void shouldKeepWaitingInterruptiblyAfterPermitTimeout() throws Exception {
+    // given - time out immediately, then interrupt the continued wait
+    final var permits = mock(Semaphore.class);
+    doThrow(new InterruptedException()).when(permits).acquire();
+    final var manager = new FileSetManager(backupDir, permits);
+    final var files =
+        new NamedFileSetImpl(Map.of("file", Files.createFile(tempDir.resolve("file"))));
+
+    // when / then
+    try {
+      assertThatThrownBy(() -> manager.save(backupIdentifier, "files", files))
+          .isInstanceOf(UncheckedIOException.class)
+          .hasCauseInstanceOf(InterruptedIOException.class);
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+    verify(permits).tryAcquire(15, TimeUnit.SECONDS);
+    verify(permits, never()).release();
   }
 
   @Test
