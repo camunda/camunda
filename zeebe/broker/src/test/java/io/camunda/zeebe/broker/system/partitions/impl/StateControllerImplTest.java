@@ -10,6 +10,7 @@ package io.camunda.zeebe.broker.system.partitions.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
 import io.camunda.zeebe.broker.logstreams.state.StatePositionSupplier;
@@ -18,8 +19,12 @@ import io.camunda.zeebe.broker.system.partitions.NoEntryAtSnapshotPosition;
 import io.camunda.zeebe.broker.system.partitions.TestIndexedRaftLogEntry;
 import io.camunda.zeebe.broker.test.TestZeebeDbFactory;
 import io.camunda.zeebe.db.ZeebeDbException;
+import io.camunda.zeebe.db.impl.DefaultZeebeDbFactory;
+import io.camunda.zeebe.db.impl.rocksdb.metrics.RocksDbMetricsDoc;
 import io.camunda.zeebe.journal.CorruptedJournalException;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
+import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.SnapshotCopyUtil;
 import io.camunda.zeebe.snapshots.SnapshotException.StateClosedException;
@@ -27,6 +32,7 @@ import io.camunda.zeebe.snapshots.SnapshotFilesInfo;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStore;
 import io.camunda.zeebe.test.util.AutoCloseableRule;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import java.io.IOException;
@@ -34,7 +40,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -619,6 +627,82 @@ public final class StateControllerImplTest {
         .failsWithin(Duration.ofMillis(1000))
         .withThrowableOfType(ExecutionException.class)
         .withMessageContaining("Snapshot can be taken at processed position 0 only if forced");
+  }
+
+  @Test
+  public void shouldExportMetricsAfterReopeningDb() {
+    // given
+    final var concurrencyControl = new TestConcurrencyControl(true);
+    final var dbRegistries = new ArrayList<MeterRegistry>();
+    final var controller = createMetricsExportingController(concurrencyControl, dbRegistries);
+    controller.recover().join();
+    controller.closeDb().join();
+
+    // when
+    controller.recover().join();
+    concurrencyControl.runAll();
+
+    // then
+    assertThat(dbRegistries).hasSize(2);
+    assertThat(
+            dbRegistries
+                .getLast()
+                .find(RocksDbMetricsDoc.CUR_SIZE_ALL_MEM_TABLES.getName())
+                .gauge())
+        .isNotNull();
+  }
+
+  @Test
+  public void shouldKeepExportingMetricsWithSingleTimerAfterReopeningDb() {
+    // given
+    final var concurrencyControl = new TestConcurrencyControl(true);
+    final var controller = createMetricsExportingController(concurrencyControl, new ArrayList<>());
+
+    // when
+    controller.recover().join();
+    controller.closeDb().join();
+    controller.recover().join();
+
+    // then - every interval has exactly one export
+    assertThat(concurrencyControl.runAll()).isOne();
+    assertThat(concurrencyControl.runAll()).isOne();
+  }
+
+  @Test
+  public void shouldNotScheduleMetricsExportAfterClosingReopenedDb() {
+    // given
+    final var concurrencyControl = new TestConcurrencyControl(true);
+    final var controller = createMetricsExportingController(concurrencyControl, new ArrayList<>());
+    controller.recover().join();
+    controller.closeDb().join();
+    controller.recover().join();
+    concurrencyControl.runAll();
+
+    // when
+    controller.closeDb().join();
+
+    // then
+    assertThat(concurrencyControl.runAll()).isZero();
+  }
+
+  /** Every opened database gets its own registry, which is added to {@code dbRegistries}. */
+  private StateControllerImpl createMetricsExportingController(
+      final TestConcurrencyControl concurrencyControl, final List<MeterRegistry> dbRegistries) {
+    final var controller =
+        new StateControllerImpl(
+            DefaultZeebeDbFactory.<ZbColumnFamilies>getDefaultFactory(
+                () -> {
+                  final var registry = new SimpleMeterRegistry();
+                  dbRegistries.add(registry);
+                  return registry;
+                }),
+            store,
+            runtimeDirectory,
+            indexedRaftLogEntry,
+            db -> mock(StatePositionSupplier.class),
+            concurrencyControl);
+    autoCloseableRule.manage(controller);
+    return controller;
   }
 
   private File takeSnapshot(final long position) {
