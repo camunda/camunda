@@ -101,7 +101,7 @@ namespace to the delete workflow as its own input.
 
 - Format: `c8-<initials>-<slug>-<YYYYMMDD>` — always prefixed with `c8-`
 - Example: `c8-ck-my-feature-20260427` (ck = ChrisKujawa)
-- `camunda-load-test.yml` input `name` may be passed with or without `c8-` (it will add the prefix if missing)
+- `camunda-load-test.yml` input `name` may be passed with or without `c8-` (it will lowercase the name and add the prefix if missing)
 - Metrics/profile/delete workflows take the full namespace and require it to start with `c8-`
 **Use a unique name for each new run.** Reusing a namespace mixes the new run's metrics with the
 prior run's data and makes comparisons ambiguous; for intentional in-place iteration (config

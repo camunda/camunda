@@ -253,9 +253,6 @@ env:
   TEST_OWNER: '@camunda/reliability-testing'
   IMAGE_REPOSITORY: registry.camunda.cloud/team-zeebe
 
-  # Namespaces MUST start with c8 due to access policy
-  NAMESPACE: ${{ startsWith(inputs.name, 'c8-') && inputs.name || format('c8-{0}', inputs.name) }}
-
   BUILD_FRONTEND: ${{ inputs.build-frontend }}
   CONNECTORS_TAG: ${{ inputs.connectors-tag }}
   ENABLE_CHAOS: ${{ inputs.enable-chaos }}
@@ -287,10 +284,38 @@ defaults:
     shell: bash
 
 jobs:
+  # Jobs that need the namespace take it from here: inputs.name can contain uppercase letters, which
+  # a workflow expression cannot lowercase, and can lack the c8- prefix that the access policy requires.
+  compute-namespace:
+    name: Compute namespace
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      namespace: ${{ steps.namespace.outputs.namespace }}
+    steps:
+      # Not inputs.ref: the parse_namespace of an older ref does not lowercase the name.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: load-tests/setup
+          persist-credentials: false
+      - name: Compute namespace
+        id: namespace
+        run: |
+          . load-tests/setup/utils.sh
+          # Assigned first: inside the echo, a failing parse_namespace would not stop the step.
+          namespace="$(parse_namespace "${NAME}")"
+          echo "namespace=${namespace}" >> "$GITHUB_OUTPUT"
+
   show-summary:
     name: Summarize workflow inputs
+    needs: compute-namespace
+    # Also for an invalid name, so that every run shows its inputs.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions: {}
+    env:
+      NAMESPACE: ${{ needs.compute-namespace.outputs.namespace || inputs.name }}
     steps:
       - name: Show summary
         run: |-
@@ -335,9 +360,12 @@ jobs:
 
   validate-inputs:
     name: Validate inputs
+    needs: compute-namespace
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
+    env:
+      NAMESPACE: ${{ needs.compute-namespace.outputs.namespace }}
     steps:
       - name: Validate mutually exclusive inputs
         if: ${{ inputs.orchestration-tag != '' && inputs.reuse-tag != '' }}
@@ -431,6 +459,8 @@ jobs:
   resolve-image-tags:
     name: Resolve image tags
     needs:
+      # If it fails, the jobs below are only skipped, which the condition would let through.
+      - compute-namespace
       - validate-inputs
       - calculate-image-tag
       - build
@@ -465,7 +495,9 @@ jobs:
 
   deploy-cluster-under-test:
     name: Deploy cluster under test
-    needs: resolve-image-tags
+    needs:
+      - compute-namespace
+      - resolve-image-tags
     # A skipped build job (reuse-tag) would otherwise skip this job through the implicit success().
     if: ${{ !cancelled() && needs.resolve-image-tags.result == 'success' }}
     permissions:
@@ -477,7 +509,7 @@ jobs:
       VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
       VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
-      name: ${{ inputs.name }}
+      name: ${{ needs.compute-namespace.outputs.namespace }}
       ref: ${{ inputs.ref }}
       scenario: ${{ inputs.scenario }}
       secondary-storage-type: ${{ inputs.secondary-storage-type }}
