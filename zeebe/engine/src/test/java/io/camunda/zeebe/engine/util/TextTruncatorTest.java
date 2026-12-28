@@ -72,8 +72,7 @@ final class TextTruncatorTest {
   }
 
   @Test
-  void shouldPassThroughNullAndEmpty() {
-    assertThat(TextTruncator.truncate(null, MAX_LENGTH)).isNull();
+  void shouldPassThroughEmpty() {
     assertThat(TextTruncator.truncate("", MAX_LENGTH)).isEmpty();
   }
 }

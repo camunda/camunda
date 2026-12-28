@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.util;
 
 import java.text.BreakIterator;
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Cuts a text to at most a given number of UTF-16 units, the unit of the secondary storage columns.
@@ -16,6 +17,7 @@ import java.util.Locale;
  * with an ellipsis. Relies on the extended grapheme cluster support of {@link BreakIterator} (JDK
  * 20+).
  */
+@NullMarked
 public final class TextTruncator {
 
   private static final String ELLIPSIS = "...";
@@ -30,7 +32,7 @@ public final class TextTruncator {
    *     with the ellipsis, followed by the ellipsis
    */
   public static String truncate(final String text, final int maxLength) {
-    if (text == null || text.length() <= maxLength) {
+    if (text.length() <= maxLength) {
       return text;
     }
 
