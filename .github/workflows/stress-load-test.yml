@@ -196,7 +196,7 @@ jobs:
   profile:
     name: Profile pods
     needs: soak
-    if: needs.soak.result == 'success'
+    if: ${{ !cancelled() && needs.soak.result == 'success' }}
     permissions:
       contents: read
       id-token: write # Teleport auth in called workflow
