@@ -34,6 +34,7 @@ import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.broker.Broker;
+import io.camunda.zeebe.broker.system.partitions.ZeebePartition;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.actuator.PartitionsActuator;
@@ -94,11 +95,11 @@ final class StreamingSnapshotAndManifestIT {
     backup.setLogUploadInterval(Duration.ofMillis(200));
   }
 
-  private void configureOnDemandUploads(final Camunda cfg) {
+  private void configureOnDemandUploads(final Camunda cfg, final boolean continuous) {
     configureStore(cfg);
     final var storage = cfg.getData().getPrimaryStorage();
-    storage.getBackup().setContinuous(false);
-    // Keep segments small so the workload can compact past the first backup.
+    storage.getBackup().setContinuous(continuous);
+    // Keep segments small so the workload spans several segments before compaction.
     storage.getLogStream().setLogSegmentSize(DataSize.ofKilobytes(128));
     cfg.getCluster().getNetwork().setMaxMessageSize(DataSize.ofKilobytes(32));
     cfg.getCluster().getRaft().setPreferSnapshotReplicationThreshold(0);
@@ -304,6 +305,111 @@ final class StreamingSnapshotAndManifestIT {
     }
   }
 
+  private static ZeebePartition promoteWithOnDemandUploads(
+      final TestCluster cluster, final TestStandaloneBroker follower) {
+    final var manager = follower.bean(Broker.class).getBrokerContext().getPartitionManager();
+    final var partition =
+        manager.getZeebePartitions().stream()
+            .filter(p -> p.getPartitionId() == PARTITION_ID)
+            .findFirst()
+            .orElseThrow();
+    partition.setBackupFormatGateForNextTransition(BackupFormatGate.alwaysNewLayout()).join();
+    final var server = manager.getRaftPartition(PARTITION_ID).getServer();
+    assertThat(server.anoint()).succeedsWithin(Duration.ofSeconds(15));
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .ignoreExceptions()
+        .untilAsserted(
+            () -> assertThat(cluster.leaderForPartition(PARTITION_ID)).isSameAs(follower));
+    return partition;
+  }
+
+  private static void fillSegments(final CamundaClient client) {
+    final var variables = Map.of("payload", "x".repeat(8192));
+    for (int i = 0; i < 60; i++) {
+      client
+          .newPublishMessageCommand()
+          .messageName("compact")
+          .correlationKey(String.valueOf(i))
+          .variables(variables)
+          .timeToLive(Duration.ZERO)
+          .send()
+          .join();
+    }
+  }
+
+  private static long journalHead(final TestStandaloneBroker node) {
+    final var manager = node.bean(Broker.class).getBrokerContext().getPartitionManager();
+    try (final var reader = manager.getRaftPartition(PARTITION_ID).getServer().openReader()) {
+      return reader.reset();
+    }
+  }
+
+  @Test
+  void shouldRestoreContinuousOnDemandRangeAcrossPromotion() throws Exception {
+    // given - two gated leaders with no periodic log uploads
+    final List<String> before;
+    final List<String> between;
+    final List<String> after;
+    final long firstId;
+    final long secondId;
+    try (final var cluster = replicatedCluster(cfg -> configureOnDemandUploads(cfg, true))) {
+      cluster.start().awaitCompleteTopology();
+      final var second = cluster.leaderForPartition(PARTITION_ID);
+      final var first = follower(cluster, second);
+      final var previous = promoteWithOnDemandUploads(cluster, first);
+      try (final var client = cluster.newClientBuilder().build()) {
+        MarkerRestoreSupport.deployProcess(client);
+        before = MarkerRestoreSupport.createInstances(client, 1);
+        fillSegments(client);
+        firstId = MarkerRestoreSupport.takeAndAwaitBackup(BackupActuator.of(first));
+        assertThat(streamingBackup(first, firstId).descriptor().orElseThrow().snapshotId())
+            .isPresent();
+      }
+      final long firstTail = previous.getUploadProgress().verified().orElseThrow().index();
+
+      // when - the new leader has to verify the existing store tail for itself
+      final var current = promoteWithOnDemandUploads(cluster, second);
+      assertThat(current.getUploadProgress().verified()).isEmpty();
+      final var partitions = PartitionsActuator.of(second);
+      try (final var client = cluster.newClientBuilder().build()) {
+        between = MarkerRestoreSupport.createInstances(client, 1);
+        await("compact the journal without losing the bridge")
+            .atMost(Duration.ofSeconds(30))
+            .untilAsserted(
+                () -> {
+                  partitions.takeSnapshot();
+                  assertThat(journalHead(second)).isBetween(2L, firstTail + 1);
+                });
+        secondId = MarkerRestoreSupport.takeAndAwaitBackup(BackupActuator.of(second));
+        assertThat(streamingBackup(second, secondId).descriptor().orElseThrow().snapshotId())
+            .isPresent();
+        after = MarkerRestoreSupport.createInstances(client, 1);
+      }
+      assertThat(previous.getUploadProgress().verified()).isEmpty();
+      assertThat(current.getUploadProgress().verified().orElseThrow().index())
+          .isGreaterThan(firstTail);
+      assertThat(MarkerRestoreSupport.storedMetadata(fsStore, PARTITION_ID).ranges())
+          .singleElement()
+          .satisfies(
+              range -> {
+                assertThat(range.start()).isEqualTo(firstId);
+                assertThat(range.end()).isEqualTo(secondId);
+              });
+    }
+
+    // then - replay from the first snapshot through the second leader's checkpoint
+    broker.withSecondaryStorageType(SecondaryStorageType.none).start().awaitCompleteTopology();
+    MarkerRestoreSupport.restoreWithRestoreApp(
+        broker,
+        backupDir,
+        1,
+        MarkerRestoreSupport.checkpointTimestamp(fsStore, firstId),
+        MarkerRestoreSupport.checkpointTimestamp(fsStore, secondId));
+    MarkerRestoreSupport.assertOnlyInstancesRestored(
+        broker, Stream.concat(before.stream(), between.stream()).toList(), after);
+  }
+
   @Test
   void shouldRestoreEachOnDemandBackupAfterCompactionBetweenCheckpoints() throws Exception {
     // given - enable only the test partition's gate, before it installs its leader services
@@ -312,23 +418,10 @@ final class StreamingSnapshotAndManifestIT {
     final List<String> after;
     final long firstId = 1L;
     final long secondId = 2L;
-    try (final var cluster = replicatedCluster(this::configureOnDemandUploads)) {
+    try (final var cluster = replicatedCluster(cfg -> configureOnDemandUploads(cfg, false))) {
       cluster.start().awaitCompleteTopology();
       final var follower = follower(cluster, cluster.leaderForPartition(PARTITION_ID));
-      final var manager = follower.bean(Broker.class).getBrokerContext().getPartitionManager();
-      final var partition =
-          manager.getZeebePartitions().stream()
-              .filter(p -> p.getPartitionId() == PARTITION_ID)
-              .findFirst()
-              .orElseThrow();
-      partition.setBackupFormatGateForNextTransition(BackupFormatGate.alwaysNewLayout()).join();
-      final var server = manager.getRaftPartition(PARTITION_ID).getServer();
-      assertThat(server.anoint()).succeedsWithin(Duration.ofSeconds(15));
-      await()
-          .atMost(Duration.ofSeconds(30))
-          .ignoreExceptions()
-          .untilAsserted(
-              () -> assertThat(cluster.leaderForPartition(PARTITION_ID)).isSameAs(follower));
+      final var partition = promoteWithOnDemandUploads(cluster, follower);
       final var partitions = PartitionsActuator.of(follower);
       try (final var client = cluster.newClientBuilder().build()) {
         MarkerRestoreSupport.deployProcess(client);
@@ -339,25 +432,13 @@ final class StreamingSnapshotAndManifestIT {
         final var stored = fsStore.objectStore().list("", null, 1000);
 
         // when - advance and compact the actual journal past the first backup
-        final var variables = Map.of("payload", "x".repeat(8192));
-        for (int i = 0; i < 60; i++) {
-          client
-              .newPublishMessageCommand()
-              .messageName("compact")
-              .correlationKey(String.valueOf(i))
-              .variables(variables)
-              .timeToLive(Duration.ZERO)
-              .send()
-              .join();
-        }
+        fillSegments(client);
         await("compact past the uploaded tail")
             .atMost(Duration.ofSeconds(30))
             .untilAsserted(
                 () -> {
                   partitions.takeSnapshot();
-                  try (final var reader = server.openReader()) {
-                    assertThat(reader.reset()).isGreaterThan(firstTail + 1);
-                  }
+                  assertThat(journalHead(follower)).isGreaterThan(firstTail + 1);
                 });
         assertThat(fsStore.objectStore().list("", null, 1000)).isEqualTo(stored);
         between = MarkerRestoreSupport.createInstances(client, 1);
