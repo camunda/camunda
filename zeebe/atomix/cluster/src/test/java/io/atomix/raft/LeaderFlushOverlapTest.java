@@ -9,6 +9,8 @@ package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftException.AppendFailureException;
@@ -24,7 +26,9 @@ import io.atomix.raft.zeebe.util.TestAppender;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import org.jmock.lib.concurrent.DeterministicScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -215,6 +219,103 @@ final class LeaderFlushOverlapTest {
   }
 
   @Test
+  void shouldDrainAdmittedWritesBeforeAppendingTheLeadersDemotion() throws Exception {
+    // given - broker admission is still draining a write while the demotion is requested
+    startCluster(3);
+    final var frozen = installWriteBarrier();
+    final var member = leader.getCluster().getLocalMember();
+    final long before = leader.getLog().getLastIndex();
+    member.demote(RaftMember.Type.PASSIVE);
+    raft.runUntilDone();
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(before);
+
+    // when - the sequencer submits its last accepted write before it reports frozen
+    submitWithoutDraining(before + 1);
+    frozen.complete(0L);
+    raft.runUntilDone();
+
+    // then - the joint entry follows the accepted write, even with a stalled disk
+    assertThat(client.getWritten()).extracting(entry -> entry.index()).containsExactly(before + 1);
+    assertThat(client.getErrors()).isEmpty();
+    assertThat(leader.getCluster().getConfiguration().index()).isEqualTo(before + 2);
+    assertThat(leader.getCluster().inJointConsensus()).isTrue();
+  }
+
+  @Test
+  void shouldAbandonDemotionIfLeadershipEndsWhileDrainingWrites() throws Exception {
+    // given
+    startCluster(3);
+    final var frozen = installWriteBarrier();
+    final long before = leader.getLog().getLastIndex();
+    final var demoting = leader.getCluster().getLocalMember().demote(RaftMember.Type.PASSIVE);
+    raft.runUntilDone();
+
+    // when
+    leader.transition(Role.FOLLOWER);
+    assertThat(demoting).isCompletedExceptionally();
+    frozen.complete(0L);
+    raft.runUntilDone();
+
+    // then
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(before);
+    assertThat(leader.getCluster().inJointConsensus()).isFalse();
+  }
+
+  @Test
+  void shouldNotStartRemovalWhenTheBrokerFailsToFreezeWrites() throws Exception {
+    // given
+    startCluster(3);
+    final var frozen = installWriteBarrier();
+    final var member = leader.getCluster().getLocalMember();
+    final long before = leader.getLog().getLastIndex();
+    final var demoting = member.demote(RaftMember.Type.PASSIVE);
+    raft.runUntilDone();
+
+    // when
+    frozen.completeExceptionally(new IllegalStateException("could not pause processing"));
+    raft.runUntilDone();
+
+    // then
+    assertThat(demoting).isCompletedExceptionally();
+    assertThat(leader.getCluster().inJointConsensus()).isFalse();
+    assertThat(append()).isEqualTo(before + 1);
+  }
+
+  private CompletableFuture<Long> installWriteBarrier() {
+    final var barrier = mock(LeadershipTransferWriteBarrier.class);
+    final var frozen = new CompletableFuture<Long>();
+    when(barrier.freeze(leader.getConfigurationChangeTimeout())).thenReturn(frozen);
+    leader.setLeadershipTransferWriteBarrier(barrier);
+    return frozen;
+  }
+
+  @Test
+  void shouldNotStartAWritableBrokerWhenRecoveringTheLeadersOwnRemoval() throws Exception {
+    // given - the old voter can still win an election under its joint configuration
+    startCluster(1);
+    raft.leave(leader.getCluster().getLocalMember().memberId());
+    raft.runUntilDone();
+    raft.runUntilDone(leaderNumber);
+    assertThat(leader.getCluster().inJointConsensus()).isTrue();
+    leader.transition(Role.FOLLOWER);
+    final var roles = new ArrayList<Role>();
+    leader.addRoleChangeListener((role, term) -> roles.add(role));
+    raft.runUntilDone();
+
+    // when - the new leader's no-op commits, but the final removal still waits for disk
+    leader.setTerm(leader.getTerm() + 1);
+    leader.transition(Role.LEADER);
+    flushLeader();
+
+    // then - the broker must never install a writable sequencer for this temporary leader
+    assertThat(leader.getCluster().getConfiguration().allMembers()).isEmpty();
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(roles).doesNotContain(Role.LEADER);
+    flushLeader();
+    assertThat(roles).endsWith(Role.INACTIVE);
+  }
+
+  @Test
   void shouldNotAcceptWritesWhileTheLastVoterIsLeaving() throws Exception {
     // given - the joint configuration has committed; the final removal still needs a force
     startCluster(1);
@@ -374,9 +475,13 @@ final class LeaderFlushOverlapTest {
   }
 
   private void submitWrite(final long position) {
+    submitWithoutDraining(position);
+    raft.runUntilDone();
+  }
+
+  private void submitWithoutDraining(final long position) {
     ((LeaderRole) leader.getRaftRole())
         .appendEntry(position, position, ByteBuffer.allocate(Integer.BYTES), client);
-    raft.runUntilDone();
   }
 
   private void replicateConfiguration(final long index) {

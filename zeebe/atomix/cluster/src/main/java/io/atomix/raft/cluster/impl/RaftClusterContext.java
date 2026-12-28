@@ -525,7 +525,11 @@ public final class RaftClusterContext implements RaftCluster, AutoCloseable {
   }
 
   public boolean isLocalVoterInNewConfiguration() {
-    return configuration.newMembers().stream()
+    return isLocalVoter(configuration.newMembers());
+  }
+
+  public boolean isLocalVoter(final Collection<RaftMember> members) {
+    return members.stream()
         .anyMatch(member -> member.getType() == Type.ACTIVE && isThisServer(member));
   }
 

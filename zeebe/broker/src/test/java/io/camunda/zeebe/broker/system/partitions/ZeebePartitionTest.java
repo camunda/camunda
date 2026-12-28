@@ -313,6 +313,31 @@ public class ZeebePartitionTest {
   }
 
   @Test
+  public void shouldNotFreezeWritesForAnOldRoleAfterItsProcessorPauses() {
+    // given - a demotion is draining writes when the leader loses its term
+    final var logStream = mock(LogStream.class);
+    when(ctx.getLogStream()).thenReturn(logStream);
+    final var streamProcessor = mock(StreamProcessor.class);
+    when(ctx.getStreamProcessor()).thenReturn(streamProcessor);
+    final var paused = new CompletableActorFuture<Void>();
+    when(streamProcessor.pauseProcessing()).thenReturn(paused);
+    schedulerRule.submitActor(partition);
+    schedulerRule.workUntilDone();
+    final var frozen = partition.freezeForTransfer(Duration.ofSeconds(5));
+    schedulerRule.workUntilDone();
+
+    // when
+    partition.onNewRole(Role.FOLLOWER, 2);
+    schedulerRule.workUntilDone();
+    paused.complete(null);
+    schedulerRule.workUntilDone();
+
+    // then
+    verify(logStream, never()).pauseWrites();
+    assertThat(frozen).failsWithin(Duration.ofSeconds(5));
+  }
+
+  @Test
   public void shouldClearTransferPauseAndResumeAdmissionOnResume() {
     // given
     final var logStream = mock(LogStream.class);

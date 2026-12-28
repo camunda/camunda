@@ -1073,7 +1073,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         final var leaderRole = (LeaderRole) this.role;
         leaderRole.onInitialEntriesCommitted(
             () -> {
-              if (this.role == leaderRole) { // ensure no other role change happened in between
+              // A leader recovering its own removal only finishes the configuration. Do not
+              // start a writable broker for it while the final configuration is pending.
+              if (this.role == leaderRole && cluster.isLocalVoterInNewConfiguration()) {
                 notifyRoleChangeListeners();
                 // Transitioning to leader completes
                 // once the initial entry gets committed

@@ -69,7 +69,7 @@ public final class LeadershipTransferRunner {
   }
 
   /** Whether a transfer is still running, i.e. the accepted attempt has not finished. */
-  boolean isInProgress() {
+  public boolean isInProgress() {
     return currentAttempt != null || currentHandOff != null;
   }
 

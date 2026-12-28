@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import com.google.common.base.Throwables;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftException;
@@ -93,6 +94,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private volatile CompletableFuture<Void> commitInitialEntriesFuture;
   private ApplicationEntry lastZbEntry = null;
   private CompletableFuture<ReconfigureResponse> ongoingReconfigurationRequestFuture;
+  private ReconfigureRequest pendingRemoval;
 
   private final LeadershipTransferPauseGuard pauseGuard;
 
@@ -411,7 +413,49 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       }
     }
 
-    ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+    final var barrier = raft.getLeadershipTransferWriteBarrier();
+    if (barrier != LeadershipTransferWriteBarrier.NONE
+        && !raft.getCluster().isLocalVoter(updatedMembers)) {
+      // Freeze at the sequencer before assigning positions behind our removal. The broker drains
+      // admitted writes before completing the barrier and reopens admission on role change.
+      if (leadershipTransferRunner.isInProgress()) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ReconfigureResponse.builder()
+                    .withStatus(Status.ERROR)
+                    .withError(Type.UNAVAILABLE, "Leadership transfer in progress")
+                    .build()));
+      }
+      final var frozen = barrier.freeze(raft.getConfigurationChangeTimeout());
+      pendingRemoval = request;
+      ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+      frozen.whenComplete(
+          (ignored, error) ->
+              raft.getThreadContext()
+                  .execute(
+                      () -> {
+                        if (!isRunning()) {
+                          return;
+                        }
+                        pendingRemoval = null;
+                        if (error != null) {
+                          ongoingReconfigurationRequestFuture.completeExceptionally(error);
+                          return;
+                        }
+                        enterJointConsensus(request, currentMembers, configuration);
+                      }));
+    } else {
+      ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+      enterJointConsensus(request, currentMembers, configuration);
+    }
+    return ongoingReconfigurationRequestFuture;
+  }
+
+  private void enterJointConsensus(
+      final ReconfigureRequest request,
+      final Collection<RaftMember> currentMembers,
+      final Configuration configuration) {
+    final var updatedMembers = request.members();
     configure(updatedMembers, currentMembers, request.fenced(), request.membershipVersion())
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
@@ -427,7 +471,6 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .build()));
               }
             });
-    return ongoingReconfigurationRequestFuture;
   }
 
   @Override
@@ -655,6 +698,16 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
+    // While the sequencer drains, the joint configuration isn't in the log yet.
+    if (pendingRemoval != null) {
+      return Configuration.equalMembership(
+          pendingRemoval.members(),
+          pendingRemoval.fenced(),
+          pendingRemoval.membershipVersion(),
+          request.members(),
+          request.fenced(),
+          request.membershipVersion());
+    }
     final var ongoing = raft.getCluster().getConfiguration();
     return Configuration.equalMembership(
         ongoing.newMembers(),
@@ -684,6 +737,10 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     if (appendTimer != null) {
       log.trace("Cancelling append timer");
       appendTimer.cancel();
+    }
+    if (pendingRemoval != null) {
+      ongoingReconfigurationRequestFuture.completeExceptionally(
+          new NoLeader("Leader stopped while draining writes"));
     }
     // Shutdown can discard even a successful append's queued transfer callback.
     pendingTransfers.forEach(transfer -> transfer.complete(invalidTransfer()));
@@ -896,7 +953,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
    * one, or the first regular configuration after a forced one.
    */
   private boolean reconfigurationInProgress() {
-    return configuring() || jointConsensus() || forcedConfiguration();
+    return pendingRemoval != null || configuring() || jointConsensus() || forcedConfiguration();
   }
 
   private boolean forcedConfiguration() {
