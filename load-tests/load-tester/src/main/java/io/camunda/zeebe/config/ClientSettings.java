@@ -8,7 +8,6 @@
 package io.camunda.zeebe.config;
 
 import io.camunda.client.spring.properties.CamundaClientProperties;
-import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -29,19 +28,29 @@ record ClientSettings(Map<String, String> printed, Map<String, @Nullable Object>
 
   private static final String UNSET = "<unset>";
 
+  private static final String WORKER_DEFAULTS = "worker.defaults.";
+  private static final String WORKER_OVERRIDE = "worker.override.";
+
   /**
    * The durations of the client that its builder cuts to whole milliseconds, by their path. They
    * are printed as cut, so a connect timeout of half a millisecond is {@code 0ms}, which disables
    * it.
    */
-  private static final Set<String> DURATIONS_CUT_TO_MILLIS =
+  private static final Set<String> CLIENT_DURATIONS_CUT_TO_MILLIS =
       Set.of(
           "keep-alive",
           "connect-timeout",
           "message-time-to-live",
           "request-timeout",
-          "request-timeout-offset",
-          "worker.defaults.poll-interval");
+          "request-timeout-offset");
+
+  /**
+   * The durations of a worker that are cut to whole milliseconds, by their name in the defaults and
+   * in each override. The job timeout and the stream inactivity timeout are not among them, as the
+   * worker uses them with their full duration.
+   */
+  private static final Set<String> WORKER_DURATIONS_CUT_TO_MILLIS =
+      Set.of("poll-interval", "request-timeout", "stream-timeout", "retry-backoff");
 
   /**
    * The settings of the client that are printed. The authentication method is added to them, as it
@@ -51,7 +60,7 @@ record ClientSettings(Map<String, String> printed, Map<String, @Nullable Object>
     normalizePhysicalTenantId(client);
     final var values =
         new TreeMap<String, @Nullable Object>(SettingsWalker.walk(client, maskedNames).printed());
-    cutDurationsToMillis(values);
+    WholeMillis.cutDurations(values, ClientSettings::isCutToMillis);
     Optional.ofNullable(client.getAuth().getMethod())
         .ifPresent(method -> values.put("auth.method", method));
     return new ClientSettings(ValueRenderer.renderAll(values), values);
@@ -89,23 +98,14 @@ record ClientSettings(Map<String, String> printed, Map<String, @Nullable Object>
     }
   }
 
-  private static void cutDurationsToMillis(final Map<String, @Nullable Object> values) {
-    for (final var name : DURATIONS_CUT_TO_MILLIS) {
-      if (values.get(name) instanceof final Duration duration) {
-        values.put(name, inWholeMillis(duration));
-      }
+  private static boolean isCutToMillis(final String setting) {
+    if (setting.startsWith(WORKER_DEFAULTS)) {
+      return WORKER_DURATIONS_CUT_TO_MILLIS.contains(setting.substring(WORKER_DEFAULTS.length()));
     }
-  }
-
-  /**
-   * The duration as the client builder uses it, cut to whole milliseconds. A duration too long for
-   * that is left as it is, as the client rejects it when it starts.
-   */
-  private static Duration inWholeMillis(final Duration duration) {
-    try {
-      return Duration.ofMillis(duration.toMillis());
-    } catch (final ArithmeticException tooLong) {
-      return duration;
+    if (setting.startsWith(WORKER_OVERRIDE)) {
+      return WORKER_DURATIONS_CUT_TO_MILLIS.contains(
+          setting.substring(setting.lastIndexOf('.') + 1));
     }
+    return CLIENT_DURATIONS_CUT_TO_MILLIS.contains(setting);
   }
 }

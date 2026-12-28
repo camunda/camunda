@@ -94,12 +94,17 @@ list with an entry that holds a comma is `****` as a whole: its entries could no
 the line. The entries of the line are separated by a comma and a space, so a value that holds that
 pair is `****` too. Durations are printed in their largest whole unit (`90s`, `2h`), or in ISO form
 (`PT0.0015S`) when they have a fraction of a millisecond, and enums as they are configured
-(`self-managed`). The client cuts some of its durations to whole milliseconds, so these are printed
-as cut: `camunda.client.connect-timeout=PT0.0005S` is `0ms`, which disables the timeout. They are
-`keep-alive`, `connect-timeout`, `message-time-to-live`, `request-timeout`, `request-timeout-offset`
-and `worker.defaults.poll-interval`. The `worker.defaults.timeout` is not cut, as the worker checks
-with the full duration whether a job has expired. The name of a worker override that is not made of
-letters, digits, dots, dashes and underscores is printed as `****`, `****2`, `****3` and so on, in the order of the
+(`self-managed`). The client and the load tester cut some durations to whole milliseconds, so
+these are printed as cut: `camunda.client.connect-timeout=PT0.0005S` is `0ms`, which disables the
+timeout. They are, of the client, `keep-alive`, `connect-timeout`, `message-time-to-live`,
+`request-timeout` and `request-timeout-offset`, and of a worker, in the defaults and in each
+override, `poll-interval`, `request-timeout`, `stream-timeout` and `retry-backoff`. Of the load
+tester they are `monitor-data-availability-interval`, `worker.completion-delay`,
+`optimize.initial-delay` and `optimize.evaluation-interval`. The `timeout` and
+`stream-inactivity-timeout` of a worker, the `starter.rate-duration` and the timeouts of the starter
+and of the Optimize requests are not cut, as they are used with their full duration. The name of a
+worker override that is not made of letters, digits, dots, dashes and underscores is printed as
+`****`, `****2`, `****3` and so on, in the order of the
 names, the shared client first and then the named clients by name. Two names never get the same key,
 and a name gets the same key in every client, so that an inherited override is not taken for an
 overridden one. The numbers can differ between two runs whose overrides differ.

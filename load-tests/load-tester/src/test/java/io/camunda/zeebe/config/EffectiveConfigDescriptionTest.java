@@ -336,10 +336,69 @@ class EffectiveConfigDescriptionTest {
                 "camunda.client.worker.defaults.poll-interval=1ms"),
             List.of("PT0.0005S", "PT1.0015S", "PT1.9999S", "PT2.5004S", "PT0.0009S", "PT0.0015S")),
         argumentSet(
-            "the job timeout of the worker defaults, which the worker checks at full precision",
+            "the durations of the load tester that it cuts to whole milliseconds, as cut",
             new MockEnvironment()
-                .withProperty("camunda.client.worker.defaults.timeout", "PT30.0005S"),
-            List.of("camunda.client.worker.defaults.timeout=PT30.0005S"),
+                .withProperty("load-tester.monitor-data-availability-interval", "PT0.0005S")
+                .withProperty("load-tester.worker.completion-delay", "PT1.0015S")
+                .withProperty("load-tester.optimize.initial-delay", "PT2.9999S")
+                .withProperty("load-tester.optimize.evaluation-interval", "PT60.0004S"),
+            List.of(
+                "load-tester.monitor-data-availability-interval=0ms",
+                "load-tester.worker.completion-delay=1001ms",
+                "load-tester.optimize.initial-delay=2999ms",
+                "load-tester.optimize.evaluation-interval=1m"),
+            List.of("PT0.0005S", "PT1.0015S", "PT2.9999S", "PT60.0004S")),
+        argumentSet(
+            "the durations of the worker defaults and of a worker override that are cut, as cut",
+            new MockEnvironment()
+                .withProperty("camunda.client.worker.defaults.poll-interval", "PT0.0015S")
+                .withProperty("camunda.client.worker.defaults.request-timeout", "PT5.0015S")
+                .withProperty("camunda.client.worker.defaults.stream-timeout", "PT30.0015S")
+                .withProperty("camunda.client.worker.defaults.retry-backoff", "PT0.0007S")
+                .withProperty(
+                    "camunda.client.worker.override.plain-task.poll-interval", "PT0.0005S")
+                .withProperty(
+                    "camunda.client.worker.override.plain-task.request-timeout", "PT6.0025S")
+                .withProperty(
+                    "camunda.client.worker.override.plain-task.stream-timeout", "PT40.0025S")
+                .withProperty(
+                    "camunda.client.worker.override.plain-task.retry-backoff", "PT0.0003S")
+                .withProperty("camunda.client.worker.override[Aa task].poll-interval", "PT0.0009S"),
+            List.of(
+                "camunda.client.worker.defaults.poll-interval=1ms",
+                "camunda.client.worker.defaults.request-timeout=5001ms",
+                "camunda.client.worker.defaults.stream-timeout=30001ms",
+                "camunda.client.worker.defaults.retry-backoff=0ms",
+                "camunda.client.worker.override.plain-task.poll-interval=0ms",
+                "camunda.client.worker.override.plain-task.request-timeout=6002ms",
+                "camunda.client.worker.override.plain-task.stream-timeout=40002ms",
+                "camunda.client.worker.override.plain-task.retry-backoff=0ms",
+                "camunda.client.worker.override.****.poll-interval=0ms"),
+            List.of(
+                "PT0.0015S",
+                "PT5.0015S",
+                "PT30.0015S",
+                "PT0.0007S",
+                "PT0.0005S",
+                "PT6.0025S",
+                "PT40.0025S",
+                "PT0.0003S",
+                "PT0.0009S")),
+        argumentSet(
+            "the durations of a worker that it uses at full precision",
+            new MockEnvironment()
+                .withProperty("camunda.client.worker.defaults.timeout", "PT30.0005S")
+                .withProperty(
+                    "camunda.client.worker.defaults.stream-inactivity-timeout", "PT4.0005S")
+                .withProperty("camunda.client.worker.override.plain-task.timeout", "PT31.0005S")
+                .withProperty(
+                    "camunda.client.worker.override.plain-task.stream-inactivity-timeout",
+                    "PT5.0005S"),
+            List.of(
+                "camunda.client.worker.defaults.timeout=PT30.0005S",
+                "camunda.client.worker.defaults.stream-inactivity-timeout=PT4.0005S",
+                "camunda.client.worker.override.plain-task.timeout=PT31.0005S",
+                "camunda.client.worker.override.plain-task.stream-inactivity-timeout=PT5.0005S"),
             NOTHING),
         argumentSet(
             "a client duration of a named client that differs only below the millisecond",

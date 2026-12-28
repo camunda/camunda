@@ -10,10 +10,12 @@ package io.camunda.zeebe.config;
 import io.camunda.client.spring.properties.CamundaClientProperties;
 import io.camunda.client.spring.properties.MultiCamundaClientPropertiesResolver;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationPreparedEvent;
@@ -55,6 +57,18 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final String STARTER = "starter";
   private static final String WORKER = "worker";
   private static final String ENTRY_SEPARATOR = ", ";
+
+  /**
+   * The durations of the load tester that it cuts to whole milliseconds where it schedules with
+   * them, by their path below {@code load-tester}. The rate duration and the timeouts of the
+   * starter and of the Optimize requests are used with their full duration.
+   */
+  private static final Set<String> DURATIONS_CUT_TO_MILLIS =
+      Set.of(
+          "monitor-data-availability-interval",
+          "worker.completion-delay",
+          "optimize.initial-delay",
+          "optimize.evaluation-interval");
 
   /**
    * Logs the effective configuration. A configuration that cannot be described does not stop the
@@ -106,7 +120,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     final var loadTester = new LoadTesterProperties();
     binder.bind(LOAD_TESTER, Bindable.ofInstance(loadTester));
     final var isRead = settingsReadBy(environment);
-    ValueRenderer.renderAll(SettingsWalker.walk(loadTester).printed())
+    final var values =
+        new TreeMap<String, @Nullable Object>(SettingsWalker.walk(loadTester).printed());
+    WholeMillis.cutDurations(values, DURATIONS_CUT_TO_MILLIS::contains);
+    ValueRenderer.renderAll(values)
         .forEach(
             (name, value) -> {
               if (isRead.test(name)) {
