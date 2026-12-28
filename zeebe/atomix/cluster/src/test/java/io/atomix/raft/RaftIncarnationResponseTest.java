@@ -503,6 +503,41 @@ final class RaftIncarnationResponseTest {
     assertThat(context(leader).isLeader()).isTrue();
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldRejectATransferToAnOldVoterDuringJointConsensus(final boolean demote) {
+    // given - the target is still active in the old configuration
+    final var leader = electLeader();
+    final var target = followers(leader).getFirst();
+    final var request = TransferRequest.builder().withMember(target).build();
+    final var role = context(leader).getRaftRole();
+    final var pending = role.onTransfer(request);
+    final var cluster = context(leader).getCluster();
+    final var current = cluster.getConfiguration();
+    final var updated =
+        demote
+            ? withType(leader, target, RaftMember.Type.PASSIVE)
+            : current.newMembers().stream().filter(m -> !m.memberId().equals(target)).toList();
+    cluster.configure(
+        new Configuration(
+            current.index() + 1,
+            current.term(),
+            Instant.now().toEpochMilli(),
+            updated,
+            current.newMembers()));
+    assertThat(cluster.getMember(target).getType()).isEqualTo(RaftMember.Type.ACTIVE);
+
+    // when - reject both at admission and at the deferred step-down
+    final var late = role.onTransfer(request);
+    assertThat(late).isDone();
+    raft.runUntilDone(leader);
+
+    // then
+    assertThat(late.join().error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(pending.join().error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(context(leader).isLeader()).isTrue();
+  }
+
   @Test
   void shouldNotTakeTheTermOfAnAnswerOfARemovedMember() {
     // given a leader that sent an entry to a follower, which did not receive it yet

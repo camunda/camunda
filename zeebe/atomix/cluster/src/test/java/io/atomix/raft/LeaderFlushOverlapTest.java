@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // A blocking join on the Raft thread would prevent the test from ever driving the disk.
 @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -147,6 +148,29 @@ final class LeaderFlushOverlapTest {
     assertThat(transfer.join().status()).isEqualTo(RaftResponse.Status.OK);
     assertThat(leader.getRole()).isEqualTo(Role.FOLLOWER);
     assertCommitted(first, second);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldFinishTransferBeforeShutdownDiscardsTheCallback(final boolean pendingWrite)
+      throws Exception {
+    // given - the transfer either waits on a write or already has a step-down queued
+    startCluster(3);
+    if (pendingWrite) {
+      append();
+    }
+    final var transfer =
+        leader
+            .getRaftRole()
+            .onTransfer(TransferRequest.builder().withMember(MemberId.from("1")).build());
+    assertThat(transfer).isNotDone();
+
+    // when - do not drain the executor after stopping the leader
+    leader.transition(Role.INACTIVE);
+
+    // then
+    assertThat(transfer).isCompleted();
+    assertThat(transfer.resultNow().status()).isEqualTo(RaftResponse.Status.ERROR);
   }
 
   @Test

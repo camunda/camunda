@@ -72,8 +72,10 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
@@ -85,6 +87,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private static final int MAX_APPEND_ATTEMPTS = 5;
   private final LeaderAppender appender;
   private final LeadershipTransferRunner leadershipTransferRunner;
+  private final Set<CompletableFuture<TransferResponse>> pendingTransfers = new HashSet<>();
   private Scheduled appendTimer;
   private long configuring;
   private volatile CompletableFuture<Void> commitInitialEntriesFuture;
@@ -682,6 +685,9 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       log.trace("Cancelling append timer");
       appendTimer.cancel();
     }
+    // Shutdown can discard even a successful append's queued transfer callback.
+    pendingTransfers.forEach(transfer -> transfer.complete(invalidTransfer()));
+    pendingTransfers.clear();
     leadershipTransferRunner.onLeaderStopped();
     // Paused mode always exits on a role transition (stop() runs when leadership is lost).
     pauseGuard.clear();
@@ -945,76 +951,70 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     return super.onConfigure(request);
   }
 
-  private boolean isActiveMember(final MemberId member) {
-    return raft.getCluster().isMember(member)
-        && raft.getCluster().getMember(member).getType() == RaftMember.Type.ACTIVE;
+  private boolean isActiveMember(final MemberId target, final long incarnation) {
+    // The joint configuration also includes voters that are leaving or being demoted.
+    return raft.getCluster().getConfiguration().newMembers().stream()
+        .anyMatch(
+            member ->
+                member.memberId().equals(target)
+                    && member.incarnation() == incarnation
+                    && member.getType() == RaftMember.Type.ACTIVE);
+  }
+
+  private TransferResponse invalidTransfer() {
+    return logResponse(
+        TransferResponse.builder()
+            .withStatus(Status.ERROR)
+            .withError(Type.ILLEGAL_MEMBER_STATE)
+            .build());
   }
 
   @Override
   public CompletableFuture<TransferResponse> onTransfer(final TransferRequest request) {
     logRequest(request);
-
     final var target = request.member();
-    if (!isActiveMember(target)) {
-      return CompletableFuture.completedFuture(
-          logResponse(
-              TransferResponse.builder()
-                  .withStatus(RaftResponse.Status.ERROR)
-                  .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
-                  .build()));
+    final var member = raft.getCluster().getMember(target);
+    if (!isRunning() || member == null || !isActiveMember(target, member.incarnation())) {
+      return CompletableFuture.completedFuture(invalidTransfer());
     }
 
-    final long incarnation = raft.getCluster().getMember(target).incarnation();
-    final CompletableFuture<TransferResponse> future = new CompletableFuture<>();
+    final long incarnation = member.incarnation();
+    final var future = new CompletableFuture<TransferResponse>();
+    pendingTransfers.add(future);
     // Stepping down closes the appender. Finish the committed batch first, then recheck the target.
     appender
         .appendEntries(raft.getLog().getLastIndex())
-        .whenCompleteAsync(
-            (result, error) -> {
-              if (isRunning()
-                  && isActiveMember(target)
-                  && raft.getCluster().getMember(target).incarnation() == incarnation) {
-                if (error == null) {
-                  log.info("Transferring leadership to {}", target);
-                  raft.transition(RaftServer.Role.FOLLOWER);
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder().withStatus(RaftResponse.Status.OK).build()));
-                } else if (error instanceof CompletionException
-                    && error.getCause() instanceof RaftException) {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(
-                                  ((RaftException) error.getCause()).getType(), error.getMessage())
-                              .build()));
-                } else if (error instanceof RaftException) {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(((RaftException) error).getType(), error.getMessage())
-                              .build()));
-                } else {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(RaftError.Type.PROTOCOL_ERROR, error.getMessage())
-                              .build()));
-                }
-              } else {
-                future.complete(
-                    logResponse(
-                        TransferResponse.builder()
-                            .withStatus(RaftResponse.Status.ERROR)
-                            .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
-                            .build()));
-              }
-            },
-            raft.getThreadContext());
+        .whenComplete(
+            (result, error) ->
+                future.completeAsync(
+                    () -> {
+                      // Stop must fail other pending transfers, not the one causing this
+                      // transition.
+                      pendingTransfers.remove(future);
+                      return finishTransfer(target, incarnation, error);
+                    },
+                    raft.getThreadContext()));
     return future;
+  }
+
+  private TransferResponse finishTransfer(
+      final MemberId target, final long incarnation, final Throwable error) {
+    if (!isRunning() || !isActiveMember(target, incarnation)) {
+      return invalidTransfer();
+    }
+    if (error != null) {
+      final var cause = error instanceof CompletionException ? error.getCause() : error;
+      final var type =
+          cause instanceof final RaftException failure ? failure.getType() : Type.PROTOCOL_ERROR;
+      return logResponse(
+          TransferResponse.builder()
+              .withStatus(Status.ERROR)
+              .withError(type, error.getMessage())
+              .build());
+    }
+    log.info("Transferring leadership to {}", target);
+    raft.transition(Role.FOLLOWER);
+    return logResponse(TransferResponse.builder().withStatus(Status.OK).build());
   }
 
   @Override
