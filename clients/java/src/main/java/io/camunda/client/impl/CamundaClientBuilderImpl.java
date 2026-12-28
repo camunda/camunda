@@ -108,10 +108,11 @@ import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.regex.Pattern;
 import org.apache.hc.client5.http.async.AsyncExecChainHandler;
 
 public final class CamundaClientBuilderImpl
-    implements CamundaClientBuilder, CamundaClientConfiguration {
+    implements CamundaClientBuilder, CamundaClientConfiguration, UserAgentProvider {
   public static final String DEFAULT_GATEWAY_ADDRESS = "0.0.0.0:26500";
   public static final URI DEFAULT_GRPC_ADDRESS =
       getURIFromString("http://" + DEFAULT_GATEWAY_ADDRESS);
@@ -138,6 +139,7 @@ public final class CamundaClientBuilderImpl
   public static final JobExceptionHandler DEFAULT_JOB_EXCEPTION_HANDLER =
       JobExceptionHandler.createDefault();
   public static final boolean DEFAULT_CLIENT_SIDE_LOAD_BALANCING = false;
+  private static final Pattern PRINTABLE_ASCII = Pattern.compile("\\p{Print}*");
   private static final String TENANT_ID_LIST_SEPARATOR = ",";
   private boolean applyEnvironmentVariableOverrides = true;
 
@@ -189,6 +191,8 @@ public final class CamundaClientBuilderImpl
   private boolean useClientSideLoadBalancing = DEFAULT_CLIENT_SIDE_LOAD_BALANCING;
   private int maxHttpConnections = DEFAULT_MAX_HTTP_CONNECTIONS;
   private JobExceptionHandler jobExceptionHandler = DEFAULT_JOB_EXCEPTION_HANDLER;
+  private String baseUserAgent = DEFAULT_USER_AGENT;
+  private String appendedUserAgent = "";
 
   @Override
   public URI getRestAddress() {
@@ -436,6 +440,11 @@ public final class CamundaClientBuilderImpl
   }
 
   @Override
+  public String getUserAgent() {
+    return baseUserAgent + appendedUserAgent;
+  }
+
+  @Override
   public CamundaClientBuilder withProperties(final Properties properties) {
     BuilderUtils.applyPropertyValueIfNotNull(
         properties,
@@ -603,6 +612,9 @@ public final class CamundaClientBuilderImpl
     }
     if (configuration.getDefaultJobWorkerExceptionHandler() != null) {
       defaultJobWorkerExceptionHandler(configuration.getDefaultJobWorkerExceptionHandler());
+    }
+    if (configuration instanceof UserAgentProvider) {
+      baseUserAgent = ((UserAgentProvider) configuration).getUserAgent();
     }
     return this;
   }
@@ -880,6 +892,19 @@ public final class CamundaClientBuilderImpl
   public CamundaClientBuilder defaultJobWorkerExceptionHandler(
       final JobExceptionHandler jobExceptionHandler) {
     this.jobExceptionHandler = jobExceptionHandler;
+    return this;
+  }
+
+  @Override
+  public CamundaClientBuilder appendUserAgent(final String userAgent) {
+    if (userAgent == null || userAgent.trim().isEmpty()) {
+      return this;
+    }
+    if (!PRINTABLE_ASCII.matcher(userAgent).matches()) {
+      throw new IllegalArgumentException(
+          "User-Agent token must contain only printable ASCII characters");
+    }
+    appendedUserAgent += " " + userAgent.trim();
     return this;
   }
 

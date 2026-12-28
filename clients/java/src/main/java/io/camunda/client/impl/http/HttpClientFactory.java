@@ -21,10 +21,10 @@ import io.camunda.client.CamundaClientConfiguration;
 import io.camunda.client.CredentialsProvider;
 import io.camunda.client.impl.ConnectTimeouts;
 import io.camunda.client.impl.NoopCredentialsProvider;
+import io.camunda.client.impl.UserAgentProvider;
 import io.camunda.client.impl.search.filter.StringFilterPropertyModule;
 import io.camunda.client.impl.tls.TlsContexts;
 import io.camunda.client.impl.util.AddressUtil;
-import io.camunda.client.impl.util.VersionUtil;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -245,7 +245,10 @@ public class HttpClientFactory {
         HttpAsyncClients.custom()
             .setConnectionManager(connectionManager)
             .setDefaultHeaders(Collections.singletonList(acceptHeader))
-            .setUserAgent("camunda-client-java/" + VersionUtil.getVersion())
+            .setUserAgent(
+                config instanceof UserAgentProvider
+                    ? ((UserAgentProvider) config).getUserAgent()
+                    : UserAgentProvider.DEFAULT_USER_AGENT)
             .evictExpiredConnections()
             .setCharCodingConfig(
                 CharCodingConfig.custom().setCharset(StandardCharsets.UTF_8).build())

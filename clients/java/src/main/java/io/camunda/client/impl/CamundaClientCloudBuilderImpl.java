@@ -400,6 +400,12 @@ public class CamundaClientCloudBuilderImpl
   }
 
   @Override
+  public CamundaClientBuilder appendUserAgent(final String userAgent) {
+    innerBuilder.appendUserAgent(userAgent);
+    return this;
+  }
+
+  @Override
   public CamundaClient build() {
     innerBuilder.grpcAddress(determineGrpcAddress());
     innerBuilder.restAddress(determineRestAddress());
