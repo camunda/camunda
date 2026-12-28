@@ -14,6 +14,7 @@ import {
 } from '../../../../utils/zeebeClient';
 import {
   assertBadRequest,
+  assertInvalidArgument,
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
@@ -115,6 +116,40 @@ test.describe.serial('Create Process Instance Batch to Migrate Tests', () => {
       'No migrationPlan provided.',
       'INVALID_ARGUMENT',
     );
+  });
+
+  test('Create a Batch Operation to Migrate Process Instances - With Or Branches Without Criteria - Bad Request', async ({
+    request,
+  }) => {
+    for (const $or of [[{}], [null], [{}, null]]) {
+      await test.step(`Reject $or: ${JSON.stringify($or)}`, async () => {
+        const res = await request.post(
+          buildUrl('/process-instances/migration'),
+          {
+            headers: jsonHeaders(),
+            data: {
+              filter: {$or},
+              // A wrongly accepted filter selects every instance on the shared
+              // cluster, so the target must not exist.
+              migrationPlan: {
+                targetProcessDefinitionKey: '1',
+                mappingInstructions: [
+                  {
+                    sourceElementId: 'test_migration_api_user_task',
+                    targetElementId: 'do_something_else',
+                  },
+                ],
+              },
+            },
+          },
+        );
+        await assertInvalidArgument(
+          res,
+          400,
+          'At least one of filter criteria is required.',
+        );
+      });
+    }
   });
 
   test('Create a Batch Operation to Migrate Process Instances - With Invalid Filter - Bad Request', async ({
