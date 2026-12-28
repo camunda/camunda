@@ -60,4 +60,17 @@ final class PermissionTypeTest {
     assertThat(AuthorizationResourceType.PROCESS_DEFINITION.getSupportedPermissionTypes())
         .contains(PermissionType.SUSPEND_PROCESS_DEFINITION);
   }
+
+  @Test
+  void shouldClassifyReadCaseAsReadPermission() {
+    // given / when / then
+    assertThat(PermissionType.READ_CASE.isReadPermission()).isTrue();
+  }
+
+  @Test
+  void shouldSupportReadCaseOnProcessDefinitionResourceType() {
+    // given / when / then
+    assertThat(AuthorizationResourceType.PROCESS_DEFINITION.getSupportedPermissionTypes())
+        .contains(PermissionType.READ_CASE);
+  }
 }

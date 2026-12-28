@@ -464,6 +464,7 @@ components:
         - MODIFY_PROCESS_INSTANCE
         - PAUSE
         - READ
+        - READ_CASE
         - READ_DECISION_DEFINITION
         - READ_DECISION_INSTANCE
         - READ_JOB_METRIC
