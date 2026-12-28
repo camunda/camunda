@@ -29,6 +29,10 @@ def run(text, *args):
     (f"closes\n{URL}", f"close{Z}s\n{URL}"),
     (f"Resolved: {URL}", f"Resolve{Z}d: {URL}"),
     (f"fix\t\n {URL}", f"fix{Z}\t\n {URL}"),
+    (f"Fixes <{URL}>", f"Fix{Z}es <{URL}>"),
+    (f"Fixes\n> {URL}", f"Fix{Z}es\n> {URL}"),
+    (f"Fixes:\n>{URL}", f"Fix{Z}es:\n>{URL}"),
+    (f"Closes [{URL}]({URL})", f"Close{Z}s [{URL}]({URL})"),
     ("Fixes GH-1", f"Fixes GH-{Z}1"),
     ("see gh-12", f"see gh-{Z}12"),
     ("Fixes #12", f"Fixes #{Z}12"),
@@ -45,6 +49,7 @@ def test_references_mentions_and_closing_keywords_are_broken(text, expected):
     "an email-like a @ b and # heading",
     "issue-free text",
     "GHz-1 and sigh-2",
+    "the prefixes <https://example.com> stay",
 ])
 def test_ordinary_text_is_left_alone(text):
     assert mod.defang(text) == text
@@ -89,6 +94,7 @@ def test_the_cut_applies_after_the_breaks_are_added():
 
 @pytest.mark.parametrize("text", [
     f"Fixes {URL}", f"closes  {URL}", f"Resolved: {URL}", "Fixes GH-1", "see gh-12",
+    f"Fixes <{URL}>", f"Fixes > {URL}", f"Closes [{URL}]({URL})",
     "Fixes camunda/camunda#12", "ping @someone", "the prefixes https://example.com stay",
     "an email-like a @ b and # heading", "GHz-1 and sigh-2", "plain text",
 ])
