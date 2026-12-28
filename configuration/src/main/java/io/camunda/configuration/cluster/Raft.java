@@ -84,25 +84,21 @@ public class Raft {
   private boolean priorityElectionEnabled = true;
 
   /**
-   * If false, explicit flushing of the Raft log is disabled, and flushing only occurs right before
-   * a snapshot is taken. You should only disable explicit flushing if you are willing to accept
-   * potential data loss at the expense of performance. Before disabling it, try the delayed
-   * options, which provide a trade-off between safety and performance.
+   * Enables explicit flushing of the Raft log. With flushing enabled and zero delay (the default),
+   * the leader waits for entries to be durable locally before committing them. Each follower waits
+   * for the entries to be durable locally before acknowledging them.
    *
-   * <p>By default, for a given partition, data is flushed on every leader commit, and every
-   * follower append. This is to ensure consistency across all replicas. Disabling this can cause
-   * inconsistencies, and at worst, data corruption or data loss scenarios.
+   * <p>Disabling explicit flushing risks data loss or corruption if a broker crashes.
    */
   private boolean flushEnabled = true;
 
   /**
-   * If the delay is > 0, then flush requests are delayed by at least the given period. It is
-   * recommended that you find the smallest delay here with which you achieve your performance
-   * goals. It's also likely that anything above 30s is not useful, as this is the typical default
-   * flush interval for the Linux OS.
+   * Sets the delay before flushing the Raft log when explicit flushing is enabled. At zero (the
+   * default), a dedicated thread flushes without waiting to form a batch. One flush can satisfy
+   * multiple pending requests.
    *
-   * <p>The default behavior is optimized for safety, and flushing occurs on every leader commit and
-   * follower append in a synchronous fashion.
+   * <p>With a positive delay, leaders can commit entries and followers can acknowledge them before
+   * the scheduled flush completes. This increases the risk of data loss if a broker crashes.
    */
   private Duration flushDelay = Duration.ZERO;
 
