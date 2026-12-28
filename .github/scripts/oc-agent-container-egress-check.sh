@@ -6,7 +6,9 @@
 # for example through Elasticsearch's remote-cluster settings.
 #
 # Probes run as root in each container's network namespace, so they take the
-# container's own route out. Run it once the verify environment is up.
+# container's own route out. Run it once the verify environment is up. Each
+# container must resolve its own name, which holds on Compose's own networks
+# (Docker's resolver at 127.0.0.11); one on the default bridge would fail.
 #
 # Usage: oc-agent-container-egress-check.sh
 set -uo pipefail
@@ -49,8 +51,16 @@ fi
 checked=0
 while read -r id; do
   [ -n "$id" ] || continue
-  IFS='|' read -r name pid mode < <(docker inspect -f '{{.Name}}|{{.State.Pid}}|{{.HostConfig.NetworkMode}}' "$id")
+  if ! info=$(docker inspect -f '{{.Name}}|{{.State.Pid}}|{{.HostConfig.NetworkMode}}' "$id"); then
+    problem "cannot inspect container ${id}"
+    continue
+  fi
+  IFS='|' read -r name pid mode <<< "$info"
   name=${name#/}
+  if ! [[ "$pid" =~ ^[0-9]+$ ]] || [ "$pid" -le 1 ]; then
+    problem "${name} has no running process to probe"
+    continue
+  fi
   if [ "$mode" = host ]; then
     problem "${name} runs on the host's network"
     continue

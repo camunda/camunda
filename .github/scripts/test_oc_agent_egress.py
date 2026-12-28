@@ -5,10 +5,12 @@ connection replaced by a local echo server, so no test leaves the machine.
 """
 
 import importlib.util
+import os
 import re
 import socket
 import ssl
 import struct
+import subprocess
 import threading
 from pathlib import Path
 
@@ -426,3 +428,40 @@ def test_the_flakiness_shard_runs_the_refs_tests_only_in_a_checked_sandbox():
     assert "ref: ${{ github.sha }}" in tooling
     assert "path:" not in tooling
     assert "path: ref\n" in workflow[at("- name: Checkout test code"):]
+
+
+@pytest.mark.parametrize("inspect, message", [
+    ("exit 1", "cannot inspect container abc"),
+    ("echo '/db|0|bridge'", "db has no running process to probe"),
+])
+def test_the_container_check_fails_for_a_container_it_cannot_probe(tmp_path, inspect, message):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # Stand-ins: every rule and Docker's resolver setting are in place, one container runs.
+    (bin_dir / "sudo").write_text("""#!/bin/bash
+[ "$1" = -n ] && shift
+case "$1" in
+  iptables|ip6tables)
+    if [ "$2" = -S ]; then
+      reject=icmp-port-unreachable; [ "$1" = ip6tables ] && reject=icmp6-port-unreachable
+      printf '%s\\n' "-N OC_CONTAINER_OUT" "-A OC_CONTAINER_OUT -o docker0 -j RETURN" \\
+        "-A OC_CONTAINER_OUT -o br-+ -j RETURN" "-A OC_CONTAINER_OUT -j REJECT --reject-with $reject"
+    fi ;;
+  jq) echo '["192.0.2.53"]' ;;
+  *) exit 1 ;;
+esac
+""")
+    (bin_dir / "docker").write_text(f"""#!/bin/bash
+case "$1" in
+  ps) echo abc ;;
+  inspect) {inspect} ;;
+esac
+""")
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    result = subprocess.run(["bash", str(SCRIPTS / "oc-agent-container-egress-check.sh")],
+                            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1
+    assert message in result.stdout
+    assert "Docker's resolver" not in result.stdout and "OC_CONTAINER_OUT" not in result.stdout
