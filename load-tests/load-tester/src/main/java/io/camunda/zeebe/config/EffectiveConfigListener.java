@@ -11,6 +11,7 @@ import io.camunda.client.spring.properties.CamundaClientJobWorkerProperties;
 import io.camunda.client.spring.properties.CamundaClientProperties;
 import io.camunda.client.spring.properties.CamundaClientWorkerProperties;
 import io.camunda.client.spring.properties.MultiCamundaClientPropertiesResolver;
+import java.beans.PropertyDescriptor;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -65,13 +66,19 @@ import org.springframework.util.unit.DataSize;
  *       hidden until somebody lists it. The authentication method is the one setting of the
  *       sections {@code auth}, {@code mtls}, {@code cloud}, {@code cluster-variables} and {@code
  *       deployment} that is printed.
+ *   <li>A setting of the client that holds free text, which is text, an address or a list of these,
+ *       is printed only when it is in {@link #CLIENT_TEXT_SETTINGS}. The client is not part of the
+ *       load tester, so a text setting that a release of it adds, which could hold a credential, is
+ *       hidden until somebody lists it. Settings of any other type, such as numbers, durations and
+ *       booleans, are printed without being listed.
  *   <li>The settings in {@link #HIDDEN_SETTINGS} are not printed, as they hold a credential and do
  *       not sit in a section of their own.
  * </ul>
  *
  * <p>The test {@code EffectiveConfigListenerCredentialsTest} fails when a setting that looks like a
- * credential is printed, or when a setting is not printed that is not known to be hidden on
- * purpose, so a credential that is added is hidden before it is released.
+ * credential is printed, when a free text setting of the load tester is printed that nobody listed
+ * there, or when a setting is not printed that is not known to be hidden on purpose, so a
+ * credential that is added is hidden before it is released.
  *
  * <p>The value of an address, which is a setting whose name ends in {@code address}, {@code url},
  * {@code uri} or {@code endpoint}, or a value that is not plain text, is printed as scheme, host
@@ -89,15 +96,11 @@ import org.springframework.util.unit.DataSize;
 public class EffectiveConfigListener implements ApplicationListener<ApplicationPreparedEvent> {
 
   /**
-   * The settings that hold a credential and sit in a section that is printed, by their path from
-   * the properties object that is bound, in kebab case.
+   * The settings of the load tester that hold a credential and sit in a section that is printed, by
+   * their path from the properties object that is bound, in kebab case.
    */
   static final Set<String> HIDDEN_SETTINGS =
-      Set.of(
-          "ca-certificate-path",
-          "optimize.client-id",
-          "optimize.client-secret",
-          "optimize.audience");
+      Set.of("optimize.client-id", "optimize.client-secret", "optimize.audience");
 
   /**
    * The sections of the client that are printed. The other sections of the client are not printed,
@@ -105,6 +108,18 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    */
   static final Set<Class<?>> CLIENT_SECTIONS =
       Set.of(CamundaClientWorkerProperties.class, CamundaClientJobWorkerProperties.class);
+
+  /**
+   * The settings of the client that hold free text and are printed, by the class that has them and
+   * their property name. Any other setting of the client that holds free text is not printed, such
+   * as the path of the certificate authority, which locates a credential.
+   */
+  static final Map<Class<?>, Set<String>> CLIENT_TEXT_SETTINGS =
+      Map.of(
+          CamundaClientProperties.class,
+          Set.of("grpcAddress", "restAddress", "overrideAuthority", "tenantId", "physicalTenantId"),
+          CamundaClientJobWorkerProperties.class,
+          Set.of("type", "name", "fetchVariables", "tenantIds"));
 
   private static final Logger LOGGER = LoggerFactory.getLogger(EffectiveConfigListener.class);
 
@@ -285,8 +300,9 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   /**
-   * The settings of a properties object by path: the ones that are printed, with their value, and
-   * the ones that are not printed, whether they are hidden or have a type that is not printed.
+   * The settings of a properties object by path: the ones that are printed, with their value, the
+   * ones among them that hold free text, and the ones that are not printed, whether they are
+   * hidden, have a type that is not printed or hold free text that nobody listed.
    */
   static Settings walk(final Object properties) {
     return walk(properties, new HashMap<>());
@@ -297,7 +313,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    * printed kept in {@code maskedNames}, by name, so that clients that share it agree on them.
    */
   static Settings walk(final Object properties, final Map<String, String> maskedNames) {
-    final var settings = new Settings(new TreeMap<>(), new TreeSet<>());
+    final var settings = new Settings(new TreeMap<>(), new TreeSet<>(), new TreeSet<>());
     walk(properties, "", settings, maskedNames);
     return settings;
   }
@@ -322,7 +338,15 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
       if (HIDDEN_SETTINGS.contains(name)) {
         settings.notPrinted().add(name);
       } else if (isPlain(type)) {
+        final var freeText = isFreeText(type);
+        if (freeText && !isOwned(getter.getDeclaringClass()) && !isListed(getter, property)) {
+          settings.notPrinted().add(name);
+          continue;
+        }
         settings.printed().put(name, read(bean, getter));
+        if (freeText) {
+          settings.freeText().add(name);
+        }
       } else if (isSection(type.resolve())) {
         Optional.ofNullable(read(bean, getter))
             .ifPresent(section -> walk(section, name + ".", settings, maskedNames));
@@ -352,15 +376,36 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   }
 
   /**
+   * Whether a setting of this type holds free text: text, an address or a list of these. This is
+   * where a credential can be written, unlike a number, a duration, a size, a boolean or an enum.
+   */
+  private static boolean isFreeText(final ResolvableType type) {
+    final var raw = type.resolve(Object.class);
+    final var value =
+        Collection.class.isAssignableFrom(raw) ? type.asCollection().getGeneric(0).resolve() : raw;
+    return value != null
+        && (CharSequence.class.isAssignableFrom(value) || URI.class.isAssignableFrom(value));
+  }
+
+  /** Whether the setting is one of the client in {@link #CLIENT_TEXT_SETTINGS}. */
+  private static boolean isListed(final Method getter, final PropertyDescriptor property) {
+    return CLIENT_TEXT_SETTINGS
+        .getOrDefault(getter.getDeclaringClass(), Set.of())
+        .contains(property.getName());
+  }
+
+  /** Whether the load tester owns the class, as opposed to a class of the client. */
+  private static boolean isOwned(final Class<?> type) {
+    return type.getPackageName().equals(LoadTesterProperties.class.getPackageName());
+  }
+
+  /**
    * Whether a type holds settings that are walked into: a class of the load tester, or one of the
    * client in {@link #CLIENT_SECTIONS}. This is what keeps the sections of the client that are not
    * listed from being printed.
    */
   private static boolean isSection(final @Nullable Class<?> type) {
-    return type != null
-        && !type.isEnum()
-        && (type.getPackageName().equals(LoadTesterProperties.class.getPackageName())
-            || CLIENT_SECTIONS.contains(type));
+    return type != null && !type.isEnum() && (isOwned(type) || CLIENT_SECTIONS.contains(type));
   }
 
   /**
@@ -529,8 +574,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
    * @param printed the settings that are printed, by path, with their value, which is null when the
    *     setting is not set
    * @param notPrinted the settings that are not printed, by path
+   * @param freeText the settings that are printed and hold free text, by path
    */
-  record Settings(Map<String, @Nullable Object> printed, Set<String> notPrinted) {}
+  record Settings(
+      Map<String, @Nullable Object> printed, Set<String> notPrinted, Set<String> freeText) {}
 
   /**
    * The settings of a client that are printed.

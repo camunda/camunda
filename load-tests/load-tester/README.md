@@ -63,14 +63,22 @@ What is printed is decided by the type of a setting, never by its value:
   credential section that a release of the client adds is not printed until somebody lists it in
   `CLIENT_SECTIONS`. The other sections are `auth`, `mtls`, `cloud`, `cluster-variables` and
   `deployment`; of these only `auth.method` is printed.
-- The settings in `HIDDEN_SETTINGS` are not printed: `ca-certificate-path`, and the `client-id`,
-  `client-secret` and `audience` of Optimize, which sit in a section that is printed.
+- A setting of the client that holds free text (text, an address or a list of these) is printed
+  only when it is in `CLIENT_TEXT_SETTINGS`. The client is not part of the load tester, so a text
+  setting that a release of it adds is not printed until somebody lists it. This is why the
+  `ca-certificate-path` is not printed. Settings of the client of any other type, such as numbers,
+  durations and booleans, are printed without being listed.
+- The settings in `HIDDEN_SETTINGS` are not printed: the `client-id`, `client-secret` and
+  `audience` of Optimize, which sit in a section that is printed.
 
-A credential that is added to a section that is printed is printed, as nothing here tells a
-credential from any other setting. `EffectiveConfigListenerCredentialsTest` reads the settings from
-the properties classes and fails when one whose name looks like a credential is printed, and when a
-setting is not printed that nobody decided to hide: hide the setting in `HIDDEN_SETTINGS` then, or
-list the section in `CLIENT_SECTIONS` if it holds no credential.
+A credential that is added to a setting of the load tester that holds free text is printed, as
+nothing here tells a credential from any other setting.
+`EffectiveConfigListenerCredentialsTest` reads the settings from the properties classes to catch
+it before it is released. It fails when a free text setting of the load tester is printed that is
+not in its list: hide the setting in `HIDDEN_SETTINGS` then, or add it to the list if it cannot hold
+a credential. It also fails when a setting of the client is printed or not printed that nobody
+decided about, when a section of the client is added, and when a setting whose name looks like a
+credential is printed.
 
 A value is printed only when it is plain text (letters, digits, spaces and `._/,<>-`), and is
 otherwise `****`, so it cannot hold a line break. The value of an address, a setting whose name
