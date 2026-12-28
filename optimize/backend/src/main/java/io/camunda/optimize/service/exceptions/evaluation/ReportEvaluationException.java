@@ -22,7 +22,12 @@ public class ReportEvaluationException extends OptimizeRuntimeException {
 
   public ReportEvaluationException(
       AuthorizedReportDefinitionResponseDto reportDefinition, Exception e) {
-    super(e.getMessage(), e);
+    this(reportDefinition, e.getMessage(), e);
+  }
+
+  protected ReportEvaluationException(
+      AuthorizedReportDefinitionResponseDto reportDefinition, String message, Exception e) {
+    super(message, e);
     setReportDefinition(reportDefinition);
   }
 

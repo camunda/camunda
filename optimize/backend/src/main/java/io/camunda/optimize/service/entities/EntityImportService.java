@@ -148,10 +148,9 @@ public class EntityImportService {
       }
       return exportDtos;
     } catch (JsonProcessingException e) {
+      log.debug("Could not parse the provided import file", e);
       throw new OptimizeImportFileInvalidException(
-          "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos."
-              + " Error:"
-              + e.getMessage());
+          "Could not import entities because the provided file is not a valid list of OptimizeEntityExportDtos.");
     }
   }
 

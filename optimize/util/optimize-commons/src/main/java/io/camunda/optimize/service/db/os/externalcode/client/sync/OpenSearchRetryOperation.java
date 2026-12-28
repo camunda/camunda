@@ -124,13 +124,15 @@ public abstract class OpenSearchRetryOperation extends OpenSearchSyncOperation {
 
   private void checkForErrors(final GetTasksResponse taskResponse) {
     if (taskResponse.error() != null) {
-      throw new OptimizeRuntimeException(taskResponse.error().reason());
+      log.error("OpenSearch task failed: {}", taskResponse.error().reason());
+      throw new OptimizeRuntimeException("An OpenSearch task failed");
     }
   }
 
   private void checkForFailures(final GetTasksResponse taskResponse) {
     if (taskResponse.response().failures() != null) {
-      throw new OptimizeRuntimeException(taskResponse.response().failures().get(0));
+      log.error("OpenSearch bulk task failed: {}", taskResponse.response().failures().get(0));
+      throw new OptimizeRuntimeException("An OpenSearch bulk task failed");
     }
   }
 
