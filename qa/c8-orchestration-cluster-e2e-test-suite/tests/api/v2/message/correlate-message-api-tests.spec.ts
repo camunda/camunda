@@ -124,7 +124,9 @@ test.describe('Correlate Message API Tests', () => {
         expect(res.status()).toBe(200);
         const json = await res.json();
         assertRequiredFields(json, paginatedResponseFields);
-        expect(json.page.totalItems).toBe(0);
+        expect(json.page.totalItems).toBe(1);
+        expect(json.items[0].processInstanceKey).toBe(state.processInstanceKey);
+        expect(json.items[0].messageSubscriptionState).toBe('CORRELATED');
       }).toPass(defaultAssertionOptions);
     });
   });
