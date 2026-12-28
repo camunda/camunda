@@ -265,6 +265,13 @@ final class MarkerIndexTest {
   }
 
   @Test
+  void shouldRejectInvalidMarkerIndexRanges() {
+    // when / then
+    assertThatThrownBy(() -> markers(0, 1)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> markers(2, 1)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void shouldFailOnMissingCoverageOrCorruptFallbackBody() throws IOException {
     // given
     checkpoint(2, CheckpointIntent.CREATED, marker(2, 2));
