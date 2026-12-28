@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class CaseTitleTest {
 
   private static final String FALLBACK = "Loan application";
+  // U+1F600, a surrogate pair: two UTF-16 units
+  private static final String GRINNING_FACE = "\uD83D\uDE00";
 
   @Test
   void shouldUseText() {
@@ -72,7 +74,7 @@ final class CaseTitleTest {
     final var title = CaseTitle.of(text, () -> FALLBACK);
 
     // then
-    assertThat(title).hasSize(CaseTitle.MAX_LENGTH);
+    assertThat(title).hasSize(CaseTitle.MAX_LENGTH).isEqualTo("a".repeat(253) + "...");
   }
 
   @Test
@@ -81,6 +83,18 @@ final class CaseTitleTest {
     final var title = CaseTitle.of(null, () -> "b".repeat(CaseTitle.MAX_LENGTH + 10));
 
     // then
-    assertThat(title).hasSize(CaseTitle.MAX_LENGTH);
+    assertThat(title).hasSize(CaseTitle.MAX_LENGTH).isEqualTo("b".repeat(253) + "...");
+  }
+
+  @Test
+  void shouldNotSplitEmojiAtTheCut() {
+    // given: the emoji takes units 252 and 253, the cut before the ellipsis falls between them
+    final var text = "a".repeat(252) + GRINNING_FACE + "tail";
+
+    // when
+    final var title = CaseTitle.of(text, () -> FALLBACK);
+
+    // then
+    assertThat(title).isEqualTo("a".repeat(252) + "...");
   }
 }
