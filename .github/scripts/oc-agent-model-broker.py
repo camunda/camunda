@@ -244,7 +244,10 @@ def exchange(upstream, conn, payload):
                 data = upstream.recv(65536)
             except ssl.SSLWantReadError:
                 sel.modify(upstream, selectors.EVENT_READ)
-            except (ssl.SSLWantWriteError, BlockingIOError):
+            except ssl.SSLWantWriteError:
+                # TLS can need to write even during a read, e.g. to answer a renegotiation.
+                sel.modify(upstream, selectors.EVENT_WRITE)
+            except BlockingIOError:
                 sel.modify(upstream, selectors.EVENT_WRITE if sent < len(view) else selectors.EVENT_READ)
             else:
                 if not data:

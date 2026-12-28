@@ -380,3 +380,37 @@ def test_a_gone_client_ends_the_call_while_its_request_is_still_being_sent(tmp_p
     worker.join(5)
     assert not worker.is_alive()
     theirs.close()
+
+
+def test_a_read_that_tls_needs_to_write_for_waits_to_write():
+    class Upstream:
+        """Raises SSLWantWriteError on its first read, then ends the answer."""
+
+        def __init__(self, sock):
+            self.sock, self.reads = sock, 0
+
+        def fileno(self):
+            return self.sock.fileno()
+
+        def setblocking(self, flag):
+            self.sock.setblocking(flag)
+
+        def send(self, data):
+            return len(data)
+
+        def recv(self, size):
+            self.reads += 1
+            if self.reads == 1:
+                raise ssl.SSLWantWriteError()
+            return b"" if self.reads > 2 else b"HTTP/1.1 200 OK\r\n\r\n"
+
+    ours, theirs = socket.socketpair()
+    client, conn = socket.socketpair()
+    upstream = Upstream(ours)
+    # Nothing ever becomes readable on the upstream socket, only writable.
+    done = threading.Thread(target=broker.exchange, args=(upstream, conn, b"request"), daemon=True)
+    done.start()
+    done.join(5)
+    assert not done.is_alive()
+    client.settimeout(5)
+    assert client.recv(4096) == b"HTTP/1.1 200 OK\r\n\r\n"
