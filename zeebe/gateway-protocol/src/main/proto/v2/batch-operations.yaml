@@ -613,8 +613,9 @@ components:
         filter:
           allOf:
             - $ref: 'decision-instances.yaml#/components/schemas/DecisionInstanceFilter'
+          minProperties: 1
           description: |
-            The decision instance filter.
+            The decision instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -633,8 +634,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -658,8 +660,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -683,8 +686,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -704,8 +708,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -754,8 +759,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -805,8 +811,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
@@ -827,8 +834,9 @@ components:
         filter:
           allOf:
             - $ref: 'process-instances.yaml#/components/schemas/ProcessInstanceFilter'
+          minProperties: 1
           description: |
-            The process instance filter.
+            The process instance filter. At least one property must be set.
             A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
             at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
             rather than being silently ignored.
