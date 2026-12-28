@@ -76,7 +76,7 @@ def test_every_socket_the_namespace_hides_is_probed_by_the_boundary_check():
 
 
 def test_the_namespace_shell_sets_the_broker_socket_only_once():
-    inner = (SCRIPTS / "oc-agent-netns.sh").read_text().split("exec unshare", 1)[1]
+    inner = (SCRIPTS / "oc-agent-netns.sh").read_text().split("unshare --net", 1)[1]
     assert len(re.findall(r"\bsock=", inner)) == 1
     assert not re.search(r"\bfor\s+sock\b", inner)
 

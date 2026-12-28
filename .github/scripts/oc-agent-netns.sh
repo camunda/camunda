@@ -24,18 +24,20 @@ usage() { echo "usage: oc-agent-netns -- <command> [args]..." >&2; exit 2; }
 sock=/run/oc-agent-egress/broker.sock
 [ -S "$sock" ] || { echo "oc-agent-netns: the model broker is not running" >&2; exit 1; }
 key_file=/run/oc-agent-egress/model-key
-wrote_key=0
+# This shell outlives the namespace so that the key goes whatever way the run ends,
+# and a later launch without a key cannot use this one.
+trap 'rm -f "$key_file" "${key_file}.tmp"' EXIT
+rm -f "$key_file" "${key_file}.tmp"
 if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
   (umask 077 && printf '%s\n' "$ANTHROPIC_API_KEY" > "${key_file}.tmp" && mv -f "${key_file}.tmp" "$key_file") \
     || { echo "oc-agent-netns: cannot hand the key to the model broker" >&2; exit 1; }
-  wrote_key=1
 fi
 unset ANTHROPIC_API_KEY
 
 # shellcheck disable=SC2016 # expanded by the inner shell
-exec unshare --net --mount --propagation private -- /bin/bash -c '
+unshare --net --mount --propagation private -- /bin/bash -c '
   set -uo pipefail
-  sock=$1 key_file=$2 wrote_key=$3; shift 3
+  sock=$1; shift
   # As in oc-agent-exec: hosted images leave directories here writable by
   # everyone, some behind symlinks, and the runner later executes them.
   for dir in /usr /opt /etc; do
@@ -82,5 +84,13 @@ fcntl.ioctl(socket.socket(), 0x8914, struct.pack(\"16sH\", b\"lo\", 0x1 | 0x8 | 
   kill "$bridge" 2>/dev/null
   # Nothing Claude Code started may outlive it.
   /usr/libexec/oc-agent/oc-agent-kill oc-claude || rc=1
-  [ "$wrote_key" = 0 ] || rm -f "$key_file" || rc=1
-  exit "$rc"' oc-agent-netns "$sock" "$key_file" "$wrote_key" "$@"
+  exit "$rc"' oc-agent-netns "$sock" "$@" &
+ns=$!
+trap 'kill -TERM "$ns" 2>/dev/null' TERM INT HUP
+rc=0
+wait "$ns" || rc=$?
+while kill -0 "$ns" 2>/dev/null; do
+  rc=0
+  wait "$ns" || rc=$?
+done
+exit "$rc"

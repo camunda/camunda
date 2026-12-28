@@ -25,6 +25,7 @@ Usage: oc-agent-model-broker <socket path> <key file>
 import json
 import os
 import re
+import selectors
 import socket
 import ssl
 import sys
@@ -39,7 +40,12 @@ TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 # header upstream, past the checks here.
 VALUE = re.compile(r"[\t\x20-\x7e]*")
 MAX_HEAD = 65536
-MAX_BODY = 64 * 1024 * 1024
+# The Messages API's own request cap.
+MAX_BODY = 32 * 1024 * 1024
+# Bounds the broker's memory: each handler holds at most one body, and decoding
+# JSON costs several times its size, so only two decode at once.
+MAX_HANDLERS = 16
+DECODING = threading.BoundedSemaphore(2)
 # Not passed on: hop-by-hop headers, and the ones set here.
 DROPPED = frozenset({
     "connection", "keep-alive", "proxy-connection", "proxy-authorization", "proxy-authenticate",
@@ -137,7 +143,7 @@ def check_body(body):
 
 def read_request(conn):
     """(method, path, query, headers, body) of the one request on conn."""
-    buf = b""
+    buf = bytearray()
     while b"\r\n\r\n" not in buf:
         data = conn.recv(65536)
         if not data:
@@ -146,6 +152,7 @@ def read_request(conn):
         if b"\r\n\r\n" not in buf and len(buf) > MAX_HEAD:
             raise Refused("a request head over the size cap")
     head, _, body = buf.partition(b"\r\n\r\n")
+    head = bytes(head)
     if len(head) > MAX_HEAD:
         raise Refused("a request head over the size cap")
     method, path, query, headers = parse_head(head)
@@ -159,7 +166,8 @@ def read_request(conn):
         body += data
     if len(body) != length:
         raise Refused("bytes after the body")
-    check_body(body)
+    with DECODING:
+        check_body(body)
     return method, path, query, headers, body
 
 
@@ -211,14 +219,38 @@ def handle(conn, key_file, connect=connect_tls):
         # A streamed answer can pause for minutes between events.
         upstream.settimeout(900)
         upstream.sendall(upstream_request(*request, read_key(key_file)))
-        while data := upstream.recv(65536):
-            conn.sendall(data)
+        del request
+        relay(upstream, conn)
     except OSError:
         pass
     finally:
         conn.close()
         if upstream is not None:
             upstream.close()
+
+
+def relay(upstream, conn):
+    """Sends the answer on until it ends or the client goes away."""
+    with selectors.DefaultSelector() as sel:
+        sel.register(upstream, selectors.EVENT_READ)
+        sel.register(conn, selectors.EVENT_READ)
+        while True:
+            # TLS can hold decrypted bytes that select does not see.
+            if not getattr(upstream, "pending", lambda: 0)():
+                ready = sel.select(timeout=900)
+                if not ready or any(key.fileobj is conn for key, _ in ready):
+                    return
+            data = upstream.recv(65536)
+            if not data:
+                return
+            conn.sendall(data)
+
+
+def handle_bounded(slots, conn, key_file, connect):
+    try:
+        handle(conn, key_file, connect)
+    finally:
+        slots.release()
 
 
 def serve(path, key_file, connect=connect_tls):
@@ -231,9 +263,12 @@ def serve(path, key_file, connect=connect_tls):
     finally:
         os.umask(old)
     server.listen(64)
+    slots = threading.BoundedSemaphore(MAX_HANDLERS)
     while True:
+        # Further connections wait in the listen backlog until a handler is free.
+        slots.acquire()
         conn, _ = server.accept()
-        threading.Thread(target=handle, args=(conn, key_file, connect), daemon=True).start()
+        threading.Thread(target=handle_bounded, args=(slots, conn, key_file, connect), daemon=True).start()
 
 
 def main(argv):

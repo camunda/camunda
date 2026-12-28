@@ -226,7 +226,7 @@ def test_the_launcher_gives_claude_code_the_placeholder_and_the_broker_the_key()
     assert "ANTHROPIC_BASE_URL=http://127.0.0.1:3128" in netns
     for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ANTHROPIC_AUTH_TOKEN"):
         assert f"-u {name}" in netns
-    outer = netns.split("exec unshare", 1)[0]
+    outer = netns.split("unshare --net", 1)[0]
     assert "unset ANTHROPIC_API_KEY" in outer
     assert "/run/oc-agent-egress/model-key" in outer
     setup = (SCRIPTS / "oc-agent-sandbox-setup.sh").read_text()
@@ -240,3 +240,69 @@ def test_the_boundary_check_probes_each_refusal_and_a_passing_call():
     for kind in ("a key of its own", "an Authorization header", "another path", "mcp_servers",
                  "a server-side tool", "a url source"):
         assert f'["{kind}"]=' in check, kind
+
+
+def test_the_answer_stops_when_the_client_goes_away(tmp_path):
+    key_file = tmp_path / "model-key"
+    client, server_side = socket.socketpair()
+    ours, theirs = socket.socketpair()
+    worker = threading.Thread(target=broker.handle, args=(server_side, str(key_file), lambda: ours),
+                              daemon=True)
+    worker.start()
+    client.sendall(request())
+    theirs.settimeout(5)
+    assert theirs.recv(65536).startswith(b"POST /v1/messages")
+    theirs.sendall(b"HTTP/1.1 200 OK\r\n\r\nevent: ping\n\n")
+    client.settimeout(5)
+    assert client.recv(65536).startswith(b"HTTP/1.1 200 OK")
+    client.close()
+    worker.join(5)
+    assert not worker.is_alive()
+    # The endpoint sees its connection closed although it never ended the answer.
+    assert theirs.recv(65536) == b""
+
+
+def test_the_broker_runs_a_bounded_number_of_handlers(tmp_path, monkeypatch):
+    monkeypatch.setattr(broker, "MAX_HANDLERS", 1)
+    path = tmp_path / "broker.sock"
+    release = threading.Event()
+    calls = []
+
+    def connect():
+        calls.append(1)
+        release.wait(10)
+        raise OSError("unreachable")
+
+    threading.Thread(target=broker.serve, args=(str(path), str(tmp_path / "key"), connect),
+                     daemon=True).start()
+    for _ in range(100):
+        if path.exists():
+            break
+        threading.Event().wait(0.02)
+    clients = []
+    for _ in range(2):
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.connect(str(path))
+        client.settimeout(10)
+        client.sendall(request())
+        clients.append(client)
+    threading.Event().wait(0.5)
+    assert len(calls) == 1
+    release.set()
+    for client in clients:
+        assert client.recv(4096).startswith(b"HTTP/1.1 502 ")
+        client.close()
+    assert len(calls) == 2
+
+
+def test_the_launcher_removes_the_key_however_the_run_ends():
+    netns = (SCRIPTS / "oc-agent-netns.sh").read_text()
+    outer = netns.split("unshare --net", 1)[0]
+    assert "exec unshare" not in netns
+    trap = """trap 'rm -f "$key_file" "${key_file}.tmp"' EXIT"""
+    # Set before the key is written; a launch without a key removes an old one.
+    assert outer.index(trap) < outer.index('printf \'%s\\n\' "$ANTHROPIC_API_KEY"')
+    assert outer.index('\nrm -f "$key_file" "${key_file}.tmp"\n') < outer.index('if [ -n "${ANTHROPIC_API_KEY:-}" ]')
+    after = netns.rsplit("oc-agent-netns \"$sock\" \"$@\" &", 1)[1]
+    assert """trap 'kill -TERM "$ns" 2>/dev/null' TERM INT HUP""" in after
+    assert 'exit "$rc"' in after
