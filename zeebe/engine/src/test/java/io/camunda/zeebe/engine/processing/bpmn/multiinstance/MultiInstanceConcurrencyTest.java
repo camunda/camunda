@@ -26,6 +26,7 @@ import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
@@ -437,6 +438,105 @@ public class MultiInstanceConcurrencyTest {
     assertThat(rejectedBodyCompletions)
         .describedAs("the body does not reject a COMPLETE_ELEMENT command")
         .isEmpty();
+    final List<Record<?>> errors =
+        RecordingExporter.expectNoMatchingRecords(
+            stream ->
+                stream
+                    .filter(r -> r.getValueType() == ValueType.ERROR)
+                    .collect(Collectors.toList()));
+    assertThat(errors).describedAs("the instance is not banned").isEmpty();
+  }
+
+  @Test
+  public void shouldTerminateParallelBodyWhenLastIterationEndListenerCompletesWhileTerminating() {
+    assertLastIterationEndListenerCompletesWhileBodyIsTerminating(true);
+  }
+
+  @Test
+  public void shouldTerminateSequentialBodyWhenLastIterationEndListenerCompletesWhileTerminating() {
+    assertLastIterationEndListenerCompletesWhileBodyIsTerminating(false);
+  }
+
+  /**
+   * An interrupting timer boundary event terminates the body while its only iteration waits for its
+   * end listener job. The iteration is not terminated, so when the listener job completes it is the
+   * last child to finish and must end the body, otherwise nothing does.
+   */
+  private void assertLastIterationEndListenerCompletesWhileBodyIsTerminating(
+      final boolean parallel) {
+    // given
+    final var processId = helper.getBpmnProcessId();
+    final var jobType = helper.getJobType();
+    final var endListenerType = jobType + "-end-el";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask(
+                    "task",
+                    t ->
+                        t.zeebeJobType(jobType)
+                            .zeebeEndExecutionListener(endListenerType)
+                            .multiInstance(
+                                mi -> {
+                                  mi.zeebeInputCollectionExpression("[1]")
+                                      .zeebeInputElement("item");
+                                  if (parallel) {
+                                    mi.parallel();
+                                  } else {
+                                    mi.sequential();
+                                  }
+                                }))
+                .boundaryEvent("timer", b -> b.cancelActivity(true).timerWithDuration("PT1H"))
+                .endEvent("timer-end")
+                .moveToActivity("task")
+                .endEvent("task-end")
+                .done())
+        .deploy();
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final var taskJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(jobType)
+            .getFirst();
+    ENGINE.job().withKey(taskJob.getKey()).complete();
+    final var listenerJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(endListenerType)
+            .getFirst();
+    final var timer =
+        RecordingExporter.timerRecords(TimerIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+
+    // when
+    // The listener job completion is processed after the timer trigger but before the iteration's
+    // termination command, so the iteration finishes while the body is terminating.
+    ENGINE.writeRecords(
+        RecordToWrite.command().timer(TimerIntent.TRIGGER, timer.getValue()).key(timer.getKey()),
+        RecordToWrite.command()
+            .key(listenerJob.getKey())
+            .job(JobIntent.COMPLETE, listenerJob.getValue()));
+
+    // then
+    final var records =
+        RecordingExporter.processInstanceRecords()
+            .withProcessInstanceKey(processInstanceKey)
+            .limitToProcessInstanceCompleted()
+            .toList();
+    assertThat(
+            keysOf(
+                records,
+                BpmnElementType.MULTI_INSTANCE_BODY,
+                ProcessInstanceIntent.ELEMENT_TERMINATED))
+        .hasSize(1);
+    assertEveryActivatedInstanceHasFinished(records, BpmnElementType.SERVICE_TASK);
+    assertThat(records)
+        .filteredOn(r -> r.getValue().getElementId().equals("timer-end"))
+        .extracting(Record::getIntent)
+        .contains(ProcessInstanceIntent.ELEMENT_COMPLETED);
     final List<Record<?>> errors =
         RecordingExporter.expectNoMatchingRecords(
             stream ->
