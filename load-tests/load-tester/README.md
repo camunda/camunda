@@ -52,6 +52,10 @@ tester is defined, are always those of the shared `camunda.client.worker`, and w
 configured its executor is the shared one, sized by `camunda.client.execution-threads`. So for these
 settings the lines of the shared client show what runs, and those of a named client may not.
 
+The worker settings are defaults, and a value set on the `@JobWorker` annotation wins over them. The
+worker of the load tester sets `autoComplete = false`, so the line `auto-complete=true` of the
+defaults is printed while the worker completes its jobs itself.
+
 A setting that nothing reads is not printed, so a misspelled name does not show up: the property is
 not printed because the application ignores it.
 
