@@ -11,6 +11,7 @@ import static io.camunda.zeebe.backup.upload.JournalHeadMovedException.seekExact
 
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupSegmentMetadataKeys;
 import io.camunda.zeebe.backup.log.MarkerIndex;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
@@ -78,8 +79,8 @@ final class BackupSegmentUploader {
    * {@code targetIndex} as one object, leaving {@code reader} at the first entry not uploaded.
    *
    * @param nonContiguousSince the index the latest gap of the uploaded log is bounded by, recorded
-   *     in the object's {@link LogUploader#METADATA_KEY_NON_CONTIGUOUS} marker, or empty if the log
-   *     is contiguous
+   *     in the object's {@link BackupSegmentMetadataKeys#NON_CONTIGUOUS} marker, or empty if the
+   *     log is contiguous
    * @throws JournalHeadMovedException if the reader skips entries or can no longer seek back
    */
   UploadedSegment upload(
@@ -98,7 +99,7 @@ final class BackupSegmentUploader {
       final byte[] marker =
           ByteBuffer.allocate(Long.BYTES).putLong(nonContiguousSince.getAsLong()).array();
       writerOptions =
-          writerOptions.withExtraMetadata(Map.of(LogUploader.METADATA_KEY_NON_CONTIGUOUS, marker));
+          writerOptions.withExtraMetadata(Map.of(BackupSegmentMetadataKeys.NON_CONTIGUOUS, marker));
     }
 
     try (final var staging = new StagingBuffer(scratchDirectory, options.spillThresholdBytes());

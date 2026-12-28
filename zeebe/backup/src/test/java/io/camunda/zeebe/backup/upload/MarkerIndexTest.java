@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.backup.upload;
 
+import static io.camunda.zeebe.backup.common.BackupSegmentMetadataKeys.MARKER_INDEX;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -57,7 +58,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class MarkerIndexTest {
   private static final LogId LOG = new LogId("cluster", "tenant", 1);
   private static final UUID HISTORY = UUID.randomUUID();
-  private static final int MARKERS = 0x7002;
   private static final int HEADER = MessageHeaderEncoder.ENCODED_LENGTH;
   private static final int INTENT_END =
       RecordMetadataEncoder.intentEncodingOffset() + RecordMetadataEncoder.intentEncodingLength();
@@ -95,7 +95,7 @@ final class MarkerIndexTest {
     assertThat(markers(12, 12)).containsExactly(first);
     assertThat(markers(13, 15)).isEmpty();
     assertThat(store.bodyReads).isZero();
-    assertThat(segment.metadata().unknown().get(LogUploader.METADATA_KEY_NON_CONTIGUOUS))
+    assertThat(segment.metadata().unknown().get(0x7001))
         .containsExactly(ByteBuffer.allocate(Long.BYTES).putLong(9).array());
 
     // Same journal in an old object, no index.
@@ -128,13 +128,13 @@ final class MarkerIndexTest {
     }
     // when
     final var full = upload(1, 256);
-    assertThat(full.metadata().unknown().get(MARKERS)).hasSize(9236);
+    assertThat(full.metadata().unknown().get(0x7002)).hasSize(9236);
     assertThat(markers(1, 256)).hasSize(256);
     assertThat(store.bodyReads).isZero();
     store.deletePrefix(LOG.segmentsPrefix(HISTORY));
     final var segment = upload(1, 257);
     // then
-    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKERS);
+    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKER_INDEX);
     assertThat(markers(1, 257)).hasSize(257).endsWith(new Marker(257, 257, 257, 1234, 3));
     assertThat(store.bodyReads).isOne();
   }
@@ -144,13 +144,13 @@ final class MarkerIndexTest {
     // given - a truncated index and an index copied from a shorter object
     checkpoint(1, CheckpointIntent.CREATED, marker(1, 1));
     checkpoint(2, CheckpointIntent.CREATED, marker(2, 2));
-    final var prefix = upload(1, 1).metadata().unknown().get(MARKERS);
-    final var complete = upload(1, 2).metadata().unknown().get(MARKERS);
+    final var prefix = upload(1, 1).metadata().unknown().get(MARKER_INDEX);
+    final var complete = upload(1, 2).metadata().unknown().get(MARKER_INDEX);
     final var badLastRow = complete.clone();
     Arrays.fill(badLastRow, badLastRow.length - Integer.BYTES, badLastRow.length, (byte) 0);
     for (final var partial : List.of(prefix, Arrays.copyOf(complete, prefix.length), badLastRow)) {
       store.deletePrefix(LOG.segmentsPrefix(HISTORY));
-      write(1, 2, Map.of(MARKERS, partial));
+      write(1, 2, Map.of(MARKER_INDEX, partial));
       // when / then
       assertThat(markers(1, 2)).extracting(Marker::checkpointId).containsExactly(1L, 2L);
     }
@@ -163,12 +163,12 @@ final class MarkerIndexTest {
       final long id, final long position, final long timestamp) throws IOException {
     // given - the event at position 91 must refer to an earlier command
     checkpoint(1, CheckpointIntent.CREATED, marker(1, 1));
-    final var index = upload(1, 1).metadata().unknown().get(MARKERS);
+    final var index = upload(1, 1).metadata().unknown().get(MARKER_INDEX);
     final var row = ByteBuffer.wrap(index).order(ByteOrder.LITTLE_ENDIAN);
     row.position(20 + Long.BYTES); // index header and event index
     row.putLong(id).putLong(position).putLong(timestamp);
     store.deletePrefix(LOG.segmentsPrefix(HISTORY));
-    write(1, 1, Map.of(MARKERS, index));
+    write(1, 1, Map.of(MARKER_INDEX, index));
 
     // when / then
     assertThat(markers(1, 1)).containsExactly(new Marker(1, 1, 1, 1234, 3));
@@ -223,7 +223,7 @@ final class MarkerIndexTest {
     final var segment = upload(1, 1);
 
     // then
-    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKERS);
+    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKER_INDEX);
     assertThatThrownBy(() -> markers(1, 1))
         .isInstanceOf(BackupLogException.class)
         .hasMessage("Invalid marker record at position 91");
@@ -256,7 +256,7 @@ final class MarkerIndexTest {
     // when
     final var segment = upload(1, 3);
     // then
-    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKERS);
+    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKER_INDEX);
     assertThat(markers(3, 3)).containsExactly(new Marker(3, 3, 3, 1234, 3));
     assertThatThrownBy(() -> markers(1, 3))
         .isInstanceOf(BackupLogException.class)

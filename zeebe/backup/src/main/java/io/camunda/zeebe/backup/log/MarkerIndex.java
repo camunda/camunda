@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.backup.log;
 
+import io.camunda.zeebe.backup.common.BackupSegmentMetadataKeys;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter.RecordIndex;
@@ -32,13 +33,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Optional segment metadata for counted, creation-time stamped CHECKPOINT.CREATED marker events.
- * The metadata key {@code 0x7002} identifies the layout. The metadata CRC covers a 20-byte
+ * Under {@link BackupSegmentMetadataKeys#MARKER_INDEX}, the metadata CRC covers a 20-byte
  * little-endian header (two inclusive i64 object indices and an i32 row count) and at most 256 rows
  * (four i64s and an i32 in {@link Marker} order). Only a complete index (including an explicit
  * empty one) can replace scanning this object's body.
  */
 public final class MarkerIndex implements RecordIndex {
-  private static final int KEY = 0x7002;
   private static final int HEADER_BYTES = 2 * Long.BYTES + Integer.BYTES;
   private static final int ROW_BYTES = 4 * Long.BYTES + Integer.BYTES;
   private static final int MAX_ROWS = 256;
@@ -84,12 +84,12 @@ public final class MarkerIndex implements RecordIndex {
           .putLong(marker.checkpointTimestamp())
           .putInt(marker.numberOfPartitions());
     }
-    return Map.of(KEY, buffer.array());
+    return Map.of(BackupSegmentMetadataKeys.MARKER_INDEX, buffer.array());
   }
 
   static Optional<List<Marker>> read(
       final BackupSegment segment, final long fromIndex, final long toIndex) {
-    final var bytes = segment.metadata().unknown().get(KEY);
+    final var bytes = segment.metadata().unknown().get(BackupSegmentMetadataKeys.MARKER_INDEX);
     if (bytes == null || bytes.length < HEADER_BYTES) {
       return Optional.empty();
     }

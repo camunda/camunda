@@ -70,14 +70,6 @@ public final class LogUploader {
   public static final String STAGING_FILE_PREFIX = StagingBuffer.TEMP_FILE_PREFIX;
   public static final String STAGING_FILE_SUFFIX = StagingBuffer.TEMP_FILE_SUFFIX;
 
-  /**
-   * Segment metadata key marking a segment uploaded after a log-compaction gap. Its value is the
-   * first index uploaded after the gap, or a later index bounding it, as 8 big-endian bytes, so
-   * store-tail recovery keeps {@code contiguous = false} and can tell whether a newer confirmed
-   * backup checkpoint supersedes the gap.
-   */
-  static final int METADATA_KEY_NON_CONTIGUOUS = 0x7001;
-
   private static final int LIST_PAGE_SIZE = 1000;
   // Each batch gets its own replication deadline, independent of the retained journal length.
   private static final int REPLICATION_BATCH_SIZE = 128;
