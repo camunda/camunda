@@ -87,8 +87,26 @@ public record LogId(String clusterId, String tenantId, int partitionId) {
     if (!key.startsWith(prefix) || !key.endsWith(SNAPSHOT_MANIFEST_SUFFIX)) {
       return Optional.empty();
     }
-    final String id =
-        key.substring(prefix.length(), key.length() - SNAPSHOT_MANIFEST_SUFFIX.length());
+    return decodeSnapshotId(
+        key.substring(prefix.length(), key.length() - SNAPSHOT_MANIFEST_SUFFIX.length()));
+  }
+
+  /**
+   * Returns the original snapshot ID for a direct file under this partition's snapshot data prefix.
+   */
+  public Optional<String> tryParseSnapshotDataKey(final String key) {
+    final String prefix = snapshotDataPrefix();
+    if (!key.startsWith(prefix)) {
+      return Optional.empty();
+    }
+    final int slash = key.indexOf('/', prefix.length());
+    if (slash < 0 || slash == key.length() - 1 || slash != key.lastIndexOf('/')) {
+      return Optional.empty();
+    }
+    return decodeSnapshotId(key.substring(prefix.length(), slash));
+  }
+
+  private static Optional<String> decodeSnapshotId(final String id) {
     try {
       return Optional.of(KeyEncoding.decodeCanonical(id));
     } catch (final IllegalArgumentException ignored) {

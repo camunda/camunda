@@ -88,6 +88,24 @@ final class BackupSegmentKeyTest {
   }
 
   @Test
+  void shouldDecodeOnlyDirectSnapshotDataKeysOfThisPartition() {
+    // given
+    final var logId = new LogId("cluster", "tenant", 1);
+    final var id = "٤-١-٨-٨-٠";
+    final var prefix = logId.snapshotPrefix(id);
+    final var key = prefix + "CURRENT";
+
+    // when / then
+    assertThat(logId.tryParseSnapshotDataKey(key)).contains(id);
+    assertThat(new LogId("cluster", "tenant", 2).tryParseSnapshotDataKey(key)).isEmpty();
+    assertThat(logId.tryParseSnapshotDataKey(logId.snapshotDataPrefix() + "file")).isEmpty();
+    assertThat(logId.tryParseSnapshotDataKey(prefix)).isEmpty();
+    assertThat(logId.tryParseSnapshotDataKey(prefix + "nested/file")).isEmpty();
+    assertThat(logId.tryParseSnapshotDataKey(logId.snapshotDataPrefix() + id + "/file")).isEmpty();
+    assertThat(logId.tryParseSnapshotDataKey(logId.snapshotDataPrefix() + "%34/file")).isEmpty();
+  }
+
+  @Test
   void shouldRejectUnpairedSurrogateInSnapshotId() {
     // given
     final var logId = new LogId("cluster", "tenant", 1);

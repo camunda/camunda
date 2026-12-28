@@ -123,25 +123,32 @@ final class BackupCatalogTest {
   }
 
   @Test
-  void shouldOnlyAcceptCanonicalAsciiSnapshotIdsForReplay() {
+  void shouldAcceptSnapshotIdsWithOneConsistentSetOfDecimalDigits() {
     // given
     final var id = "4-1-8-8-0";
 
     // when / then
-    assertThat(SnapshotInventory.parseCatalogId(id)).isNotNull();
-    assertThat(SnapshotInventory.parseCatalogId(id + "-0")).isNotNull();
-    assertThat(SnapshotInventory.parseCatalogId(id + "-abcdef09")).isNotNull();
+    assertThat(SnapshotInventory.parseId(id)).isNotNull();
+    assertThat(SnapshotInventory.parseId("٤-١-٨-٨-٠")).isNotNull();
+    assertThat(SnapshotInventory.parseId("۴-۱-۸-۸-۰-1a")).isNotNull();
+    assertThat(SnapshotInventory.parseId(id + "-0")).isNotNull();
+    assertThat(SnapshotInventory.parseId(id + "-abcdef09")).isNotNull();
     for (final var invalid :
         List.of(
             "04-1-8-8-0",
-            "٤-١-٨-٨-٠",
+            "٤-1-٨-٨-٠",
+            "٤-١-٠٨-٨-٠",
+            "٤-١-٨-٨-٠-٢",
+            "٤-١-٨-٨-٠-",
+            "+4-1-8-8-0",
+            "4-1-8-8-+0",
             id + "-",
             id + "-00",
             id + "-abcdef091",
             id + "-ABC",
             id + "-1-2",
             "invalid")) {
-      assertThat(SnapshotInventory.parseCatalogId(invalid)).as(invalid).isNull();
+      assertThat(SnapshotInventory.parseId(invalid)).as(invalid).isNull();
     }
   }
 
