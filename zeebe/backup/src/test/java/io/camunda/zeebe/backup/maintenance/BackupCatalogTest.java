@@ -15,6 +15,7 @@ import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import io.camunda.zeebe.backup.maintenance.BackupCatalog.Entry;
 import io.camunda.zeebe.backup.maintenance.BackupCatalog.Projection;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
@@ -54,10 +55,11 @@ final class BackupCatalogTest {
     final var before = catalog.projection();
 
     // when
-    assertThatThrownBy(() -> catalog.delete(120, 1)).hasMessageContaining("Invalid deletion");
-    assertThatThrownBy(() -> catalog.delete(130, 4)).hasMessageContaining("Invalid deletion");
+    assertThatThrownBy(() -> catalog.delete(120, 1))
+        .hasMessageContaining("decision position 120 must exceed revision 120");
+    assertThatThrownBy(() -> catalog.delete(130, 4)).hasMessageContaining("Backup 4 is not live");
     catalog.delete(130, 2);
-    assertThatThrownBy(() -> catalog.delete(140, 2)).hasMessageContaining("Invalid deletion");
+    assertThatThrownBy(() -> catalog.delete(140, 2)).hasMessageContaining("Backup 2 is not live");
 
     // then
     final var after = catalog.projection();
@@ -76,13 +78,17 @@ final class BackupCatalogTest {
     final var empty = catalog.projection();
 
     // when / then: regress one coordinate at a time
-    assertThatThrownBy(() -> catalog.confirm(120, delayed)).hasMessageContaining("Regressing");
+    assertThatThrownBy(() -> catalog.confirm(120, delayed))
+        .hasMessageContaining("Backup 2")
+        .hasMessageContaining("Regressing snapshotIndex: 3 < 4");
     assertThatThrownBy(() -> catalog.confirm(121, proposal(2, 4, 2)))
-        .hasMessageContaining("Regressing");
+        .hasMessageContaining("Regressing requiredSegmentEnd: 2 < 3");
     assertThatThrownBy(() -> catalog.confirm(122, proposal(1, 5, 4, 12, 10)))
-        .hasMessageContaining("Regressing");
+        .hasMessageContaining("Regressing checkpointId: 1 <= 1");
+    assertThatThrownBy(() -> catalog.confirm(123, proposal(2, 5, 4, 11, 10)))
+        .hasMessageContaining("Regressing checkpointPosition: 11 <= 11");
     assertThatThrownBy(() -> catalog.confirm(109, proposal(2, 5, 4)))
-        .hasMessageContaining("Invalid confirmation");
+        .hasMessageContaining("decision position 109 must exceed revision 110");
     assertThat(catalog.projection()).isEqualTo(empty);
     assertThat(empty.live()).isEmpty();
     assertThat(published.live()).containsExactly(empty.lastConfirmed());
@@ -90,7 +96,7 @@ final class BackupCatalogTest {
     // A rejected attempt does not consume the ID. The accepted retry cannot be replaced.
     catalog.confirm(123, proposal(2, 4, 3));
     assertThatThrownBy(() -> catalog.confirm(124, proposal(2, 5, 4)))
-        .hasMessageContaining("Regressing");
+        .hasMessageContaining("Regressing checkpointId: 2 <= 2");
     final var replay = new BackupCatalog(LOG_ID, ROOT);
     replay.confirm(100, proposal(1, 4, 3));
     replay.delete(110, 1);
@@ -111,13 +117,19 @@ final class BackupCatalogTest {
         new PreparedBackup(valid.backup(), valid.firstLogPosition(), -1, 4, OptionalLong.empty());
 
     // when / then
-    assertThatThrownBy(() -> catalog.confirm(100, wrong)).hasMessageContaining("Invalid snapshot");
+    assertThatThrownBy(() -> catalog.confirm(98, proposal(1, 4, 3, 5, 8)))
+        .hasMessageContaining("firstLogPosition 6 outside [1, 5]");
+    assertThatThrownBy(() -> catalog.confirm(99, proposal(1, 4, 6, 12, 8)))
+        .hasMessageContaining("Backup 1")
+        .hasMessageContaining("requiredSegmentEnd 6 outside [1, 5]");
+    assertThatThrownBy(() -> catalog.confirm(100, wrong))
+        .hasMessageContaining("snapshotIndex 5 does not match snapshot ID index 4");
     assertThatThrownBy(() -> catalog.confirm(101, missing))
-        .hasMessageContaining("Missing standalone");
+        .hasMessageContaining("Missing standalone replay proof");
     assertThatThrownBy(() -> catalog.confirm(102, wrongPosition))
-        .hasMessageContaining("Invalid confirmation");
+        .hasMessageContaining("proposal firstLogPosition 1 does not match descriptor value 6");
     assertThatThrownBy(() -> catalog.confirm(103, trimmed))
-        .hasMessageContaining("Invalid snapshot");
+        .hasMessageContaining("requiredSegmentEnd must be 1 without an exported position, got 2");
     catalog.confirm(104, unknown);
     assertThat(catalog.projection().lastConfirmed().requiredSegmentEnd()).isOne();
   }
@@ -129,14 +141,19 @@ final class BackupCatalogTest {
     catalog.confirm(110, proposal(2, 4, 3));
     final var entries = catalog.projection().live();
     final var last = entries.getLast();
+    final var malformed = new Entry(110, last.id(), last.descriptor(), 4, 6);
 
     // when / then
+    assertThatThrownBy(() -> new Projection(LOG_ID, new UUID(0, 2), 110, last, entries))
+        .hasMessageContaining("Backup 1")
+        .hasMessageContaining("historyId does not match catalog");
+    assertThatThrownBy(() -> new Projection(LOG_ID, ROOT, 120, malformed, List.of()))
+        .hasMessageContaining("Backup 2")
+        .hasMessageContaining("requiredSegmentEnd 6 outside [1, 5]");
     assertThatThrownBy(() -> new Projection(LOG_ID, ROOT, 110, last, entries.reversed()))
-        .hasMessageContaining("Regressing");
+        .hasMessageContaining("Regressing confirmation position: 100 <= 110");
     assertThatThrownBy(() -> new Projection(LOG_ID, ROOT, 110, last, List.of()))
         .hasMessageContaining("missing");
-    assertThatThrownBy(() -> new Projection(LOG_ID, new UUID(0, 2), 110, last, entries))
-        .hasMessageContaining("Invalid streaming");
     assertThatThrownBy(() -> new Projection(LOG_ID, ROOT, 109, last, entries))
         .hasMessageContaining("newer");
   }
