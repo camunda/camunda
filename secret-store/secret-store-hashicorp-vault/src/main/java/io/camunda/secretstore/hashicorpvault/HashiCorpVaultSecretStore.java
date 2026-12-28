@@ -63,14 +63,19 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
   static HashiCorpVaultSecretStore fromConfig(
       final HashiCorpVaultStoreConfig config,
       final Function<String, @Nullable String> environment) {
-    final HashiCorpVaultSecretResolver resolver =
-        config.containerPath() != null
-            ? new ContainerSecretResolver()
-            : new OneByOneSecretResolver();
     final var clients = new HashiCorpVaultClients(config);
     final var session = new HashiCorpVaultSession(config, clients, environment);
     session.start();
-    return new HashiCorpVaultSecretStore(resolver, clients, session);
+    return new HashiCorpVaultSecretStore(resolverFor(config, clients, session), clients, session);
+  }
+
+  private static HashiCorpVaultSecretResolver resolverFor(
+      final HashiCorpVaultStoreConfig config,
+      final HashiCorpVaultClients clients,
+      final HashiCorpVaultSession session) {
+    return config.containerPath() != null
+        ? new ContainerSecretResolver()
+        : new OneByOneSecretResolver(config, clients, session);
   }
 
   @Override

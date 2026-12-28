@@ -20,6 +20,21 @@ import java.util.Set;
  */
 final class OneByOneSecretResolver implements HashiCorpVaultSecretResolver {
 
+  private final HashiCorpVaultClients clients;
+  private final HashiCorpVaultSession session;
+  private final String pathPrefix;
+  private final String field;
+
+  OneByOneSecretResolver(
+      final HashiCorpVaultStoreConfig config,
+      final HashiCorpVaultClients clients,
+      final HashiCorpVaultSession session) {
+    this.clients = clients;
+    this.session = session;
+    pathPrefix = config.pathPrefix() == null ? "" : config.pathPrefix();
+    field = config.field();
+  }
+
   @Override
   public Map<String, SecretResolutionResult> resolve(final Set<String> names) {
     return HashiCorpVaultSecretResolver.notFound(names);

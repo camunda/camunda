@@ -89,13 +89,12 @@ final class HashiCorpVaultSecretStoreTest {
     // given
     try (final var vault = StubVault.http();
         final var clients =
-            new HashiCorpVaultClients(TestConfig.at(vault.address("http")).build());
-        final var store =
-            new HashiCorpVaultSecretStore(
-                new OneByOneSecretResolver(),
-                clients,
-                new HashiCorpVaultSession(
-                    TestConfig.at(vault.address("http")).build(), clients, name -> null))) {
+            new HashiCorpVaultClients(TestConfig.at(vault.address("http")).build())) {
+      final var config = TestConfig.at(vault.address("http")).build();
+      final var session = new HashiCorpVaultSession(config, clients, name -> null);
+      final var store =
+          new HashiCorpVaultSecretStore(
+              new OneByOneSecretResolver(config, clients, session), clients, session);
       final var client = clients.create("store-token");
 
       // when
