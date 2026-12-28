@@ -18,6 +18,8 @@ import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.engine.util.Records;
 import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.camunda.zeebe.model.bpmn.builder.AbstractFlowNodeBuilder;
+import io.camunda.zeebe.model.bpmn.builder.EndEventBuilder;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -442,6 +444,110 @@ public class MultiInstanceConcurrencyTest {
                     .filter(r -> r.getValueType() == ValueType.ERROR)
                     .collect(Collectors.toList()));
     assertThat(errors).describedAs("the instance is not banned").isEmpty();
+  }
+
+  @Test
+  public void shouldCompleteProcessInstanceWhenTerminateEndEventIsProcessedBeforeIteration() {
+    assertTerminateEndEventNextToParallelMultiInstance(true, false);
+  }
+
+  @Test
+  public void shouldCompleteProcessInstanceWhenTerminateEndEventIsProcessedAfterIteration() {
+    assertTerminateEndEventNextToParallelMultiInstance(false, false);
+  }
+
+  @Test
+  public void shouldCompleteSubProcessWhenTerminateEndEventIsProcessedBeforeIteration() {
+    assertTerminateEndEventNextToParallelMultiInstance(true, true);
+  }
+
+  @Test
+  public void shouldCompleteSubProcessWhenTerminateEndEventIsProcessedAfterIteration() {
+    assertTerminateEndEventNextToParallelMultiInstance(false, true);
+  }
+
+  /**
+   * A parallel multi-instance body whose completion condition is met, next to a branch that ends in
+   * a terminate end event. The body must not complete inside the terminating scope, otherwise its
+   * next step is rejected and nothing ends the scope.
+   */
+  private void assertTerminateEndEventNextToParallelMultiInstance(
+      final boolean gateJobFirst, final boolean inSubProcess) {
+    // given
+    final var processId = helper.getBpmnProcessId();
+    final var jobType = helper.getJobType();
+    final var gateJobType = jobType + "-gate";
+    final var start = Bpmn.createExecutableProcess(processId).startEvent();
+    final var branches =
+        inSubProcess
+            ? withBranches(
+                    start.subProcess("sub").embeddedSubProcess().startEvent(), jobType, gateJobType)
+                .subProcessDone()
+                .endEvent()
+            : withBranches(start, jobType, gateJobType);
+    ENGINE.deployment().withXmlResource(branches.done()).deploy();
+
+    final var processInstanceKey =
+        ENGINE
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVariable("items", List.of(1, 2, 3))
+            .create();
+    final var iterationJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(jobType)
+            .getFirst();
+    final var gateJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(gateJobType)
+            .getFirst();
+    final var iterationCompletion =
+        RecordToWrite.command()
+            .key(iterationJob.getKey())
+            .job(JobIntent.COMPLETE, iterationJob.getValue());
+    final var gateCompletion =
+        RecordToWrite.command().key(gateJob.getKey()).job(JobIntent.COMPLETE, gateJob.getValue());
+
+    // when
+    // Written back to back with maxCommandsInBatch(1), so the two branches interleave.
+    if (gateJobFirst) {
+      ENGINE.writeRecords(gateCompletion, iterationCompletion);
+    } else {
+      ENGINE.writeRecords(iterationCompletion, gateCompletion);
+    }
+
+    // then
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .limitToProcessInstanceCompleted()
+                .withElementType(BpmnElementType.PROCESS))
+        .extracting(Record::getIntent)
+        .contains(ELEMENT_COMPLETED);
+  }
+
+  private static EndEventBuilder withBranches(
+      final AbstractFlowNodeBuilder<?, ?> start, final String jobType, final String gateJobType) {
+    return start
+        .parallelGateway("fork")
+        .serviceTask(
+            "mi",
+            t ->
+                t.zeebeJobType(jobType)
+                    .multiInstance(
+                        mi ->
+                            mi.zeebeInputCollectionExpression("=items")
+                                .zeebeInputElement("item")
+                                .parallel()
+                                .completionCondition("= numberOfCompletedInstances >= 1")))
+        .parallelGateway("join")
+        .endEvent()
+        .moveToNode("fork")
+        .serviceTask("gate", t -> t.zeebeJobType(gateJobType))
+        .endEvent("terminate")
+        .terminate();
   }
 
   private static void assertEveryActivatedInstanceHasFinished(
