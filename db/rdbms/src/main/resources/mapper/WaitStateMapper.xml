@@ -168,9 +168,9 @@
     <set>
       ELEMENT_INSTANCE_KEY  = #{elementInstanceKey},
       <!--
-        elementId is conditionally updated because the transformer nulls it for FAILED /
-        RETRIES_UPDATED records that may carry the NO_CATCH_EVENT_FOUND sentinel. Omitting
-        it from the SET clause preserves the stored value instead of overwriting it.
+        elementId is conditionally updated because the transformer nulls it when the record
+        carries the NO_CATCH_EVENT_FOUND sentinel. Omitting it from the SET clause preserves
+        the stored value instead of overwriting it.
       -->
       <if test="elementId != null">ELEMENT_ID = #{elementId},</if>
       ELEMENT_TYPE          = #{elementType},

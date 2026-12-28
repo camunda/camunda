@@ -40,6 +40,7 @@ import io.camunda.webapps.schema.descriptors.template.BatchOperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableHistoryTemplate;
+import io.camunda.webapps.schema.descriptors.template.WaitStateTemplate;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransformer;
 import io.camunda.zeebe.exporter.common.auditlog.transformers.AuditLogTransformerRegistry;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.WaitStateTransformerRegistry;
@@ -618,8 +619,10 @@ public class DefaultExporterResourceProviderTest {
         resourceProvider.getIndexTemplateDescriptor(ListViewTemplate.class).getFullQualifiedName();
     final var processIndex =
         resourceProvider.getIndexDescriptor(ProcessIndex.class).getFullQualifiedName();
+    final var waitStateIndex =
+        resourceProvider.getIndexTemplateDescriptor(WaitStateTemplate.class).getFullQualifiedName();
     final var configuredIndices =
-        Set.of(operationIndex, batchOperationIndex, listViewIndex, processIndex);
+        Set.of(operationIndex, batchOperationIndex, listViewIndex, processIndex, waitStateIndex);
     final var customErrorHandlers = resourceProvider.getCustomErrorHandlers();
     // isolate each side of the production `status == 404 || type == document_missing_exception`
     // check so a regression collapsing it to `&&` fails one of these, not just the combined case
@@ -657,9 +660,11 @@ public class DefaultExporterResourceProviderTest {
                 .isInstanceOf(PersistenceException.class)
                 .hasMessage("missing"));
 
-    assertThatThrownBy(() -> customErrorHandlers.accept(operationIndex, versionConflict))
-        .isInstanceOf(PersistenceException.class)
-        .hasMessage("conflict");
+    configuredIndices.forEach(
+        index ->
+            assertThatThrownBy(() -> customErrorHandlers.accept(index, versionConflict))
+                .isInstanceOf(PersistenceException.class)
+                .hasMessage("conflict"));
   }
 
   private DefaultExporterResourceProvider initializedProvider(

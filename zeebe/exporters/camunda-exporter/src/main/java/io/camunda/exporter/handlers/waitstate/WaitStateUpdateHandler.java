@@ -24,7 +24,8 @@ import org.jspecify.annotations.NullMarked;
 /**
  * Updates mutable fields of an existing {@link WaitStateEntity} in the wait-state index when a
  * process element's waiting state changes (e.g. job migrated, retries updated). Uses upsert so the
- * document is created if it was never written by an add handler (e.g. on replay after restart).
+ * document is created if it was never written by an add handler. Without an elementId it only
+ * updates an existing document, because a document lacking it cannot be read.
  *
  * @param <R> the record value type handled by the injected transformer
  */
@@ -49,9 +50,8 @@ public class WaitStateUpdateHandler<R extends RecordValue & WaitStateRelated>
       final TargetIndex index, final WaitStateEntity entity, final BatchRequest batchRequest)
       throws PersistenceException {
     final Map<String, Object> updateFields = new HashMap<>();
-    // elementId and bpmnProcessId are null when the transformer called
-    // clearElementIdIfSentinelRisk() (e.g. FAILED / RETRIES_UPDATED); include them only when
-    // explicitly set (e.g. MIGRATED). bpmnProcessId changes on cross-process migration.
+    // elementId is null when the record only carried the NO_CATCH_EVENT_FOUND sentinel; leave the
+    // stored value untouched then. bpmnProcessId changes on cross-process migration.
     if (entity.getElementId() != null) {
       updateFields.put(WaitStateTemplate.ELEMENT_ID, entity.getElementId());
     }
@@ -59,6 +59,10 @@ public class WaitStateUpdateHandler<R extends RecordValue & WaitStateRelated>
       updateFields.put(WaitStateTemplate.BPMN_PROCESS_ID, entity.getBpmnProcessId());
     }
     updateFields.put(WaitStateTemplate.DETAILS, entity.getDetails());
-    batchRequest.upsert(index, entity.getId(), entity, updateFields);
+    if (entity.getElementId() == null) {
+      batchRequest.update(index, entity.getId(), updateFields);
+    } else {
+      batchRequest.upsert(index, entity.getId(), entity, updateFields);
+    }
   }
 }

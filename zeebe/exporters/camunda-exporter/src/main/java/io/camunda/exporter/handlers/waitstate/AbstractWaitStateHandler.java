@@ -77,7 +77,8 @@ public abstract class AbstractWaitStateHandler<R extends RecordValue & WaitState
         .setRootProcessInstanceKey(entry.getRootProcessInstanceKey())
         .setProcessInstanceKey(entry.getProcessInstanceKey())
         .setElementInstanceKey(entry.getElementInstanceKey())
-        .setElementId(entry.getElementId())
+        // the entity is shared within a batch, don't drop an elementId set by an earlier record
+        .setElementId(entry.getElementId() != null ? entry.getElementId() : entity.getElementId())
         .setElementType(entry.getElementType() != null ? entry.getElementType().name() : null)
         .setWaitStateType(entry.getWaitStateType() != null ? entry.getWaitStateType().name() : null)
         .setBpmnProcessId(entry.getBpmnProcessId())

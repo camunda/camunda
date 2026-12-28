@@ -35,6 +35,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import io.camunda.zeebe.util.DateUtil;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -287,8 +288,8 @@ class JobWaitStateHandlerTest {
   }
 
   @Test
-  void shouldUpdateHandlerSkipsElementIdWhenNullDueToSentinelRisk() throws PersistenceException {
-    // given — FAILED/RETRIES_UPDATED: transformer nulls elementId to avoid overwriting stored value
+  void shouldUpdateHandlerOnlyUpdateWithoutElementId() throws PersistenceException {
+    // given — the transformer nulls a sentinel elementId to avoid overwriting the stored value
     final var id = String.valueOf(JOB_KEY);
     final var entity = new WaitStateEntity().setId(id).setDetails("{\"retries\":0}");
     final var index = TargetIndex.mainIndex("test-index");
@@ -297,13 +298,14 @@ class JobWaitStateHandlerTest {
     // when
     updateHandler.flush(index, entity, batchRequest);
 
-    // then — only DETAILS in the update map; ELEMENT_ID is skipped
+    // then — no upsert, and only DETAILS in the update map
     verify(batchRequest)
-        .upsert(
+        .update(
             eq(index),
             eq(id),
-            eq(entity),
-            argThat(map -> map.containsKey(WaitStateTemplate.DETAILS) && map.size() == 1));
+            argThat(
+                (Map<String, Object> map) ->
+                    map.containsKey(WaitStateTemplate.DETAILS) && map.size() == 1));
   }
 
   @Test

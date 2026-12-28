@@ -289,14 +289,24 @@ class JobBasedWaitStateTransformerTest {
   @EnumSource(
       value = JobIntent.class,
       names = {"FAILED", "RETRIES_UPDATED"})
-  @SuppressWarnings("unchecked")
-  void shouldClearElementIdForSentinelRiskIntents(final JobIntent intent) {
+  void shouldKeepElementId(final JobIntent intent) {
     // given
-    final var record =
-        (Record<JobRecordValue>)
-            (Record<?>)
-                factory.generateRecord(
-                    ValueType.JOB, r -> r.withRecordType(RecordType.EVENT).withIntent(intent));
+    final var record = jobRecordWithElementId(intent, "task-payment");
+
+    // when
+    final var entry = transformer.transform(record);
+
+    // then
+    assertThat(entry.getElementId()).isEqualTo("task-payment");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = JobIntent.class,
+      names = {"FAILED", "RETRIES_UPDATED", "MIGRATED"})
+  void shouldClearSentinelElementId(final JobIntent intent) {
+    // given
+    final var record = jobRecordWithElementId(intent, "NO_CATCH_EVENT_FOUND");
 
     // when
     final var entry = transformer.transform(record);
@@ -339,5 +349,16 @@ class JobBasedWaitStateTransformerTest {
     assertThat(entry.getDetails()).isInstanceOf(JobWaitStateDetails.class);
     final var details = (JobWaitStateDetails) entry.getDetails();
     assertThat(details.retries()).isEqualTo(1);
+  }
+
+  private Record<JobRecordValue> jobRecordWithElementId(
+      final JobIntent intent, final String elementId) {
+    final JobRecordValue value =
+        ImmutableJobRecordValue.builder()
+            .from(factory.generateObject(JobRecordValue.class))
+            .withElementId(elementId)
+            .build();
+    return factory.generateRecord(
+        ValueType.JOB, r -> r.withRecordType(RecordType.EVENT).withIntent(intent).withValue(value));
   }
 }

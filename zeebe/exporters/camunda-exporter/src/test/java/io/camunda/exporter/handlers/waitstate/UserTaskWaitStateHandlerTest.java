@@ -31,6 +31,7 @@ import io.camunda.zeebe.protocol.record.value.ImmutableUserTaskRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -221,7 +222,7 @@ class UserTaskWaitStateHandlerTest {
   }
 
   @Test
-  void shouldUpdateHandlerSkipsElementIdWhenNull() throws PersistenceException {
+  void shouldUpdateHandlerOnlyUpdateWithoutElementId() throws PersistenceException {
     // given — elementId null means no migration, only task metadata changed
     final var id = String.valueOf(USER_TASK_KEY);
     final var entity = new WaitStateEntity().setId(id).setDetails("{\"taskKey\":999}");
@@ -231,13 +232,14 @@ class UserTaskWaitStateHandlerTest {
     // when
     updateHandler.flush(index, entity, batchRequest);
 
-    // then — only DETAILS in the update map; ELEMENT_ID is skipped
+    // then — no upsert, and only DETAILS in the update map
     verify(batchRequest)
-        .upsert(
+        .update(
             eq(index),
             eq(id),
-            eq(entity),
-            argThat(map -> map.containsKey(WaitStateTemplate.DETAILS) && map.size() == 1));
+            argThat(
+                (Map<String, Object> map) ->
+                    map.containsKey(WaitStateTemplate.DETAILS) && map.size() == 1));
   }
 
   @Test
