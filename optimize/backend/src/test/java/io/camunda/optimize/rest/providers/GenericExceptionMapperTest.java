@@ -40,4 +40,22 @@ class GenericExceptionMapperTest {
     assertThat(result.getStatus()).isEqualTo(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode());
     assertThat(((ErrorResponseDto) result.getEntity()).getDetailedMessage()).isNull();
   }
+
+  @Test
+  void shouldSendOnlyFixedPhraseWhenNoInterpreterIsRegistered() {
+    // given
+    when(localizationService.getDefaultLocaleMessageForApiErrorCode(
+            GenericExceptionMapper.GENERIC_ERROR_CODE))
+        .thenReturn("An unexpected error occurred");
+    final Throwable noInterpreter =
+        new UnsupportedOperationException(
+            "No interpreter registered for SomeCriterion in io.camunda.optimize.SomeFacade");
+
+    // when
+    final Response result = mapper.toResponse(noInterpreter);
+
+    // then
+    assertThat(((ErrorResponseDto) result.getEntity()).getDetailedMessage())
+        .isEqualTo("No interpreter registered");
+  }
 }
