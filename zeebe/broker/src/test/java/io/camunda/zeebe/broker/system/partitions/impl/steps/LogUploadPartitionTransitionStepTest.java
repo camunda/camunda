@@ -257,6 +257,41 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
+  void shouldRecheckMissingBackupAfterOneMinuteAndKeepConfirmedPosition(
+      @TempDir final Path dbDirectory) throws Exception {
+    try (final var db = TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      // given - the checkpoint is not yet visible in the store
+      new DbCheckpointState(db, db.createContext())
+          .setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      final var clock = new MockClock();
+      final var store = mock(BackupStore.class);
+      when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+      final var latest =
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(
+              db, store, 1, historySupplier, clock::monotonicTime);
+      assertThat(latest.getAsLong()).isNegative();
+
+      // when - the backup appears before the cached miss expires
+      final var status = mock(BackupStatus.class);
+      final var descriptor = mock(BackupDescriptor.class);
+      when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+      when(status.descriptor()).thenReturn(Optional.of(descriptor));
+      when(descriptor.checkpointPosition()).thenReturn(120L);
+      when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of(status)));
+      clock.add(Duration.ofSeconds(59));
+
+      // then - ticks reuse the miss until the minute is up, then cache the hit indefinitely
+      assertThat(latest.getAsLong()).isNegative();
+      verify(store, times(1)).list(any(), any());
+      clock.add(Duration.ofSeconds(1));
+      assertThat(latest.getAsLong()).isEqualTo(120L);
+      clock.add(Duration.ofMinutes(2));
+      assertThat(latest.getAsLong()).isEqualTo(120L);
+      verify(store, times(2)).list(any(), any());
+    }
+  }
+
+  @Test
   void shouldReadUpdatedLatestBackupPositionsThroughOneTransactionContext(
       @TempDir final Path dbDirectory) throws Exception {
     // given

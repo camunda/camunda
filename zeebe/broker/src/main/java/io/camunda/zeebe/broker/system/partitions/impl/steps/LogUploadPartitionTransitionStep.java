@@ -469,21 +469,35 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
    * context is not thread-safe, so reads are serialized.
    */
   static final class LatestBackupPosition implements LongSupplier {
+    private static final long MISS_TTL_NANOS = Duration.ofMinutes(1).toNanos();
+
     private final ZeebeDb<ZbColumnFamilies> zeebeDb;
     private @Nullable DbCheckpointState checkpointState;
 
     private final BackupStore store;
     private final int partitionId;
     private final HistorySupplier historySupplier;
+    private final LongSupplier nanoTime;
     private @Nullable HistoryInfo checkedHistory;
     private long checkedPosition;
     private long confirmedPosition;
+    private long lastMissNanos;
 
     LatestBackupPosition(
         final ZeebeDb<ZbColumnFamilies> zeebeDb,
         final BackupStore store,
         final int partitionId,
         final HistorySupplier historySupplier) {
+      this(zeebeDb, store, partitionId, historySupplier, System::nanoTime);
+    }
+
+    LatestBackupPosition(
+        final ZeebeDb<ZbColumnFamilies> zeebeDb,
+        final BackupStore store,
+        final int partitionId,
+        final HistorySupplier historySupplier,
+        final LongSupplier nanoTime) {
+      this.nanoTime = nanoTime;
       this.historySupplier = historySupplier;
       this.store = store;
       this.partitionId = partitionId;
@@ -503,7 +517,10 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
       }
       // RocksDB survives a store switch. A pending replica may complete on a later tick.
       final var history = historySupplier.current().orElseThrow();
-      if (position != checkedPosition || !history.equals(checkedHistory)) {
+      // A missing backup may arrive later, but avoid a LIST per tick on an empty store.
+      final boolean missExpired =
+          confirmedPosition < 0L && nanoTime.getAsLong() - lastMissNanos >= MISS_TTL_NANOS;
+      if (position != checkedPosition || !history.equals(checkedHistory) || missExpired) {
         final var statuses = listCheckpoint(state.getLatestBackupId());
         final boolean present =
             statuses.stream()
@@ -513,10 +530,12 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
                     descriptor ->
                         descriptor.checkpointPosition() == position
                             && matchesHistory(descriptor, history));
-        if (!present
-            && statuses.stream()
-                .anyMatch(status -> status.statusCode() == BackupStatusCode.IN_PROGRESS)) {
-          return -1L;
+        if (!present) {
+          if (statuses.stream()
+              .anyMatch(status -> status.statusCode() == BackupStatusCode.IN_PROGRESS)) {
+            return -1L;
+          }
+          lastMissNanos = nanoTime.getAsLong();
         }
         confirmedPosition = present ? position : -1L;
         checkedPosition = position;
