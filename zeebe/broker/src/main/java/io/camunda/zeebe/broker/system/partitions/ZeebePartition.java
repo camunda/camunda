@@ -12,6 +12,7 @@ import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.SnapshotReplicationListener;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.Loggers;
 import io.camunda.zeebe.broker.backup.upload.UploadProgressBroadcaster;
@@ -32,6 +33,7 @@ import io.camunda.zeebe.scheduler.startup.StartupProcess;
 import io.camunda.zeebe.scheduler.startup.StartupStep;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.stream.impl.StreamProcessor;
+import io.camunda.zeebe.util.VisibleForTesting;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
 import io.camunda.zeebe.util.health.FailureListener;
 import io.camunda.zeebe.util.health.HealthMonitorable;
@@ -712,6 +714,11 @@ public final class ZeebePartition extends Actor
 
   public PersistedSnapshotStore getSnapshotStore() {
     return context.getRaftPartition().getServer().getPersistedSnapshotStore();
+  }
+
+  @VisibleForTesting
+  public ActorFuture<Void> setBackupFormatGateForNextTransition(final BackupFormatGate gate) {
+    return actor.call(() -> startupContext.createTransitionContext().setBackupFormatGate(gate));
   }
 
   public UploadProgress getUploadProgress() {
