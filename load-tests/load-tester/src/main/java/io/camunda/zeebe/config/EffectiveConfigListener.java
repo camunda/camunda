@@ -121,6 +121,21 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
           CamundaClientJobWorkerProperties.class,
           Set.of("type", "name", "fetchVariables", "tenantIds"));
 
+  /**
+   * The durations of the client that its builder cuts to whole milliseconds, by their path. They
+   * are printed as cut, so a connect timeout of half a millisecond is {@code 0ms}, which disables
+   * it.
+   */
+  private static final Set<String> CLIENT_DURATIONS_IN_MILLIS =
+      Set.of(
+          "keep-alive",
+          "connect-timeout",
+          "message-time-to-live",
+          "request-timeout",
+          "request-timeout-offset",
+          "worker.defaults.timeout",
+          "worker.defaults.poll-interval");
+
   private static final Logger LOGGER = LoggerFactory.getLogger(EffectiveConfigListener.class);
 
   private static final String LOAD_TESTER = "load-tester";
@@ -283,9 +298,26 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static ClientSettings settingsOfClient(
       final CamundaClientProperties client, final Map<String, String> maskedNames) {
     final var values = new TreeMap<String, @Nullable Object>(walk(client, maskedNames).printed());
+    for (final var name : CLIENT_DURATIONS_IN_MILLIS) {
+      if (values.get(name) instanceof final Duration duration) {
+        values.put(name, inWholeMillis(duration));
+      }
+    }
     Optional.ofNullable(client.getAuth().getMethod())
         .ifPresent(method -> values.put("auth.method", method));
     return new ClientSettings(rendered(values), values);
+  }
+
+  /**
+   * The duration as the client builder uses it, cut to whole milliseconds. A duration too long for
+   * that is left as it is, as the client rejects it when it starts.
+   */
+  private static Duration inWholeMillis(final Duration duration) {
+    try {
+      return Duration.ofMillis(duration.toMillis());
+    } catch (final ArithmeticException tooLong) {
+      return duration;
+    }
   }
 
   /** The settings of a properties object that are printed, by path, with the value as printed. */

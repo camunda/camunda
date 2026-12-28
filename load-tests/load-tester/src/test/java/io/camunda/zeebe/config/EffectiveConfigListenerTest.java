@@ -530,6 +530,40 @@ class EffectiveConfigListenerTest {
                 "load-tester.starter.with-results-timeout=PT0.0005S"),
             NOTHING),
         argumentSet(
+            "the durations of the client that its builder cuts to whole milliseconds, as cut",
+            new MockEnvironment()
+                .withProperty("camunda.client.connect-timeout", "PT0.0005S")
+                .withProperty("camunda.client.keep-alive", "PT1.0015S")
+                .withProperty("camunda.client.message-time-to-live", "PT1.9999S")
+                .withProperty("camunda.client.request-timeout", "PT2.5004S")
+                .withProperty("camunda.client.request-timeout-offset", "PT0.0009S")
+                .withProperty("camunda.client.worker.defaults.timeout", "PT30.0005S")
+                .withProperty("camunda.client.worker.defaults.poll-interval", "PT0.0015S"),
+            List.of(
+                "camunda.client.connect-timeout=0ms",
+                "camunda.client.keep-alive=1001ms",
+                "camunda.client.message-time-to-live=1999ms",
+                "camunda.client.request-timeout=2500ms",
+                "camunda.client.request-timeout-offset=0ms",
+                "camunda.client.worker.defaults.timeout=30s",
+                "camunda.client.worker.defaults.poll-interval=1ms"),
+            List.of(
+                "PT0.0005S",
+                "PT1.0015S",
+                "PT1.9999S",
+                "PT2.5004S",
+                "PT0.0009S",
+                "PT30.0005S",
+                "PT0.0015S")),
+        argumentSet(
+            "a client duration of a named client that differs only below the millisecond",
+            new MockEnvironment()
+                .withProperty("camunda.client.connect-timeout", "PT0.0007S")
+                .withProperty("camunda.clients.main.primary", "true")
+                .withProperty("camunda.clients.main.connect-timeout", "PT0.0005S"),
+            List.of("camunda.client.connect-timeout=0ms", "camunda.clients.main.primary=true"),
+            List.of("camunda.clients.main.connect-timeout")),
+        argumentSet(
             "the shared physical tenant id as the application uses it",
             new MockEnvironment().withProperty("camunda.client.physical-tenant-id", " finance "),
             List.of("camunda.client.physical-tenant-id=finance"),
