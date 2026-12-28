@@ -48,11 +48,11 @@ import org.junit.Test;
  */
 public class CrossTenantCallActivityTest {
 
-  static final String SALES = "sales";
-  static final String BILLING = "billing";
+  public static final String SALES = "sales";
+  public static final String BILLING = "billing";
 
-  static final ConfiguredUser SALES_USER = newUser();
-  static final ConfiguredUser BILLING_USER = newUser();
+  public static final ConfiguredUser SALES_USER = newUser();
+  public static final ConfiguredUser BILLING_USER = newUser();
 
   @ClassRule
   public static final EngineRule ENGINE =
