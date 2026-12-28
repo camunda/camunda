@@ -135,7 +135,9 @@ def check_body(body):
     if not isinstance(tools, list) or any(
             not isinstance(t, dict) or t.get("type", "custom") != "custom" for t in tools):
         raise Refused("a server-side tool")
-    for node in walk([request.get("system"), request.get("messages")]):
+    # Everywhere a source could sit, now or in a later API version; custom tools
+    # cannot fetch, and their input schemas may name a property "source".
+    for node in walk({k: v for k, v in request.items() if k != "tools"}):
         if isinstance(node, dict) and isinstance(node.get("source"), dict) \
                 and node["source"].get("type") in ("url", "file"):
             raise Refused("a url or file source")

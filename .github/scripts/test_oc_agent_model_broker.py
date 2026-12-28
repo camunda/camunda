@@ -414,3 +414,25 @@ def test_a_read_that_tls_needs_to_write_for_waits_to_write():
     assert not done.is_alive()
     client.settimeout(5)
     assert client.recv(4096) == b"HTTP/1.1 200 OK\r\n\r\n"
+
+
+def test_a_url_source_outside_system_and_messages_is_refused(tmp_path):
+    body = {**CALL, "context_management": {"documents": [{"source": {"type": "url", "url": "https://example.com"}}]}}
+    answer, upstream = send(request(body=body), tmp_path)
+    assert answer.startswith(b"HTTP/1.1 403 ") and not upstream.connected
+
+
+def test_a_tool_schema_with_a_property_named_source_passes(tmp_path):
+    schema = {"type": "object", "properties": {"source": {"type": "file"}}}
+    body = {**CALL, "tools": [{"name": "Upload", "description": "up", "input_schema": schema}]}
+    answer, upstream = send(request(body=body), tmp_path)
+    assert answer == ANSWER and upstream.connected
+
+
+def test_the_launcher_runs_one_launch_at_a_time():
+    netns = (SCRIPTS / "oc-agent-netns.sh").read_text()
+    outer = netns.split("unshare --net", 1)[0]
+    lock = "flock -n 9 ||"
+    # Taken before the key file is touched; the namespace does not inherit the lock.
+    assert outer.index(lock) < outer.index("trap 'rm -f \"$key_file\"")
+    assert "unshare --net --mount --propagation private 9>&- --" in netns

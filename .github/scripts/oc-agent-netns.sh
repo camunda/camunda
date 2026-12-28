@@ -24,6 +24,9 @@ usage() { echo "usage: oc-agent-netns -- <command> [args]..." >&2; exit 2; }
 sock=/run/oc-agent-egress/broker.sock
 [ -S "$sock" ] || { echo "oc-agent-netns: the model broker is not running" >&2; exit 1; }
 key_file=/run/oc-agent-egress/model-key
+# One launch at a time: each writes and removes the same key file.
+exec 9>/run/oc-agent-egress/netns.lock
+flock -n 9 || { echo "oc-agent-netns: another launch is running" >&2; exit 1; }
 # This shell outlives the namespace so that the key goes whatever way the run ends,
 # and a later launch without a key cannot use this one.
 trap 'rm -f "$key_file" "${key_file}.tmp"' EXIT
@@ -35,7 +38,7 @@ fi
 unset ANTHROPIC_API_KEY
 
 # shellcheck disable=SC2016 # expanded by the inner shell
-unshare --net --mount --propagation private -- /bin/bash -c '
+unshare --net --mount --propagation private 9>&- -- /bin/bash -c '
   set -uo pipefail
   sock=$1; shift
   # As in oc-agent-exec: hosted images leave directories here writable by
