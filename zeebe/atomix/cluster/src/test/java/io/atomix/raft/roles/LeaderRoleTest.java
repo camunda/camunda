@@ -28,6 +28,7 @@ import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.DeterministicSingleThreadContext;
 import io.atomix.raft.RaftException;
 import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
@@ -299,6 +300,27 @@ public class LeaderRoleTest {
     verify(context, timeout(1000)).transition(Role.FOLLOWER);
 
     assertThat(caughtError.get()).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldNotTimeOutACompletedFlushWhileItsCallbackIsQueued() {
+    // given
+    when(context.getThreadContext())
+        .thenReturn(DeterministicSingleThreadContext.createContext(MemberId.from("0")));
+    when(log.flushesAsynchronously()).thenReturn(true);
+    final var flush = new CompletableFuture<Void>();
+    when(log.flush(2L)).thenReturn(flush);
+    when(context.getMaxQuorumResponseTimeout()).thenReturn(Duration.ofSeconds(5));
+    final var appender = new LeaderAppender(leaderRole);
+    appender.appendEntries(2);
+    flush.complete(null);
+
+    // when - the heartbeat was queued before the disk completion callback
+    appender.stepDownIfStalled(System.currentTimeMillis() + 5001);
+
+    // then
+    verify(context, Mockito.never()).stepDownUntilFlushed(flush);
+    appender.close();
   }
 
   @Test

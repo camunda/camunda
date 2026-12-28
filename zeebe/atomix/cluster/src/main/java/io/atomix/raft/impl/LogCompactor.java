@@ -12,6 +12,7 @@ import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.util.VisibleForTesting;
+import java.util.function.BooleanSupplier;
 import org.agrona.LangUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,7 @@ public final class LogCompactor {
 
   private final ThreadContext threadContext;
   private final RaftLog log;
+  private final BooleanSupplier isLeader;
 
   // Don't compact everything, leave enough entries so that slow followers are not forced into
   // snapshot replication immediately.
@@ -37,6 +39,16 @@ public final class LogCompactor {
       final RaftLog log,
       final int replicationThreshold,
       final RaftServiceMetrics metrics) {
+    this(threadContext, log, replicationThreshold, metrics, () -> false);
+  }
+
+  public LogCompactor(
+      final ThreadContext threadContext,
+      final RaftLog log,
+      final int replicationThreshold,
+      final RaftServiceMetrics metrics,
+      final BooleanSupplier isLeader) {
+    this.isLeader = isLeader;
     this.threadContext = threadContext;
     this.log = log;
     this.replicationThreshold = replicationThreshold;
@@ -96,6 +108,13 @@ public final class LogCompactor {
   private boolean compact(final long index) {
     threadContext.checkThread();
 
+    // Waiting for the force's read lock would stop the leader's heartbeat timeout. Retry before
+    // its next force. Followers can have a continuous pipeline with no idle gap to retry in.
+    if (isLeader.getAsBoolean()
+        && log.deferCompaction(() -> threadContext.execute(this::retryCompaction))) {
+      return false;
+    }
+
     try (final var ignored = metrics.compactionTime()) {
       final var compacted = log.deleteUntil(index);
       LOGGER.debug("Compacted log up to index {}", index);
@@ -104,6 +123,12 @@ public final class LogCompactor {
       LOGGER.error("Failed to compact up to index {}", index, e);
       LangUtil.rethrowUnchecked(e);
       return false;
+    }
+  }
+
+  private void retryCompaction() {
+    if (log.isOpen()) {
+      compact(); // use the latest snapshot bound
     }
   }
 

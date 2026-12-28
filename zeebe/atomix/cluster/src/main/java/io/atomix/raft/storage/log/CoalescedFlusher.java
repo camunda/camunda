@@ -44,6 +44,7 @@ public final class CoalescedFlusher implements RaftLogFlusher {
       new PriorityQueue<>(Comparator.comparingLong(Request::index));
   private boolean flushing;
   private boolean closed;
+  private @Nullable Runnable retryCompaction;
 
   /**
    * @param flushContext the thread context on which flushes run; closed when this flusher is
@@ -74,6 +75,15 @@ public final class CoalescedFlusher implements RaftLogFlusher {
     return request.result();
   }
 
+  synchronized boolean deferCompaction(final Runnable retry) {
+    if (!flushing || closed) {
+      return false;
+    }
+    // Only the latest snapshot bound matters. Retry on Raft before the leader starts another force.
+    retryCompaction = retry;
+    return true;
+  }
+
   /** Fails all pending results, as the records they are waiting for may not exist anymore. */
   @Override
   public synchronized void onLogTruncation(final long newLastIndex) {
@@ -86,6 +96,7 @@ public final class CoalescedFlusher implements RaftLogFlusher {
   public void close() {
     synchronized (this) {
       closed = true;
+      retryCompaction = null;
       failPending(new FlushException("Flusher is closed", null));
     }
 
@@ -120,6 +131,11 @@ public final class CoalescedFlusher implements RaftLogFlusher {
 
   private synchronized void completePending(
       final Journal journal, final @Nullable FlushException failure) {
+    if (retryCompaction != null) {
+      final var retry = retryCompaction;
+      retryCompaction = null;
+      retry.run();
+    }
     if (failure != null) {
       failPending(failure);
     }

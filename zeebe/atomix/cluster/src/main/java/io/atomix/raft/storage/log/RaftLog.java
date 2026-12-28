@@ -205,6 +205,11 @@ public final class RaftLog implements Closeable {
     return journal.deleteUntil(index);
   }
 
+  /** Called on the Raft thread, which also submits flushes and starts compaction. */
+  public boolean deferCompaction(final Runnable retry) {
+    return flusher instanceof final CoalescedFlusher coalesced && coalesced.deferCompaction(retry);
+  }
+
   /**
    * Returns the Raft log commit index.
    *

@@ -943,6 +943,7 @@ final class LeaderAppender {
     }
     if (flushStartTime != 0
         && now - flushStartTime > maxQuorumResponseTimeout
+        && !localFlush.isDone()
         && !raft.getCluster().isSingleMemberCluster()) {
       LOGGER.warn("Leader log flush pending for {} ms, stepping down", now - flushStartTime);
       raft.stepDownUntilFlushed(localFlush);
