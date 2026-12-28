@@ -44,7 +44,8 @@ public class CheckpointSchedulerServiceStep extends AbstractBrokerStartupStep {
                   scheduler,
                   backupCfgByPhysicalTenant,
                   brokerStartupContext.getBrokerClient(),
-                  meterRegistry);
+                  meterRegistry,
+                  brokerStartupContext.getOpenTelemetry());
 
           concurrencyControl.runOnCompletion(
               scheduler.submitActor(schedulingService),
