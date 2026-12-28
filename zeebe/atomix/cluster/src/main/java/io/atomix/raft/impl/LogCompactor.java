@@ -87,10 +87,8 @@ public final class LogCompactor {
    */
   public boolean compact() {
     threadContext.checkThread();
-    // Waiting for the force's read lock would stop the leader's heartbeat timeout. Retry before
-    // its next force. Followers can have a continuous pipeline with no idle gap to retry in.
-    if (isLeader.getAsBoolean()
-        && log.deferCompaction(() -> threadContext.execute(this::retryCompaction))) {
+    // Waiting for the force's read lock would stop the leader's heartbeat timeout.
+    if (isLeader.getAsBoolean() && log.deferCompaction(threadContext, this::retryCompaction)) {
       return false;
     }
 

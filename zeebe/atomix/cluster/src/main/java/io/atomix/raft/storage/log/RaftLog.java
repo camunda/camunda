@@ -35,6 +35,7 @@ import java.io.Closeable;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import org.agrona.CloseHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -205,9 +206,14 @@ public final class RaftLog implements Closeable {
     return journal.deleteUntil(index);
   }
 
-  /** Called on the Raft thread, which also submits flushes and starts compaction. */
-  public boolean deferCompaction(final Runnable retry) {
-    return flusher instanceof final CoalescedFlusher coalesced && coalesced.deferCompaction(retry);
+  /**
+   * If a force is in progress, schedule the retry on Raft before the next force starts. The
+   * overlapping leader only calls flushSync for an already durable prefix, so it never waits for
+   * that next force on the thread that must run the retry.
+   */
+  public boolean deferCompaction(final Executor raft, final Runnable retry) {
+    return flusher instanceof final CoalescedFlusher coalesced
+        && coalesced.deferCompaction(journal, raft, retry);
   }
 
   /**
