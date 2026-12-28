@@ -9,12 +9,28 @@
 import {expect, test} from '@playwright/test';
 import {
   assertBadRequest,
+  assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
   jsonHeaders,
 } from '../../../../utils/http';
-import {defaultAssertionOptions} from '../../../../utils/constants';
-import {setupProcessInstanceForTests} from '@requestHelpers';
+import {
+  defaultAssertionOptions,
+  extendedAssertionOptions,
+} from '../../../../utils/constants';
+import {cancelProcessInstance} from '../../../../utils/zeebeClient';
+import {
+  assignUserTaskAndExpectAssigned,
+  completeUserTask,
+  expectUserTasks,
+  searchUserTaskPages,
+  searchUserTasksAndExpectOk,
+  setupProcessInstanceForTests,
+  setVariablesViaApi,
+  startDisplayNameTasks,
+  updateUserTask,
+  variableValues,
+} from '@requestHelpers';
 import {validateResponseShape} from '../../../../json-body-assertions';
 
 /* eslint-disable playwright/expect-expect */
@@ -277,5 +293,202 @@ test.describe.parallel('Search User Task Tests', () => {
         ),
       ).toBe(true);
     }).toPass(defaultAssertionOptions);
+  });
+});
+
+test.describe
+  .parallel('Search User Task - display name and selected variables', () => {
+  const instancesToCancel: string[] = [];
+
+  test.afterAll(async () => {
+    await Promise.all(
+      instancesToCancel.map((key) => cancelProcessInstance(key)),
+    );
+  });
+
+  test('Display name stays and selected variables follow the task until it is completed', async ({
+    request,
+  }) => {
+    const displayName = 'Review order 1001';
+    const includeVariables = ['orderNumber', 'status'];
+    const {processInstanceKeys, userTaskKeys} = await startDisplayNameTasks(
+      request,
+      instancesToCancel,
+      [{orderNumber: '1001', status: 'new'}],
+    );
+    const [processInstanceKey] = processInstanceKeys;
+    const [userTaskKey] = userTaskKeys;
+    let elementInstanceKey = '';
+
+    await test.step('New task has the evaluated name and the process variables', async () => {
+      await expect(async () => {
+        const {items} = await searchUserTasksAndExpectOk(request, {
+          filter: {userTaskKey},
+          includeVariables,
+        });
+        expect(items).toHaveLength(1);
+        expect(items[0].displayName).toBe(displayName);
+        expect(variableValues(items[0])).toEqual({
+          orderNumber: '1001',
+          status: 'new',
+        });
+        elementInstanceKey = items[0].elementInstanceKey;
+      }).toPass(extendedAssertionOptions);
+    });
+
+    await test.step('Assignment, update and changed variables keep the name', async () => {
+      await assignUserTaskAndExpectAssigned(request, userTaskKey, 'demo');
+      await updateUserTask(request, userTaskKey, {priority: 77});
+      await setVariablesViaApi(request, processInstanceKey, {
+        orderNumber: '2002',
+        status: 'in progress',
+      });
+
+      await expect(async () => {
+        const {items} = await searchUserTasksAndExpectOk(request, {
+          filter: {userTaskKey},
+          includeVariables,
+        });
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+          displayName,
+          assignee: 'demo',
+          priority: 77,
+        });
+        expect(variableValues(items[0])).toEqual({
+          orderNumber: '2002',
+          status: 'in progress',
+        });
+      }).toPass(extendedAssertionOptions);
+    });
+
+    await test.step('A local variable replaces the process variable', async () => {
+      await setVariablesViaApi(
+        request,
+        elementInstanceKey,
+        {status: 'local'},
+        true,
+      );
+
+      await expect(async () => {
+        const {items} = await searchUserTasksAndExpectOk(request, {
+          filter: {userTaskKey},
+          includeVariables,
+        });
+        expect(items).toHaveLength(1);
+        expect(variableValues(items[0])).toEqual({
+          orderNumber: '2002',
+          status: 'local',
+        });
+      }).toPass(extendedAssertionOptions);
+    });
+
+    await test.step('The completed task is found by its name', async () => {
+      await assertStatusCode(await completeUserTask(request, userTaskKey), 204);
+
+      await expect(async () => {
+        const {items} = await searchUserTasksAndExpectOk(request, {
+          filter: {processInstanceKey, displayName, state: 'COMPLETED'},
+          includeVariables,
+        });
+        expect(items).toHaveLength(1);
+        expect(items[0].userTaskKey).toBe(userTaskKey);
+        expect(variableValues(items[0])).toEqual({
+          orderNumber: '2002',
+          status: 'local',
+        });
+      }).toPass(extendedAssertionOptions);
+    });
+  });
+
+  test('Sorting by display name across pages returns each task once with its own variables', async ({
+    request,
+  }) => {
+    const variables = ['1003', '1001', '1005', '1002', '1004'].map(
+      (orderNumber) => ({orderNumber, customer: `qa-customer-${orderNumber}`}),
+    );
+    const {processDefinitionId, userTaskKeys} = await startDisplayNameTasks(
+      request,
+      instancesToCancel,
+      variables,
+    );
+    const ascending = variables
+      .map(({orderNumber, customer}, index) => ({
+        userTaskKey: userTaskKeys[index],
+        displayName: `Review order ${orderNumber}`,
+        variables: {orderNumber, customer},
+      }))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+    for (const [order, expected] of [
+      ['ASC', ascending],
+      ['DESC', [...ascending].reverse()],
+    ] as const) {
+      await test.step(`Sort ${order}`, async () => {
+        await expect(async () => {
+          const pages = await searchUserTaskPages(
+            request,
+            {
+              filter: {processDefinitionId},
+              sort: [{field: 'displayName', order}],
+              includeVariables: ['orderNumber', 'customer'],
+            },
+            2,
+          );
+          expect(pages.map((page) => page.length)).toEqual([2, 2, 1]);
+          expect(
+            pages.flat().map((task) => ({
+              userTaskKey: task.userTaskKey,
+              displayName: task.displayName,
+              variables: variableValues(task),
+            })),
+          ).toEqual(expected);
+        }).toPass(extendedAssertionOptions);
+      });
+    }
+  });
+
+  test('Filter by display name combined with assignee and inside $or', async ({
+    request,
+  }) => {
+    const {processDefinitionId, userTaskKeys} = await startDisplayNameTasks(
+      request,
+      instancesToCancel,
+      [{orderNumber: '1001'}, {orderNumber: '1002'}, {orderNumber: '1003'}],
+    );
+    const [assignedTask, namedTask] = userTaskKeys;
+    await assignUserTaskAndExpectAssigned(request, assignedTask, 'demo');
+
+    await test.step('All conditions have to match', async () => {
+      await expectUserTasks(
+        request,
+        {
+          processDefinitionId,
+          displayName: {$like: 'Review order *'},
+          assignee: 'demo',
+        },
+        [assignedTask],
+      );
+      await expectUserTasks(
+        request,
+        {
+          processDefinitionId,
+          displayName: 'Review order 1002',
+          assignee: 'demo',
+        },
+        [],
+      );
+    });
+
+    await test.step('One $or condition is enough', async () => {
+      await expectUserTasks(
+        request,
+        {
+          processDefinitionId,
+          $or: [{displayName: 'Review order 1002'}, {assignee: 'demo'}],
+        },
+        [assignedTask, namedTask],
+      );
+    });
   });
 });
