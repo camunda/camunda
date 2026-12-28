@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 
 final class BackupCatalogTest {
   private static final UUID ROOT = new UUID(0, 1);
-  private final BackupCatalog catalog = new BackupCatalog(LOG_ID, ROOT);
+  private final InMemoryCatalog catalog = new InMemoryCatalog(LOG_ID, ROOT);
 
   @Test
   void shouldNotPublishBeforeTheFirstDecisionAndRequireFullReplayWithoutASnapshot() {
@@ -98,7 +98,7 @@ final class BackupCatalogTest {
     catalog.confirm(123, proposal(2, 4, 3));
     assertThatThrownBy(() -> catalog.confirm(124, proposal(2, 5, 4)))
         .hasMessageContaining("Regressing checkpointId: 2 <= 2");
-    final var replay = new BackupCatalog(LOG_ID, ROOT);
+    final var replay = new InMemoryCatalog(LOG_ID, ROOT);
     replay.confirm(100, proposal(1, 4, 3));
     replay.delete(110, 1);
     replay.confirm(123, proposal(2, 4, 3));
@@ -114,11 +114,11 @@ final class BackupCatalogTest {
     final var otherTenant = new LogId(LOG_ID.clusterId(), "other", LOG_ID.partitionId());
 
     // when / then
-    assertThatThrownBy(() -> new BackupCatalog(otherPartition, ROOT).confirm(100, prepared))
+    assertThatThrownBy(() -> new InMemoryCatalog(otherPartition, ROOT).confirm(100, prepared))
         .hasMessageContaining("partitionId 1 does not match catalog partition 2");
-    assertThatThrownBy(() -> new BackupCatalog(otherCluster, ROOT).confirm(100, prepared))
+    assertThatThrownBy(() -> new InMemoryCatalog(otherCluster, ROOT).confirm(100, prepared))
         .hasMessageContaining("clusterId does not match catalog");
-    assertThatThrownBy(() -> new BackupCatalog(otherTenant, ROOT).confirm(100, prepared))
+    assertThatThrownBy(() -> new InMemoryCatalog(otherTenant, ROOT).confirm(100, prepared))
         .hasMessageContaining("tenantId does not match catalog");
   }
 

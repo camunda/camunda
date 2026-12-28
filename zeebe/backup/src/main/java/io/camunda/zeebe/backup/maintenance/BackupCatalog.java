@@ -11,9 +11,7 @@ import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
 import io.camunda.zeebe.backup.segment.LogId;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -27,49 +25,25 @@ import org.jspecify.annotations.Nullable;
  * segment ends at or above the last confirmation's bounds, even after deleting the last live entry.
  * This relies on immutable snapshot identities and on no other writer granting restore rights.
  */
-final class BackupCatalog {
-  private final LogId logId;
-  private final UUID history;
-  private final Map<Long, Entry> live = new LinkedHashMap<>();
-  private long revision;
-  private @Nullable Entry lastConfirmed;
+public record BackupCatalog(
+    LogId logId, UUID history, long revision, @Nullable Entry lastConfirmed) {
 
-  BackupCatalog(final LogId logId, final UUID history) {
-    this.logId = logId;
-    this.history = history;
+  public BackupCatalog(final LogId logId, final UUID history) {
+    this(logId, history, 0, null);
   }
 
-  void confirm(final long position, final PreparedBackup proposal) {
-    final var backup = proposal.backup();
-    final var id = BackupIdentifierImpl.from(backup.id());
-    final var entry =
-        new Entry(
-            position,
-            id,
-            BackupDescriptorImpl.from(backup.descriptor()),
-            proposal.snapshotIndex(),
-            proposal
-                .requiredSegmentEnd()
-                .orElseThrow(() -> invalid(id, "Missing standalone replay proof")));
+  public BackupCatalog confirm(final Entry entry) {
     entry.validate(logId, history, lastConfirmed);
-    requireNewPosition(position, id.checkpointId());
-    final long first = entry.descriptor.firstLogPosition().orElseThrow();
-    entry.require(
-        proposal.firstLogPosition() == first,
-        "proposal firstLogPosition %d does not match descriptor value %d",
-        proposal.firstLogPosition(),
-        first);
-    live.put(id.checkpointId(), entry);
-    lastConfirmed = entry;
-    revision = position;
+    requireNewPosition(entry.position, entry.id.checkpointId());
+    return new BackupCatalog(logId, history, entry.position, entry);
   }
 
-  void delete(final long position, final long checkpointId) {
+  public BackupCatalog delete(final long position, final long checkpointId, final boolean live) {
     requireNewPosition(position, checkpointId);
-    if (live.remove(checkpointId) == null) {
+    if (!live) {
       throw new IllegalArgumentException("Backup " + checkpointId + " is not live at " + position);
     }
-    revision = position;
+    return new BackupCatalog(logId, history, position, lastConfirmed);
   }
 
   private void requireNewPosition(final long position, final long checkpointId) {
@@ -89,16 +63,16 @@ final class BackupCatalog {
   /**
    * Capture at the decision position; only publish after commit. No projection before first backup.
    */
-  Projection projection() {
+  public Projection projection(final List<Entry> live) {
     if (lastConfirmed == null) {
       throw new IllegalStateException("No confirmed backup");
     }
-    return new Projection(logId, history, revision, lastConfirmed, List.copyOf(live.values()));
+    return new Projection(logId, history, revision, lastConfirmed, live);
   }
 
-  record Projection(
+  public record Projection(
       LogId logId, UUID history, long revision, Entry lastConfirmed, List<Entry> live) {
-    Projection {
+    public Projection {
       live = List.copyOf(live);
       Entry previous = null;
       for (final var entry : live) {
@@ -120,12 +94,38 @@ final class BackupCatalog {
     }
   }
 
-  record Entry(
+  public record Entry(
       long position,
       BackupIdentifierImpl id,
       BackupDescriptorImpl descriptor,
       long snapshotIndex,
       long requiredSegmentEnd) {
+    public static Entry from(final long position, final PreparedBackup proposal) {
+      final var backup = proposal.backup();
+      final var id = BackupIdentifierImpl.from(backup.id());
+      final var entry =
+          new Entry(
+              position,
+              id,
+              BackupDescriptorImpl.from(backup.descriptor()),
+              proposal.snapshotIndex(),
+              proposal
+                  .requiredSegmentEnd()
+                  .orElseThrow(() -> invalid(id, "Missing standalone replay proof")));
+
+      final long first =
+          entry
+              .descriptor
+              .firstLogPosition()
+              .orElseThrow(() -> invalid(id, "Missing firstLogPosition"));
+      entry.require(
+          proposal.firstLogPosition() == first,
+          "proposal firstLogPosition %d does not match descriptor value %d",
+          proposal.firstLogPosition(),
+          first);
+      return entry;
+    }
+
     private void validate(final LogId logId, final UUID history, final @Nullable Entry previous) {
       validateDescriptor();
       validateCatalog(logId, history);

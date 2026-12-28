@@ -35,14 +35,14 @@ public final class CatalogFixture {
   private final ObjectStore store;
   private final LogId logId;
   private final UUID history;
-  private final BackupCatalog partition;
+  private final InMemoryCatalog partition;
   private final String prefix;
 
   public CatalogFixture(final ObjectStore store, final LogId logId, final UUID history) {
     this.store = store;
     this.logId = logId;
     this.history = history;
-    partition = new BackupCatalog(logId, history);
+    partition = new InMemoryCatalog(logId, history);
     prefix = "test-catalog/" + logId.historyManifestKey(history) + "/";
   }
 
