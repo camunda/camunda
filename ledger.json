@@ -1165,5 +1165,19 @@
     "updated_at": "2026-12-24T16:00:21Z",
     "cooldown_until": "2027-01-07T16:00:21Z",
     "pr": "https://github.com/camunda/camunda/pull/74620"
+  },
+  "3bb07d6c": {
+    "version": "8.8",
+    "file": "api/v2/message/correlate-message-api-tests.spec.ts",
+    "titlePath": [
+      "Correlate Message API Tests",
+      "Correlate Message Flow"
+    ],
+    "last_action": "open_pr",
+    "last_reason": "iter1 100% vs baseline 95% (+5pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/52255843727",
+    "updated_at": "2026-12-28T08:58:00Z",
+    "cooldown_until": "2027-01-11T08:58:00Z",
+    "pr": "https://github.com/camunda/camunda/pull/74707"
   }
 }
