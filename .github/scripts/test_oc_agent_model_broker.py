@@ -361,3 +361,22 @@ def test_a_partial_tls_record_does_not_keep_a_gone_clients_call_open(tmp_path):
     worker.join(5)
     assert not worker.is_alive()
     assert endpoint_done.wait(5)
+
+
+def test_a_gone_client_ends_the_call_while_its_request_is_still_being_sent(tmp_path):
+    ours, theirs = socket.socketpair()
+    # An endpoint that never reads, so a large request cannot all be sent.
+    big = {**CALL, "messages": [{"role": "user", "content": "x" * (4 * 1024 * 1024)}]}
+    client, server_side = socket.socketpair()
+    worker = threading.Thread(target=broker.handle, args=(server_side, str(tmp_path / "model-key"), lambda: ours),
+                              daemon=True)
+    worker.start()
+    sender = threading.Thread(target=client.sendall, args=(request(big),), daemon=True)
+    sender.start()
+    sender.join(10)
+    theirs.settimeout(5)
+    assert theirs.recv(4096).startswith(b"POST /v1/messages")
+    client.close()
+    worker.join(5)
+    assert not worker.is_alive()
+    theirs.close()
