@@ -273,8 +273,10 @@ final class LongPollingActivateProbesHandlerTest {
     actorScheduler.workUntilDone();
 
     // then
-    assertThat(first.error).hasMessageContaining("Cluster was purged");
-    assertThat(second.error).hasMessageContaining("Cluster was purged");
+    assertThat(first.error).isInstanceOf(Canceled.class).hasMessageContaining("Cluster was purged");
+    assertThat(second.error)
+        .isInstanceOf(Canceled.class)
+        .hasMessageContaining("Cluster was purged");
     assertThat(registeredPolls(TENANT_A, AWS)).isZero();
     assertThat(registeredPolls(TENANT_B, SLACK)).isZero();
     assertThat(openPolls()).isZero();
@@ -552,7 +554,7 @@ final class LongPollingActivateProbesHandlerTest {
       final long maxMessageSize, final LongPollingCfg longPolling) {
     final var newHandler =
         new LongPollingActivateProbesHandler(
-            partitions, maxMessageSize, longPolling, ResourceExhausted::new, RuntimeException::new);
+            partitions, maxMessageSize, longPolling, ResourceExhausted::new, Canceled::new);
     final var ready = new CompletableFuture<Void>();
     actorScheduler.submitActor(
         Actor.newActor()
@@ -572,6 +574,12 @@ final class LongPollingActivateProbesHandlerTest {
 
   private static final class ResourceExhausted extends RuntimeException {
     private ResourceExhausted(final String message) {
+      super(message);
+    }
+  }
+
+  private static final class Canceled extends RuntimeException {
+    private Canceled(final String message) {
       super(message);
     }
   }
