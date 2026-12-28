@@ -194,17 +194,9 @@ test.describe('Process Instance', () => {
     });
 
     await test.step('Expect all incidents resolved', async () => {
-      await waitForAssertion({
-        assertion: async () => {
-          await expect(operateProcessInstancePage.incidentsTab).toBeHidden();
-        },
-        onFailure: async () => {
-          await page.reload();
-          await sleep(500);
-        },
-      });
+      await operateProcessInstancePage.completedIconAssertion();
+      await expect(operateProcessInstancePage.incidentsTab).toBeHidden();
       await expect(operateProcessInstancePage.incidentsTable).toBeHidden();
-      await expect(operateProcessInstancePage.completedIcon).toBeVisible();
     });
   });
 
