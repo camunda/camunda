@@ -8,6 +8,7 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -16,6 +17,7 @@ import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftRule.Configurator;
 import io.atomix.raft.RaftServer.Builder;
 import io.atomix.raft.partition.RaftPartitionConfig;
+import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.log.CoalescedFlusher;
 import io.atomix.raft.storage.log.IndexedRaftLogEntry;
 import io.atomix.raft.storage.log.RaftLogFlusher;
@@ -28,6 +30,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +48,47 @@ final class CoalescedFlushTest {
   @AfterEach
   void stopCluster() {
     raftRule.after();
+  }
+
+  @Test
+  void shouldWaitForTheLeaderForceAfterQuorumReplication() throws Exception {
+    // given - either follower's acknowledgement gives the three-member leader a quorum
+    final long committed = raftRule.appendEntry();
+    final var leader = raftRule.getLeader().orElseThrow().getContext();
+    final var leaderId = leader.getCluster().getLocalMember().memberId();
+    final var log = leader.getLog();
+    final var quorum =
+        CompletableFuture.supplyAsync(
+                () -> {
+                  final var role = (LeaderRole) leader.getRaftRole();
+                  return CompletableFuture.anyOf(
+                      raftRule.getMemberIds().stream()
+                          .filter(id -> !id.equals(leaderId))
+                          .map(id -> role.awaitReplication(id, committed + 1))
+                          .toArray(CompletableFuture[]::new));
+                },
+                leader.getThreadContext())
+            .get(5, TimeUnit.SECONDS);
+
+    // when - pause only the leader's disk worker, not replication or follower persistence
+    final var resume = new CompletableFuture<Void>();
+    config.flushContexts.get(leaderId).execute(resume::join);
+    final RaftRule.TestAppendListener client;
+    try {
+      client = raftRule.appendEntryAsync();
+      assertThat(quorum).succeedsWithin(Duration.ofSeconds(5));
+      assertThatThrownBy(() -> client.awaitCommit(Duration.ofMillis(100)))
+          .isInstanceOf(TimeoutException.class);
+      assertThat(log.getLastFlushedIndex()).isEqualTo(committed);
+      assertThat(log.getCommitIndex()).isEqualTo(committed);
+    } finally {
+      resume.complete(null);
+    }
+
+    // then - the same append completes only once its local force succeeds
+    assertThat(client.awaitCommit()).isEqualTo(committed + 1);
+    assertThat(log.getLastFlushedIndex()).isEqualTo(committed + 1);
+    assertThat(log.getCommitIndex()).isEqualTo(committed + 1);
   }
 
   @Test
