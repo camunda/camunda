@@ -1173,6 +1173,31 @@ final class RetentionSweepTest {
   }
 
   @Test
+  void shouldProtectAnOlderLiveBackupWithoutRollingBackTheLastDecision() {
+    // given
+    final var log = new Log();
+    LongStream.rangeClosed(1, 8).forEach(i -> log.segment(ROOT, i));
+    log.snapshot(ROOT, 3, 6);
+    log.snapshot(ROOT, 4, 8);
+    log.snapshot(ROOT, 5, 10);
+    final var partition = new CatalogFixture(log.store, LOG_ID, ROOT);
+    partition.confirm(100, BackupCatalogTest.proposal(1, 3, 3)).run();
+    partition.confirm(110, BackupCatalogTest.proposal(2, 5, 5)).run();
+
+    // when
+    partition.delete(120, 2).run();
+    final var result = new CatalogFixture(log.store, LOG_ID, ROOT).sweep(log.backups);
+
+    // then: the live backup protects index 3 and the deleted confirmation still protects 5
+    assertThat(result).isEqualTo(new RetentionSweep.Result(2, 1, 0, 0, List.of()));
+    assertThat(log.keys())
+        .contains(LOG_ID.snapshotManifestKey(id(3)), LOG_ID.snapshotManifestKey(id(5)))
+        .doesNotContain(LOG_ID.snapshotManifestKey(id(4)));
+    assertThatThrownBy(() -> partition.confirm(130, BackupCatalogTest.proposal(3, 4, 4)))
+        .hasMessageContaining("Regressing");
+  }
+
+  @Test
   void shouldNotPlanCatalogRetentionAcrossHistories() {
     // given
     final var log = new Log();

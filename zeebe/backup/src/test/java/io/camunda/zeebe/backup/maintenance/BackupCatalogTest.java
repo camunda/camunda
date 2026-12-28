@@ -31,6 +31,42 @@ final class BackupCatalogTest {
   private final BackupCatalog catalog = new BackupCatalog(LOG_ID, ROOT);
 
   @Test
+  void shouldNotPublishBeforeTheFirstDecisionAndRequireFullReplayWithoutASnapshot() {
+    // given
+    assertThatThrownBy(catalog::projection).hasMessageContaining("No confirmed backup");
+    final var snapshotless = proposal(1, 0, 1);
+
+    // when
+    catalog.confirm(100, snapshotless);
+
+    // then
+    final var first = catalog.projection().lastConfirmed();
+    assertThat(first.descriptor().snapshotId()).isEmpty();
+    assertThat(first.requiredSegmentEnd()).isOne();
+  }
+
+  @Test
+  void shouldOnlyDeleteALiveBackupAtANewerPosition() {
+    // given
+    catalog.confirm(100, proposal(1, 3, 2));
+    catalog.confirm(110, proposal(2, 4, 3));
+    catalog.confirm(120, proposal(3, 5, 4));
+    final var before = catalog.projection();
+
+    // when
+    assertThatThrownBy(() -> catalog.delete(120, 1)).hasMessageContaining("Invalid deletion");
+    assertThatThrownBy(() -> catalog.delete(130, 4)).hasMessageContaining("Invalid deletion");
+    catalog.delete(130, 2);
+    assertThatThrownBy(() -> catalog.delete(140, 2)).hasMessageContaining("Invalid deletion");
+
+    // then
+    final var after = catalog.projection();
+    assertThat(after.revision()).isEqualTo(130);
+    assertThat(after.live()).containsExactly(before.live().getFirst(), before.live().getLast());
+    assertThat(after.lastConfirmed()).isEqualTo(before.lastConfirmed());
+  }
+
+  @Test
   void shouldRecheckOverlappingProposalsEvenAfterDeletingEveryBackup() {
     // given
     final var delayed = proposal(2, 3, 3);
@@ -43,7 +79,7 @@ final class BackupCatalogTest {
     assertThatThrownBy(() -> catalog.confirm(120, delayed)).hasMessageContaining("Regressing");
     assertThatThrownBy(() -> catalog.confirm(121, proposal(2, 4, 2)))
         .hasMessageContaining("Regressing");
-    assertThatThrownBy(() -> catalog.confirm(122, proposal(1, 5, 4, 12)))
+    assertThatThrownBy(() -> catalog.confirm(122, proposal(1, 5, 4, 12, 10)))
         .hasMessageContaining("Regressing");
     assertThatThrownBy(() -> catalog.confirm(109, proposal(2, 5, 4)))
         .hasMessageContaining("Invalid confirmation");
@@ -63,9 +99,12 @@ final class BackupCatalogTest {
   }
 
   @Test
-  void shouldRejectWrongSnapshotIndexOrMissingProof() {
+  void shouldRejectInconsistentOrMissingReplayProofs() {
     // given
     final var valid = proposal(1, 4, 3);
+    final var wrongPosition = new PreparedBackup(valid.backup(), 1, -1, 4, OptionalLong.of(3));
+    final var unknown = proposal(1, 4, 1, 11, 0);
+    final var trimmed = new PreparedBackup(unknown.backup(), 1, -1, 4, OptionalLong.of(2));
     final var wrong =
         new PreparedBackup(valid.backup(), valid.firstLogPosition(), -1, 5, OptionalLong.of(3));
     final var missing =
@@ -75,6 +114,12 @@ final class BackupCatalogTest {
     assertThatThrownBy(() -> catalog.confirm(100, wrong)).hasMessageContaining("Invalid snapshot");
     assertThatThrownBy(() -> catalog.confirm(101, missing))
         .hasMessageContaining("Missing standalone");
+    assertThatThrownBy(() -> catalog.confirm(102, wrongPosition))
+        .hasMessageContaining("Invalid confirmation");
+    assertThatThrownBy(() -> catalog.confirm(103, trimmed))
+        .hasMessageContaining("Invalid snapshot");
+    catalog.confirm(104, unknown);
+    assertThat(catalog.projection().lastConfirmed().requiredSegmentEnd()).isOne();
   }
 
   @Test
@@ -97,16 +142,19 @@ final class BackupCatalogTest {
   }
 
   static PreparedBackup proposal(final long id, final long index, final long end) {
-    return proposal(id, index, end, 10 + id);
+    return proposal(id, index, end, 10 + id, 2 * index);
   }
 
   private static PreparedBackup proposal(
-      final long id, final long index, final long end, final long checkpoint) {
+      final long id, final long index, final long end, final long checkpoint, final long exported) {
+    final long first = exported == 0 ? 1 : 2 * end;
     final var files = new NamedFileSetImpl(Map.of());
     final var descriptor =
         new BackupDescriptorImpl(
-            Optional.of(index + "-1-" + (2 * index) + "-" + (2 * index) + "-0"),
-            OptionalLong.of(2 * end),
+            index == 0
+                ? Optional.empty()
+                : Optional.of(index + "-1-" + (2 * index) + "-" + exported + "-0"),
+            OptionalLong.of(first),
             checkpoint,
             1,
             "8.11",
@@ -118,6 +166,6 @@ final class BackupCatalogTest {
     final var backup =
         new BackupImpl(
             new BackupIdentifierImpl(0, LOG_ID.partitionId(), id), descriptor, files, files);
-    return new PreparedBackup(backup, 2 * end, -1, index, OptionalLong.of(end));
+    return new PreparedBackup(backup, first, -1, index, OptionalLong.of(end));
   }
 }
