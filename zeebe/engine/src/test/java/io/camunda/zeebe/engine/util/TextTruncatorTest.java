@@ -5,20 +5,21 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.zeebe.engine.processing.usertask;
+package io.camunda.zeebe.engine.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-final class DisplayNameTruncatorTest {
+final class TextTruncatorTest {
 
+  private static final int MAX_LENGTH = 256;
   private static final String FAMILY = "👨‍👩‍👧‍👦";
 
   @Test
   void shouldCutLongAsciiText() {
     final var prefix = "Review order A12BH98 – ";
-    final var result = DisplayNameTruncator.truncate(prefix + "x".repeat(300));
+    final var result = TextTruncator.truncate(prefix + "x".repeat(300), MAX_LENGTH);
 
     assertThat(result)
         .hasSize(256)
@@ -27,14 +28,14 @@ final class DisplayNameTruncatorTest {
 
   @Test
   void shouldNotSplitEmojiAtTheLimit() {
-    final var result = DisplayNameTruncator.truncate("a".repeat(252) + "👍👍" + "more text");
+    final var result = TextTruncator.truncate("a".repeat(252) + "👍👍" + "more text", MAX_LENGTH);
 
     assertThat(result).hasSize(255).isEqualTo("a".repeat(252) + "...");
   }
 
   @Test
   void shouldNotSplitGraphemeClusters() {
-    final var result = DisplayNameTruncator.truncate(FAMILY.repeat(300));
+    final var result = TextTruncator.truncate(FAMILY.repeat(300), MAX_LENGTH);
 
     assertThat(result).hasSize(256).isEqualTo(FAMILY.repeat(23) + "...");
   }
@@ -43,35 +44,36 @@ final class DisplayNameTruncatorTest {
   void shouldKeepTextAtMaxLength() {
     final var text = "a".repeat(256);
 
-    assertThat(DisplayNameTruncator.truncate(text)).isEqualTo(text);
+    assertThat(TextTruncator.truncate(text, MAX_LENGTH)).isEqualTo(text);
   }
 
   @Test
   void shouldKeepTextWithTrailingDots() {
-    assertThat(DisplayNameTruncator.truncate("Waiting for documents..."))
+    assertThat(TextTruncator.truncate("Waiting for documents...", MAX_LENGTH))
         .isEqualTo("Waiting for documents...");
   }
 
   @Test
   void shouldCutOneMegabyteText() {
-    final var result = DisplayNameTruncator.truncate("x".repeat(1024 * 1024));
+    final var result = TextTruncator.truncate("x".repeat(1024 * 1024), MAX_LENGTH);
 
     assertThat(result).hasSize(256).isEqualTo("x".repeat(253) + "...");
   }
 
   @Test
   void shouldCutTextOneOverTheLimit() {
-    assertThat(DisplayNameTruncator.truncate("a".repeat(257))).isEqualTo("a".repeat(253) + "...");
+    assertThat(TextTruncator.truncate("a".repeat(257), MAX_LENGTH))
+        .isEqualTo("a".repeat(253) + "...");
   }
 
   @Test
   void shouldReturnOnlyEllipsisWhenSingleGraphemeExceedsLimit() {
-    assertThat(DisplayNameTruncator.truncate("e" + "́".repeat(300))).isEqualTo("...");
+    assertThat(TextTruncator.truncate("e" + "́".repeat(300), MAX_LENGTH)).isEqualTo("...");
   }
 
   @Test
   void shouldPassThroughNullAndEmpty() {
-    assertThat(DisplayNameTruncator.truncate(null)).isNull();
-    assertThat(DisplayNameTruncator.truncate("")).isEmpty();
+    assertThat(TextTruncator.truncate(null, MAX_LENGTH)).isNull();
+    assertThat(TextTruncator.truncate("", MAX_LENGTH)).isEmpty();
   }
 }

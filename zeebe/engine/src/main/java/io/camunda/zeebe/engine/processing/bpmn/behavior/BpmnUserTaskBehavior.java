@@ -22,7 +22,6 @@ import io.camunda.zeebe.engine.processing.deployment.model.element.TaskListener;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedResponseWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.engine.processing.usertask.DisplayNameTruncator;
 import io.camunda.zeebe.engine.state.deployment.PersistedForm;
 import io.camunda.zeebe.engine.state.globallistener.GlobalListenersState;
 import io.camunda.zeebe.engine.state.immutable.AsyncRequestState;
@@ -32,6 +31,7 @@ import io.camunda.zeebe.engine.state.immutable.UserTaskState;
 import io.camunda.zeebe.engine.state.immutable.UserTaskState.LifecycleState;
 import io.camunda.zeebe.engine.state.immutable.VariableState;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
+import io.camunda.zeebe.engine.util.TextTruncator;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebePriorityDefinition;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeTaskListenerEventType;
@@ -67,6 +67,8 @@ public final class BpmnUserTaskBehavior {
       LoggerFactory.getLogger(BpmnUserTaskBehavior.class.getPackageName());
   private static final Set<LifecycleState> CANCELABLE_LIFECYCLE_STATES =
       EnumSet.complementOf(EnumSet.of(LifecycleState.NOT_FOUND, LifecycleState.CANCELING));
+  // in UTF-16 units, the unit of the secondary storage column
+  private static final int MAX_DISPLAY_NAME_LENGTH = 256;
 
   private final HeaderEncoder headerEncoder = new HeaderEncoder(LOGGER);
   private final KeyGenerator keyGenerator;
@@ -181,7 +183,7 @@ public final class BpmnUserTaskBehavior {
       return null;
     }
     if (displayName.isStatic()) {
-      return DisplayNameTruncator.truncate(displayName.getExpression());
+      return TextTruncator.truncate(displayName.getExpression(), MAX_DISPLAY_NAME_LENGTH);
     }
 
     return expressionBehavior
@@ -201,7 +203,7 @@ public final class BpmnUserTaskBehavior {
                   failure.getMessage());
               return null;
             },
-            DisplayNameTruncator::truncate);
+            name -> TextTruncator.truncate(name, MAX_DISPLAY_NAME_LENGTH));
   }
 
   public UserTaskRecord createNewUserTask(
