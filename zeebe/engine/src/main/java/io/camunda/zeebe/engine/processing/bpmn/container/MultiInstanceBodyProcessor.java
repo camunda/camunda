@@ -232,6 +232,12 @@ public final class MultiInstanceBodyProcessor
       final BpmnElementContext childContext,
       final Boolean satisfiesCompletionCondition) {
 
+    final var scope = stateBehavior.getFlowScopeInstance(flowScopeContext);
+    if (scope.getState() != ProcessInstanceIntent.ELEMENT_ACTIVATED || scope.isInterrupted()) {
+      // The surrounding scope is ending: let its termination finish the body.
+      return;
+    }
+
     boolean childInstanceCreated = false;
 
     final var loopCharacteristics = element.getLoopCharacteristics();
