@@ -6,6 +6,8 @@
 #                (c8-orchestration-cluster-e2e-nightly-fix-agent.yml) lets Claude Code
 #                diagnose the failures offline and write each fix as a local branch
 #                plus a result manifest, holding the model key and nothing else;
+#              - h2-dist, only for RDBMS failures, builds the base commit with the
+#                Maven login verify must not hold, and hands verify the tarball;
 #              - verify runs every fix on the unmodified base and with the change
 #                against a fresh environment, without secrets;
 #              - publish checks the agent's output, files or reuses product-bug
@@ -136,6 +138,7 @@ jobs:
       safe_version: ${{ steps.target.outputs.safe_version }}
       base_sha: ${{ steps.base.outputs.sha }}
       mode: ${{ steps.base.outputs.mode }}
+      h2: ${{ steps.base.outputs.h2 }}
       reuse_pr: ${{ steps.reuse.outputs.pr }}
       reuse_branch: ${{ steps.reuse.outputs.branch }}
     steps:
@@ -194,8 +197,10 @@ jobs:
           sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TARGET_REF}" --jq .sha)
           mode=tests
           [ "$(jq length "$RUNNER_TEMP/inputs/test_specs.json")" -gt 0 ] || mode=workflow
-          { echo "sha=${sha}"; echo "mode=${mode}"; } >> "$GITHUB_OUTPUT"
-          echo "${TARGET_REF} is at ${sha}; mode ${mode}"
+          h2=$(jq 'any(.[]; .test_type == "api" and (.database // "") != "" and .database != "elasticsearch")' \
+            "$RUNNER_TEMP/inputs/test_specs.json")
+          { echo "sha=${sha}"; echo "mode=${mode}"; echo "h2=${h2}"; } >> "$GITHUB_OUTPUT"
+          echo "${TARGET_REF} is at ${sha}; mode ${mode}; H2 distribution needed: ${h2}"
 
       # Triage may have reopened a PR from an earlier night. Two PRs for one
       # version would edit the same specs from the same base, so the publisher
@@ -418,15 +423,63 @@ jobs:
       api_rdbms_run_id: ${{ inputs.api_rdbms_run_id }}
       triage_run_url: ${{ inputs.triage_run_url }}
 
+  # H2 verification runs Camunda from a distribution, and building one needs the
+  # Maven login. This job builds only the base commit, the head of main or
+  # stable/*: it must never take anything the agent wrote.
+  h2-dist:
+    name: Build H2 distribution (${{ inputs.version }})
+    needs: [prepare]
+    if: needs.prepare.outputs.mode == 'tests' && needs.prepare.outputs.h2 == 'true'
+    runs-on: gcp-perf-core-16-default
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Vault JWT login
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      job_id: ${{ job.check_run_id }}
+    steps:
+      - name: Checkout the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+        with:
+          maven-cache-key-modifier: "api-tests-rdbms-build"
+          vault-address: ${{ secrets.VAULT_ADDR }}
+          vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+      - name: Build Camunda distribution
+        run: ./mvnw install -Dquickly -T1C -PskipFrontendBuild
+
+      # -Dquickly skips the assembly, so there is only the exploded directory.
+      # A tarball keeps the launch scripts' execute bits through the artifact.
+      - name: Package the distribution
+        run: tar czf dist/target/camunda-zeebe-h2.tar.gz -C dist/target camunda-zeebe
+
+      - name: Upload the distribution
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-fix-h2-dist
+          path: dist/target/camunda-zeebe-h2.tar.gz
+          # As long as nightly-fix-inputs, so a re-run of verify still finds both.
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: error
+
   # Runs the agent's test code, so it holds no secret and no write token. The
   # tests run as the sandbox user (oc-agent-sandbox-setup.sh), never as the
   # runner user, which holds sudo and the job's runtime token.
   verify:
     name: Live Docker Verify (${{ inputs.version }})
-    needs: [prepare, agent]
+    needs: [prepare, agent, h2-dist]
     if: always() && needs.agent.result == 'success' && needs.prepare.outputs.mode == 'tests'
     runs-on: ubuntu-latest
-    # An H2 group builds Camunda from source before its tests run.
     timeout-minutes: 120
     permissions:
       contents: read
@@ -502,6 +555,18 @@ jobs:
         with:
           node-version-file: base/${{ env.SUITE_PATH }}/.nvmrc
 
+      # By ID, so an artifact re-uploaded under the same name is not what runs.
+      # A failed download must not cost the other fixes their verification.
+      - name: Download the H2 distribution
+        id: h2-download
+        continue-on-error: true
+        if: steps.plan.outputs.h2 == 'true' && needs.h2-dist.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.h2-dist.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/h2-dist
+
       - name: Setup Java
         if: steps.plan.outputs.h2 == 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -547,6 +612,7 @@ jobs:
           CAMUNDA_BASIC_AUTH_PASSWORD: "demo"
           INCLUDE_SLACK_REPORTER: "false"
           VERSION: ${{ inputs.version }}
+          VERIFY_DIST_DIR: ${{ steps.h2-download.outcome == 'success' && format('{0}/h2-dist', runner.temp) || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/verify"
           .github/scripts/nightly-fix-verify.sh /srv/oc-agent/base "$RUNNER_TEMP/agent-output" \
@@ -811,7 +877,7 @@ jobs:
 
   finalize:
     name: Finalize and report (${{ inputs.version }})
-    needs: [prepare, agent, verify, publish, review]
+    needs: [prepare, agent, h2-dist, verify, publish, review]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1674,6 +1740,19 @@ jobs:
         with:
           job_name: "c8-orchestration-cluster-e2e-nightly-fix/prepare"
           build_status: ${{ needs.prepare.result }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
+      - name: Observe build status of h2-dist
+        if: always() && needs.h2-dist.result != 'skipped'
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          job_name: "c8-orchestration-cluster-e2e-nightly-fix/h2-dist"
+          job_id: ${{ needs.h2-dist.outputs.job_id }}
+          build_status: ${{ needs.h2-dist.result }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
