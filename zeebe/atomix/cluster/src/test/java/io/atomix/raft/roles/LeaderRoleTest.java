@@ -74,6 +74,8 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 public class LeaderRoleTest {
@@ -218,7 +220,8 @@ public class LeaderRoleTest {
               return new TestIndexedRaftLogEntry(1, 1, raftLogEntry.getApplicationEntry());
             });
     // make sure we report something was deleted, otherwise the leader would step down
-    when(context.getLogCompactor().compactIgnoringReplicationThreshold()).thenReturn(true);
+    when(logCompactor.compactIgnoringReplicationThreshold())
+        .thenReturn(CompletableFuture.completedFuture(true));
 
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
     final var latch = new CountDownLatch(1);
@@ -238,8 +241,9 @@ public class LeaderRoleTest {
     verify(logCompactor, times(1)).compactIgnoringReplicationThreshold();
   }
 
-  @Test
-  public void shouldStopAppendEntryOnOutOfDisk() throws InterruptedException {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldStopAppendEntryOnOutOfDisk(final boolean deferred) throws Exception {
     // given - fail once with OOD then accept the next entry
     when(log.append(any(RaftLogEntry.class)))
         .thenThrow(new JournalException.OutOfDiskSpace("Boom file out"))
@@ -249,7 +253,9 @@ public class LeaderRoleTest {
               return new TestIndexedRaftLogEntry(1, 1, raftLogEntry.getApplicationEntry());
             });
     // make sure we report nothing was deleted, otherwise the leader would retry
-    when(context.getLogCompactor().compactIgnoringReplicationThreshold()).thenReturn(false);
+    final var reclaimed =
+        deferred ? new CompletableFuture<Boolean>() : CompletableFuture.completedFuture(false);
+    when(logCompactor.compactIgnoringReplicationThreshold()).thenReturn(reclaimed);
 
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
@@ -265,6 +271,10 @@ public class LeaderRoleTest {
 
     // when
     leaderRole.appendEntry(0, 1, data, listener);
+    if (deferred) {
+      CompletableFuture.runAsync(() -> reclaimed.complete(false), threadContext)
+          .get(5, TimeUnit.SECONDS);
+    }
 
     // then
     assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();

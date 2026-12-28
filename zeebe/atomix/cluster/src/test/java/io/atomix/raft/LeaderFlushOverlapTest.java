@@ -23,6 +23,8 @@ import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.log.CoalescedFlusher;
 import io.atomix.raft.zeebe.util.TestAppender;
+import io.camunda.zeebe.journal.JournalException.OutOfDiskSpace;
+import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -52,6 +54,68 @@ final class LeaderFlushOverlapTest {
   @AfterEach
   void shutdown() throws IOException {
     raft.shutdown();
+  }
+
+  @Test
+  void shouldReclaimSpaceInsideTheReplicationThresholdAndRetryInOrder() throws Exception {
+    // given - two entries that cannot share a 10 KiB segment, both inside the threshold
+    startCluster(1);
+    final var role = (LeaderRole) leader.getRaftRole();
+    for (long index = 2; index <= 3; index++) {
+      role.appendEntry(index, index, ByteBuffer.allocate(6 * 1024), new TestAppender());
+      raft.runUntilDone();
+      flushLeader();
+    }
+    final long pending = append();
+
+    // when - inject disk full on the next append while the force is still queued
+    final var writer = mock(BufferWriter.class);
+    when(writer.getLength()).thenThrow(new OutOfDiskSpace("disk full")).thenReturn(0);
+    role.appendEntry(pending + 1, pending + 1, writer, client);
+    submitWrite(pending + 2);
+    // A normal snapshot updates the bound but must not overwrite the emergency request.
+    raft.takeSnapshot(leader.getCluster().getLocalMember().memberId(), 3);
+    raft.runUntilDone();
+    assertThat(leader.getLog().getFirstIndex()).isOne();
+    assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(pending);
+    assertPending(pending);
+
+    // then - compact to the snapshot, retry both writes, and still wait for their own force
+    flushLeader();
+    assertThat(leader.getLog().getFirstIndex()).isEqualTo(3);
+    assertThat(client.getWritten())
+        .extracting(entry -> entry.getApplicationEntry().highestPosition())
+        .containsExactly(pending, pending + 1, pending + 2);
+    assertCommitted(pending);
+    flushLeader();
+    assertCommitted(pending, pending + 1, pending + 2);
+  }
+
+  @Test
+  void shouldNotTransferPastADeferredWriteOrRetryItAfterStepDown() throws Exception {
+    // given
+    startCluster(3);
+    final long pending = append();
+    final var role = (LeaderRole) leader.getRaftRole();
+    final var deferred = new TestAppender();
+    final var writer = mock(BufferWriter.class);
+    when(writer.getLength()).thenThrow(new OutOfDiskSpace("disk full")).thenReturn(0);
+    role.appendEntry(pending + 1, pending + 1, writer, deferred);
+    raft.runUntilDone();
+    assertThat(deferred.getErrors()).isEmpty();
+
+    // when - the transfer target cannot catch up to a write not yet in the log
+    final var transfer =
+        role.onTransfer(TransferRequest.builder().withMember(MemberId.from("1")).build());
+    assertThat(transfer.resultNow().status()).isEqualTo(RaftResponse.Status.ERROR);
+    leader.transition(Role.FOLLOWER);
+
+    // then - stop fails the write without waiting for the force or a queued compaction callback
+    assertThat(deferred.getErrors()).singleElement().isInstanceOf(NoLeader.class);
+    flushLeader();
+    assertThat(deferred.getErrors()).hasSize(1);
+    assertThat(leader.getLog().getLastIndex()).isEqualTo(pending);
   }
 
   @Test
