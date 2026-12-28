@@ -237,6 +237,56 @@ final class StreamingBackupCoordinatorTest {
         .thenReturn(CompletableActorFuture.completed(Set.of(snapshots)));
   }
 
+  @Test
+  void shouldExcludePredecessorReadsButKeepRecordlessTailAndExporterDependencies() {
+    // given
+    segment(1, 20, 1);
+    segment(21, 50, 21);
+    recordlessSegment(51, 60);
+    segment(61, 120, 51);
+    archived("50-1-50-40-0", 50, 50, 40, 50);
+
+    // when
+    final var spanning = prepare(coordinator(90), 10, 80);
+    final var standalone = prepare(coordinator(90), -1, 80);
+
+    // then
+    assertThat(spanning.contiguous()).isTrue();
+    assertThat(spanning.snapshotIndex()).isEqualTo(50);
+    assertThat(spanning.requiredSegmentEnd())
+        .hasValue(50)
+        .isEqualTo(standalone.requiredSegmentEnd());
+  }
+
+  @Test
+  void shouldNotConfuseFirstIndexWithFirstRecordForUnknownExporter() {
+    // given
+    recordlessSegment(1, 10);
+    segment(11, 120, 20);
+    archived("50-1-55-0-0", 50, 55, 0, 55);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 90);
+
+    // then
+    assertThat(prepared.firstLogPosition()).isEqualTo(20);
+    assertThat(prepared.requiredSegmentEnd()).isEmpty();
+  }
+
+  @Test
+  void shouldRequireTheRecordlessPrefixForSnapshotlessReplay() {
+    // given
+    recordlessSegment(1, 10);
+    segment(11, 120, 1);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 80);
+
+    // then
+    assertThat(prepared.snapshotIndex()).isZero();
+    assertThat(prepared.requiredSegmentEnd()).hasValue(1);
+  }
+
   @Nested
   final class SnapshotSelection {
 
