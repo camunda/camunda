@@ -208,7 +208,6 @@ final class BackupServiceStreamingTest {
     when(snapshot.getIndex()).thenReturn(30L);
     when(snapshot.getMetadata())
         .thenReturn(new FileBasedSnapshotMetadata(1, 30, 30, 30, 30, false, 0L));
-    when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(30L));
     when(snapshotStore.getReservedSnapshot(BACKUP_ID.checkpointId(), snapshotId))
         .thenReturn(CompletableActorFuture.completed(Optional.of(snapshot)));
     final var manifest =

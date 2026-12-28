@@ -46,6 +46,7 @@ import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.snapshots.SnapshotException.SnapshotNotFoundException;
 import io.camunda.zeebe.snapshots.SnapshotMetadata;
+import io.camunda.zeebe.snapshots.SnapshotReservation;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -66,6 +67,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class StreamingBackupCoordinatorTest {
@@ -85,10 +87,12 @@ final class StreamingBackupCoordinatorTest {
   private final SnapshotUploader uploader = mock(SnapshotUploader.class);
   private final UploadProgress uploadProgress = mock(UploadProgress.class);
   private final List<Long> flushedTargets = new CopyOnWriteArrayList<>();
+  private final List<Long> replayStarts = new CopyOnWriteArrayList<>();
   private long confirmedBackupPosition;
   private final LogFlusher immediateFlusher =
       (target, replayStart) -> {
         flushedTargets.add(target);
+        replayStarts.add(replayStart);
         return CompletableActorFuture.completed(
             new UploadResult.UpToDate(target, confirmedBackupPosition));
       };
@@ -245,9 +249,11 @@ final class StreamingBackupCoordinatorTest {
     @Test
     void shouldCoverAnOlderReservationEvenWhenTheNewerBackupFlushesFirst() {
       // given - the older checkpoint is still waiting on its store lookup
-      final var older = reserve(7L, local("50-1-65-50-55", 50, 65, 50, 55), 80L);
-      final var newer = reserve(8L, local("90-1-95-90-95", 90, 95, 90, 95), 110L);
-      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(50L));
+      final var previous = local("50-1-65-50-55", 50, 65, 50, 55);
+      final var current = local("90-1-95-90-95", 90, 95, 90, 95);
+      final var older = reserve(7L, previous, 80L);
+      final var newer = reserve(8L, current, 110L);
+      available(previous, current);
       final var coordinator =
           coordinator(
               CompletableFuture::completedFuture,
@@ -273,6 +279,127 @@ final class StreamingBackupCoordinatorTest {
           .contains(LOG_ID.snapshotManifestKey(older.snapshotId().orElseThrow()));
     }
 
+    @ParameterizedTest
+    @CsvSource({"40, 1", "0, 21"})
+    void shouldOmitOnlyAPreRecordPrefixWhenExporterProgressIsUnknown(
+        final long processed, final long expectedStart) {
+      // given - the snapshot reused an earlier index while exporter progress was unknown
+      final var snapshot = local("20-1-%d-0-0".formatted(processed), 20, processed, 0, 0);
+      final var descriptor = reserve(7L, snapshot, 60L);
+      available(snapshot);
+      final var prefix = recordlessSegment(1, 20);
+      final var records = segment(21, 90, 1);
+
+      // when
+      final var prepared =
+          coordinator(90).prepare(new BackupIdentifierImpl(0, PARTITION_ID, 7L), descriptor).join();
+
+      // then
+      assertThat(replayStarts).containsExactly(expectedStart);
+      assertThat(prepared.firstLogPosition()).isOne();
+      assertThat(store.awaited).contains(records);
+      assertThat(store.awaited.contains(prefix)).isEqualTo(processed > 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "40, 6, 1, required indices 1 through 110",
+      "40, 1, 6, record position 1",
+      "0, 21, 2, record position 1"
+    })
+    void shouldNotTrustVerifiedProgressWithoutExporterCoverage(
+        final long processed,
+        final long firstIndex,
+        final long firstPosition,
+        final String missing) {
+      // given - even a snapshot before the first record needs position 1 in the uploaded suffix
+      final var snapshot = local("20-1-%d-0-0".formatted(processed), 20, processed, 0, 0);
+      final var descriptor = reserve(7L, snapshot, 80L);
+      available(snapshot);
+      segment(firstIndex, 110, firstPosition);
+      uploaded(110, 110 - firstIndex + firstPosition, true);
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  coordinator(110)
+                      .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 7L), descriptor)
+                      .join())
+          .cause()
+          .hasMessageContaining(missing);
+    }
+
+    @Test
+    void shouldPinTheReplacementBeforeFlushingWhenThePreviousLeaderReservedTheSnapshot() {
+      // given
+      final var pin = mock(SnapshotReservation.class);
+      final var reserving = new CompletableActorFuture<SnapshotReservation>();
+      final var handle = prepareAfterFailover(reserving);
+      assertThat(flushedTargets).isEmpty();
+
+      // when
+      reserving.complete(pin);
+
+      // then
+      assertThat(handle.result().join().backup().descriptor().snapshotId())
+          .contains("50-1-65-50-55");
+      assertThat(replayStarts).containsExactly(51L);
+      verify(pin).release();
+    }
+
+    @Test
+    void shouldReleaseReplacementAfterReplicationFailure() {
+      // given
+      final var pin = mock(SnapshotReservation.class);
+      store.onAwaitReplication =
+          () -> {
+            throw new IllegalStateException("replication failed");
+          };
+
+      // when
+      final var handle = prepareAfterFailover(CompletableActorFuture.completed(pin));
+
+      // then
+      assertThatThrownBy(handle.result()::join).hasRootCauseMessage("replication failed");
+      verify(pin).release();
+    }
+
+    @Test
+    void shouldReleaseFallbackReservedAfterCancellationWithoutFlushing() {
+      // given
+      final var pin = mock(SnapshotReservation.class);
+      final var reserving = new CompletableActorFuture<SnapshotReservation>();
+      final var handle = prepareAfterFailover(reserving);
+
+      // when
+      handle.cancel();
+      reserving.complete(pin);
+
+      // then
+      assertThat(handle.workerExited()).isCompleted();
+      assertThat(flushedTargets).isEmpty();
+      verify(pin).release();
+    }
+
+    private PrepareHandle prepareAfterFailover(
+        final CompletableActorFuture<SnapshotReservation> reserving) {
+      // Exclude snapshots past the committed target index or the checkpoint position.
+      final var replacement = local("50-1-65-50-55", 50, 65, 50, 55);
+      when(replacement.reserve()).thenReturn(reserving);
+      when(snapshotStore.getReservedSnapshot(7L, "60-1-70-60-65"))
+          .thenReturn(CompletableActorFuture.completed(Optional.empty()));
+      available(
+          replacement,
+          local("90-1-75-70-75", 90, 75, 70, 75),
+          local("70-1-95-90-95", 70, 95, 90, 95));
+      segment(51, 80, 51);
+      return coordinator(80)
+          .startPrepare(
+              new BackupIdentifierImpl(0, PARTITION_ID, 7L),
+              new BackupDescriptorImpl(
+                  "60-1-70-60-65", 80L, 1, "8.11.0", T0, CheckpointType.MANUAL_BACKUP));
+    }
+
     @Test
     void shouldRequireAndReplicateEarlierExporterRecordsForReservedSnapshot() {
       // given - the standalone suffix starts at 30, but the exporter resumes at position 11
@@ -281,7 +408,6 @@ final class StreamingBackupCoordinatorTest {
       confirmedBackupPosition = 5L;
       final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 7L);
       final var descriptor = reserve(7L, local("29-1-35-10-35", 29, 35, 10, 35), 40L);
-      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(29L));
 
       // when / then - the snapshot index alone cannot prove exporter coverage
       assertThatThrownBy(() -> coordinator(40).prepare(backupId, descriptor).join())
@@ -307,7 +433,6 @@ final class StreamingBackupCoordinatorTest {
       segment(51, 100, 51);
       final var reserved = local("50-1-65-50-55", 50, 65, 50, 55);
       final var descriptor = reserve(7L, reserved, 80L);
-      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(50L));
       final var mismatch =
           archived(reserved.getId(), wrongIndex ? 51 : 50, 65, 50, wrongIndex ? 55 : 56);
       doReturn(CompletableFuture.completedFuture(mismatch)).when(uploader).uploadNow(reserved);
@@ -497,7 +622,6 @@ final class StreamingBackupCoordinatorTest {
       // given - position 30 follows the exporter's position, but Raft index 29 is missing
       segment(30, 100, 30);
       final var descriptor = reserve(7L, local("28-1-29-29-29", 28, 29, 29, 29), 80L);
-      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(28L));
 
       // when / then
       assertThatThrownBy(
