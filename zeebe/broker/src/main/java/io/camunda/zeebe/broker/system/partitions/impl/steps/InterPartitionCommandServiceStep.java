@@ -121,7 +121,7 @@ public final class InterPartitionCommandServiceStep implements PartitionTransiti
             snapshotTrigger(context),
             checkpointState,
             receivingSubjects,
-            context.getBackupFormatGate());
+            context.backgroundSnapshotGate());
     context
         .getActorSchedulingService()
         .submitActor(receiver)

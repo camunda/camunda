@@ -65,11 +65,16 @@ final class UploadProgressTransitionStepTest {
   }
 
   @Test
-  void shouldBeNoOpWhenLogUploadIntervalIsDisabled() {
+  void shouldFenceOnDemandUploadsWithoutDistributingProgress() {
     // given
     final var cfg = new BrokerCfg();
     cfg.getData().getBackup().setLogUploadInterval(null);
     context.setBrokerCfg(cfg);
+
+    final var progress = context.getUploadProgress();
+    final var previousGeneration = progress.generation();
+    final var upload = UploadedPosition.of("history", 3, 30, true);
+    progress.reset(upload);
 
     // when
     step.prepareTransition(context, 1L, Role.LEADER).join();
@@ -77,6 +82,9 @@ final class UploadProgressTransitionStepTest {
 
     // then
     assertThat(context.getUploadProgressDistributionService()).isNull();
+    assertThat(progress.verified()).isEmpty();
+    assertThat(progress.resetIfClearedAt(upload, progress.clearedAtPosition(), previousGeneration))
+        .isFalse();
   }
 
   @Test

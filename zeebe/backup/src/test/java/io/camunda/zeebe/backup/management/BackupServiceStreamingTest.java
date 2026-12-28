@@ -36,11 +36,13 @@ import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.CommitAwait
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
@@ -51,7 +53,9 @@ import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.SnapshotMetadata;
 import io.camunda.zeebe.util.Either;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -79,6 +83,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -190,6 +196,67 @@ final class BackupServiceStreamingTest {
     final InOrder inOrder = Mockito.inOrder(backupStore);
     inOrder.verify(backupStore).saveInProgress(any());
     inOrder.verify(backupStore).completeInProgress(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"history", "snapshot", "segment"})
+  void shouldNotConfirmOnDemandBackupWhenReplicationFails(final String dependency) {
+    // given - the reserved snapshot and log have been uploaded, but a dependency is not replicated
+    final var snapshot = mock(PersistedSnapshot.class);
+    final var snapshotId = "30-1-30-30-30";
+    when(snapshot.getIndex()).thenReturn(30L);
+    final var metadata = mock(SnapshotMetadata.class);
+    when(snapshot.getMetadata()).thenReturn(metadata);
+    when(metadata.processedPosition()).thenReturn(30L);
+    when(metadata.lastFollowupEventPosition()).thenReturn(30L);
+    when(metadata.minExportedPosition()).thenReturn(30L);
+    when(metadata.maxExportedPosition()).thenReturn(30L);
+    when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(30L));
+    when(snapshotStore.getReservedSnapshot(BACKUP_ID.checkpointId(), snapshotId))
+        .thenReturn(CompletableActorFuture.completed(Optional.of(snapshot)));
+    final var uploader = mock(SnapshotUploader.class);
+    final var manifest =
+        new SnapshotManifest(
+            snapshotId, 30, 1, 30, 30, 30, 30, Optional.of(HISTORY_ID), T0, List.of());
+    when(uploader.uploadNow(snapshot)).thenReturn(CompletableFuture.completedFuture(manifest));
+    final var store =
+        new ForwardingObjectStore(objectStore) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            final boolean missing =
+                switch (dependency) {
+                  case "history" -> keys.contains(LOG_ID.historyManifestKey(HISTORY_ID));
+                  case "snapshot" -> keys.contains(LOG_ID.snapshotManifestKey(snapshotId));
+                  default -> keys.stream().anyMatch(key -> key.endsWith(".seg"));
+                };
+            if (missing) {
+              throw new IllegalStateException("unreplicated " + dependency);
+            }
+          }
+        };
+    final var service =
+        service(
+            () -> coordinator(store, position -> committed(50L), Runnable::run, uploader), true);
+    final var backup = inProgressBackup(10L, 40L);
+    when(backup.backupDescriptor())
+        .thenReturn(
+            new BackupDescriptorImpl(
+                Optional.of(snapshotId),
+                OptionalLong.of(10L),
+                40L,
+                1,
+                "8.11.0",
+                T0,
+                CheckpointType.MANUAL_BACKUP));
+
+    // when
+    final var result = service.takeBackup(backup, new TestConcurrencyControl());
+
+    // then
+    assertThatThrownBy(result::join).hasRootCauseMessage("unreplicated " + dependency);
+    verify(backupStore).markFailedIfInProgress(eq(BACKUP_ID), any());
+    verify(backupStore, never()).completeInProgress(any());
+    verifyNoInteractions(logStreamWriter);
   }
 
   @Test
@@ -606,6 +673,14 @@ final class BackupServiceStreamingTest {
 
   private StreamingBackupCoordinator coordinator(
       final ObjectStore store, final CommitAwaiter commitAwaiter, final Executor workerExecutor) {
+    return coordinator(store, commitAwaiter, workerExecutor, null);
+  }
+
+  private StreamingBackupCoordinator coordinator(
+      final ObjectStore store,
+      final CommitAwaiter commitAwaiter,
+      final Executor workerExecutor,
+      final @Nullable SnapshotUploader uploader) {
     final var uploadProgress = mock(UploadProgress.class);
     when(uploadProgress.verified())
         .thenReturn(Optional.of(UploadedPosition.of(HISTORY_ID.toString(), 50L, 45L, true)));
@@ -619,7 +694,7 @@ final class BackupServiceStreamingTest {
         commitAwaiter,
         (target, replayStart) ->
             CompletableActorFuture.completed(new UploadResult.UpToDate(50L, 10L)),
-        null,
+        uploader,
         workerExecutor);
   }
 
@@ -642,6 +717,11 @@ final class BackupServiceStreamingTest {
 
   private BackupServiceImpl service(
       final Supplier<@Nullable StreamingBackupCoordinator> coordinator) {
+    return service(coordinator, false);
+  }
+
+  private BackupServiceImpl service(
+      final Supplier<@Nullable StreamingBackupCoordinator> coordinator, final boolean onDemand) {
     return new BackupServiceImpl(
         backupStore,
         logStreamWriter,
@@ -651,7 +731,7 @@ final class BackupServiceStreamingTest {
         new SimpleMeterRegistry(),
         new TestConcurrencyControl(),
         new StreamingBackupSupport(
-            BackupFormatGate.alwaysNewLayout(), HISTORY, coordinator, NOTHING_TO_CLOSE));
+            BackupFormatGate.alwaysNewLayout(), onDemand, HISTORY, coordinator, NOTHING_TO_CLOSE));
   }
 
   private BackupService backupService(final StreamingBackupSupport streamingSupport) {

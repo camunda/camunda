@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * active history identity, and lazily resolved {@link StreamingBackupCoordinator}.
  *
  * @param formatGate policy deciding whether newly created backups use the streaming backup layout
+ * @param onDemand whether streaming backups use a snapshot reserved for each checkpoint
  * @param historySupplier active history identity used to stamp {@code clusterId}/{@code tenantId}
  *     metadata
  * @param coordinatorSupplier resolves the active coordinator, or {@code null} while streaming
@@ -29,9 +30,18 @@ import org.jspecify.annotations.Nullable;
  */
 public record StreamingBackupSupport(
     BackupFormatGate formatGate,
+    boolean onDemand,
     HistorySupplier historySupplier,
     Supplier<@Nullable StreamingBackupCoordinator> coordinatorSupplier,
     Supplier<CompletableFuture<Void>> onClose) {
+
+  public StreamingBackupSupport(
+      final BackupFormatGate formatGate,
+      final HistorySupplier historySupplier,
+      final Supplier<@Nullable StreamingBackupCoordinator> coordinatorSupplier,
+      final Supplier<CompletableFuture<Void>> onClose) {
+    this(formatGate, false, historySupplier, coordinatorSupplier, onClose);
+  }
 
   public StreamingBackupSupport {
     Objects.requireNonNull(formatGate, "formatGate");

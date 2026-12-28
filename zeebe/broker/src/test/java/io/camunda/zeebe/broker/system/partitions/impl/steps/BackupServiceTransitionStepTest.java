@@ -358,8 +358,12 @@ class BackupServiceTransitionStepTest {
     // when / then - without a log upload service the checkpoint must not skip its reservation
     assertThat(gate.useNewLayout()).isFalse();
 
-    // when
+    // A timer-free service alone must not enable the new layout.
     transitionContext.setLogUploadService(mock(LogUploadService.class));
+    assertThat(gate.useNewLayout()).isFalse();
+
+    // when
+    when(brokerCfg.getData().getBackup().getLogUploadInterval()).thenReturn(Duration.ofSeconds(1));
 
     // then
     assertThat(gate.useNewLayout()).isTrue();

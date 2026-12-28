@@ -30,6 +30,7 @@ import io.camunda.zeebe.broker.partitioning.topology.ClusterConfigurationService
 import io.camunda.zeebe.broker.partitioning.topology.TopologyManagerImpl;
 import io.camunda.zeebe.broker.probe.RemoteProbeNotifier;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
+import io.camunda.zeebe.broker.system.configuration.backup.BackupCfg.BackupStoreType;
 import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.broker.system.monitoring.DiskSpaceUsageMonitor;
 import io.camunda.zeebe.broker.system.partitions.PartitionStartupAndTransitionContextImpl;
@@ -294,11 +295,16 @@ public final class ZeebePartitionFactory {
 
   private UploadProgress openOrCleanUploadProgress(final RaftPartition raftPartition) {
     final var partitionDirectory = raftPartition.dataDirectory().toPath();
-    if (brokerCfg.getData().getBackup().getLogUploadInterval() != null) {
-      return FileUploadProgress.open(partitionDirectory);
+    final var backupCfg = brokerCfg.getData().getBackup();
+    if (backupCfg.getLogUploadInterval() == null) {
+      // Do not inherit a continuous cursor when the interval is turned off. On-demand
+      // uploads still need a writable, term-fenced cursor for subsequent checkpoints.
+      FileUploadProgress.deleteFiles(partitionDirectory);
+      if (backupCfg.getStore() == BackupStoreType.NONE) {
+        return UploadProgress.empty();
+      }
     }
-    FileUploadProgress.deleteFiles(partitionDirectory);
-    return UploadProgress.empty();
+    return FileUploadProgress.open(partitionDirectory);
   }
 
   private StateController createStateController(

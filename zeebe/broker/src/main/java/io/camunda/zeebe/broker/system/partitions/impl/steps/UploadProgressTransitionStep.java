@@ -42,7 +42,7 @@ public final class UploadProgressTransitionStep implements PartitionTransitionSt
       final PartitionTransitionContext context, final long term, final Role targetRole) {
     final var logUploadInterval =
         context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
-    if (logUploadInterval == null || targetRole == Role.INACTIVE) {
+    if (targetRole == Role.INACTIVE) {
       return CompletableActorFuture.completed(null);
     }
 
@@ -50,6 +50,10 @@ public final class UploadProgressTransitionStep implements PartitionTransitionSt
     final var progress = context.getUploadProgress();
     final var raftPartition = context.getRaftPartition();
     progress.beginTerm(() -> raftPartition == null || raftPartition.term() <= term);
+    if (logUploadInterval == null) {
+      // On-demand uploads are fenced like periodic ones but need no distribution timer.
+      return CompletableActorFuture.completed(null);
+    }
     final var service =
         new UploadProgressDistributionService(
             context.partitionId(),

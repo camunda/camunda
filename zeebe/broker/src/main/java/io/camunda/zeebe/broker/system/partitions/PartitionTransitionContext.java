@@ -201,6 +201,13 @@ public interface PartitionTransitionContext extends PartitionContext {
    */
   BackupFormatGate getBackupFormatGate();
 
+  /** Only background snapshot archiving lets a streaming checkpoint skip its reservation. */
+  default BackupFormatGate backgroundSnapshotGate() {
+    return getBrokerCfg().getData().getBackup().getLogUploadInterval() == null
+        ? BackupFormatGate.alwaysLegacy()
+        : getBackupFormatGate();
+  }
+
   void setBackupFormatGate(BackupFormatGate backupFormatGate);
 
   /**

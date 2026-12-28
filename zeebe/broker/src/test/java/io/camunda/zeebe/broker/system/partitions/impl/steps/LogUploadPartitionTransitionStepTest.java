@@ -44,6 +44,7 @@ import io.camunda.zeebe.backup.processing.state.CheckpointState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointState;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
+import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
 import io.camunda.zeebe.backup.upload.LogUploadMetrics;
@@ -183,6 +184,33 @@ final class LogUploadPartitionTransitionStepTest {
     verify(backupStore, never()).objectStore();
     verify(backupStore, never()).objectStore(any());
     verifyNoInteractions(objectStore);
+  }
+
+  @Test
+  void shouldInstallOnDemandUploadsWithoutOpeningTheStoreOrListeningForSnapshots() {
+    // given
+    final var backupStore = layeringBackupStore(mock(ObjectStore.class));
+    context.setBackupStore(backupStore);
+    final var snapshots = registeringSnapshotStore();
+    context.setPersistedSnapshotStore(snapshots);
+    context.setBackupFormatGate(BackupFormatGate.alwaysNewLayout());
+    givenUploadsListTheObjectStore();
+
+    // when
+    step.transitionTo(context, 1L, Role.LEADER).join();
+
+    // then
+    assertThat(context.getLogUploadService()).isNotNull();
+    assertThat(context.getSnapshotUploader()).isNotNull();
+    assertThat(context.backgroundSnapshotGate().useNewLayout()).isFalse();
+    verifyNoInteractions(backupStore, snapshots);
+
+    // when
+    assertThat(context.getLogUploadService().uploadUpTo(5L, 5L))
+        .succeedsWithin(Duration.ofSeconds(5));
+
+    // then
+    verify(backupStore).objectStore(any());
   }
 
   @Test

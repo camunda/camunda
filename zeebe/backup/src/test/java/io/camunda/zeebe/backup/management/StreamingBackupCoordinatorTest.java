@@ -273,6 +273,33 @@ final class StreamingBackupCoordinatorTest {
           .contains(LOG_ID.snapshotManifestKey(older.snapshotId().orElseThrow()));
     }
 
+    @Test
+    void shouldRequireAndReplicateEarlierExporterRecordsForReservedSnapshot() {
+      // given - the standalone suffix starts at 30, but the exporter resumes at position 11
+      final var suffix = segment(30, 40, 30);
+      uploaded(40, 40, false);
+      confirmedBackupPosition = 5L;
+      final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 7L);
+      final var descriptor = reserve(7L, local("29-1-35-10-35", 29, 35, 10, 35), 40L);
+      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(29L));
+
+      // when / then - the snapshot index alone cannot prove exporter coverage
+      assertThatThrownBy(() -> coordinator(40).prepare(backupId, descriptor).join())
+          .hasCauseInstanceOf(IllegalStateException.class)
+          .cause()
+          .hasMessageContaining("minimum exported position 10 + 1");
+
+      // when - the store covers the exporter, but not the previous checkpoint
+      final var exporter = segment(10, 29, 10);
+      final var prepared = coordinator(40).prepare(backupId, descriptor).join();
+
+      // then
+      assertThat(prepared.firstLogPosition()).isEqualTo(10L);
+      assertThat(prepared.contiguousWithBackupPosition())
+          .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+      assertThat(store.awaited).contains(exporter, suffix);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void shouldRejectMismatchedArchiveForReservedSnapshot(final boolean wrongIndex) {
@@ -300,7 +327,7 @@ final class StreamingBackupCoordinatorTest {
           .thenReturn(CompletableActorFuture.completed(Optional.of(snapshot)));
       return new BackupDescriptorImpl(
           Optional.of(snapshot.getId()),
-          OptionalLong.empty(),
+          OptionalLong.of(confirmedBackupPosition),
           checkpoint,
           1,
           "8.11.0",

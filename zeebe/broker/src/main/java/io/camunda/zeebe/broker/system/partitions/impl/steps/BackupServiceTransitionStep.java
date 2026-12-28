@@ -22,6 +22,7 @@ import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
 import io.camunda.zeebe.backup.upload.SnapshotUploader;
+import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.broker.backup.upload.ClusterHistorySupplier;
 import io.camunda.zeebe.broker.backup.upload.LogUploadService;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
@@ -58,9 +59,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
    * {@code 4} virtual threads, {@code 4} concurrent store requests, and {@code 4} snapshot
    * reservations per led partition; across a broker that is {@code 4 x ledPartitions} workers,
    * while their store requests stay within the store's shared {@code
-   * ConcurrencyLimitingObjectStore} permits. Further preparations wait as queued tasks holding no
-   * thread, permit, or reservation; there is at most one per in-progress backup, which the backup
-   * service already tracks.
+   * ConcurrencyLimitingObjectStore} permits. Queued preparations hold no thread or permit. Each
+   * in-progress backup, including queued ones, can also pin its checkpoint snapshot until it
+   * completes, independently of the snapshot uploader's reservation.
    */
   static final int MAX_CONCURRENT_PREPARATIONS = 4;
 
@@ -194,7 +195,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
       final PartitionTransitionContext context) {
     final var logUploadInterval =
         context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
-    if (logUploadInterval == null) {
+    if (logUploadInterval == null && context.getLogUploadService() == null) {
       // Keep metadata.json readable by 8.10, which rejects unknown clusterId and tenantId fields.
       return new StreamingBackupSupport(
           context.getBackupFormatGate(),
@@ -231,6 +232,7 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     final var termCoordinator = new AtomicReference<@Nullable TermCoordinator>();
     return new StreamingBackupSupport(
         formatGate,
+        logUploadInterval == null,
         historySupplier,
         () -> {
           final var logUploadService = context.getLogUploadService();
@@ -279,7 +281,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
     return new BackupFormatGate() {
       @Override
       public boolean useNewLayout() {
-        return context.getLogUploadService() != null && allReplicasSupport811Records();
+        return context.getBrokerCfg().getData().getBackup().getLogUploadInterval() != null
+            && context.getLogUploadService() != null
+            && allReplicasSupport811Records();
       }
 
       @Override
@@ -412,7 +416,9 @@ public final class BackupServiceTransitionStep implements PartitionTransitionSte
             backupManager,
             context.getPartitionTransitionMeterRegistry(),
             backupCfg.isContinuous(),
-            context.getUploadProgress(),
+            backupCfg.getLogUploadInterval() != null || context.getLogUploadService() != null
+                ? context.getUploadProgress()
+                : UploadProgress.empty(),
             syncMetadataOnMarker(backupCfg),
             context.getBackupFormatGate());
     context.setCheckpointProcessor(checkpointRecordsProcessor);
