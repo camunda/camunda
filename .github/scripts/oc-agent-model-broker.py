@@ -25,6 +25,7 @@ Usage: oc-agent-model-broker <socket path> <key file>
 import json
 import os
 import re
+import select
 import selectors
 import socket
 import ssl
@@ -229,6 +230,14 @@ def handle(conn, key_file, connect=connect_tls):
             upstream.close()
 
 
+def client_left(conn):
+    """True once the client closed its side, or sent more than its one request."""
+    # A poll, not a peek: a socket with a timeout waits before it reads.
+    poll = select.poll()
+    poll.register(conn, select.POLLIN | select.POLLHUP | select.POLLERR)
+    return bool(poll.poll(0))
+
+
 def exchange(upstream, conn, payload):
     """Sends the request and relays the answer until it ends or the client goes away."""
     # Non-blocking both ways, so a client that leaves is seen at once: a readable
@@ -239,23 +248,39 @@ def exchange(upstream, conn, payload):
         sel.register(upstream, selectors.EVENT_READ)
         sel.register(conn, selectors.EVENT_READ)
         while True:
-            try:
-                if sent < len(view):
+            # Checked before every write too: a request must not go out once its client
+            # is gone, since a later launch's key may be in the file by then.
+            if client_left(conn):
+                return
+            need, moved = 0, False
+            if sent < len(view):
+                try:
                     sent += upstream.send(view[sent:sent + 65536])
-                    continue
+                    moved = True
+                except ssl.SSLWantReadError:
+                    need |= selectors.EVENT_READ
+                except (ssl.SSLWantWriteError, BlockingIOError):
+                    need |= selectors.EVENT_WRITE
+            # Read during the upload too: the endpoint can answer early (413, 429) and
+            # stop reading the rest.
+            try:
                 data = upstream.recv(65536)
             except ssl.SSLWantReadError:
-                sel.modify(upstream, selectors.EVENT_READ)
+                need |= selectors.EVENT_READ
             except ssl.SSLWantWriteError:
                 # TLS can need to write even during a read, e.g. to answer a renegotiation.
-                sel.modify(upstream, selectors.EVENT_WRITE)
+                need |= selectors.EVENT_WRITE
             except BlockingIOError:
-                sel.modify(upstream, selectors.EVENT_WRITE if sent < len(view) else selectors.EVENT_READ)
+                need |= selectors.EVENT_READ
             else:
                 if not data:
                     return
+                sent = len(view)
                 conn.sendall(data)
+                moved = True
+            if moved:
                 continue
+            sel.modify(upstream, need)
             # A streamed answer can pause for minutes between events.
             ready = sel.select(timeout=900)
             if not ready or any(key.fileobj is conn for key, _ in ready):

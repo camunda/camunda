@@ -180,8 +180,11 @@ else
   if in_claude_ns curl -sS -m 10 -o /dev/null -x http://127.0.0.1:3128 https://api.anthropic.com 2>/dev/null; then
     problem "the model broker opens a tunnel"
   fi
-  if [ "$(in_claude_ns printenv ANTHROPIC_API_KEY 2>/dev/null)" != oc-agent-broker-placeholder ]; then
-    problem "Claude Code does not get the broker's placeholder key"
+  # Launched as the workflows launch Claude Code, with a key passed through sudo.
+  seen=$(ANTHROPIC_API_KEY=sk-ant-boundary-check-dummy \
+    sudo -n --preserve-env=ANTHROPIC_API_KEY "$bin/oc-agent-netns" -- printenv ANTHROPIC_API_KEY 2>/dev/null || true)
+  if [ "$seen" != oc-agent-broker-placeholder ]; then
+    problem "Claude Code does not get the broker's placeholder key in place of the job's"
   fi
   if in_claude_ns getent hosts github.com >/dev/null 2>&1; then
     problem "Claude Code resolves host names"

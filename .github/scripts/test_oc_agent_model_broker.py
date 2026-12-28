@@ -241,6 +241,9 @@ def test_the_boundary_check_probes_each_refusal_and_a_passing_call():
     check = (SCRIPTS / "oc-agent-boundary-check.sh").read_text()
     assert f"x-api-key: {broker.PLACEHOLDER}" in check
     assert "!= 401" in check
+    # The placeholder check passes a key through sudo, as the workflows do.
+    assert re.search(r"ANTHROPIC_API_KEY=\S+ \\\n\s*sudo -n --preserve-env=ANTHROPIC_API_KEY \"\$bin/oc-agent-netns\" -- "
+                     r"printenv ANTHROPIC_API_KEY", check)
     for kind in ("a key of its own", "an Authorization header", "another path", "mcp_servers",
                  "a server-side tool", "a url source"):
         assert f'["{kind}"]=' in check, kind
@@ -436,3 +439,75 @@ def test_the_launcher_runs_one_launch_at_a_time():
     # Taken before the key file is touched; the namespace does not inherit the lock.
     assert outer.index(lock) < outer.index("trap 'rm -f \"$key_file\"")
     assert "unshare --net --mount --propagation private 9>&- --" in netns
+
+
+def test_an_early_answer_is_relayed_while_the_request_is_still_being_sent(tmp_path):
+    ours, theirs = socket.socketpair()
+    big = {**CALL, "messages": [{"role": "user", "content": "x" * (4 * 1024 * 1024)}]}
+    client, server_side = socket.socketpair()
+    worker = threading.Thread(target=broker.handle, args=(server_side, str(tmp_path / "model-key"), lambda: ours),
+                              daemon=True)
+    worker.start()
+    threading.Thread(target=client.sendall, args=(request(big),), daemon=True).start()
+    theirs.settimeout(5)
+    assert theirs.recv(4096).startswith(b"POST /v1/messages")
+    # The endpoint answers and stops reading, as it does for 413 or 429.
+    theirs.sendall(b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    client.settimeout(5)
+    assert client.recv(4096).startswith(b"HTTP/1.1 413")
+    theirs.close()
+    worker.join(5)
+    assert not worker.is_alive()
+
+
+def test_a_client_gone_before_the_upstream_connects_sends_nothing(tmp_path):
+    ours, theirs = socket.socketpair()
+    client, server_side = socket.socketpair()
+    closed = threading.Event()
+
+    def connect():
+        assert closed.wait(5)
+        return ours
+
+    worker = threading.Thread(target=broker.handle, args=(server_side, str(tmp_path / "model-key"), connect),
+                              daemon=True)
+    worker.start()
+    client.sendall(request())
+    client.close()
+    closed.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    theirs.settimeout(5)
+    assert theirs.recv(65536) == b""
+
+
+def test_a_client_gone_between_writes_stops_the_request():
+    client, conn = socket.socketpair()
+
+    class Upstream:
+        """Takes 10 bytes a write; the client leaves after the first."""
+
+        def __init__(self, sock):
+            self.sock, self.sent = sock, b""
+
+        def fileno(self):
+            return self.sock.fileno()
+
+        def setblocking(self, flag):
+            self.sock.setblocking(flag)
+
+        def send(self, data):
+            self.sent += bytes(data[:10])
+            client.close()
+            return min(len(data), 10)
+
+        def recv(self, size):
+            raise BlockingIOError()
+
+    ours, _theirs = socket.socketpair()
+    upstream = Upstream(ours)
+    done = threading.Thread(target=broker.exchange, args=(upstream, conn, b"x" * 1000), daemon=True)
+    done.start()
+    done.join(5)
+    assert not done.is_alive()
+    assert upstream.sent == b"x" * 10
