@@ -141,7 +141,9 @@ test.describe('Process Instance History', () => {
     const incidentItemName = 'Where to go?';
 
     await test.step('Verify Instance History Tab has incidents', async () => {
-      await operateProcessesPage.clickProcessInstanceLink();
+      await operateProcessesPage.clickProcessInstanceLink(
+        incidentProcessInstanceKey,
+      );
       const key = await operateProcessInstancePage.getProcessInstanceKey();
       expect(key).toContain(`${incidentProcessInstanceKey}`);
       await expect(operateProcessInstancePage.instanceHistory).toBeVisible();
@@ -241,7 +243,9 @@ test.describe('Process Instance History', () => {
       await operateFiltersPanelPage.fillProcessInstanceKeyFilter(
         embeddedProcessInstancePIK.toString(),
       );
-      await operateProcessesPage.clickProcessInstanceLink();
+      await operateProcessesPage.clickProcessInstanceLink(
+        embeddedProcessInstancePIK,
+      );
       const key = await operateProcessInstancePage.getProcessInstanceKey();
       expect(key).toContain(`${embeddedProcessInstancePIK}`);
     });
@@ -371,7 +375,9 @@ test.describe('Process Instance History', () => {
         },
       });
 
-      await operateProcessesPage.clickProcessInstanceLink();
+      await operateProcessesPage.clickProcessInstanceLink(
+        embeddedProcessInstanceModificationPIK,
+      );
       const key = await operateProcessInstancePage.getProcessInstanceKey();
       expect(key).toContain(`${embeddedProcessInstanceModificationPIK}`);
     });

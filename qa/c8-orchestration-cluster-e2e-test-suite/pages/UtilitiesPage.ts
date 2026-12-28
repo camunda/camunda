@@ -80,7 +80,9 @@ export async function completeTaskWithRetry(
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
       await taskPanelPage.openTask(taskName, {timeout: 60000});
-      await sleep(500);
+      await expect(
+        taskDetailsPage.assignedToMeText.or(taskDetailsPage.assignToMeButton),
+      ).toBeVisible();
       if (!(await taskDetailsPage.assignedToMeText.isVisible())) {
         await taskDetailsPage.clickAssignToMeButton();
       }
