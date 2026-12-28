@@ -321,6 +321,7 @@ public class ZeebePartitionTest {
     when(ctx.getStreamProcessor()).thenReturn(streamProcessor);
     final var paused = new CompletableActorFuture<Void>();
     when(streamProcessor.pauseProcessing()).thenReturn(paused);
+    when(ctx.shouldProcess()).thenReturn(true);
     schedulerRule.submitActor(partition);
     schedulerRule.workUntilDone();
     final var frozen = partition.freezeForTransfer(Duration.ofSeconds(5));
@@ -329,12 +330,17 @@ public class ZeebePartitionTest {
     // when
     partition.onNewRole(Role.FOLLOWER, 2);
     schedulerRule.workUntilDone();
+    assertThat(frozen).failsWithin(Duration.ofSeconds(5));
     paused.complete(null);
     schedulerRule.workUntilDone();
 
-    // then
+    // then - reset shared state, but do not revive services of the outgoing leader
+    verify(ctx).setPausedForTransfer(false);
+    verify(logStream).resumeWrites();
     verify(logStream, never()).pauseWrites();
-    assertThat(frozen).failsWithin(Duration.ofSeconds(5));
+    verify(streamProcessor, never()).resumeProcessing();
+    verify(commandApiService).onTransferFreeze(0, true);
+    verify(commandApiService, never()).onTransferFreeze(0, false);
   }
 
   @Test

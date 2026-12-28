@@ -321,7 +321,9 @@ public final class ZeebePartition extends Actor
   }
 
   private void onRoleChange(final Role newRole, final long newTerm) {
-    // A late processor pause must not freeze the sequencer installed for the next role.
+    // A late pause must not freeze the next role's sequencer. Unlike a timeout, do not resume
+    // the outgoing leader's processor or reopen its command API: the transition replaces the
+    // processor and registering the next leader's stream clears the command freeze.
     if (pendingWriteFreeze != null && !pendingWriteFreeze.isDone()) {
       pendingWriteFreeze.completeExceptionally(
           new IllegalStateException("Role changed while freezing writes"));
@@ -606,8 +608,7 @@ public final class ZeebePartition extends Actor
               .onComplete(
                   (ignored, error) -> {
                     if (result.isDone()) {
-                      // Barrier already timed out and rolled back; ignore the late processor
-                      // result.
+                      // The barrier timed out or the role changed.
                       return;
                     }
 
