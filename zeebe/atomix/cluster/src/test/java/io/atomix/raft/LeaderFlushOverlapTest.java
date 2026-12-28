@@ -28,9 +28,11 @@ import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import org.jmock.lib.concurrent.DeterministicScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -351,6 +353,41 @@ final class LeaderFlushOverlapTest {
     when(barrier.freeze(leader.getConfigurationChangeTimeout())).thenReturn(frozen);
     leader.setLeadershipTransferWriteBarrier(barrier);
     return frozen;
+  }
+
+  @Test
+  void shouldCommitJointConfigurationWhileTheNextMetadataWriteIsBlocked() throws Exception {
+    // given - the joint entry has a quorum, and a write queues ahead of its flush callback
+    startCluster(3);
+    raft.leave(MemberId.from("0"));
+    raft.runUntilDone();
+    raft.runUntilDone(leaderNumber);
+    final long joint = leader.getLog().getLastIndex();
+    assertThat(leader.getCluster().inJointConsensus()).isTrue();
+    raft.runUntilDone(1);
+    raft.runUntilDone(leaderNumber);
+    replicateToFollower(1, joint);
+    submitWithoutDraining(joint + 1);
+    disk.runUntilIdle();
+    assertThat(leader.getLog().getLastFlushedIndex()).isEqualTo(joint);
+    assertPending(joint);
+
+    // when - hold the monitor that storeLastFlushedIndex holds across the next .meta write
+    final var meta = leader.getMetaStore();
+    try (final var executor = Executors.newSingleThreadExecutor()) {
+      synchronized (meta) {
+        final var commit = CompletableFuture.runAsync(raft::runUntilDone, executor);
+        assertThat(commit).succeedsWithin(Duration.ofSeconds(5));
+      }
+    }
+
+    // then - the joint configuration is on disk, but the later write is not durable yet
+    assertThat(meta.loadConfiguration().index()).isEqualTo(joint);
+    assertThat(meta.commitIndex()).isEqualTo(joint);
+    assertThat(meta.loadLastFlushedIndex()).isEqualTo(joint);
+    assertThat(client.getWritten()).extracting(entry -> entry.index()).containsExactly(joint + 1);
+    assertThat(disk.isIdle()).isFalse();
+    assertPending(joint + 1);
   }
 
   @Test

@@ -52,6 +52,9 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
   private final Logger log = LoggerFactory.getLogger(getClass());
   private final FileChannel configurationChannel;
   private final File confFile;
+  // The Raft thread can commit a configuration while the flush worker is writing .meta.
+  // Each file needs its own lock and serializer: the SBE header codecs are mutable.
+  private final MetaStoreSerializer configurationSerializer = new MetaStoreSerializer();
   private final MetaStoreSerializer serializer = new MetaStoreSerializer();
   private final FileChannel metaFileChannel;
   private final MetaStoreMetrics metrics;
@@ -276,10 +279,12 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    *
    * @param configuration The current cluster configuration.
    */
-  public synchronized void storeConfiguration(final Configuration configuration) {
-    log.trace("Store configuration {}", configuration);
-    final var buffer = serializer.writeConfiguration(configuration);
-    writeToFile(buffer, configurationChannel, true);
+  public void storeConfiguration(final Configuration configuration) {
+    synchronized (configurationSerializer) {
+      log.trace("Store configuration {}", configuration);
+      final var buffer = configurationSerializer.writeConfiguration(configuration);
+      writeToFile(buffer, configurationChannel, true);
+    }
   }
 
   /**
@@ -287,15 +292,17 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
    *
    * @return The current cluster configuration.
    */
-  public synchronized Configuration loadConfiguration() {
-    try {
-      configurationChannel.position(0);
-      final ByteBuffer buffer = ByteBuffer.allocate((int) confFile.length());
-      configurationChannel.read(buffer);
-      buffer.position(0);
-      return serializer.readConfiguration(buffer);
-    } catch (final IOException e) {
-      throw new StorageException(e);
+  public Configuration loadConfiguration() {
+    synchronized (configurationSerializer) {
+      try {
+        configurationChannel.position(0);
+        final var buffer = ByteBuffer.allocate((int) confFile.length());
+        configurationChannel.read(buffer);
+        buffer.position(0);
+        return configurationSerializer.readConfiguration(buffer);
+      } catch (final IOException e) {
+        throw new StorageException(e);
+      }
     }
   }
 
@@ -309,7 +316,9 @@ public class MetaStore implements JournalMetaStore, AutoCloseable {
         log.warn("Failed to write to metaStore before closing", e);
       }
       metaFileChannel.close();
-      configurationChannel.close();
+      synchronized (configurationSerializer) {
+        configurationChannel.close();
+      }
     } catch (final IOException e) {
       log.warn("Failed to close metastore", e);
     }
