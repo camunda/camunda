@@ -758,15 +758,45 @@ final class LogUploaderTest {
     assertThat(metrics.lagSeconds()).isEqualTo(4.0);
   }
 
-  @Test
-  void shouldReplayMissingPrefixEvenWhenCopiedTailMatchesDisk() {
+  @ParameterizedTest
+  @ValueSource(longs = {2L, 5L})
+  void shouldSkipPrefixWhenPersistedCursorIsAtOrBehindStoreTail(final long diskIndex) {
     // given
     final var store = new InMemoryObjectStore();
     final var journal = FakeJournal.withApplications(1, 5);
-    final var writer = uploader(store, journal).progress(FileUploadProgress.open(dir)).build();
+    final var writer = uploader(store, journal).build();
+    writer.uploadUpTo(2L);
+    final var tail = upload(writer, 5L).position();
+    final var segments = segmentKeys(store);
+    FileUploadProgress.open(dir)
+        .advance(UploadedPosition.of(HISTORY_ID.toString(), diskIndex, diskIndex, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var recovering = new HookedStore(store);
+
+    // when
+    uploader(recovering, journal).progress(progress).build().uploadUpTo(5L);
+
+    // then
+    assertThat(recovering.rangeReads).doesNotContain(segments.getFirst());
+    assertThat(recovering.awaited)
+        .containsExactly(List.of(LOG_ID.historyManifestKey(HISTORY_ID), segments.getLast()));
+    assertThat(progress.verified()).contains(tail);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldReplayMissingPrefixWhenCursorIsMissingOrAheadOfStore(final boolean ahead) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
     writer.uploadUpTo(2L);
     writer.uploadUpTo(5L);
-    store.delete(store.list(LOG_ID.segmentsPrefix(HISTORY_ID), null, 10).getFirst().key());
+    store.delete(segmentKeys(store).getFirst());
+    if (ahead) {
+      FileUploadProgress.open(dir)
+          .advance(UploadedPosition.of(HISTORY_ID.toString(), 6L, 6L, true));
+    }
     final var progress = FileUploadProgress.open(dir);
 
     // when
@@ -822,8 +852,8 @@ final class LogUploaderTest {
     assertThat(restarted.uploadUpTo(5L)).isEqualTo(new UploadResult.UpToDate(5L));
     restarted.uploadUpTo(5L);
 
-    // then - one tail lookup and one coverage check, neither repeated on the next tick
-    assertThat(store.listedIndices).containsExactly(2L, 5L, 2L, 5L);
+    // then - one tail lookup, not repeated on the next tick
+    assertThat(store.listedIndices).containsExactly(2L, 5L);
     assertThat(store.puts).hasValue(3);
     assertThat(progress.verified()).contains(uploaded);
     assertThat(broadcasts).containsExactly(uploaded);
@@ -2929,6 +2959,7 @@ final class LogUploaderTest {
     final AtomicInteger lists = new AtomicInteger();
     final List<@Nullable String> listStartAfters = new ArrayList<>();
     final List<Long> listedIndices = new ArrayList<>();
+    final List<String> rangeReads = new ArrayList<>();
     final List<List<String>> awaited = new ArrayList<>();
     Runnable beforeWrite = () -> {};
     Runnable afterSegmentWrite = () -> {};
@@ -2971,6 +3002,12 @@ final class LogUploaderTest {
       listed.forEach(
           o -> BackupSegmentKey.tryParse(o.key()).ifPresent(k -> listedIndices.add(k.lastIndex())));
       return listed;
+    }
+
+    @Override
+    public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+      rangeReads.add(key);
+      return super.getRange(key, offset, length);
     }
 
     @Override

@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -543,7 +544,7 @@ public final class LogUploader {
       return new StartState(matching.index(), matching.position(), continuity, false);
     }
 
-    // An inherited cursor is only a lookup hint: the previous leader may have used another store.
+    // An inherited cursor may come from a different store, so check the store tail first.
     // Replace it atomically on recovery or first upload, so a failed write cannot lose the hint.
     final boolean resetProgress = anyLocal.isPresent() && local.isEmpty();
     final var sameHistory = anyLocal.filter(p -> p.historyId().equals(historyId.toString()));
@@ -551,6 +552,7 @@ public final class LogUploader {
     final var cached =
         Optional.ofNullable(staleStoreTail).filter(t -> t.historyId().equals(historyId));
     staleStoreTail = null;
+    final long verificationStart = System.nanoTime();
     final Optional<StoreTail> storeTail;
     final OptionalLong storeLastIndex;
     if (cached.isPresent()) {
@@ -572,7 +574,13 @@ public final class LogUploader {
     if (storeTail.isPresent() && storeTail.get().index() >= journalFirstIndex - 1L) {
       final var tail = storeTail.get();
       ensureJournalHoldsStoreTail(reader, historyId, tail, journalFirstIndex);
-      if (!verifyPrefix(logId, historyId, freshStartIndex, tail)) {
+      final var view = new BackupLogView(objectStore, Runnable::run);
+      view.resolveLineage(logId, historyId, tail.index());
+      manifestVerifiedForHistory = historyId;
+      // A same-history cursor at or behind the tail avoids rechecking the retained prefix on
+      // failover. This assumes a manual migration copied the whole range, not just the tail.
+      final boolean cursorCovered = sameHistory.isPresent() && !storeChanged;
+      if (!cursorCovered && !verifyPrefix(view, logId, historyId, freshStartIndex, tail)) {
         LOG.warn(
             "Incomplete upload range on partition {}; replaying from index {}",
             partitionId,
@@ -587,13 +595,19 @@ public final class LogUploader {
             true);
       }
       final Continuity markerlessContinuity =
-          !storeChanged && sameHistory.isPresent() && !sameHistory.get().contiguous()
+          cursorCovered && !sameHistory.get().contiguous()
               ? new Continuity.NonContiguous(sameHistory.get().index())
               : Continuity.CONTIGUOUS;
       final Continuity continuity =
           continuityOf(tail, markerlessContinuity).supersededBy(confirmedCheckpointIndex);
-      return recoverStoreTail(
-          logId, historyId, tail, continuity, sameHistory, resetProgress, clearWatermark);
+      awaitReplication(logId, historyId, tail.segmentKey());
+      LOG.info(
+          "Verified backup store tail on partition {} in {} ms (local index {}, store index {})",
+          partitionId,
+          TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - verificationStart),
+          sameHistory.isPresent() ? sameHistory.get().index() : "none",
+          tail.index());
+      return recoverStoreTail(historyId, tail, continuity, resetProgress, clearWatermark);
     }
 
     if (storeChanged && (storeLastIndex.isEmpty() || options.allowGaps())) {
@@ -703,13 +717,13 @@ public final class LogUploader {
     return new IllegalStateException(message);
   }
 
-  // A copied tail alone does not prove the destination holds the retained journal. Only
-  // deliberate gaps may shorten the range, and only when the operator allows them.
+  // Only deliberate gaps may shorten the range, and only when the operator allows them.
   private boolean verifyPrefix(
-      final LogId logId, final UUID historyId, final long startIndex, final StoreTail tail) {
-    final var view = new BackupLogView(objectStore, Runnable::run);
-    view.resolveLineage(logId, historyId, tail.index());
-    manifestVerifiedForHistory = historyId;
+      final BackupLogView view,
+      final LogId logId,
+      final UUID historyId,
+      final long startIndex,
+      final StoreTail tail) {
     final long from =
         options.allowGaps()
             ? Math.max(startIndex, tail.nonContiguousSince().orElse(0L))
@@ -738,23 +752,15 @@ public final class LogUploader {
   }
 
   private StartState recoverStoreTail(
-      final LogId logId,
       final UUID historyId,
       final StoreTail storeTail,
       final Continuity continuity,
-      final Optional<UploadedPosition> local,
       final boolean resetProgress,
       final long clearWatermark) {
-    awaitReplication(logId, historyId, storeTail.segmentKey());
     rememberContinuity(historyId, continuity);
     final var recovered =
         new UploadedPosition(
             historyId.toString(), storeTail.index(), storeTail.position(), continuity.contiguous());
-    LOG.info(
-        "Recovered upload progress from object store on partition {} (local index {} -> store index {})",
-        partitionId,
-        local.isPresent() ? local.get().index() : "none",
-        recovered.index());
     final boolean recorded =
         resetProgress
             ? uploadProgress.resetIfClearedAt(recovered, clearWatermark, generation)

@@ -92,8 +92,10 @@ public final class DbPositionSupplier implements StatePositionSupplier {
           return uploaded.get().position().getAsLong();
         }
       }
-      // A backup is only confirmed once its log up to checkpointPosition is durably stored, so this
-      // is always a safe lower bound; it is -1 if no backup is confirmed.
+      // Until verification, cap compaction at the last confirmed checkpoint (-1 if none), not
+      // at a potentially newer inherited cursor. Processing and exporters can limit it further.
+      // The checkpoint may belong to the previous store: it proves neither durability nor
+      // continuity in the active store, which must establish its own upload start.
       return checkpointState.getLatestBackupPosition();
     } else {
       // When continuous backups are disabled, act as if everything is backed up. Ensures
