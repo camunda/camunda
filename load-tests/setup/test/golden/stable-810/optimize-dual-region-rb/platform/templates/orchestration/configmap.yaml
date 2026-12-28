@@ -166,6 +166,7 @@ data:
             authorization-uri: "http://localhost:18080/auth/realms/camunda-platform/protocol/openid-connect/auth"
             jwk-set-uri: "http://keycloak:18080/auth/realms/camunda-platform/protocol/openid-connect/certs"
             token-uri: "http://keycloak:18080/auth/realms/camunda-platform/protocol/openid-connect/token"
+            end-session-endpoint-uri: "http://localhost:18080/auth/realms/camunda-platform/protocol/openid-connect/logout"
             redirect-uri: "http://localhost:8080/sso-callback"
             authenticationRefreshInterval: "PT30S"
           method: "oidc"
