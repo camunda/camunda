@@ -756,6 +756,12 @@
             <configuration combine.self="override">
               <groups>dl-nightly</groups>
               <excludedGroups/>
+              <!-- combine.self="override" also drops the testForkNumber inherited from the parallel-tests
+              profile; without it all forks allocate ports from the same range. The two dollar signs
+              leave the placeholder for surefire to resolve. -->
+              <systemPropertyVariables>
+                <testForkNumber>$${surefire.forkNumber}</testForkNumber>
+              </systemPropertyVariables>
             </configuration>
           </plugin>
         </plugins>
