@@ -1,6 +1,6 @@
 # hadolint global ignore=DL3006
 ARG BASE_IMAGE="reg.mini.dev/1212/openjre-base-compat:21-dev"
-ARG BASE_DIGEST="sha256:3768ef0f8f1ce10254bbade78c1fc3bba3085f87cf2ade00db7b826545d19127"
+ARG BASE_DIGEST="sha256:e04842beac09fcd3744486a2ae53be3ef800f96b645c1042f5e5ef04faa4f5b1"
 
 # If you don't have access to Minimus hardened base images, you can use public
 # base images like this instead on your own risk.
