@@ -610,6 +610,21 @@ class EffectiveConfigListenerTest {
             List.of("load-tester.starter.payload-path=****"),
             NOTHING),
         argumentSet(
+            "a value that holds the separator of the entries of the line",
+            new MockEnvironment()
+                .withProperty("load-tester.worker.message-name", "ready, steady")
+                .withProperty("load-tester.starter.payload-path", "first, second"),
+            List.of(
+                "load-tester.worker.message-name=****", "load-tester.starter.payload-path=****"),
+            NOTHING),
+        argumentSet(
+            "a list with an entry that starts with a space, so its entries are not set apart",
+            new MockEnvironment()
+                .withProperty("load-tester.starter.extra-bpmn-models[0]", "bpmn/first.bpmn")
+                .withProperty("load-tester.starter.extra-bpmn-models[1]", " bpmn/second.bpmn"),
+            List.of("load-tester.starter.extra-bpmn-models=****"),
+            NOTHING),
+        argumentSet(
             "the relative path of a setting that is not an address",
             new MockEnvironment()
                 .withProperty("load-tester.starter.payload-path", "bpmn/big_payload.json"),

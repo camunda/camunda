@@ -148,6 +148,7 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
   private static final Pattern WORD_BOUNDARY = Pattern.compile("([a-z0-9])([A-Z])");
   private static final int MAX_PORT = 65_535;
   private static final String MASKED = "****";
+  private static final String ENTRY_SEPARATOR = ", ";
   private static final String UNSET = "<unset>";
 
   /** Stands for the value of a setting whose getter threw, which is printed masked. */
@@ -210,8 +211,8 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
     describeNamedClients(environment, binder, shared, maskedNames, entries);
 
     return entries.entrySet().stream()
-        .map(entry -> entry.getKey() + "=" + entry.getValue())
-        .collect(Collectors.joining(", "));
+        .map(entry -> entry.getKey() + "=" + maskedWhenItHoldsTheEntrySeparator(entry.getValue()))
+        .collect(Collectors.joining(ENTRY_SEPARATOR));
   }
 
   /** The section of the load tester that the application does not read, by profile. */
@@ -464,6 +465,10 @@ public class EffectiveConfigListener implements ApplicationListener<ApplicationP
       return addressWithoutCredentials(value);
     }
     return value;
+  }
+
+  private static String maskedWhenItHoldsTheEntrySeparator(final String value) {
+    return value.contains(ENTRY_SEPARATOR) ? MASKED : value;
   }
 
   /** The number without an exponent and without trailing zeros, such as {@code 0.0001}. */

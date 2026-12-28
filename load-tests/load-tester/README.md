@@ -91,7 +91,8 @@ scheme, host and port, with its path shown as `/****` unless it is empty or `/`.
 has no scheme or host, a port above 65535, or an `@` that is not its single user info separator, and
 so is a value that cannot be resolved. A list is printed with its entries separated by commas, so a
 list with an entry that holds a comma is `****` as a whole: its entries could not be told apart in
-the line. Durations are printed in their largest whole unit (`90s`, `2h`), or in ISO form
+the line. The entries of the line are separated by a comma and a space, so a value that holds that
+pair is `****` too. Durations are printed in their largest whole unit (`90s`, `2h`), or in ISO form
 (`PT0.0015S`) when they have a fraction of a millisecond, and enums as they are configured
 (`self-managed`). The name of a worker override that is not made of letters, digits,
 dots, dashes and underscores is printed as `****`, `****2`, `****3` and so on, in the order of the
