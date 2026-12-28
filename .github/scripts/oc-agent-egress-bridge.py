@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Inside Claude Code's network namespace (oc-agent-netns): forwards each
-connection to 127.0.0.1:<port>, where HTTPS_PROXY points, to the egress proxy's
-unix socket in the host namespace (oc-agent-egress-proxy). The namespace has
-no other interface than loopback, so this is its only way out.
+connection to 127.0.0.1:<port>, where ANTHROPIC_BASE_URL points, to the model
+broker's unix socket in the host namespace (oc-agent-model-broker). The
+namespace has no other interface than loopback, so this is its only way out.
 
-Usage: oc-agent-egress-bridge <proxy socket> <port>
+Usage: oc-agent-egress-bridge <broker socket> <port>
 """
 
 import socket
@@ -46,7 +46,7 @@ def handle(conn, path):
 
 def main(argv):
     if len(argv) != 3:
-        print("usage: oc-agent-egress-bridge <proxy socket> <port>", file=sys.stderr)
+        print("usage: oc-agent-egress-bridge <broker socket> <port>", file=sys.stderr)
         return 2
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
