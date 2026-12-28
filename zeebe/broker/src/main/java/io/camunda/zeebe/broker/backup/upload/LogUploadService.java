@@ -342,12 +342,9 @@ public final class LogUploadService extends Actor {
     pendingOnDemand.clear();
     periodicPending = false;
 
-    long targetIndex = servingPeriodic ? Math.max(0L, commitIndexSupplier.getAsLong()) : 0L;
-    for (final PendingOnDemand req : attached) {
-      targetIndex = Math.max(targetIndex, req.targetIndex());
-    }
-
-    final var run = new ActiveRun(partitionId, targetIndex, servingPeriodic, attached);
+    final long periodicTarget =
+        servingPeriodic ? Math.max(0L, commitIndexSupplier.getAsLong()) : 0L;
+    final var run = new ActiveRun(partitionId, periodicTarget, servingPeriodic, attached);
     activeRun = run;
 
     try {
@@ -508,7 +505,7 @@ public final class LogUploadService extends Actor {
   private static final class ActiveRun {
 
     private final int partitionId;
-    private final long targetIndex;
+    private final long periodicTarget;
     private final boolean periodic;
     private final List<PendingOnDemand> callers;
     private final CompletableActorFuture<Boolean> workerExited = new CompletableActorFuture<>();
@@ -521,11 +518,11 @@ public final class LogUploadService extends Actor {
 
     ActiveRun(
         final int partitionId,
-        final long targetIndex,
+        final long periodicTarget,
         final boolean periodic,
         final List<PendingOnDemand> callers) {
       this.partitionId = partitionId;
-      this.targetIndex = targetIndex;
+      this.periodicTarget = periodicTarget;
       this.periodic = periodic;
       this.callers = callers;
     }
@@ -551,10 +548,12 @@ public final class LogUploadService extends Actor {
             throw new CancellationException("Log upload cancelled before start");
           }
         }
-        final long replayStart =
-            periodic
-                ? 0L
-                : callers.stream().mapToLong(PendingOnDemand::replayStart).min().orElseThrow();
+        long targetIndex = periodicTarget;
+        long replayStart = periodic ? 0L : callers.getFirst().replayStart();
+        for (final var caller : callers) {
+          targetIndex = Math.max(targetIndex, caller.targetIndex());
+          replayStart = Math.min(replayStart, caller.replayStart());
+        }
         result = logUploader.uploadUpTo(targetIndex, replayStart);
       } catch (final Throwable t) {
         failure = t;

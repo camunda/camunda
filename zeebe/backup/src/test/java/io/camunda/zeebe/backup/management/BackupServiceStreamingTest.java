@@ -55,7 +55,7 @@ import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
 import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
-import io.camunda.zeebe.snapshots.SnapshotMetadata;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotMetadata;
 import io.camunda.zeebe.util.Either;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -115,6 +115,7 @@ final class BackupServiceStreamingTest {
 
   private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
   private final PersistedSnapshotStore snapshotStore = mock(PersistedSnapshotStore.class);
+  private final SnapshotUploader uploader = mock(SnapshotUploader.class);
   private final BackupStore backupStore = mock(BackupStore.class);
   private final LogStreamWriter logStreamWriter = mock(LogStreamWriter.class);
 
@@ -205,16 +206,11 @@ final class BackupServiceStreamingTest {
     final var snapshot = mock(PersistedSnapshot.class);
     final var snapshotId = "30-1-30-30-30";
     when(snapshot.getIndex()).thenReturn(30L);
-    final var metadata = mock(SnapshotMetadata.class);
-    when(snapshot.getMetadata()).thenReturn(metadata);
-    when(metadata.processedPosition()).thenReturn(30L);
-    when(metadata.lastFollowupEventPosition()).thenReturn(30L);
-    when(metadata.minExportedPosition()).thenReturn(30L);
-    when(metadata.maxExportedPosition()).thenReturn(30L);
+    when(snapshot.getMetadata())
+        .thenReturn(new FileBasedSnapshotMetadata(1, 30, 30, 30, 30, false, 0L));
     when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(30L));
     when(snapshotStore.getReservedSnapshot(BACKUP_ID.checkpointId(), snapshotId))
         .thenReturn(CompletableActorFuture.completed(Optional.of(snapshot)));
-    final var uploader = mock(SnapshotUploader.class);
     final var manifest =
         new SnapshotManifest(
             snapshotId, 30, 1, 30, 30, 30, 30, Optional.of(HISTORY_ID), T0, List.of());
@@ -235,19 +231,8 @@ final class BackupServiceStreamingTest {
           }
         };
     final var service =
-        service(
-            () -> coordinator(store, position -> committed(50L), Runnable::run, uploader), true);
-    final var backup = inProgressBackup(10L, 40L);
-    when(backup.backupDescriptor())
-        .thenReturn(
-            new BackupDescriptorImpl(
-                Optional.of(snapshotId),
-                OptionalLong.of(10L),
-                40L,
-                1,
-                "8.11.0",
-                T0,
-                CheckpointType.MANUAL_BACKUP));
+        service(() -> coordinator(store, position -> committed(50L), Runnable::run), true);
+    final var backup = inProgressBackup(10L, 40L, Optional.of(snapshotId));
 
     // when
     final var result = service.takeBackup(backup, new TestConcurrencyControl());
@@ -269,18 +254,7 @@ final class BackupServiceStreamingTest {
               coordinatorRequested.set(true);
               return null;
             });
-    final var inProgress = mock(InProgressBackup.class);
-    when(inProgress.id()).thenReturn(BACKUP_ID);
-    when(inProgress.backupDescriptor())
-        .thenReturn(
-            new BackupDescriptorImpl(
-                Optional.of("30-1-25-20-0"),
-                OptionalLong.of(10L),
-                40L,
-                1,
-                "8.11.0",
-                T0,
-                CheckpointType.SCHEDULED_BACKUP));
+    final var inProgress = inProgressBackup(10L, 40L, Optional.of("30-1-25-20-0"));
     when(inProgress.reserveSnapshot())
         .thenReturn(
             CompletableActorFuture.completedExceptionally(new IllegalStateException("stop")));
@@ -673,14 +647,6 @@ final class BackupServiceStreamingTest {
 
   private StreamingBackupCoordinator coordinator(
       final ObjectStore store, final CommitAwaiter commitAwaiter, final Executor workerExecutor) {
-    return coordinator(store, commitAwaiter, workerExecutor, null);
-  }
-
-  private StreamingBackupCoordinator coordinator(
-      final ObjectStore store,
-      final CommitAwaiter commitAwaiter,
-      final Executor workerExecutor,
-      final @Nullable SnapshotUploader uploader) {
     final var uploadProgress = mock(UploadProgress.class);
     when(uploadProgress.verified())
         .thenReturn(Optional.of(UploadedPosition.of(HISTORY_ID.toString(), 50L, 45L, true)));
@@ -806,12 +772,19 @@ final class BackupServiceStreamingTest {
 
   private static InProgressBackup inProgressBackup(
       final long previousBackupPosition, final long checkpointPosition) {
+    return inProgressBackup(previousBackupPosition, checkpointPosition, Optional.empty());
+  }
+
+  private static InProgressBackup inProgressBackup(
+      final long previousBackupPosition,
+      final long checkpointPosition,
+      final Optional<String> snapshotId) {
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(BACKUP_ID);
     when(inProgress.backupDescriptor())
         .thenReturn(
             new BackupDescriptorImpl(
-                Optional.empty(),
+                snapshotId,
                 OptionalLong.of(previousBackupPosition),
                 checkpointPosition,
                 1,

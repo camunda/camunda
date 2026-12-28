@@ -12,6 +12,7 @@ import static org.awaitility.Awaitility.await;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.cluster.PhysicalTenantIds;
+import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.SecondaryStorage.SecondaryStorageType;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupStoreType;
 import io.camunda.management.backups.StateCode;
@@ -49,8 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -79,19 +79,50 @@ final class StreamingSnapshotAndManifestIT {
   @TestZeebe(autoStart = false)
   private final TestStandaloneBroker broker = new TestStandaloneBroker();
 
-  private void configureBroker(final TestStandaloneBroker node) {
-    node.withSecondaryStorageType(SecondaryStorageType.none)
-        .withUnifiedConfig(this::configureBroker);
-  }
-
-  private void configureBroker(final io.camunda.configuration.Camunda cfg) {
+  private void configureStore(final Camunda cfg) {
     cfg.getCluster().setClusterId(CLUSTER_ID);
     cfg.getData().setSnapshotPeriod(Duration.ofMinutes(15));
     final var backup = cfg.getData().getPrimaryStorage().getBackup();
     backup.setStore(BackupStoreType.FILESYSTEM);
     backup.getFilesystem().setBasePath(backupDir.toString());
+  }
+
+  private void configurePeriodicUploads(final Camunda cfg) {
+    configureStore(cfg);
+    final var backup = cfg.getData().getPrimaryStorage().getBackup();
     backup.setContinuous(true);
     backup.setLogUploadInterval(Duration.ofMillis(200));
+  }
+
+  private void configureOnDemandUploads(final Camunda cfg) {
+    configureStore(cfg);
+    final var storage = cfg.getData().getPrimaryStorage();
+    storage.getBackup().setContinuous(false);
+    // Keep segments small so the workload can compact past the first backup.
+    storage.getLogStream().setLogSegmentSize(DataSize.ofKilobytes(128));
+    cfg.getCluster().getNetwork().setMaxMessageSize(DataSize.ofKilobytes(32));
+    cfg.getCluster().getRaft().setPreferSnapshotReplicationThreshold(0);
+  }
+
+  private static TestCluster replicatedCluster(final Consumer<Camunda> configure) {
+    return TestCluster.builder()
+        .withBrokersCount(2)
+        .withPartitionsCount(1)
+        .withReplicationFactor(2)
+        .withEmbeddedGateway(true)
+        .withBrokerConfig(
+            node ->
+                node.withSecondaryStorageType(SecondaryStorageType.none)
+                    .withUnifiedConfig(configure))
+        .build();
+  }
+
+  private static TestStandaloneBroker follower(
+      final TestCluster cluster, final TestStandaloneBroker leader) {
+    return cluster.brokers().values().stream()
+        .filter(node -> node != leader)
+        .findFirst()
+        .orElseThrow();
   }
 
   @AfterEach
@@ -102,7 +133,9 @@ final class StreamingSnapshotAndManifestIT {
   @Test
   void shouldTakeLightweightManifestBackupsAndReuseBackgroundArchivedSnapshots() throws Exception {
     // given
-    configureBroker(broker);
+    broker
+        .withSecondaryStorageType(SecondaryStorageType.none)
+        .withUnifiedConfig(this::configurePeriodicUploads);
     broker.start().awaitCompleteTopology();
     final var backupActuator = BackupActuator.of(broker);
     final var partitionsActuator = PartitionsActuator.of(broker);
@@ -279,36 +312,9 @@ final class StreamingSnapshotAndManifestIT {
     final List<String> after;
     final long firstId = 1L;
     final long secondId = 2L;
-    try (final var cluster =
-        TestCluster.builder()
-            .withBrokersCount(2)
-            .withPartitionsCount(1)
-            .withReplicationFactor(2)
-            .withEmbeddedGateway(true)
-            .withBrokerConfig(
-                node ->
-                    node.withSecondaryStorageType(SecondaryStorageType.none)
-                        .withUnifiedConfig(
-                            cfg -> {
-                              cfg.getCluster().setClusterId(CLUSTER_ID);
-                              final var storage = cfg.getData().getPrimaryStorage();
-                              storage.getBackup().setStore(BackupStoreType.FILESYSTEM);
-                              storage.getBackup().getFilesystem().setBasePath(backupDir.toString());
-                              storage.getBackup().setContinuous(false);
-                              storage.getLogStream().setLogSegmentSize(DataSize.ofKilobytes(128));
-                              cfg.getCluster()
-                                  .getNetwork()
-                                  .setMaxMessageSize(DataSize.ofKilobytes(32));
-                              cfg.getCluster().getRaft().setPreferSnapshotReplicationThreshold(0);
-                            }))
-            .build()) {
+    try (final var cluster = replicatedCluster(this::configureOnDemandUploads)) {
       cluster.start().awaitCompleteTopology();
-      final var leader = cluster.leaderForPartition(PARTITION_ID);
-      final var follower =
-          cluster.brokers().values().stream()
-              .filter(node -> node != leader)
-              .findFirst()
-              .orElseThrow();
+      final var follower = follower(cluster, cluster.leaderForPartition(PARTITION_ID));
       final var manager = follower.bean(Broker.class).getBrokerContext().getPartitionManager();
       final var partition =
           manager.getZeebePartitions().stream()
@@ -327,10 +333,9 @@ final class StreamingSnapshotAndManifestIT {
       try (final var client = cluster.newClientBuilder().build()) {
         MarkerRestoreSupport.deployProcess(client);
         before = MarkerRestoreSupport.createInstances(client, 1);
-        final var first = takeOnDemandBackup(follower, firstId);
-        final var firstSnapshot = first.descriptor().orElseThrow().snapshotId().orElseThrow();
+        final long firstSnapshot = takeOnDemandBackup(follower, firstId);
         final var firstTail = partition.getUploadProgress().verified().orElseThrow().index();
-        assertThat(firstTail).isGreaterThan(snapshotIndex(firstSnapshot));
+        assertThat(firstTail).isGreaterThan(firstSnapshot);
         final var stored = fsStore.objectStore().list("", null, 1000);
 
         // when - advance and compact the actual journal past the first backup
@@ -356,9 +361,8 @@ final class StreamingSnapshotAndManifestIT {
                 });
         assertThat(fsStore.objectStore().list("", null, 1000)).isEqualTo(stored);
         between = MarkerRestoreSupport.createInstances(client, 1);
-        final var second = takeOnDemandBackup(follower, secondId);
-        assertThat(snapshotIndex(second.descriptor().orElseThrow().snapshotId().orElseThrow()))
-            .isGreaterThan(firstTail);
+        final long secondSnapshot = takeOnDemandBackup(follower, secondId);
+        assertThat(secondSnapshot).isGreaterThan(firstTail);
         assertThat(partition.getUploadProgress().verified().orElseThrow().contiguous()).isFalse();
         assertContentsDirectoryEmpty();
         after = MarkerRestoreSupport.createInstances(client, 1);
@@ -378,21 +382,10 @@ final class StreamingSnapshotAndManifestIT {
   @Test
   void shouldFailOnlyInProgressStreamingBackupsAfterLeaderChange() throws Exception {
     // given
-    try (final var cluster =
-        TestCluster.builder()
-            .withBrokersCount(2)
-            .withPartitionsCount(1)
-            .withReplicationFactor(2)
-            .withEmbeddedGateway(true)
-            .withBrokerConfig(this::configureBroker)
-            .build()) {
+    try (final var cluster = replicatedCluster(this::configurePeriodicUploads)) {
       cluster.start().awaitCompleteTopology();
       final var leader = cluster.leaderForPartition(PARTITION_ID);
-      final var follower =
-          cluster.brokers().values().stream()
-              .filter(node -> node != leader)
-              .findFirst()
-              .orElseThrow();
+      final var follower = follower(cluster, leader);
       final var completed = takeStreamingBackupOn(leader);
       final long completedId = completed.id().checkpointId();
 
@@ -430,20 +423,20 @@ final class StreamingSnapshotAndManifestIT {
     }
   }
 
-  private BackupStatus takeOnDemandBackup(final TestStandaloneBroker leader, final long backupId) {
+  /** Returns the snapshot index whose replay suffix the backup uploaded. */
+  private long takeOnDemandBackup(final TestStandaloneBroker leader, final long backupId) {
     final var actuator = BackupActuator.of(leader);
     actuator.take(backupId);
     awaitCompleted(actuator, backupId);
-    final var backup = streamingBackup(leader, backupId);
-    final var descriptor = backup.descriptor().orElseThrow();
+    final var descriptor = streamingBackup(leader, backupId).descriptor().orElseThrow();
     final var logId = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
     final var tail =
         new BackupLogView(fsStore.objectStore())
             .latestSegmentWithRecords(logId, descriptor.historyId().orElseThrow(), 0L)
             .orElseThrow();
-    assertThat(tail.footer().indices().first())
-        .isEqualTo(snapshotIndex(descriptor.snapshotId().orElseThrow()) + 1L);
-    return backup;
+    final long snapshotIndex = snapshotIndex(descriptor.snapshotId().orElseThrow());
+    assertThat(tail.footer().indices().first()).isEqualTo(snapshotIndex + 1L);
+    return snapshotIndex;
   }
 
   private BackupStatus takeStreamingBackupOn(final TestStandaloneBroker leader) {
@@ -470,12 +463,7 @@ final class StreamingSnapshotAndManifestIT {
   }
 
   private static long takeAndAwaitBackup(final BackupActuator backupActuator) {
-    final var response = backupActuator.take();
-    final Matcher matcher = Pattern.compile("backup with id (\\d+)").matcher(response.getMessage());
-    assertThat(matcher.find())
-        .describedAs("Expected backup id in response: %s", response.getMessage())
-        .isTrue();
-    final long backupId = Long.parseLong(matcher.group(1));
+    final long backupId = backupActuator.take().getBackupId();
     awaitCompleted(backupActuator, backupId);
     return backupId;
   }

@@ -493,6 +493,24 @@ final class StreamingBackupCoordinatorTest {
     }
 
     @Test
+    void shouldRejectMissingReplayEntryEvenWhenExporterPositionsAreAdjacent() {
+      // given - position 30 follows the exporter's position, but Raft index 29 is missing
+      segment(30, 100, 30);
+      final var descriptor = reserve(7L, local("28-1-29-29-29", 28, 29, 29, 29), 80L);
+      when(snapshotStore.getCompactionBound()).thenReturn(CompletableActorFuture.completed(28L));
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  coordinator(90)
+                      .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 7L), descriptor)
+                      .join())
+          .hasCauseInstanceOf(SnapshotNotFoundException.class)
+          .cause()
+          .hasMessageContaining("required indices 29 through 90");
+    }
+
+    @Test
     void shouldFailWithoutSnapshotWhenLogStartsPastIndexOne() {
       // given
       segment(30, 100, 30);
@@ -501,7 +519,8 @@ final class StreamingBackupCoordinatorTest {
       assertThatThrownBy(() -> prepare(coordinator(90), -1, 80))
           .hasCauseInstanceOf(SnapshotNotFoundException.class)
           .cause()
-          .hasMessageContaining("No archived or local snapshot precedes checkpoint position 80");
+          .hasMessageContaining("checkpoint position 80")
+          .hasMessageContaining("required indices 1 through 90");
     }
 
     @Test

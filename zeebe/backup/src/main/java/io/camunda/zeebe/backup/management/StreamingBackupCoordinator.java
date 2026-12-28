@@ -281,15 +281,14 @@ public final class StreamingBackupCoordinator {
     final @Nullable SnapshotManifest snapshot =
         descriptor.snapshotId().isPresent()
             ? uploadReservedSnapshot(
-                backupId.checkpointId(), descriptor.snapshotId().orElseThrow(), eligible, tail)
+                backupId.checkpointId(), descriptor.snapshotId().orElseThrow(), eligible)
             : selectOrUploadSnapshot(logId, tail, eligible);
 
     final long standaloneStartIndex = snapshot != null ? Math.max(1L, snapshot.index() + 1L) : 1L;
     if (!tail.coversFrom(standaloneStartIndex)) {
-      // only reached without a snapshot: a selected snapshot's tail is always covered
       throw new SnapshotNotFoundException(
-          "No archived or local snapshot precedes checkpoint position %d and uploaded segments only cover continuously from index %d through %d"
-              .formatted(checkpointPosition, tail.coveredStart(), requiredIndex));
+          "Uploaded log for checkpoint position %d does not cover required indices %d through %d"
+              .formatted(checkpointPosition, standaloneStartIndex, requiredIndex));
     }
 
     final ContiguityAndSegments resolved =
@@ -352,10 +351,7 @@ public final class StreamingBackupCoordinator {
   }
 
   private SnapshotManifest uploadReservedSnapshot(
-      final long checkpointId,
-      final String snapshotId,
-      final EligibleSnapshots eligible,
-      final UploadedTail tail) {
+      final long checkpointId, final String snapshotId, final EligibleSnapshots eligible) {
     final var reserved =
         Objects.requireNonNull(await(snapshotStore.getReservedSnapshot(checkpointId, snapshotId)))
             .filter(local -> isLocalSnapshotBefore(local, eligible.checkpointPosition))
@@ -373,8 +369,7 @@ public final class StreamingBackupCoordinator {
         || manifest.lastFollowupEventPosition() != metadata.lastFollowupEventPosition()
         || manifest.minExportedPosition() != metadata.minExportedPosition()
         || manifest.maxExportedPosition() != metadata.maxExportedPosition()
-        || !eligible.test(manifest)
-        || !tail.coversTailOf(manifest.index())) {
+        || !eligible.test(manifest)) {
       throw new SnapshotNotFoundException(
           "Reserved snapshot %s cannot back checkpoint at position %d"
               .formatted(snapshotId, eligible.checkpointPosition));
