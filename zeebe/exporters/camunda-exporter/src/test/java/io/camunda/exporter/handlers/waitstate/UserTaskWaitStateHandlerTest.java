@@ -19,6 +19,7 @@ import io.camunda.exporter.index.TargetIndex;
 import io.camunda.exporter.store.BatchRequest;
 import io.camunda.webapps.schema.descriptors.template.WaitStateTemplate;
 import io.camunda.webapps.schema.entities.waitstate.WaitStateEntity;
+import io.camunda.webapps.schema.entities.waitstate.WaitStateEntity.PendingChange;
 import io.camunda.zeebe.exporter.common.waitstate.WaitStateEntry.WaitStateType;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.UserTaskBasedWaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
@@ -32,11 +33,12 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.UserTaskRecordValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * End-to-end integration test for the native user task wait-state handler triple produced by {@link
+ * End-to-end integration test for the native user task wait-state handler produced by {@link
  * WaitStateHandlerBuilder} with {@link UserTaskBasedWaitStateTransformer}.
  *
  * <p>Validates the full lifecycle: a {@code USER_TASK.CREATED} event writes the wait-state entry,
@@ -51,79 +53,54 @@ class UserTaskWaitStateHandlerTest {
   private final ProtocolFactory factory = new ProtocolFactory();
   private final ObjectMapper objectMapper = new ObjectMapper();
 
-  private WaitStateAddHandler<UserTaskRecordValue> addHandler;
-  private WaitStateUpdateHandler<UserTaskRecordValue> updateHandler;
-  private WaitStateRemoveHandler<UserTaskRecordValue> removeHandler;
+  private WaitStateHandler<UserTaskRecordValue> handler;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    final var handlers =
-        WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
-            .addTransformer(new UserTaskBasedWaitStateTransformer())
-            .build();
-
-    addHandler =
-        (WaitStateAddHandler<UserTaskRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateAddHandler)
-                .findFirst()
-                .orElseThrow();
-    updateHandler =
-        (WaitStateUpdateHandler<UserTaskRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateUpdateHandler)
-                .findFirst()
-                .orElseThrow();
-    removeHandler =
-        (WaitStateRemoveHandler<UserTaskRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateRemoveHandler)
-                .findFirst()
-                .orElseThrow();
+    handler =
+        (WaitStateHandler<UserTaskRecordValue>)
+            WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
+                .addTransformer(new UserTaskBasedWaitStateTransformer())
+                .build()
+                .iterator()
+                .next();
   }
 
   @Test
-  void shouldAddHandlerAcceptCreatedRecordOnly() {
+  void shouldCreateOnCreatedAndDeleteOnCompleted() {
     // given
     final var created = userTaskRecord(UserTaskIntent.CREATED);
     final var completed = userTaskRecord(UserTaskIntent.COMPLETED);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isTrue();
-    assertThat(addHandler.handlesRecord(completed)).isFalse();
-    assertThat(removeHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(completed)).isTrue();
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
+    assertThat(pendingChangeOf(completed)).isEqualTo(PendingChange.DELETE);
   }
 
   @Test
-  void shouldUpdateHandlerAcceptMigratedAndUpdatedNotAddHandler() {
+  void shouldUpdateOnMigratedAndUpdatedNotCreate() {
     // given
     final var migrated = userTaskRecord(UserTaskIntent.MIGRATED);
     final var updated = userTaskRecord(UserTaskIntent.UPDATED);
 
-    // when / then — MIGRATED and UPDATED are update intents, handled by updateHandler, not
-    // addHandler
-    assertThat(addHandler.handlesRecord(migrated)).isFalse();
-    assertThat(addHandler.handlesRecord(updated)).isFalse();
-    assertThat(removeHandler.handlesRecord(migrated)).isFalse();
-    assertThat(removeHandler.handlesRecord(updated)).isFalse();
-    assertThat(updateHandler.handlesRecord(migrated)).isTrue();
-    assertThat(updateHandler.handlesRecord(updated)).isTrue();
+    // when / then — MIGRATED and UPDATED are update intents
+    assertThat(pendingChangeOf(migrated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(updated)).isEqualTo(PendingChange.UPDATE);
   }
 
   @Test
-  void shouldBothHandlersUseTheSameDocumentId() {
+  void shouldUseTheSameDocumentIdForCreateAndRemoval() {
     // given
     final var created = userTaskRecord(UserTaskIntent.CREATED);
     final var completed = userTaskRecord(UserTaskIntent.COMPLETED);
 
     // when
-    final var addIds = addHandler.generateIds(created);
-    final var removeIds = removeHandler.generateIds(completed);
+    final var createIds = handler.generateIds(created);
+    final var removeIds = handler.generateIds(completed);
 
     // then — same stable document id (userTaskKey) used for write and delete
-    assertThat(addIds).containsExactly(String.valueOf(USER_TASK_KEY));
+    assertThat(createIds).containsExactly(String.valueOf(USER_TASK_KEY));
     assertThat(removeIds).containsExactly(String.valueOf(USER_TASK_KEY));
   }
 
@@ -131,10 +108,10 @@ class UserTaskWaitStateHandlerTest {
   void shouldWriteFullyPopulatedEntityOnUserTaskCreated() throws Exception {
     // given
     final var record = userTaskRecordWithDetails(UserTaskIntent.CREATED, "approve-task");
-    final var entity = addHandler.createNewEntity(String.valueOf(USER_TASK_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(USER_TASK_KEY));
 
     // when
-    addHandler.updateEntity(record, entity);
+    handler.updateEntity(record, entity);
 
     // then
     assertThat(entity.getRootProcessInstanceKey()).isEqualTo(100L);
@@ -155,12 +132,12 @@ class UserTaskWaitStateHandlerTest {
   void shouldUpdateEntityElementIdOnUserTaskMigrated() throws Exception {
     // given — a record with the post-migration elementId
     final var record = userTaskRecordWithDetails(UserTaskIntent.MIGRATED, "task-after-migration");
-    final var entity = updateHandler.createNewEntity(String.valueOf(USER_TASK_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(USER_TASK_KEY));
 
     // when
-    updateHandler.updateEntity(record, entity);
+    handler.updateEntity(record, entity);
 
-    // then — entity reflects the post-migration element id (update handler sends ELEMENT_ID +
+    // then — entity reflects the post-migration element id (an update sends ELEMENT_ID +
     // DETAILS only)
     assertThat(entity.getElementId()).isEqualTo("task-after-migration");
     assertThat(entity.getElementType()).isEqualTo(BpmnElementType.USER_TASK.name());
@@ -171,66 +148,75 @@ class UserTaskWaitStateHandlerTest {
   }
 
   @Test
-  void shouldFlushAddEntityToIndex() throws PersistenceException {
+  void shouldFlushCreatedEntityToIndex() throws PersistenceException {
     // given
-    final var entity = new WaitStateEntity().setId(String.valueOf(USER_TASK_KEY));
+    final var entity =
+        new WaitStateEntity()
+            .setPendingChange(PendingChange.CREATE)
+            .setId(String.valueOf(USER_TASK_KEY));
     final var index = TargetIndex.mainIndex("test-index");
     final var batchRequest = mock(BatchRequest.class);
 
     // when
-    addHandler.flush(index, entity, batchRequest);
+    handler.flush(index, entity, batchRequest);
 
     // then
     verify(batchRequest).add(eq(index), eq(entity));
   }
 
   @Test
-  void shouldFlushRemoveDeleteFromIndexBySameId() throws PersistenceException {
+  void shouldFlushRemovalAsDeleteFromIndexBySameId() throws PersistenceException {
     // given
-    final var entity = new WaitStateEntity().setId(String.valueOf(USER_TASK_KEY));
+    final var entity =
+        new WaitStateEntity()
+            .setPendingChange(PendingChange.DELETE)
+            .setId(String.valueOf(USER_TASK_KEY));
     final var index = TargetIndex.mainIndex("test-index");
     final var batchRequest = mock(BatchRequest.class);
 
     // when
-    removeHandler.flush(index, entity, batchRequest);
+    handler.flush(index, entity, batchRequest);
 
     // then
     verify(batchRequest).delete(index, String.valueOf(USER_TASK_KEY));
   }
 
   @Test
-  void shouldRemoveHandlerAlsoHandleCanceledEvent() {
+  void shouldAlsoDeleteOnCanceledEvent() {
     // given
     final var canceled = userTaskRecord(UserTaskIntent.CANCELED);
 
     // when / then
-    assertThat(removeHandler.handlesRecord(canceled)).isTrue();
-    assertThat(addHandler.handlesRecord(canceled)).isFalse();
+    assertThat(pendingChangeOf(canceled)).isEqualTo(PendingChange.DELETE);
   }
 
   @Test
-  void shouldUpdateHandlerHandleMigratedAndUpdated() {
+  void shouldUpdateOnMigratedAndUpdated() {
     // given
     final var migrated = userTaskRecord(UserTaskIntent.MIGRATED);
     final var updated = userTaskRecord(UserTaskIntent.UPDATED);
     final var created = userTaskRecord(UserTaskIntent.CREATED);
 
-    // when / then — MIGRATED and UPDATED are update intents; CREATED is not
-    assertThat(updateHandler.handlesRecord(migrated)).isTrue();
-    assertThat(updateHandler.handlesRecord(updated)).isTrue();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
+    // when / then — MIGRATED and UPDATED are update intents; CREATED is not one of them
+    assertThat(pendingChangeOf(migrated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(updated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldUpdateHandlerOnlyUpdateWithoutElementId() throws PersistenceException {
+  void shouldOnlyUpdateWithoutElementId() throws PersistenceException {
     // given — elementId null means no migration, only task metadata changed
     final var id = String.valueOf(USER_TASK_KEY);
-    final var entity = new WaitStateEntity().setId(id).setDetails("{\"taskKey\":999}");
+    final var entity =
+        new WaitStateEntity()
+            .setId(id)
+            .setPendingChange(PendingChange.UPDATE)
+            .setDetails("{\"taskKey\":999}");
     final var index = TargetIndex.mainIndex("test-index");
     final var batchRequest = mock(BatchRequest.class);
 
     // when
-    updateHandler.flush(index, entity, batchRequest);
+    handler.flush(index, entity, batchRequest);
 
     // then — no upsert, and only DETAILS in the update map
     verify(batchRequest)
@@ -243,13 +229,14 @@ class UserTaskWaitStateHandlerTest {
   }
 
   @Test
-  void shouldUpdateHandlerIncludesElementIdWhenPresentForMigration() throws PersistenceException {
+  void shouldUpsertElementIdWhenPresentForMigration() throws PersistenceException {
     // given — MIGRATED: elementId and bpmnProcessId are populated with values from the target
     // process definition (bpmnProcessId changes on cross-process migration)
     final var id = String.valueOf(USER_TASK_KEY);
     final var entity =
         new WaitStateEntity()
             .setId(id)
+            .setPendingChange(PendingChange.UPDATE)
             .setElementId("task-after-migration")
             .setBpmnProcessId("target-process")
             .setDetails("{\"taskKey\":999}");
@@ -257,7 +244,7 @@ class UserTaskWaitStateHandlerTest {
     final var batchRequest = mock(BatchRequest.class);
 
     // when
-    updateHandler.flush(index, entity, batchRequest);
+    handler.flush(index, entity, batchRequest);
 
     // then — ELEMENT_ID, BPMN_PROCESS_ID and DETAILS are all sent
     verify(batchRequest)
@@ -274,21 +261,15 @@ class UserTaskWaitStateHandlerTest {
   }
 
   @Test
-  void shouldBuilderProduceExactlyThreeHandlers() {
+  void shouldBuilderProduceExactlyOneHandler() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
             .addTransformer(new UserTaskBasedWaitStateTransformer())
             .build();
 
-    // then — one add + one update + one remove
-    assertThat(handlers).hasSize(3);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateAddHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateUpdateHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateRemoveHandler).count())
-        .isEqualTo(1);
+    // then
+    assertThat(handlers).singleElement().isInstanceOf(WaitStateHandler.class);
   }
 
   private Record<UserTaskRecordValue> userTaskRecordWithDetails(
@@ -321,6 +302,15 @@ class UserTaskWaitStateHandlerTest {
             factory.generateRecord(
                 ValueType.USER_TASK,
                 r -> r.withKey(USER_TASK_KEY).withRecordType(RecordType.EVENT).withIntent(intent));
+  }
+
+  private @Nullable PendingChange pendingChangeOf(final Record<UserTaskRecordValue> record) {
+    if (!handler.handlesRecord(record)) {
+      return null;
+    }
+    final var entity = handler.createNewEntity(String.valueOf(record.getKey()));
+    handler.updateEntity(record, entity);
+    return entity.getPendingChange();
   }
 
   @SuppressWarnings("unchecked")

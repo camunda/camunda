@@ -28,9 +28,7 @@ import io.camunda.exporter.handlers.VariableHistoryHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogCleanupHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogHandler;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkCreatedItemHandler;
-import io.camunda.exporter.handlers.waitstate.WaitStateAddHandler;
-import io.camunda.exporter.handlers.waitstate.WaitStateRemoveHandler;
-import io.camunda.exporter.handlers.waitstate.WaitStateUpdateHandler;
+import io.camunda.exporter.handlers.waitstate.WaitStateHandler;
 import io.camunda.search.test.utils.TestObjectMapper;
 import io.camunda.webapps.schema.descriptors.ComponentNames;
 import io.camunda.webapps.schema.descriptors.IndexDescriptor;
@@ -177,9 +175,7 @@ public class DefaultExporterResourceProviderTest {
         provider.getExportHandlers().stream()
             .filter(handler -> !(handler instanceof AuditLogHandler))
             .filter(handler -> !(handler instanceof AuditLogCleanupHandler))
-            .filter(handler -> !(handler instanceof WaitStateAddHandler))
-            .filter(handler -> !(handler instanceof WaitStateUpdateHandler))
-            .filter(handler -> !(handler instanceof WaitStateRemoveHandler))
+            .filter(handler -> !(handler instanceof WaitStateHandler))
             .toList();
 
     assertThat(handlersExcludingMultiInstance)
@@ -204,13 +200,13 @@ public class DefaultExporterResourceProviderTest {
         TestObjectMapper.objectMapper());
 
     // when
-    final var waitStateAddHandlers =
+    final var waitStateHandlers =
         provider.getExportHandlers().stream()
-            .filter(WaitStateAddHandler.class::isInstance)
-            .map(h -> (WaitStateAddHandler<?>) h)
+            .filter(WaitStateHandler.class::isInstance)
+            .map(h -> (WaitStateHandler<?>) h)
             .toList();
 
-    // then — one WaitStateAddHandler per registered transformer, each with the correct ValueType
+    // then — one WaitStateHandler per registered transformer, each with the correct ValueType
     final Map<String, ValueType> expectedTransformers =
         WaitStateTransformerRegistry.createAllTransformers().stream()
             .collect(
@@ -218,18 +214,18 @@ public class DefaultExporterResourceProviderTest {
                     t -> t.getClass().getName(), transformer -> transformer.config().valueType()));
 
     assertThat(
-            waitStateAddHandlers.stream()
+            waitStateHandlers.stream()
                 .collect(
                     Collectors.toMap(
                         h -> h.getTransformer().getClass().getName(),
                         ExportHandler::getHandledValueType)))
         .containsExactlyInAnyOrderEntriesOf(expectedTransformers);
 
-    assertThat(waitStateAddHandlers)
+    assertThat(waitStateHandlers)
         .as(
             "Should have exactly "
                 + expectedTransformers.size()
-                + " WaitStateAddHandler instances added by addWaitStateHandlers method")
+                + " WaitStateHandler instances added by addWaitStateHandlers method")
         .hasSize(expectedTransformers.size());
   }
 
@@ -250,15 +246,9 @@ public class DefaultExporterResourceProviderTest {
     // when / then
     assertThat(
             provider.getExportHandlers().stream()
-                .filter(WaitStateAddHandler.class::isInstance)
+                .filter(WaitStateHandler.class::isInstance)
                 .toList())
-        .as("No WaitStateAddHandler should be registered when waitState is disabled")
-        .isEmpty();
-    assertThat(
-            provider.getExportHandlers().stream()
-                .filter(WaitStateRemoveHandler.class::isInstance)
-                .toList())
-        .as("No WaitStateRemoveHandler should be registered when waitState is disabled")
+        .as("No WaitStateHandler should be registered when waitState is disabled")
         .isEmpty();
   }
 
@@ -706,16 +696,8 @@ public class DefaultExporterResourceProviderTest {
     }
 
     // For WaitState handlers, extract RecordValue from the transformer instance for the same reason
-    if (handler instanceof final WaitStateAddHandler<?> waitStateAddHandler) {
-      return findRecordValueTypeParameterFromClass(waitStateAddHandler.getTransformer().getClass());
-    }
-    if (handler instanceof final WaitStateUpdateHandler<?> waitStateUpdateHandler) {
-      return findRecordValueTypeParameterFromClass(
-          waitStateUpdateHandler.getTransformer().getClass());
-    }
-    if (handler instanceof final WaitStateRemoveHandler<?> waitStateRemoveHandler) {
-      return findRecordValueTypeParameterFromClass(
-          waitStateRemoveHandler.getTransformer().getClass());
+    if (handler instanceof final WaitStateHandler<?> waitStateHandler) {
+      return findRecordValueTypeParameterFromClass(waitStateHandler.getTransformer().getClass());
     }
 
     // For regular handlers, extract from class hierarchy

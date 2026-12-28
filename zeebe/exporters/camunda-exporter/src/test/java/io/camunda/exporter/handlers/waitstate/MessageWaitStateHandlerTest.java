@@ -10,6 +10,7 @@ package io.camunda.exporter.handlers.waitstate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.webapps.schema.entities.waitstate.WaitStateEntity.PendingChange;
 import io.camunda.zeebe.exporter.common.waitstate.WaitStateEntry.WaitStateType;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.MessageBasedWaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
@@ -22,12 +23,13 @@ import io.camunda.zeebe.protocol.record.value.ImmutableMessageSubscriptionRecord
 import io.camunda.zeebe.protocol.record.value.MessageSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * End-to-end integration test for the message-subscription wait-state handler triple produced by
- * {@link WaitStateHandlerBuilder} with {@link MessageBasedWaitStateTransformer}.
+ * End-to-end integration test for the message-subscription wait-state handler produced by {@link
+ * WaitStateHandlerBuilder} with {@link MessageBasedWaitStateTransformer}.
  *
  * <p>Validates: {@code CREATED} writes the entry, {@code MIGRATED} upserts it, and {@code
  * CORRELATED}/{@code DELETED} remove it. Only {@link BpmnElementType#RECEIVE_TASK} and {@link
@@ -41,58 +43,34 @@ class MessageWaitStateHandlerTest {
   private final ProtocolFactory factory = new ProtocolFactory();
   private final ObjectMapper objectMapper = new ObjectMapper();
 
-  private WaitStateAddHandler<MessageSubscriptionRecordValue> addHandler;
-  private WaitStateUpdateHandler<MessageSubscriptionRecordValue> updateHandler;
-  private WaitStateRemoveHandler<MessageSubscriptionRecordValue> removeHandler;
+  private WaitStateHandler<MessageSubscriptionRecordValue> handler;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    final var handlers =
-        WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
-            .addTransformer(new MessageBasedWaitStateTransformer())
-            .build();
-
-    addHandler =
-        (WaitStateAddHandler<MessageSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateAddHandler)
-                .findFirst()
-                .orElseThrow();
-    updateHandler =
-        (WaitStateUpdateHandler<MessageSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateUpdateHandler)
-                .findFirst()
-                .orElseThrow();
-    removeHandler =
-        (WaitStateRemoveHandler<MessageSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateRemoveHandler)
-                .findFirst()
-                .orElseThrow();
+    handler =
+        (WaitStateHandler<MessageSubscriptionRecordValue>)
+            WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
+                .addTransformer(new MessageBasedWaitStateTransformer())
+                .build()
+                .iterator()
+                .next();
   }
 
   @Test
-  void shouldBuilderProduceExactlyThreeHandlers() {
+  void shouldBuilderProduceExactlyOneHandler() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
             .addTransformer(new MessageBasedWaitStateTransformer())
             .build();
 
-    // then — one add + one update + one remove
-    assertThat(handlers).hasSize(3);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateAddHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateUpdateHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateRemoveHandler).count())
-        .isEqualTo(1);
+    // then
+    assertThat(handlers).singleElement().isInstanceOf(WaitStateHandler.class);
   }
 
   @Test
-  void shouldAddHandlerAcceptCreatedForReceiveTaskAndIntermediateCatchEvent() {
+  void shouldCreateOnCreatedForReceiveTaskAndIntermediateCatchEvent() {
     // given
     final var receiveTaskCreated =
         record(MessageSubscriptionIntent.CREATED, BpmnElementType.RECEIVE_TASK);
@@ -100,12 +78,12 @@ class MessageWaitStateHandlerTest {
         record(MessageSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(receiveTaskCreated)).isTrue();
-    assertThat(addHandler.handlesRecord(catchEventCreated)).isTrue();
+    assertThat(pendingChangeOf(receiveTaskCreated)).isEqualTo(PendingChange.CREATE);
+    assertThat(pendingChangeOf(catchEventCreated)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldAllHandlersRejectBoundaryEventSubscriptions() {
+  void shouldRejectBoundaryEventSubscriptions() {
     // given — boundary events represent interrupts, not explicit waits; they must never be tracked
     final var created = record(MessageSubscriptionIntent.CREATED, BpmnElementType.BOUNDARY_EVENT);
     final var migrated = record(MessageSubscriptionIntent.MIGRATED, BpmnElementType.BOUNDARY_EVENT);
@@ -113,36 +91,32 @@ class MessageWaitStateHandlerTest {
         record(MessageSubscriptionIntent.CORRELATED, BpmnElementType.BOUNDARY_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isFalse();
-    assertThat(updateHandler.handlesRecord(migrated)).isFalse();
-    assertThat(removeHandler.handlesRecord(correlated)).isFalse();
+    assertThat(pendingChangeOf(created)).isNull();
+    assertThat(pendingChangeOf(migrated)).isNull();
+    assertThat(pendingChangeOf(correlated)).isNull();
   }
 
   @Test
-  void shouldUpdateHandlerAcceptMigratedAndRejectCreated() {
+  void shouldUpdateOnMigratedAndCreateOnCreated() {
     // given
     final var migrated = record(MessageSubscriptionIntent.MIGRATED, BpmnElementType.RECEIVE_TASK);
     final var created = record(MessageSubscriptionIntent.CREATED, BpmnElementType.RECEIVE_TASK);
 
     // when / then
-    assertThat(updateHandler.handlesRecord(migrated)).isTrue();
-    assertThat(addHandler.handlesRecord(migrated)).isFalse();
-    assertThat(removeHandler.handlesRecord(migrated)).isFalse();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
+    assertThat(pendingChangeOf(migrated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldRemoveHandlerAcceptCorrelatedAndDeleted() {
+  void shouldDeleteOnCorrelatedAndDeleted() {
     // given
     final var correlated =
         record(MessageSubscriptionIntent.CORRELATED, BpmnElementType.RECEIVE_TASK);
     final var deleted = record(MessageSubscriptionIntent.DELETED, BpmnElementType.RECEIVE_TASK);
 
     // when / then
-    assertThat(removeHandler.handlesRecord(correlated)).isTrue();
-    assertThat(removeHandler.handlesRecord(deleted)).isTrue();
-    assertThat(addHandler.handlesRecord(correlated)).isFalse();
-    assertThat(updateHandler.handlesRecord(correlated)).isFalse();
+    assertThat(pendingChangeOf(correlated)).isEqualTo(PendingChange.DELETE);
+    assertThat(pendingChangeOf(deleted)).isEqualTo(PendingChange.DELETE);
   }
 
   @Test
@@ -169,10 +143,10 @@ class MessageWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(MessageSubscriptionIntent.CREATED)
                         .withValue(value)));
-    final var entity = addHandler.createNewEntity(String.valueOf(RECORD_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(RECORD_KEY));
 
     // when
-    addHandler.updateEntity(messageRecord, entity);
+    handler.updateEntity(messageRecord, entity);
 
     // then
     assertThat(entity.getElementId()).isEqualTo("receive-order");
@@ -188,18 +162,18 @@ class MessageWaitStateHandlerTest {
   }
 
   @Test
-  void shouldBothHandlersUseTheSameDocumentId() {
+  void shouldUseTheSameDocumentIdForCreateAndRemoval() {
     // given
     final var created = record(MessageSubscriptionIntent.CREATED, BpmnElementType.RECEIVE_TASK);
     final var correlated =
         record(MessageSubscriptionIntent.CORRELATED, BpmnElementType.RECEIVE_TASK);
 
     // when
-    final var addIds = addHandler.generateIds(created);
-    final var removeIds = removeHandler.generateIds(correlated);
+    final var createIds = handler.generateIds(created);
+    final var removeIds = handler.generateIds(correlated);
 
     // then — same stable document id (record key) used for write and delete
-    assertThat(addIds).containsExactly(String.valueOf(RECORD_KEY));
+    assertThat(createIds).containsExactly(String.valueOf(RECORD_KEY));
     assertThat(removeIds).containsExactly(String.valueOf(RECORD_KEY));
   }
 
@@ -220,6 +194,16 @@ class MessageWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(intent)
                         .withValue(value));
+  }
+
+  private @Nullable PendingChange pendingChangeOf(
+      final Record<MessageSubscriptionRecordValue> record) {
+    if (!handler.handlesRecord(record)) {
+      return null;
+    }
+    final var entity = handler.createNewEntity(String.valueOf(record.getKey()));
+    handler.updateEntity(record, entity);
+    return entity.getPendingChange();
   }
 
   @SuppressWarnings("unchecked")

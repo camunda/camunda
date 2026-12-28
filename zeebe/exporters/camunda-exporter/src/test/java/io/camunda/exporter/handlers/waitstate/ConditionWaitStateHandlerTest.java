@@ -10,6 +10,7 @@ package io.camunda.exporter.handlers.waitstate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.webapps.schema.entities.waitstate.WaitStateEntity.PendingChange;
 import io.camunda.zeebe.exporter.common.waitstate.WaitStateEntry.WaitStateType;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.ConditionBasedWaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
@@ -23,12 +24,13 @@ import io.camunda.zeebe.protocol.record.value.ImmutableConditionalSubscriptionRe
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * End-to-end integration test for the conditional-subscription wait-state handler triple produced
- * by {@link WaitStateHandlerBuilder} with {@link ConditionBasedWaitStateTransformer}.
+ * End-to-end integration test for the conditional-subscription wait-state handler produced by
+ * {@link WaitStateHandlerBuilder} with {@link ConditionBasedWaitStateTransformer}.
  *
  * <p>Validates: {@code CREATED} writes the entry, {@code MIGRATED} upserts it, {@code DELETED}
  * removes it, and {@code TRIGGERED} removes it only when the subscription is interrupting. Only
@@ -43,70 +45,44 @@ class ConditionWaitStateHandlerTest {
   private final ProtocolFactory factory = new ProtocolFactory();
   private final ObjectMapper objectMapper = new ObjectMapper();
 
-  private WaitStateAddHandler<ConditionalSubscriptionRecordValue> addHandler;
-  private WaitStateUpdateHandler<ConditionalSubscriptionRecordValue> updateHandler;
-  private WaitStateRemoveHandler<ConditionalSubscriptionRecordValue> removeHandler;
+  private WaitStateHandler<ConditionalSubscriptionRecordValue> handler;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    final var handlers =
-        WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
-            .addTransformer(new ConditionBasedWaitStateTransformer())
-            .build();
-
-    addHandler =
-        (WaitStateAddHandler<ConditionalSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateAddHandler)
-                .findFirst()
-                .orElseThrow();
-    updateHandler =
-        (WaitStateUpdateHandler<ConditionalSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateUpdateHandler)
-                .findFirst()
-                .orElseThrow();
-    removeHandler =
-        (WaitStateRemoveHandler<ConditionalSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateRemoveHandler)
-                .findFirst()
-                .orElseThrow();
+    handler =
+        (WaitStateHandler<ConditionalSubscriptionRecordValue>)
+            WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
+                .addTransformer(new ConditionBasedWaitStateTransformer())
+                .build()
+                .iterator()
+                .next();
   }
 
   @Test
-  void shouldBuilderProduceExactlyThreeHandlers() {
+  void shouldBuilderProduceExactlyOneHandler() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
             .addTransformer(new ConditionBasedWaitStateTransformer())
             .build();
 
-    // then — one add + one update + one remove
-    assertThat(handlers).hasSize(3);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateAddHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateUpdateHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateRemoveHandler).count())
-        .isEqualTo(1);
+    // then
+    assertThat(handlers).singleElement().isInstanceOf(WaitStateHandler.class);
   }
 
   @Test
-  void shouldAddHandlerAcceptCreatedForIntermediateCatchEvent() {
+  void shouldCreateOnCreatedForIntermediateCatchEvent() {
     // given
     final var created =
         record(ConditionalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isTrue();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(created)).isFalse();
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldAllHandlersRejectSubscriptionsWithoutProcessInstanceContext() {
+  void shouldRejectSubscriptionsWithoutProcessInstanceContext() {
     // given — processInstanceKey == -1 means root start event with no instance context
     final var created =
         record(
@@ -122,12 +98,12 @@ class ConditionWaitStateHandlerTest {
             100L);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(deleted)).isFalse();
+    assertThat(pendingChangeOf(created)).isNull();
+    assertThat(pendingChangeOf(deleted)).isNull();
   }
 
   @Test
-  void shouldAllHandlersRejectBoundaryEventSubscriptions() {
+  void shouldRejectBoundaryEventSubscriptions() {
     // given — boundary events are not tracked as wait states
     final var created =
         record(ConditionalSubscriptionIntent.CREATED, BpmnElementType.BOUNDARY_EVENT);
@@ -135,23 +111,23 @@ class ConditionWaitStateHandlerTest {
         record(ConditionalSubscriptionIntent.DELETED, BpmnElementType.BOUNDARY_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(deleted)).isFalse();
+    assertThat(pendingChangeOf(created)).isNull();
+    assertThat(pendingChangeOf(deleted)).isNull();
   }
 
   @Test
-  void shouldAllHandlersRejectStartEventSubscriptions() {
+  void shouldRejectStartEventSubscriptions() {
     // given — start event subscriptions (event subprocess) are not tracked
     final var created = record(ConditionalSubscriptionIntent.CREATED, BpmnElementType.START_EVENT);
     final var deleted = record(ConditionalSubscriptionIntent.DELETED, BpmnElementType.START_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(deleted)).isFalse();
+    assertThat(pendingChangeOf(created)).isNull();
+    assertThat(pendingChangeOf(deleted)).isNull();
   }
 
   @Test
-  void shouldUpdateHandlerAcceptMigratedAndRejectCreated() {
+  void shouldUpdateOnMigratedAndCreateOnCreated() {
     // given
     final var migrated =
         record(ConditionalSubscriptionIntent.MIGRATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -159,26 +135,22 @@ class ConditionWaitStateHandlerTest {
         record(ConditionalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(updateHandler.handlesRecord(migrated)).isTrue();
-    assertThat(addHandler.handlesRecord(migrated)).isFalse();
-    assertThat(removeHandler.handlesRecord(migrated)).isFalse();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
+    assertThat(pendingChangeOf(migrated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldRemoveHandlerAcceptDeletedIntent() {
+  void shouldDeleteOnDeletedIntent() {
     // given
     final var deleted =
         record(ConditionalSubscriptionIntent.DELETED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(removeHandler.handlesRecord(deleted)).isTrue();
-    assertThat(addHandler.handlesRecord(deleted)).isFalse();
-    assertThat(updateHandler.handlesRecord(deleted)).isFalse();
+    assertThat(pendingChangeOf(deleted)).isEqualTo(PendingChange.DELETE);
   }
 
   @Test
-  void shouldRemoveHandlerAcceptTriggeredOnlyWhenInterrupting() {
+  void shouldDeleteOnTriggeredOnlyWhenInterrupting() {
     // given
     final var triggeredInterrupting =
         record(
@@ -192,8 +164,8 @@ class ConditionWaitStateHandlerTest {
             false);
 
     // when / then — TRIGGERED removes only when the subscription is interrupting
-    assertThat(removeHandler.handlesRecord(triggeredInterrupting)).isTrue();
-    assertThat(removeHandler.handlesRecord(triggeredNonInterrupting)).isFalse();
+    assertThat(pendingChangeOf(triggeredInterrupting)).isEqualTo(PendingChange.DELETE);
+    assertThat(pendingChangeOf(triggeredNonInterrupting)).isNull();
   }
 
   @Test
@@ -221,10 +193,10 @@ class ConditionWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(ConditionalSubscriptionIntent.CREATED)
                         .withValue(value)));
-    final var entity = addHandler.createNewEntity(String.valueOf(RECORD_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(RECORD_KEY));
 
     // when
-    addHandler.updateEntity(conditionRecord, entity);
+    handler.updateEntity(conditionRecord, entity);
 
     // then
     assertThat(entity.getElementId()).isEqualTo("catch-condition");
@@ -267,10 +239,10 @@ class ConditionWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(ConditionalSubscriptionIntent.CREATED)
                         .withValue(value)));
-    final var entity = addHandler.createNewEntity(String.valueOf(RECORD_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(RECORD_KEY));
 
     // when
-    addHandler.updateEntity(conditionRecord, entity);
+    handler.updateEntity(conditionRecord, entity);
 
     // then — empty variableEvents normalised to ["create", "update"]
     final var details = objectMapper.readTree(entity.getDetails());
@@ -280,7 +252,7 @@ class ConditionWaitStateHandlerTest {
   }
 
   @Test
-  void shouldBothHandlersUseTheSameDocumentId() {
+  void shouldUseTheSameDocumentIdForCreateAndRemoval() {
     // given
     final var created =
         record(ConditionalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -288,11 +260,11 @@ class ConditionWaitStateHandlerTest {
         record(ConditionalSubscriptionIntent.DELETED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when
-    final var addIds = addHandler.generateIds(created);
-    final var removeIds = removeHandler.generateIds(deleted);
+    final var createIds = handler.generateIds(created);
+    final var removeIds = handler.generateIds(deleted);
 
     // then — same stable document id (record key) used for write and delete
-    assertThat(addIds).containsExactly(String.valueOf(RECORD_KEY));
+    assertThat(createIds).containsExactly(String.valueOf(RECORD_KEY));
     assertThat(removeIds).containsExactly(String.valueOf(RECORD_KEY));
   }
 
@@ -350,6 +322,16 @@ class ConditionWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(intent)
                         .withValue(value));
+  }
+
+  private @Nullable PendingChange pendingChangeOf(
+      final Record<ConditionalSubscriptionRecordValue> record) {
+    if (!handler.handlesRecord(record)) {
+      return null;
+    }
+    final var entity = handler.createNewEntity(String.valueOf(record.getKey()));
+    handler.updateEntity(record, entity);
+    return entity.getPendingChange();
   }
 
   @SuppressWarnings("unchecked")
