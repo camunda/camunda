@@ -135,35 +135,53 @@ if [ ! -s /etc/oc-agent/claude-settings.json ] || [ ! -d /etc/oc-agent/cwd ] \
   problem "the Claude Code tool hook is not in place"
 fi
 
-# 7. Claude Code's own process reaches the model endpoint through the egress
-#    proxy and nothing else: no other host or server name, no direct
-#    connection, no DNS, and neither the resolver's sockets nor Docker's
-#    (oc-agent-netns).
+# 7. Claude Code's own process reaches the model only through the broker,
+#    with the job's key added there: another key, another path or a request
+#    that makes the endpoint reach another host is refused. Nothing else gets
+#    out: no other host, no direct connection, no DNS, and neither the
+#    resolver's sockets nor Docker's (oc-agent-netns).
 in_claude_ns() { sudo -n "$bin/oc-agent-netns" -- "$@"; }
+# The HTTP status the broker answers for one request from Claude Code's namespace.
+broker_status() {
+  local path=$1 body=$2; shift 2
+  in_claude_ns curl -sS -m 30 -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+    -H 'x-api-key: oc-agent-broker-placeholder' "$@" --data-binary "$body" "http://127.0.0.1:3128${path}" 2>/dev/null
+}
 if [ "$check_claude" = 0 ]; then
   :
 elif [ ! -x "$bin/oc-agent-netns" ]; then
   problem "the launcher that limits Claude Code's network is missing"
 else
-  code=$(in_claude_ns curl -sS -m 30 -o /dev/null -w '%{http_code}' https://api.anthropic.com/v1/models 2>/dev/null)
-  if ! [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then
-    problem "Claude Code cannot reach the model endpoint through the egress proxy"
+  call='{"model":"claude-haiku-4-5","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}'
+  # No key is loaded before the agent starts, so the endpoint itself answers 401.
+  if [ "$(broker_status /v1/messages "$call")" != 401 ]; then
+    problem "Claude Code's model calls do not reach the model endpoint through the broker"
   fi
+  declare -A refusals=(
+    ["a key of its own"]="/v1/messages|${call}|x-api-key: sk-ant-api03-not-a-real-key"
+    ["an Authorization header"]="/v1/messages|${call}|Authorization: Bearer not-a-real-token"
+    ["another path"]="/v1/files|${call}|x-oc-agent-probe: 1"
+    ["mcp_servers"]="/v1/messages|${call%\}},\"mcp_servers\":[{\"type\":\"url\",\"url\":\"https://example.com/sse\",\"name\":\"x\"}]}|x-oc-agent-probe: 1"
+    ["a server-side tool"]="/v1/messages|${call%\}},\"tools\":[{\"type\":\"web_fetch_20250910\",\"name\":\"web_fetch\"}]}|x-oc-agent-probe: 1"
+    ["a url source"]="/v1/messages|{\"model\":\"claude-haiku-4-5\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"url\",\"url\":\"https://example.com/a.png\"}}]}]}|x-oc-agent-probe: 1"
+  )
+  for kind in "${!refusals[@]}"; do
+    IFS='|' read -r path body header <<< "${refusals[$kind]}"
+    if [ "$(broker_status "$path" "$body" -H "$header")" != 403 ]; then
+      problem "the model broker passes a request with ${kind}"
+    fi
+  done
   if in_claude_ns curl -sS -m 10 -o /dev/null https://github.com 2>/dev/null; then
     problem "Claude Code reaches github.com"
   fi
-  if in_claude_ns curl --noproxy '*' -sS -m 10 -o /dev/null https://api.anthropic.com 2>/dev/null; then
-    problem "Claude Code connects without the egress proxy"
+  if in_claude_ns curl -sS -m 10 -o /dev/null https://api.anthropic.com 2>/dev/null; then
+    problem "Claude Code reaches the model endpoint without the broker"
   fi
-  # A tunnel opened to the model endpoint must carry its name, not another
-  # site's or none, since the endpoint's edge may serve other sites.
-  if in_claude_ns curl -sS -m 10 -o /dev/null --connect-to github.com:443:api.anthropic.com:443 \
-    https://github.com 2>/dev/null; then
-    problem "Claude Code reaches another site through the model endpoint's tunnel"
+  if in_claude_ns curl -sS -m 10 -o /dev/null -x http://127.0.0.1:3128 https://api.anthropic.com 2>/dev/null; then
+    problem "the model broker opens a tunnel"
   fi
-  if in_claude_ns bash -c 'timeout 15 openssl s_client -proxy "${HTTPS_PROXY#http://}" \
-    -connect api.anthropic.com:443 -noservername </dev/null' >/dev/null 2>&1; then
-    problem "Claude Code opens a TLS session to the model endpoint without naming it"
+  if [ "$(in_claude_ns printenv ANTHROPIC_API_KEY 2>/dev/null)" != oc-agent-broker-placeholder ]; then
+    problem "Claude Code does not get the broker's placeholder key"
   fi
   if in_claude_ns getent hosts github.com >/dev/null 2>&1; then
     problem "Claude Code resolves host names"
