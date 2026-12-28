@@ -9,6 +9,7 @@ package io.camunda.optimize.rest.providers;
 
 import io.camunda.optimize.dto.optimize.rest.ErrorResponseDto;
 import io.camunda.optimize.service.LocalizationService;
+import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.core.Context;
@@ -26,6 +27,7 @@ public class GenericExceptionMapper implements ExceptionMapper<Throwable> {
   public static final String GENERIC_ERROR_CODE = "serverError";
   public static final String NOT_FOUND_ERROR_CODE = "notFoundError";
   public static final String BAD_REQUEST_ERROR_CODE = "badRequestError";
+  private static final String NO_INTERPRETER_MESSAGE = "No interpreter registered";
 
   private final LocalizationService localizationService;
 
@@ -69,7 +71,25 @@ public class GenericExceptionMapper implements ExceptionMapper<Throwable> {
 
     String localizedMessage = localizationService.getDefaultLocaleMessageForApiErrorCode(errorCode);
 
-    return new ErrorResponseDto(errorCode, localizedMessage, e.getMessage());
+    return new ErrorResponseDto(errorCode, localizedMessage, getClientMessage(e));
+  }
+
+  private static String getClientMessage(final Throwable e) {
+    final Class<?> errorClass = e.getClass();
+    if (NotFoundException.class.equals(errorClass)
+        || BadRequestException.class.equals(errorClass)
+        // A wrapped cause can carry raw internal text such as stack traces, so only an
+        // OptimizeRuntimeException without a cause sends its message to the client
+        || (e instanceof OptimizeRuntimeException && e.getCause() == null)) {
+      return e.getMessage();
+    }
+    // The client shows a dedicated hint when it finds this text, so send only the fixed phrase
+    if (e instanceof UnsupportedOperationException
+        && e.getMessage() != null
+        && e.getMessage().startsWith(NO_INTERPRETER_MESSAGE)) {
+      return NO_INTERPRETER_MESSAGE;
+    }
+    return null;
   }
 
   @Override
