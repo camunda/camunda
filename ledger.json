@@ -842,24 +842,11 @@
       "Resolve an incident"
     ],
     "last_action": "open_pr",
-    "last_reason": "iter1 100% vs baseline 95% (+5pp)",
-    "last_run": "https://github.com/camunda/camunda/actions/runs/47819703469",
-    "updated_at": "2026-12-07T13:35:54Z",
-    "cooldown_until": "2026-12-21T13:35:54Z",
-    "pr": "https://github.com/camunda/camunda/pull/72504",
-    "post_merge": {
-      "unit": "nights",
-      "merged_at": "2026-12-07T15:31:05Z",
-      "nightlies": 7,
-      "flaked": 0,
-      "confirmed": 0,
-      "verdict": "clean-in-window",
-      "summary": "clean 7 night(s) — the report window starts after the merge, so earlier nights are unmeasured",
-      "window_covers_merge": false,
-      "window_start": "2026-12-10T01:52:08Z",
-      "last_flake_run_id": "",
-      "checked_at": "2026-12-16T06:22:51.026Z"
-    }
+    "last_reason": "iter2 100% vs baseline 85% (+15pp)",
+    "last_run": "https://github.com/camunda/camunda/actions/runs/52255840193",
+    "updated_at": "2026-12-28T10:22:24Z",
+    "cooldown_until": "2027-01-11T10:22:24Z",
+    "pr": "https://github.com/camunda/camunda/pull/74720"
   },
   "29aa8d69": {
     "version": "main",
