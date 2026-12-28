@@ -19,6 +19,7 @@ import io.camunda.zeebe.backup.common.BackupIdentifierWildcardImpl;
 import io.camunda.zeebe.backup.log.BackupLogCoverage;
 import io.camunda.zeebe.backup.log.BackupLogException;
 import io.camunda.zeebe.backup.log.BackupLogView;
+import io.camunda.zeebe.backup.maintenance.BackupCatalog.Projection;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.HistoryLineage;
@@ -46,6 +47,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,8 +88,27 @@ public final class RetentionSweep {
   }
 
   public Result sweep(final LogId logId) {
-    return new Pass(logId, clock.instant().minus(grace)).run();
+    return new Pass(logId, null).run(this::delete);
   }
+
+  private void delete(final List<String> keys) {
+    store.delete(keys);
+    LOG.info(
+        "Deleted {} objects in [{} .. {}]",
+        keys.size(),
+        keys.stream().min(ObjectStore::compareKeysUtf8).orElseThrow(),
+        keys.stream().max(ObjectStore::compareKeysUtf8).orElseThrow());
+  }
+
+  /** Read-only. A projection cannot authorize deletion in a bucket with manifest writers. */
+  Plan plan(final Projection catalog) {
+    final var batches = new ArrayList<List<String>>();
+    final var result =
+        new Pass(catalog.logId(), catalog).run(keys -> batches.add(List.copyOf(keys)));
+    return new Plan(result, List.copyOf(batches));
+  }
+
+  record Plan(Result result, List<List<String>> batches) {}
 
   /**
    * A nonempty {@code brokenBackups} means the whole pass skipped deletion. Alert on this result:
@@ -119,25 +140,43 @@ public final class RetentionSweep {
     private final Map<Replay, PositionRange> verified = new HashMap<>();
     private final Map<UUID, Long> starts = new HashMap<>();
     private final Map<UUID, Predicate<SnapshotManifest>> onLineage = new HashMap<>();
+    private final @Nullable Projection catalog;
     private long oldestNeededIndex = Long.MAX_VALUE;
     private long legacyStart = Long.MAX_VALUE;
 
-    Pass(final LogId logId, final Instant cutoff) {
+    Pass(final LogId logId, final @Nullable Projection catalog) {
       this.logId = logId;
-      this.cutoff = cutoff;
+      this.catalog = catalog;
+      cutoff = clock.instant().minus(grace);
       inventory = new SnapshotInventory(store, logId, cutoff);
     }
 
-    Result run() {
-      // A backup published during inventory can reference objects we have already scanned past.
-      final var wildcard =
-          new BackupIdentifierWildcardImpl(
-              Optional.empty(), Optional.of(logId.partitionId()), CheckpointPattern.any());
-      final var statuses = backups.list(wildcard).join();
+    Result run(final Consumer<List<String>> batch) {
+      final var statuses =
+          catalog == null
+              ? backups
+                  .list(
+                      new BackupIdentifierWildcardImpl(
+                          Optional.empty(),
+                          Optional.of(logId.partitionId()),
+                          CheckpointPattern.any()))
+                  .join()
+              : List.<BackupStatus>of();
       final var historyPrefix = LogId.historiesPrefix(logId.clusterId(), logId.tenantId());
       scan(historyPrefix, this::loadHistory);
       scan(logId.snapshotManifestsPrefix(), inventory::loadManifest);
       statuses.forEach(this::retain);
+      if (catalog != null) {
+        if (histories.size() != 1
+            || !(histories.get(catalog.history()) instanceof HistoryManifest.Root)) {
+          throw new IllegalStateException("Catalog retention requires a single streaming root");
+        }
+        oldestNeededIndex = catalog.lastConfirmed().requiredSegmentEnd();
+        for (final var entry : catalog.live()) {
+          oldestNeededIndex = Math.min(oldestNeededIndex, entry.requiredSegmentEnd());
+          retainCompleted(entry.id(), entry.descriptor(), catalog.history());
+        }
+      }
       if (!broken.isEmpty()) {
         LOG.error(
             "Skipping retention for {}: missing snapshot or log coverage for {}", logId, broken);
@@ -168,7 +207,10 @@ public final class RetentionSweep {
           LOG.warn("Skipping retention for {}: snapshot {} appeared during inventory", logId, id);
           return new Result(0, 0, 0, 0, List.of());
         }
-        if (expired) {
+        if (expired
+            && (catalog == null
+                || Objects.requireNonNull(SnapshotInventory.parseId(id)).getIndex()
+                    < catalog.lastConfirmed().snapshotIndex())) {
           snapshotFiles.addAll(files);
           incomplete++;
         }
@@ -176,11 +218,13 @@ public final class RetentionSweep {
       final var result =
           new Result(segments.size(), snapshotManifests.size(), incomplete, dead.size(), List.of());
       // A store may reorder or partially apply a batch. Never mix markers and their data.
-      delete(snapshotManifests);
-      delete(snapshotFiles);
-      delete(segments);
+      for (final var keys : List.of(snapshotManifests, snapshotFiles, segments)) {
+        if (!keys.isEmpty()) {
+          batch.accept(keys);
+        }
+      }
       for (final var history : dead) {
-        delete(List.of(history));
+        batch.accept(List.of(history));
       }
       LOG.info("Retention for {}: {}", logId, result);
       return result;
@@ -219,7 +263,11 @@ public final class RetentionSweep {
         legacyStart = Math.min(legacyStart, descriptor.checkpointPosition());
         return;
       }
-      final UUID id = history.get();
+      retainCompleted(status.id(), descriptor, history.get());
+    }
+
+    private void retainCompleted(
+        final BackupIdentifier backupId, final BackupDescriptor descriptor, final UUID id) {
       if (!histories.containsKey(id)) {
         throw new IllegalStateException(
             "Missing history manifest: " + logId.historyManifestKey(id));
@@ -227,13 +275,13 @@ public final class RetentionSweep {
       descriptor.snapshotId().ifPresent(retained::add);
       try {
         if (!resolve(descriptor, id)) {
-          broken.add(status.id());
+          broken.add(backupId);
         }
       } catch (final BackupLogException e) {
         if (e.isStoreFailure()) {
           throw e;
         }
-        broken.add(status.id());
+        broken.add(backupId);
       }
     }
 
@@ -305,7 +353,9 @@ public final class RetentionSweep {
       final boolean hasAnchor = retainActiveSnapshots(complete, current);
       for (final var snapshot : complete) {
         final var manifest = snapshot.manifest();
-        if (retained.contains(manifest.snapshotId()) || snapshot.lastModified().isAfter(cutoff)) {
+        if (retained.contains(manifest.snapshotId())
+            || snapshot.lastModified().isAfter(cutoff)
+            || (catalog != null && manifest.index() >= catalog.lastConfirmed().snapshotIndex())) {
           continue;
         }
         if (hasAnchor
@@ -523,17 +573,6 @@ public final class RetentionSweep {
           return true;
         }
         cursor = page.getLast().key();
-      }
-    }
-
-    private void delete(final List<String> keys) {
-      if (!keys.isEmpty()) {
-        store.delete(keys);
-        LOG.info(
-            "Deleted {} objects in [{} .. {}]",
-            keys.size(),
-            keys.stream().min(ObjectStore::compareKeysUtf8).orElseThrow(),
-            keys.stream().max(ObjectStore::compareKeysUtf8).orElseThrow());
       }
     }
   }
