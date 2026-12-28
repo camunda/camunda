@@ -406,3 +406,23 @@ def test_a_leaking_nightly_verify_stack_stops_publish():
     assert '"$rc" -eq 3' in workflow and "container_egress=open" in workflow
     publish = workflow[workflow.index("\n  publish:") :].split("\n    runs-on:", 1)[0]
     assert "needs.verify.outputs.container_egress != 'open'" in publish
+
+
+def test_the_flakiness_shard_runs_the_refs_tests_only_in_a_checked_sandbox():
+    workflow = (SCRIPTS.parent / "workflows" / "c8-orchestration-cluster-flakiness-shard-run.yml").read_text()
+
+    def at(text):
+        return workflow.index(text)
+
+    # The setup restarts Docker, so it comes before any container starts.
+    assert at("oc-agent-sandbox-setup.sh") < at("- name: Log in to Docker Hub") < at("- name: Start the stack")
+    # Checked with the stack up, so its containers are covered too.
+    assert at("- name: Wait for the stack") < at("oc-agent-boundary-check.sh") < at("- name: Run the nightly test selection")
+    run = workflow[at("- name: Run the nightly test selection"):at("- name: Collect the shard's report")]
+    assert "npx playwright" not in run
+    assert run.count("/usr/libexec/oc-agent/oc-agent-playwright ") == 2
+    # Steps and composite actions come from the workflow's commit, not the ref under test.
+    tooling = workflow[at("- name: Checkout the workflow's commit for tooling"):at("- name: Checkout test code")]
+    assert "ref: ${{ github.sha }}" in tooling
+    assert "path:" not in tooling
+    assert "path: ref\n" in workflow[at("- name: Checkout test code"):]

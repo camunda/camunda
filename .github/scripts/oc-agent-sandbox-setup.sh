@@ -86,6 +86,7 @@ sudo install -o root -g root -m 755 "$scripts/oc-agent-kill.sh" "$bin/oc-agent-k
 sudo install -o root -g root -m 755 "$scripts/oc-agent-git.sh" "$bin/agent-git"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-tool-hook.py" "$bin/oc-agent-tool-hook"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-copy-regular.py" "$bin/oc-agent-copy-regular"
+sudo install -o root -g root -m 755 "$scripts/oc-agent-untar-regular.py" "$bin/oc-agent-untar-regular"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-netns.sh" "$bin/oc-agent-netns"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-proxy.py" "$bin/oc-agent-egress-proxy"
 sudo install -o root -g root -m 755 "$scripts/oc-agent-egress-bridge.py" "$bin/oc-agent-egress-bridge"
