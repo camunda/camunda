@@ -63,6 +63,7 @@ class TaskDetailsPage {
   readonly processTab: Locator;
   readonly bpmnDiagram: Locator;
   readonly assignedToMeText: Locator;
+  readonly completionLabel: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -112,6 +113,7 @@ class TaskDetailsPage {
     this.assignedToMeText = this.page
       .getByTestId('assignee')
       .getByText('Assigned to me');
+    this.completionLabel = page.getByTestId('completion-label');
   }
 
   async clickAssignToMeButton() {
@@ -193,11 +195,12 @@ class TaskDetailsPage {
   }
 
   async completeTaskWithVariable(payload: {name: string; value: string}) {
+    const taskUrl = this.page.url();
     await waitForAssertion({
       assertion: async () => {
         await expect(this.detailsHeader).toBeVisible({timeout: 60000});
         // A previous submit can complete the task, with the variable, even though its banner was missed.
-        if (await this.unassignButton.isHidden()) {
+        if (await this.completionLabel.isVisible()) {
           return;
         }
         if (await this.getNthVariableNameInput(1).isHidden()) {
@@ -209,7 +212,7 @@ class TaskDetailsPage {
         });
       },
       onFailure: async () => {
-        await this.page.reload();
+        await this.page.goto(taskUrl);
       },
     });
   }
