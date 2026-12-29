@@ -60,6 +60,7 @@ class TaskDetailsPage {
   readonly checkbox: Locator;
   readonly selectDropdown: Locator;
   readonly tagList: Locator;
+  readonly selectedTags: Locator;
   readonly detailsInfo: Locator;
   readonly taskCompletedBanner: Locator;
   readonly addDynamicListRowButton: Locator;
@@ -124,6 +125,7 @@ class TaskDetailsPage {
     this.checkbox = this.form.getByLabel('Checkbox');
     this.selectDropdown = this.form.getByText('Select').last();
     this.tagList = page.getByPlaceholder('Search');
+    this.selectedTags = this.form.locator('.fjs-taglist-tag-label');
     this.detailsInfo = page.getByTestId('details-info');
     this.taskCompletedBanner = this.page.getByText('Task completed');
     this.addDynamicListRowButton = page.getByRole('button', {name: 'add new'});
@@ -403,6 +405,54 @@ class TaskDetailsPage {
   async selectDropdownOption(label: string, value: string) {
     await this.page.getByText(label).click();
     await this.page.getByText(value).click();
+  }
+
+  formField(role: 'textbox' | 'checkbox' | 'radio', label: string): Locator {
+    return this.form.getByRole(role, {name: label, exact: true});
+  }
+
+  async selectFormOption(label: string, option: string): Promise<void> {
+    const select = this.formField('textbox', label);
+    await expect(select).not.toHaveAttribute('readonly', {timeout: 60000});
+    await select.locator('..').click();
+    await this.form.getByText(option, {exact: true}).click();
+    await expect(select).toHaveValue(option);
+  }
+
+  async selectFormTags(label: string, tags: string[]): Promise<void> {
+    const tagInput = this.formField('textbox', label);
+    await expect(tagInput).not.toHaveAttribute('readonly', {timeout: 60000});
+    for (const tag of tags) {
+      await tagInput.fill(tag);
+      await this.form
+        .locator('.fjs-dropdownlist-item')
+        .getByText(tag, {exact: true})
+        .click();
+    }
+    await tagInput.blur();
+    await expect(this.selectedTags).toHaveText(tags);
+  }
+
+  async assertFormValues(expected: {
+    text: string[];
+    textboxes: Record<string, string>;
+    checkboxes: Record<string, boolean>;
+    radios: Record<string, boolean>;
+    tags: string[];
+  }): Promise<void> {
+    for (const text of expected.text) {
+      await expect(this.form).toContainText(text);
+    }
+    for (const [label, value] of Object.entries(expected.textboxes)) {
+      await expect(this.formField('textbox', label)).toHaveValue(value);
+    }
+    for (const [label, checked] of Object.entries(expected.checkboxes)) {
+      await expect(this.formField('checkbox', label)).toBeChecked({checked});
+    }
+    for (const [label, checked] of Object.entries(expected.radios)) {
+      await expect(this.formField('radio', label)).toBeChecked({checked});
+    }
+    await expect(this.selectedTags).toHaveText(expected.tags);
   }
 
   async clickRadioButton(label: string): Promise<void> {

@@ -1,0 +1,107 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+
+import {test} from '@fixtures';
+import {expect} from '@playwright/test';
+import {navigateToAppHome} from '@pages/UtilitiesPage';
+import {captureScreenshot, captureFailureVideo} from '@setup';
+import {
+  assignUserTaskAndExpectAssigned,
+  startUserTaskInstances,
+} from '@requestHelpers';
+import {cancelProcessInstance} from 'utils/zeebeClient';
+
+const instancesToCancel: string[] = [];
+
+test.describe('Tasklist - Auto-select first available task', () => {
+  test.afterEach(async ({page}, testInfo) => {
+    await captureScreenshot(page, testInfo);
+    await captureFailureVideo(page, testInfo);
+  });
+
+  test.afterAll(async () => {
+    await Promise.all(
+      instancesToCancel.map((key) => cancelProcessInstance(key)),
+    );
+    instancesToCancel.length = 0;
+  });
+
+  test('should open the first available task after a task is completed when the option is on', async ({
+    request,
+    page,
+    taskPanelPage,
+    taskDetailsPage,
+    tasklistCustomFiltersPage,
+  }) => {
+    const {processDefinitionId, userTaskKeys} = await startUserTaskInstances(
+      request,
+      'auto-select-on',
+      instancesToCancel,
+      3,
+    );
+    const [oldest, middle, newest] = userTaskKeys;
+    await assignUserTaskAndExpectAssigned(request, oldest, 'demo');
+
+    await navigateToAppHome(page, 'tasklist');
+    await tasklistCustomFiltersPage.applyFilter({
+      processName: processDefinitionId,
+      status: 'Open',
+    });
+    await taskPanelPage.assertListedTasks([newest, middle, oldest]);
+    await taskPanelPage.autoSelectSwitch.click();
+    await expect(taskPanelPage.autoSelectSwitch).toBeChecked();
+
+    await taskPanelPage.taskLinkByKey(oldest).click();
+    await expect(page).toHaveURL(new RegExp(`/tasklist/${oldest}`));
+    await taskDetailsPage.completeTaskButton.click();
+    await expect(taskDetailsPage.taskCompletedBanner).toBeVisible();
+
+    await expect(page).toHaveURL(new RegExp(`/tasklist/${newest}`));
+    await expect(taskDetailsPage.detailsHeader).toContainText(
+      processDefinitionId,
+    );
+    await expect(taskDetailsPage.assignToMeButton).toBeVisible();
+    await expect(taskDetailsPage.pickATaskHeader).toBeHidden();
+    await taskPanelPage.assertListedTasks([newest, middle]);
+  });
+
+  test('should not open another task after a task is completed when the option is off', async ({
+    request,
+    page,
+    taskPanelPage,
+    taskDetailsPage,
+    tasklistCustomFiltersPage,
+  }) => {
+    const {processDefinitionId, userTaskKeys} = await startUserTaskInstances(
+      request,
+      'auto-select-off',
+      instancesToCancel,
+      2,
+    );
+    const [completed, remaining] = userTaskKeys;
+    await assignUserTaskAndExpectAssigned(request, completed, 'demo');
+
+    await navigateToAppHome(page, 'tasklist');
+    await tasklistCustomFiltersPage.applyFilter({
+      processName: processDefinitionId,
+      status: 'Open',
+    });
+    await taskPanelPage.assertListedTasks([remaining, completed]);
+    await expect(taskPanelPage.autoSelectSwitch).not.toBeChecked();
+
+    await taskPanelPage.taskLinkByKey(completed).click();
+    await expect(page).toHaveURL(new RegExp(`/tasklist/${completed}`));
+    await taskDetailsPage.clickCompleteTaskButton();
+    await expect(taskDetailsPage.taskCompletedBanner).toBeVisible();
+
+    await taskPanelPage.assertListedTasks([remaining]);
+    await expect(page).toHaveURL(/\/tasklist\?/);
+    await expect(taskDetailsPage.pickATaskHeader).toBeVisible();
+    await expect(taskDetailsPage.detailsHeader).toBeHidden();
+  });
+});

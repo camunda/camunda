@@ -25,6 +25,7 @@ import {OperateProcessInstanceViewModificationModePage} from '@pages/OperateProc
 import {TaskDetailsPage} from '@pages/TaskDetailsPage';
 import {TasklistHeader} from '@pages/TasklistHeader';
 import {TasklistProcessesPage} from '@pages/TasklistProcessesPage';
+import {TasklistCustomFiltersPage} from '@pages/TasklistCustomFiltersPage';
 import {IdentityHeader} from '@pages/IdentityHeader';
 import {IdentityAuthorizationsPage} from '@pages/IdentityAuthorizationsPage';
 import {IdentityGroupsPage} from '@pages/IdentityGroupsPage';
@@ -64,6 +65,7 @@ type PlaywrightFixtures = {
   taskDetailsPage: TaskDetailsPage;
   tasklistHeader: TasklistHeader;
   tasklistProcessesPage: TasklistProcessesPage;
+  tasklistCustomFiltersPage: TasklistCustomFiltersPage;
   resetData: () => Promise<void>;
   identityHeader: IdentityHeader;
   identityMappingRulesPage: IdentityMappingRulesPage;
@@ -170,6 +172,9 @@ const publicTest = base.extend<PlaywrightFixtures>({
   },
   tasklistProcessesPage: async ({page}, use) => {
     await use(new TasklistProcessesPage(page));
+  },
+  tasklistCustomFiltersPage: async ({page}, use) => {
+    await use(new TasklistCustomFiltersPage(page));
   },
 
   identityHeader: async ({page}, use) => {
