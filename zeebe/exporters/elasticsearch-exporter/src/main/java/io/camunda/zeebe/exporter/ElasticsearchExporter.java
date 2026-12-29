@@ -149,7 +149,7 @@ public class ElasticsearchExporter implements Exporter {
       lastPosition = record.getPosition();
       return;
     }
-    schemaManager.createSchema(record.getBrokerVersion());
+    schemaManager.createSchema(RecordIndexRouter.versionFor(record));
 
     final var recordSequence = recordCounters.getNextRecordSequence(record);
     final var isRecordIndexedToBatch = client.index(record, recordSequence);
