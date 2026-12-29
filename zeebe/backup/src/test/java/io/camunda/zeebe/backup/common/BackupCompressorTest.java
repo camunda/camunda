@@ -10,15 +10,23 @@ package io.camunda.zeebe.backup.common;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor.IOOperation;
+import io.camunda.zeebe.backup.log.BackupLogRollup;
+import io.camunda.zeebe.backup.log.TestBackupLog;
+import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,6 +36,7 @@ import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -74,6 +83,63 @@ final class BackupCompressorTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> compressor(BackupCompressionBudget.withConcurrency(1), null, value))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldReserveOneRawSlotPerRollupDecoder(final boolean overlap, @TempDir final Path scratch)
+      throws Exception {
+    // given
+    final var budget = BackupCompressionBudget.withConcurrency(1);
+    final var store = new InMemoryObjectStore();
+    final var history = UUID.randomUUID();
+    final var log = TestBackupLog.entries(1, 1, 4, 1);
+    TestBackupLog.put(store, history, log.subList(0, 2));
+    TestBackupLog.put(store, history, log.subList(overlap ? 1 : 2, 4));
+    final var rollup = new BackupLogRollup(store, compressor(budget, null, 1), scratch);
+
+    // when - hold the worker permit so the rollup has reserved its raw memory but can't finish
+    try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      budget.compressionPermits().acquire();
+      final var result =
+          executor.submit(
+              () -> rollup.rollUp(TestBackupLog.LOG_ID, new Stretch(history, 0, 4), Instant.MAX));
+      try {
+        awaitCondition(() -> budget.queuedWorkers() == 1);
+        // then
+        assertThat(budget.rawFramePermits().availablePermits()).isEqualTo(overlap ? 0 : 1);
+      } finally {
+        budget.compressionPermits().release();
+      }
+      assertThat(result.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isOne();
+      assertThat(budget.rawFramePermits().availablePermits()).isEqualTo(2);
+    }
+  }
+
+  @Test
+  void shouldNotLeakRawFrameBuffersWhenClosedWhileReservingThem() throws Exception {
+    // given
+    final var budget = BackupCompressionBudget.withConcurrency(1);
+
+    // when - closing races with the reservation
+    for (int i = 0; i < 5_000; i++) {
+      final var compressor = compressor(budget, null, 1);
+      final var caller =
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    try {
+                      compressor.withRawFrameBuffers(2, () -> null);
+                    } catch (final IOException ignored) {
+                      // closed first
+                    }
+                  });
+      compressor.close();
+      caller.join();
+    }
+
+    // then
+    assertThat(budget.rawFramePermits().availablePermits()).isEqualTo(2);
   }
 
   @Test
