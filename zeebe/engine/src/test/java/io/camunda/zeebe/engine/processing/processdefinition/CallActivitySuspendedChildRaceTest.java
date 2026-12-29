@@ -28,11 +28,9 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Reproduces a race between a call activity creating its child instance and the suspension of the
- * child's process definition. The call activity checks the child definition when it is activated;
- * the child's ACTIVATE_ELEMENT is a follow-up command. A batch limit of {@value #BATCH_LIMIT} lets
- * the call activity activate within the batch of the parent's creation, while the child's
- * ACTIVATE_ELEMENT spills behind a suspension that is already on the log.
+ * Reproduces a call activity that accepts its child, then the child's definition is suspended
+ * before the child's ACTIVATE_ELEMENT runs. The batch limit lets the call activity activate in the
+ * parent's batch, while the child's follow-up command falls after the suspension.
  */
 public class CallActivitySuspendedChildRaceTest {
 

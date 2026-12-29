@@ -59,9 +59,6 @@ public final class ProcessInstanceStateTransitionGuard {
 
     return switch (context.getIntent()) {
       case ACTIVATE_ELEMENT ->
-          // no suspended/draining check: every creation path rejects those versions, so an
-          // activation reaching this point belongs to an accepted instance;
-          // rejecting it would strand it (#70761, #74276)
           hasActiveFlowScopeInstance(context)
               .flatMap(flowScopeInstance -> hasActiveProcessInstance(context, flowScopeInstance))
               .flatMap(ok -> canActivateParallelGateway(context, element))

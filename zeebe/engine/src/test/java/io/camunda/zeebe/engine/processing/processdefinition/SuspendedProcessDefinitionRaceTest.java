@@ -31,10 +31,8 @@ import org.junit.Rule;
 import org.junit.Test;
 
 /**
- * Reproduces a race between accepting a new instance and suspending its process definition.
- * Follow-up commands are processed in the same batch as their command, unless the batch limit is
- * reached; a batch limit of one forces the ACTIVATE_ELEMENT of a new instance to be written to the
- * log and processed after a suspension that is already on the log.
+ * Reproduces a new instance accepted right before its definition is suspended. A batch limit of one
+ * pushes the instance's ACTIVATE_ELEMENT behind the suspension already on the log.
  */
 public class SuspendedProcessDefinitionRaceTest {
 
