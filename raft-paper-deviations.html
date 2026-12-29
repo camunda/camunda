@@ -402,7 +402,7 @@ C's type in configs of A,B,C=PASSIVE,PASSIVE,PASSIVE</code></pre>
 </section>
 <section class="d" id="repro">
 <h2>How to reproduce</h2>
-<p>From the worktree <code>.worktree/raft-verification</code> (local branch <code>pg/raft-paper-verification</code>, not pushed):</p>
+<p>Branch <a href="https://github.com/camunda/camunda/tree/pg/raft-paper-verification"><code>pg/raft-paper-verification</code></a> (main <code>4078143951e</code> plus tests and this report). Check it out, then:</p>
 <pre><code>./gradlew --console=plain -Pskip.fe.build :zeebe-atomix-cluster:test --tests RaftPaperConformanceTest
 ./gradlew --console=plain -Pskip.fe.build :zeebe-atomix-cluster:test --tests RaftThesisConformanceTest</code></pre>
 <p>Expected: 20 tests with 12 failures (D1–D9 and the end-to-end tests for D2–D4), and 5 tests with 4 failures (E1–E4). Each test prints a <code>PROBE</code> line with the observed state. Tests use the deterministic harness <code>ControllableRaftContexts</code>.</p>
