@@ -9,13 +9,11 @@ package io.camunda.zeebe.backup.upload;
 
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
-import io.camunda.zeebe.backup.common.BackupSegmentMetadataKeys;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.LogId;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -102,16 +100,6 @@ final class StoreTailLookup {
     return Optional.empty();
   }
 
-  /** A marker without a valid index still bounds the gap by the segment it marks. */
-  private static OptionalLong nonContiguousSince(
-      final byte @Nullable [] marker, final long segmentLastIndex) {
-    if (marker == null) {
-      return OptionalLong.empty();
-    }
-    final long since = marker.length == Long.BYTES ? ByteBuffer.wrap(marker).getLong() : 0L;
-    return OptionalLong.of(since > 0L ? since : segmentLastIndex);
-  }
-
   private static List<ListedSegment> segmentsOf(
       final List<StoredObject> page, final LogId logId, final UUID historyId) {
     final List<ListedSegment> matched = new ArrayList<>();
@@ -153,10 +141,7 @@ final class StoreTailLookup {
             opened.metadata().logId());
         return Optional.empty();
       }
-      final byte[] marker =
-          opened.metadata().unknown().get(BackupSegmentMetadataKeys.NON_CONTIGUOUS);
-      return Optional.of(
-          new StoreTail(obj.key(), footer, nonContiguousSince(marker, footer.indices().last())));
+      return Optional.of(new StoreTail(obj.key(), footer, UploadGapMarker.read(opened)));
     } catch (final IOException e) {
       LOG.warn("Ignoring unreadable segment '{}'", obj.key(), e);
       return Optional.empty();
