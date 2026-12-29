@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -34,6 +35,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
@@ -43,8 +45,23 @@ import org.slf4j.event.Level;
 final class ThrottledLoggerTest {
 
   private static final Pattern SUPPRESSED_COUNT = Pattern.compile("\\[(\\d+) suppressed");
+  private static final Duration INTERVAL = Duration.ofSeconds(10);
+  private static final Duration OUTLASTS_THE_TEST = Duration.ofMinutes(1);
+  private static final Map<Class<?>, Object> SAMPLE_ARGUMENTS =
+      Map.of(
+          Marker.class,
+          mock(Marker.class),
+          String.class,
+          "message",
+          Object.class,
+          "argument",
+          Object[].class,
+          new Object[] {"first", "second"},
+          Throwable.class,
+          new RuntimeException("failure"));
 
-  private final AtomicLong now = new AtomicLong(1_000_000L);
+  private final AtomicLong now =
+      new AtomicLong(Instant.parse("2026-01-01T00:00:00Z").toEpochMilli());
   private final InstantSource clock = () -> Instant.ofEpochMilli(now.get());
 
   private void advance(final Duration duration) {
@@ -55,7 +72,7 @@ final class ThrottledLoggerTest {
   void shouldLogOnlyOnceWithinTheInterval() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofMinutes(1));
+    final var logger = new ThrottledLogger(delegate, OUTLASTS_THE_TEST);
 
     // when
     for (int i = 0; i < 10; i++) {
@@ -73,7 +90,7 @@ final class ThrottledLoggerTest {
     // given a call while its level is disabled
     final var levelEnabled = new AtomicBoolean(false);
     final var delegate = delegateWithLevelCheck(method, levelEnabled);
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     final var arguments = argumentsOf(method);
     method.invoke(logger, arguments);
     clearInvocations(delegate);
@@ -90,14 +107,14 @@ final class ThrottledLoggerTest {
   void shouldNotCountACallAtADisabledLevelAsSuppressed() {
     // given a logged message
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     logger.warn("message");
 
     // when the level is disabled for a call within the interval of that message
     when(delegate.isWarnEnabled()).thenReturn(false);
     logger.warn("disabled");
     when(delegate.isWarnEnabled()).thenReturn(true);
-    advance(Duration.ofSeconds(10));
+    advance(INTERVAL);
     logger.warn("message");
 
     // then the next message reports no suppressed call
@@ -110,7 +127,7 @@ final class ThrottledLoggerTest {
       throws Exception {
     // given a logged message of every other level
     final var delegate = delegateWithLevelCheck(method, new AtomicBoolean(true));
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     Arrays.stream(Level.values())
         .filter(level -> !level.name().equalsIgnoreCase(method.getName()))
         .forEach(level -> log(logger, level, "other"));
@@ -128,13 +145,13 @@ final class ThrottledLoggerTest {
   void shouldReportSuppressedCallsOnTheNextMessageOfTheSameLevel() {
     // given a suppressed warning
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     logger.warn("warning");
     logger.warn("warning");
 
     // when an error is logged before the next warning
     logger.error("error");
-    advance(Duration.ofSeconds(10));
+    advance(INTERVAL);
     logger.warn("warning");
 
     // then the suppressed warning is reported on the warning, not on the error
@@ -146,7 +163,7 @@ final class ThrottledLoggerTest {
   void shouldReportSuppressedCallsAndStreakDurationOnNextLoggedMessage() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     logger.debug("message");
 
     // when 9 calls are suppressed before the interval elapses
@@ -167,7 +184,7 @@ final class ThrottledLoggerTest {
   void shouldKeepReportingTheSameStreakWhileItContinues() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
 
     // when the calls continue for 70 seconds
     for (int i = 0; i <= 70; i++) {
@@ -179,17 +196,34 @@ final class ThrottledLoggerTest {
     verify(delegate).debug("message [9 suppressed since last log, ongoing for 1m 0s]");
   }
 
+  @ParameterizedTest
+  @CsvSource({"PT59S, 59s", "PT1M5S, 1m 5s", "PT59M59S, 59m 59s", "PT1H1M30S, 1h 1m"})
+  void shouldFormatTheStreakDuration(final Duration streak, final String formatted) {
+    // given a suppressed call
+    final var delegate = enabledDelegate();
+    final var logger = new ThrottledLogger(delegate, streak, clock);
+    logger.warn("message");
+    logger.warn("message");
+
+    // when the next message is logged after the given time
+    advance(streak);
+    logger.warn("message");
+
+    // then
+    verify(delegate).warn("message [1 suppressed since last log, ongoing for " + formatted + "]");
+  }
+
   @Test
   void shouldNotChangeMessageWhenNothingWasSuppressed() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
 
     // when
     logger.debug("message");
-    advance(Duration.ofSeconds(10));
+    advance(INTERVAL);
     logger.debug("message");
-    advance(Duration.ofSeconds(10));
+    advance(INTERVAL);
     logger.debug("message");
 
     // then
@@ -201,7 +235,7 @@ final class ThrottledLoggerTest {
   void shouldReportSuppressedCallsOfAnEndedStreakWithoutItsDuration() {
     // given a suppressed call
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     logger.debug("message");
     advance(Duration.ofSeconds(1));
     logger.debug("message");
@@ -220,7 +254,7 @@ final class ThrottledLoggerTest {
   void shouldKeepArgumentsWhenAppendingSuffix() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     final var error = new RuntimeException("failure");
     logger.warn("first {}", "a", error);
     advance(Duration.ofSeconds(1));
@@ -239,7 +273,7 @@ final class ThrottledLoggerTest {
   void shouldThrottleInterruptedThreadWithinTheInterval() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofMinutes(1), clock);
+    final var logger = new ThrottledLogger(delegate, OUTLASTS_THE_TEST, clock);
     logger.debug("first");
 
     // when
@@ -260,7 +294,7 @@ final class ThrottledLoggerTest {
   void shouldThrottleThreadThatStaysInterruptedAfterTheInterval() {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     logger.debug("first");
     advance(Duration.ofSeconds(1));
     logger.debug("suppressed");
@@ -290,7 +324,7 @@ final class ThrottledLoggerTest {
     // given a lock held by the test thread, while the call comes from another one
     final var lock = new ReentrantLock();
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofMinutes(1), clock, () -> lock);
+    final var logger = new ThrottledLogger(delegate, OUTLASTS_THE_TEST, clock, () -> lock);
     final var caller = new Thread(() -> logger.debug("concurrent"));
     // a daemon thread cannot keep the JVM alive if the test fails
     caller.setDaemon(true);
@@ -318,7 +352,7 @@ final class ThrottledLoggerTest {
   void shouldCountEverySuppressedCallWhenManyThreadsLog() throws InterruptedException {
     // given
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     final int threads = 16;
     final int callsPerThread = 1_000;
     final var start = new CountDownLatch(1);
@@ -343,7 +377,7 @@ final class ThrottledLoggerTest {
       start.countDown();
       executor.shutdown();
       assertThat(executor.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
-      advance(Duration.ofSeconds(10));
+      advance(INTERVAL);
       logger.debug("message");
 
       // then exactly two messages were logged, and no suppressed call was lost; calls racing the
@@ -375,7 +409,7 @@ final class ThrottledLoggerTest {
         .when(delegate)
         .debug(startsWith("message"));
     // the interval only has to outlast the test, so that it cannot expire while the threads race
-    final var logger = new ThrottledLogger(delegate, Duration.ofMinutes(1));
+    final var logger = new ThrottledLogger(delegate, OUTLASTS_THE_TEST);
 
     final int threads = 32;
     // one thread wins the interval and stays inside the delegate, all others must return
@@ -450,10 +484,7 @@ final class ThrottledLoggerTest {
    * A logger on which only the level check belonging to the given method follows the flag. Every
    * other check says enabled, so that an overload which asks the wrong one fails the test.
    */
-  private static Logger delegateWithLevelCheck(final Method method, final AtomicBoolean enabled) {
-    final var level = method.getName();
-    final var check =
-        "is" + Character.toUpperCase(level.charAt(0)) + level.substring(1) + "Enabled";
+  private static Logger delegateWithLevelCheck(final Method logging, final AtomicBoolean enabled) {
     return mock(
         Logger.class,
         invocation -> {
@@ -461,10 +492,13 @@ final class ThrottledLoggerTest {
           if (called.getReturnType() != boolean.class) {
             return null;
           }
-          final var isItsCheck =
-              called.getName().equals(check) && takesMarker(called) == takesMarker(method);
-          return !isItsCheck || enabled.get();
+          return !isLevelCheckOf(called, logging) || enabled.get();
         });
+  }
+
+  private static boolean isLevelCheckOf(final Method check, final Method logging) {
+    return check.getName().equalsIgnoreCase("is" + logging.getName() + "Enabled")
+        && takesMarker(check) == takesMarker(logging);
   }
 
   private static boolean takesMarker(final Method method) {
@@ -472,19 +506,6 @@ final class ThrottledLoggerTest {
   }
 
   private static Object[] argumentsOf(final Method method) {
-    return Arrays.stream(method.getParameterTypes()).map(ThrottledLoggerTest::argumentOf).toArray();
-  }
-
-  private static Object argumentOf(final Class<?> type) {
-    if (type == Marker.class) {
-      return mock(Marker.class);
-    }
-    if (type == String.class) {
-      return "message";
-    }
-    if (type == Object[].class) {
-      return new Object[] {"first", "second"};
-    }
-    return type == Throwable.class ? new RuntimeException("failure") : "argument";
+    return Arrays.stream(method.getParameterTypes()).map(SAMPLE_ARGUMENTS::get).toArray();
   }
 }
