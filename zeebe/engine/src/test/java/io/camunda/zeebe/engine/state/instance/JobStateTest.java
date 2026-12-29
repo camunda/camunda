@@ -887,6 +887,42 @@ public final class JobStateTest {
   }
 
   @Test
+  public void shouldNotListPriorityActivatedJobAsActivatableAfterCompletion() {
+    // given - a job created via the 8.10+ priority-aware path
+    final long key = 1L;
+    final JobRecord jobRecord = newJobRecord().setPriority(5);
+    jobState.insertJobRecordActivatable(key, jobRecord);
+    jobState.makeJobActivatableByPriority(
+        jobRecord.getTypeBuffer(), key, jobRecord.getTenantId(), jobRecord.getPriority());
+    jobState.activate(key, jobRecord);
+
+    // when - the activatable entry is already gone when the job completes
+    jobState.complete(key, jobRecord);
+
+    // then
+    assertThat(jobState.exists(key)).isFalse();
+    refuteListedAsActivatable(key, jobRecord.getTypeBuffer());
+  }
+
+  @Test
+  public void shouldNotListPriorityActivatableJobAsActivatableAfterCancellation() {
+    // given - a job created via the 8.10+ priority-aware path
+    final long key = 1L;
+    final JobRecord jobRecord = newJobRecord().setPriority(5);
+    jobState.insertJobRecordActivatable(key, jobRecord);
+    jobState.makeJobActivatableByPriority(
+        jobRecord.getTypeBuffer(), key, jobRecord.getTenantId(), jobRecord.getPriority());
+    assertListedAsActivatable(key, jobRecord.getTypeBuffer(), jobRecord.getTenantId());
+
+    // when
+    jobState.cancel(key, jobRecord);
+
+    // then
+    assertThat(jobState.exists(key)).isFalse();
+    refuteListedAsActivatable(key, jobRecord.getTypeBuffer());
+  }
+
+  @Test
   public void shouldIndexJobByProcessInstanceOnCreation() {
     // given
     final long processInstanceKey = 10L;
