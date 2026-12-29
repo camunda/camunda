@@ -14,8 +14,10 @@ import io.grpc.StatusRuntimeException;
 import java.util.Locale;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import org.jspecify.annotations.NullMarked;
 
 /** Classifies request failures into a small set of values that are safe to use as metric tags. */
+@NullMarked
 public final class ErrorType {
 
   private ErrorType() {}
