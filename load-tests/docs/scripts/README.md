@@ -26,62 +26,31 @@ Decided 2026-09-08, see the [team discussion](https://camunda.slack.com/archives
 for the full reasoning. Revisit this decision if the tooling grows more complex sub-commands or
 shared logic than a single script justifies.
 
-## Profile.sh
+## Profiling
 
-**Usage:**
-Run executeProfiling.sh with a pod name, optional event type, and optional profiler options. It will download the async profiler package, run in your current namespace, copy necessary binaries to the pod, run the async profiler, and copy the resulting flamegraph back to your local disk.
+Profiling moved into [`loadtestctl profile`](../../loadtestctl/README.md#profile). It copies async-profiler into the pod (current `kubectl` namespace), profiles the Java process and copies the flame graph to your local disk.
 
-**Syntax:**
-
-```
-./executeProfiling.sh [-p|--prefix PREFIX] <POD-NAME> [EVENT-TYPE] [ADDITIONAL-OPTIONS]
+```bash
+cd load-tests/loadtestctl
+./loadtestctl profile <pod> [--event cpu|wall|alloc] [--duration <sec>] [--prefix <prefix>] [--output-dir <dir>] [--profiler-options <flags>]
 ```
 
-**Options:**
-- `-p`, `--prefix` - Filename prefix for the generated report. Default: `flamegraph-`
+The arguments of the former `executeProfiling.sh` map as follows:
 
-**Event Types:**
-- `cpu` - CPU profiling (default)
-- `wall` - Wall clock time profiling (includes waiting/blocking time). Automatically uses `-t` flag to split by thread for better analysis.
-- `alloc` - Memory allocation profiling
+- `<POD-NAME>`: the `<pod>` argument.
+- `[EVENT-TYPE]`: `--event`, default `cpu`. `wall` still adds `-t`.
+- `[ADDITIONAL-OPTIONS]`: `--profiler-options`, for example `--profiler-options "-t --minwidth 0.5"`.
+- `-p`, `--prefix`: unchanged, default `flamegraph-`.
+- `PROFILING_DURATION` and `OUTPUT_DIR`: still read, or use `--duration` (default `100`) and `--output-dir` (default `profiling`).
 
-**Additional Options:**
-You can pass additional flags to async-profiler as the third parameter. Common options include:
-- `-t` - to profile threads separately
-- `--title "My Title"` - Set a custom title for the flamegraph
-- `--minwidth <percent>` - Omit frames smaller than specified percentage
-
-See [async-profiler documentation](https://github.com/async-profiler/async-profiler/blob/master/docs/ProfilerOptions.md) for potential options.
-
-Example with CPU profiling (default):
+Example with wall clock profiling for 200 seconds:
 
 ```
- $ ./executeProfiling.sh release-8-8-0-alpha6-zeebe-2
+$ ./loadtestctl profile camunda-0 --event wall --duration 200
 ...
-Profiling for 100 seconds
-Done
-+ kubectl cp release-8-8-0-alpha6-zeebe-2:/usr/local/camunda/data/flamegraph-cpu.html release-8-8-0-alpha6-zeebe-2-flamegraph-cpu.html
-tar: Removing leading `/' from member names
-
-```
-
-Example with wall clock profiling:
-
-```
- $ ./executeProfiling.sh release-8-8-0-alpha6-zeebe-2 wall
+Profiling wall of process 1 on camunda-0 for 200 seconds
 ...
-Profiling for 100 seconds
-Done
-+ kubectl cp release-8-8-0-alpha6-zeebe-2:/usr/local/camunda/data/flamegraph-wall.html release-8-8-0-alpha6-zeebe-2-flamegraph-wall.html
-```
-
-Example with additional profiler options:
-
-```
- $ ./executeProfiling.sh release-8-8-0-alpha6-zeebe-2 cpu "-t"
-...
-Profiling for 100 seconds with flamegraph format
-Done
+report=profiling/flamegraph-wall.html
 ```
 
 **GitHub Actions Workflow:**

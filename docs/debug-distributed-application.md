@@ -179,12 +179,12 @@ JAVA_TOOL_OPTIONS=-XX:+PrintFlagsFinal -XX:+HeapDumpOnOutOfMemoryError -XX:MinRA
 
 ## async-profiler
 
-To make our life easier we are providing a script to execute profiling inside a container, you can find it [here](../zeebe/load-tests/docs/scripts/executeProfiling.sh)
+To make our life easier, [`loadtestctl profile`](../load-tests/loadtestctl/README.md#profile) executes profiling inside a container.
 
-Simply run the script with the respective pod name:
+Simply run it with the respective pod name:
 
 ```shell
-./executeProfiling <POD>
+load-tests/loadtestctl/loadtestctl profile <POD>
 ```
 
 This will run the [async-profiler](https://github.com/async-profiler/async-profiler) inside the container and download the resulting flame graph.
