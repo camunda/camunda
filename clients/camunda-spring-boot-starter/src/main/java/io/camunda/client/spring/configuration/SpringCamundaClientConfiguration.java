@@ -20,7 +20,6 @@ import io.camunda.client.CredentialsProvider;
 import io.camunda.client.api.JsonMapper;
 import io.camunda.client.api.command.enums.TenantFilter;
 import io.camunda.client.api.worker.JobExceptionHandler;
-import io.camunda.client.impl.UserAgentProvider;
 import io.camunda.client.impl.util.VersionUtil;
 import io.camunda.client.jobhandling.CamundaClientExecutorService;
 import io.camunda.client.jobhandling.JobExceptionHandlerSupplier;
@@ -36,8 +35,7 @@ import org.apache.hc.client5.http.async.AsyncExecChainHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class SpringCamundaClientConfiguration
-    implements CamundaClientConfiguration, UserAgentProvider {
+public class SpringCamundaClientConfiguration implements CamundaClientConfiguration {
 
   private static final Logger LOG = LoggerFactory.getLogger(SpringCamundaClientConfiguration.class);
   private final CamundaClientProperties camundaClientProperties;
@@ -315,7 +313,10 @@ public class SpringCamundaClientConfiguration
 
   @Override
   public String getUserAgent() {
-    return "camunda-spring-sdk/" + getSpringSdkVersion() + " " + DEFAULT_USER_AGENT;
+    return "camunda-spring-sdk/"
+        + getSpringSdkVersion()
+        + " "
+        + CamundaClientConfiguration.super.getUserAgent();
   }
 
   private static String getSpringSdkVersion() {

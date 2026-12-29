@@ -20,6 +20,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.mock;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
@@ -67,6 +70,22 @@ class ClientRestUserAgentTest {
 
     // when / then
     assertSentUserAgent(mockInfo, builder, DEFAULT_AGENT + " base/1.0 my-worker/2.0");
+  }
+
+  @Test
+  void shouldAppendToDefaultWhenConfigurationDoesNotOverrideUserAgent(
+      final WireMockRuntimeInfo mockInfo) {
+    // given
+    final CamundaClientConfiguration configuration =
+        mock(CamundaClientConfiguration.class, delegatesTo(new CamundaClientBuilderImpl()));
+    doCallRealMethod().when(configuration).getUserAgent();
+    final CamundaClientBuilder builder =
+        CamundaClient.newClientBuilder()
+            .withConfiguration(configuration)
+            .appendUserAgent("my-worker/2.0");
+
+    // when / then
+    assertSentUserAgent(mockInfo, builder, DEFAULT_AGENT + " my-worker/2.0");
   }
 
   @Test

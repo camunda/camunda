@@ -112,7 +112,7 @@ import java.util.regex.Pattern;
 import org.apache.hc.client5.http.async.AsyncExecChainHandler;
 
 public final class CamundaClientBuilderImpl
-    implements CamundaClientBuilder, CamundaClientConfiguration, UserAgentProvider {
+    implements CamundaClientBuilder, CamundaClientConfiguration {
   public static final String DEFAULT_GATEWAY_ADDRESS = "0.0.0.0:26500";
   public static final URI DEFAULT_GRPC_ADDRESS =
       getURIFromString("http://" + DEFAULT_GATEWAY_ADDRESS);
@@ -191,7 +191,7 @@ public final class CamundaClientBuilderImpl
   private boolean useClientSideLoadBalancing = DEFAULT_CLIENT_SIDE_LOAD_BALANCING;
   private int maxHttpConnections = DEFAULT_MAX_HTTP_CONNECTIONS;
   private JobExceptionHandler jobExceptionHandler = DEFAULT_JOB_EXCEPTION_HANDLER;
-  private String baseUserAgent = DEFAULT_USER_AGENT;
+  private String baseUserAgent = CamundaClientConfiguration.super.getUserAgent();
   private String appendedUserAgent = "";
 
   @Override
@@ -613,8 +613,8 @@ public final class CamundaClientBuilderImpl
     if (configuration.getDefaultJobWorkerExceptionHandler() != null) {
       defaultJobWorkerExceptionHandler(configuration.getDefaultJobWorkerExceptionHandler());
     }
-    if (configuration instanceof UserAgentProvider) {
-      baseUserAgent = ((UserAgentProvider) configuration).getUserAgent();
+    if (configuration.getUserAgent() != null) {
+      baseUserAgent = configuration.getUserAgent();
     }
     return this;
   }
