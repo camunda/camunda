@@ -82,14 +82,28 @@ check: `SUSPEND_PROCESS_INSTANCE` on the definition, and `CREATE` or
 `CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE` on `BATCH`. A missing permission rejects the
 whole request.
 
-**D9. The batch selects instances by the resolved definition keys in the target state or draining.**
-Selecting by key changes exactly the versions the request resolved. Versions already in the target
-state are included, so repeating a request picks up instances an earlier batch missed and
-interleaved requests converge. A draining version keeps its state, but its instances are included:
-instance-level suspend and resume allow them too, and an instance suspended before its version
-started draining could otherwise only be resumed one at a time. A suspended instance of a draining
-version doesn't complete, so suspending it holds up the deletion of that version until it is
-resumed.
+**D9. The batch selects the instances of the versions in the target state or draining.**
+A request for a single version selects them by its key. A request for all versions selects them by
+the keys of the resolved versions and of the versions the deployment partition already deleted
+while other partitions still drain them, restricted to the BPMN process ID and tenant.
+
+Versions already in the target state are included, so repeating a request picks up instances an
+earlier batch missed and interleaved requests converge.
+
+A request for a single draining version is rejected, but a request for all versions includes the
+instances of draining versions. Otherwise, an instance suspended before its version started draining
+could only be resumed one at a time. Suspending an instance of a draining version holds up the
+deletion of that version until the instance is resumed.
+
+By design of [process definition deletion](https://github.com/camunda/camunda/issues/55930), each
+partition removes a draining version once its own last instance ends, without waiting for the
+others. The deployment partition then can't resolve the version anymore, but it keeps the version's
+key until every partition reported its drain. It doesn't keep the version's BPMN process ID, tenant
+or version, so the batch also matches on the ID and tenant. Keys the deployment partition still
+knows are either resolved or of another process, so only the unknown ones are added. Versions
+deployed after the request have new keys, so they stay out. The response lists only the versions
+the deployment partition resolved, so it can omit a version whose instances are in the batch. We
+accept this limitation.
 
 ## Alternatives considered
 
@@ -112,6 +126,12 @@ resumed.
   that waits on one partition blocks every other batch operation on that partition.
 - **Let each partition report back to the deployment partition, like process deletion.** Duplicates
   what the acknowledgement of the distribution already provides.
+- **Select all versions by BPMN process ID and a version cap.** Needs no pending deletion keys, but
+  secondary storage has no index on the instances' process ID, and RDBMS filters the version on the
+  joined definition, which misses instances exported before their definition. On case-insensitive
+  collations, the ID would also match a process whose ID differs only in case.
+- **Keep deleted versions on the deployment partition until every partition has drained them.** The
+  response could then list them, but this needs extra state just to make the response complete.
 
 ## Consequences
 
