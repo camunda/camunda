@@ -24,6 +24,7 @@ import io.camunda.client.impl.NoopCredentialsProvider;
 import io.camunda.client.impl.search.filter.StringFilterPropertyModule;
 import io.camunda.client.impl.tls.TlsContexts;
 import io.camunda.client.impl.util.AddressUtil;
+import io.camunda.client.impl.util.VersionUtil;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -229,6 +230,18 @@ public class HttpClientFactory {
     return basePath.endsWith("/") ? basePath.substring(0, basePath.length() - 1) : basePath;
   }
 
+  /** Custom configurations may add tokens, but must not remove the Java client's own token. */
+  private String buildUserAgent() {
+    final String defaultUserAgent = "camunda-client-java/" + VersionUtil.getVersion();
+    final String userAgent = config.getUserAgent();
+    if (userAgent == null || userAgent.trim().isEmpty()) {
+      return defaultUserAgent;
+    }
+    return userAgent.contains(defaultUserAgent)
+        ? userAgent
+        : defaultUserAgent + " " + userAgent.trim();
+  }
+
   private HttpAsyncClientBuilder defaultClientBuilder(
       final CredentialsProvider credentialsProvider,
       final PoolingAsyncClientConnectionManager connectionManager) {
@@ -244,7 +257,7 @@ public class HttpClientFactory {
         HttpAsyncClients.custom()
             .setConnectionManager(connectionManager)
             .setDefaultHeaders(Collections.singletonList(acceptHeader))
-            .setUserAgent(config.getUserAgent())
+            .setUserAgent(buildUserAgent())
             .evictExpiredConnections()
             .setCharCodingConfig(
                 CharCodingConfig.custom().setCharset(StandardCharsets.UTF_8).build())

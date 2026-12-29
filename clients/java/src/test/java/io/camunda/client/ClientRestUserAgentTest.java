@@ -22,6 +22,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
@@ -32,6 +33,7 @@ import io.camunda.client.impl.util.VersionUtil;
 import java.net.URI;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @WireMockTest
@@ -86,6 +88,33 @@ class ClientRestUserAgentTest {
 
     // when / then
     assertSentUserAgent(mockInfo, builder, DEFAULT_AGENT + " my-worker/2.0");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"my-worker/2.0, ' my-worker/2.0'", "'', ''", ", ''"})
+  void shouldKeepJavaClientTokenWhenConfigurationOmitsIt(
+      final String configuredUserAgent,
+      final String expectedSuffix,
+      final WireMockRuntimeInfo mockInfo) {
+    // given
+    final CamundaClientBuilderImpl base = new CamundaClientBuilderImpl();
+    base.preferRestOverGrpc(true).restAddress(URI.create(mockInfo.getHttpBaseUrl()));
+    final CamundaClientConfiguration configuration =
+        mock(CamundaClientConfiguration.class, delegatesTo(base));
+    doReturn(configuredUserAgent).when(configuration).getUserAgent();
+    mockInfo.getWireMock().register(WireMock.get("/v2/topology").willReturn(okJson("{}")));
+
+    // when
+    try (final CamundaClient client = CamundaClient.newClient(configuration)) {
+      client.newTopologyRequest().send().join();
+    }
+
+    // then
+    mockInfo
+        .getWireMock()
+        .verifyThat(
+            getRequestedFor(urlEqualTo("/v2/topology"))
+                .withHeader("User-Agent", equalTo(DEFAULT_AGENT + expectedSuffix)));
   }
 
   @Test

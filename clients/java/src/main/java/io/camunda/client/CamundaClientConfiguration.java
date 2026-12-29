@@ -211,7 +211,8 @@ public interface CamundaClientConfiguration {
   }
 
   /**
-   * The User-Agent header sent with REST requests.
+   * The User-Agent header sent with REST requests. The {@code camunda-client-java/<version>} token
+   * is added if an implementation leaves it out.
    *
    * @see CamundaClientBuilder#appendUserAgent(String)
    */
