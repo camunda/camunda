@@ -90,6 +90,5 @@ qa/manual-testing-found:
   '(Manual Testing\+)'
 qa/unit-integration-found:
   '(Unit and Integration Tests\+)'
-# One pattern on purpose: the labeler requires every pattern in a list to match.
 qa/automation-found:
-  '((PR Testing|Epic Testing|PR Testbench|Nightly Testing)\+)'
+  '(Automated\+)'

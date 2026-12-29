@@ -94,6 +94,18 @@ body:
       default: 0
     validations:
       required: false
+  - type: dropdown
+    id: discovery-method
+    attributes:
+      label: <!-- Discovery method -->
+      description: Did automation (an automated test or a QA agent) or a person find it? Any testing activity can have either.
+      options:
+        - <!-- Not applicable+ -->
+        - <!-- Automated+ -->
+        - <!-- Manual+ -->
+      default: 0
+    validations:
+      required: false
   - type: textarea
     id: description
     attributes:
