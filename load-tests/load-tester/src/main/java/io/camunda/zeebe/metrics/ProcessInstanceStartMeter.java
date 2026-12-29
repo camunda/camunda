@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -342,8 +343,8 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
      *
      * @param processInstanceKeys the list of process instance keys to check
      * @return a CompletionStage that, when completed, provides the list of available process
-     *     instance keys
+     *     instance keys; a {@code null} return counts as a failed check
      */
-    CompletionStage<List<Long>> findAvailableInstances(List<Long> processInstanceKeys);
+    @Nullable CompletionStage<List<Long>> findAvailableInstances(List<Long> processInstanceKeys);
   }
 }
