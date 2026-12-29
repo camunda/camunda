@@ -192,6 +192,28 @@ class TaskDetailsPage {
     await sleep(200);
   }
 
+  async completeTaskWithVariable(payload: {name: string; value: string}) {
+    await waitForAssertion({
+      assertion: async () => {
+        await expect(this.detailsHeader).toBeVisible({timeout: 60000});
+        // A previous submit can complete the task, with the variable, even though its banner was missed.
+        if (await this.unassignButton.isHidden()) {
+          return;
+        }
+        if (await this.getNthVariableNameInput(1).isHidden()) {
+          await this.addVariable(payload);
+        }
+        await this.completeTaskButton.click({timeout: 60000});
+        await expect(this.taskCompletedBanner.first()).toBeVisible({
+          timeout: 60000,
+        });
+      },
+      onFailure: async () => {
+        await this.page.reload();
+      },
+    });
+  }
+
   async fillNumber(number: string): Promise<void> {
     await this.numberInput.fill(number);
   }

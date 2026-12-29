@@ -183,13 +183,10 @@ test.describe('task details page', () => {
     await taskDetailsPage.clickUnassignButton();
     await taskDetailsPage.clickAssignToMeButton();
     await expect(taskDetailsPage.completeTaskButton).toBeEnabled();
-    await taskDetailsPage.addVariable({
+    await taskDetailsPage.completeTaskWithVariable({
       name: 'zeebeVar',
       value: '{"Name":"John","Age":20}',
     });
-    await taskDetailsPage.clickCompleteTaskButton();
-    await sleep(500);
-    await expect(taskDetailsPage.taskCompletedBanner).toBeVisible();
     await waitForAssertion({
       assertion: async () => {
         await taskPanelPage.openTask('JobWorker_user_task');
@@ -218,12 +215,10 @@ test.describe('task details page', () => {
       maxRetries: 6,
     });
     await expect(taskDetailsPage.completeTaskButton).toBeEnabled();
-    await taskDetailsPage.addVariable({
+    await taskDetailsPage.completeTaskWithVariable({
       name: 'jobWorkerVar',
       value: '{"Name":"John","Age":22}',
     });
-    await taskDetailsPage.clickCompleteTaskButton();
-    await expect(taskDetailsPage.taskCompletedBanner).toBeVisible();
     await sleep(500);
     await taskPanelPage.filterBy('Completed');
     await taskPanelPage.assertCompletedHeadingVisible();
