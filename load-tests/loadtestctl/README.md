@@ -27,6 +27,22 @@ resolved dependency graph.
 
 ## Features
 
+### install
+
+`loadtestctl install` installs the Camunda platform and the load test of a scaffolded load test folder (see `newLoadTest.sh` in [`load-tests/setup`](../setup)). It builds the Helm flags for the images and options of a load test run and runs `make` in `load-tests/setup/<namespace>`. The deploy workflow `camunda-load-test-deploy.yml` uses it.
+
+```bash
+./loadtestctl install <namespace> --image-tag <tag> --image-repository <repo> --image-registry <registry> \
+  --camunda-repository <repo> --optimize-repository <repo> [options]
+```
+
+- The image options are required. `--orchestration-tag` selects a Docker Hub orchestration image instead of `--image-tag`. `--optimize-tag`, `--identity-tag` and `--connectors-tag` pin the other components.
+- `--enable-optimize`, `--metrics-exporter-built` and `--chaos` take `true` or `false`. `--dual-region` is a flag.
+- `--platform-helm-values`, `--load-test-load` and `--load-test-setup-helm-values` append extra Helm flags to the platform, load tester and load test setup charts.
+- `--target install-stable` schedules the pods on stable VMs. `--setup-dir` points at another folder of load test folders.
+
+It always passes `additional_platform_configuration`, `additional_load_test_configuration` and `additional_load_test_setup_configuration` to `make`, even when empty, so the Makefiles see the same variable origin in every run (see `_load_test_setup_flags` in [`common.mk`](../setup/common.mk)). The `make` command line is logged to stderr, `make` writes to stdout and stderr, and the exit code is the one of `make`. Every option can also be set through `LOADTESTCTL_INSTALL_<OPTION>`.
+
 ### verify
 
 `loadtestctl verify` checks that a deployed load test is up and running: the Camunda platform and load test client pods are ready, the k6 tests (if any) are healthy, the client is connected to the gateway, and k6 reports metrics to Prometheus.

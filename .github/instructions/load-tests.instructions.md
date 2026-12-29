@@ -60,7 +60,7 @@ observability flags) still carry the `CUSTOMIZATION:` comment.
 4. **Makefile flag precedence**: a flag added with `+=` to
    `additional_load_test_setup_configuration` or `additional_load_test_configuration` in a
    `load-tests/setup/*/Makefile` is silently dropped when CI passes the same variable on the `make`
-   command line, as `.github/scripts/load-test-install-camunda-platform.sh` always does. GNU Make ignores later `+=` once a variable
+   command line, as `loadtestctl install` (`load-tests/loadtestctl`) always does. GNU Make ignores later `+=` once a variable
    has command-line origin, even when the value is empty. Route computed defaults through a
    dedicated accumulator (see `_load_test_setup_flags` in `load-tests/setup/common.mk`) and verify with
    `make -n <target> ... additional_load_test_setup_configuration="--set foo=bar"`. A plain
