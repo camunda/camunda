@@ -637,7 +637,7 @@ public class ElasticsearchProcessStore implements ProcessStore {
             new DeleteByQueryRequest(indexName)
                 .setQuery(
                     QueryBuilders.termsQuery(
-                        ProcessInstanceDependant.PROCESS_INSTANCE_KEY, processInstanceKeys));
+                        template.getProcessInstanceDependantField(), processInstanceKeys));
         final BulkByScrollResponse response = esClient.deleteByQuery(query, RequestOptions.DEFAULT);
         count += response.getDeleted();
       }

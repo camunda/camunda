@@ -19,6 +19,7 @@ import io.camunda.webapps.schema.descriptors.template.FlowNodeInstanceTemplate;
 import io.camunda.webapps.schema.descriptors.template.ListViewTemplate;
 import io.camunda.webapps.schema.descriptors.template.OperationTemplate;
 import io.camunda.webapps.schema.descriptors.template.SequenceFlowTemplate;
+import io.camunda.webapps.schema.descriptors.template.TaskTemplate;
 import io.camunda.webapps.schema.descriptors.template.VariableTemplate;
 import io.camunda.webapps.schema.entities.SequenceFlowEntity;
 import io.camunda.webapps.schema.entities.VariableEntity;
@@ -26,6 +27,7 @@ import io.camunda.webapps.schema.entities.flownode.FlowNodeInstanceEntity;
 import io.camunda.webapps.schema.entities.listview.ListViewJoinRelation;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceForListViewEntity;
 import io.camunda.webapps.schema.entities.listview.ProcessInstanceState;
+import io.camunda.webapps.schema.entities.usertask.TaskEntity;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import java.io.IOException;
 import java.time.OffsetDateTime;
@@ -42,6 +44,8 @@ public class ProcessInstanceWriterIT extends OperateSearchAbstractIT {
   @Autowired private List<ProcessInstanceDependant> processInstanceDependants;
 
   @Autowired private ListViewTemplate listViewTemplate;
+
+  @Autowired private TaskTemplate taskTemplate;
 
   @Test
   public void shouldDeleteFinishedInstanceById() throws IOException {
@@ -72,12 +76,17 @@ public class ProcessInstanceWriterIT extends OperateSearchAbstractIT {
     testSearchRepository.createOrUpdateDocumentFromObject(
         getFullIndexNameForDependant(VariableTemplate.INDEX_NAME),
         new VariableEntity().setProcessInstanceKey(processInstanceKey));
+    testSearchRepository.createOrUpdateDocumentFromObject(
+        taskTemplate.getFullQualifiedName(),
+        new TaskEntity().setProcessInstanceId(String.valueOf(processInstanceKey)));
 
     searchContainerManager.refreshIndices("*operate*");
+    searchContainerManager.refreshIndices(taskTemplate.getFullQualifiedName() + "*");
 
     processInstanceWriter.deleteInstanceById(processInstance.getProcessInstanceKey());
 
     searchContainerManager.refreshIndices("*operate*");
+    searchContainerManager.refreshIndices(taskTemplate.getFullQualifiedName() + "*");
 
     assertThatExceptionOfType(NotFoundException.class)
         .isThrownBy(
@@ -116,12 +125,17 @@ public class ProcessInstanceWriterIT extends OperateSearchAbstractIT {
     testSearchRepository.createOrUpdateDocumentFromObject(
         getFullIndexNameForDependant(VariableTemplate.INDEX_NAME),
         new VariableEntity().setProcessInstanceKey(processInstanceKey));
+    testSearchRepository.createOrUpdateDocumentFromObject(
+        taskTemplate.getFullQualifiedName(),
+        new TaskEntity().setProcessInstanceId(String.valueOf(processInstanceKey)));
 
     searchContainerManager.refreshIndices("*operate*");
+    searchContainerManager.refreshIndices(taskTemplate.getFullQualifiedName() + "*");
 
     processInstanceWriter.deleteInstanceById(processInstanceKey);
 
     searchContainerManager.refreshIndices("*operate*");
+    searchContainerManager.refreshIndices(taskTemplate.getFullQualifiedName() + "*");
 
     assertThatExceptionOfType(NotFoundException.class)
         .isThrownBy(() -> processInstanceReader.getProcessInstanceByKey(processInstanceKey));
@@ -167,7 +181,7 @@ public class ProcessInstanceWriterIT extends OperateSearchAbstractIT {
     for (final ProcessInstanceDependant t : processInstanceDependants) {
       if (!(t instanceof OperationTemplate)) {
         final var index = t.getFullQualifiedName() + "*";
-        final var field = ProcessInstanceDependant.PROCESS_INSTANCE_KEY;
+        final var field = t.getProcessInstanceDependantField();
         final var response =
             testSearchRepository.searchTerm(
                 index, field, finishedProcessInstanceKey, Object.class, 100);
