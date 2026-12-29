@@ -2,6 +2,69 @@
 
 This document will become a knowledge base around the [C8 monorepo](https://github.com/camunda/camunda) release process and help Camundi to maintain the process. It primarily focuses on the release process of Zeebe and the C8 webapps after they included with the monorepo merger (Camunda 8.6+).
 
+## Manual: release a monorepo patch yourself (ad-hoc)
+
+Use this when your team must release a monorepo **patch** and nobody from Engineering Operations is available to help. Teams outside Engineering Operations only do **ad-hoc patch** releases. Alphas and minors stay with the monorepo release manager (MRM).
+
+### Rules
+
+1. **Start the release train first, then the monorepo.** Always. The train posts the exact monorepo and Identity Management versions to use in its Slack thread. See [Release train manual](https://team-eng-ops.int.camunda.com/release-train/ad-hoc-patch-releases#manual-start-an-ad-hoc-patch-train-yourself).
+2. **One train per minor line.** Before you start, check that no train runs for the same minor (for example `8.9`) in [#top-c8-release-train](https://camunda.slack.com/archives/C03NFMH4KC6). If one runs, wait until it finishes. Different minors can run in parallel.
+3. **Do not release the monorepo without a train**, except in extreme cases. The only reason is that a user needs a Docker image or a Maven package now. If the fix also needs SaaS or the Helm chart, you need the train anyway. Releasing first and attaching a train later is an unusual flow with a high risk of errors: assess it before you do it.
+
+### Before you start
+
+- [ ] Your name is in the **Release Manager** list of the start form. If not, open a PR to [camunda/team-eng-ops](https://github.com/camunda/team-eng-ops) that adds you to both files below. The name in the form must match your row in the DMN, because the follow-up tasks go to that email. A merge to `main` deploys the change automatically.
+  - `monorepo-release/src/main/resources/release/forms/collect_release_data.form` (the **Release Manager** list)
+  - `monorepo-release/src/main/resources/release/get_slack_id.dmn` (your Slack ID and email)
+- [ ] The fix is merged to `stable/<minor>`, and CI on that branch is green.
+
+### How to start
+
+**With a train (normal case).** Follow the train's thread in #top-c8-release-train. When the train reaches the monorepo step, it posts a message like this:
+
+> :rocket: Start camunda-release with:
+> • `release_version`: `8.10.16`
+> • `identity_release_version`: `8.10.9`
+> _Suggested from the latest published monorepo version `8.10.15`._
+
+Click **Start camunda-release** and fill in the form with these values.
+
+**Without a train (extreme case only).** Find the versions yourself:
+
+1. Open [`release-history/prod`](https://github.com/camunda/team-eng-ops/tree/main/release-history/prod) and the file of your minor (for example `8.10.json`).
+2. Find the latest entry (the highest patch).
+3. `release_version`: the `orchestration_cluster` version + 1 (for example `8.10.15` → `8.10.16`).
+4. `identity_release_version`: the `identity_management` version of the same entry.
+5. Open the [`camunda-release` start form](https://bru-2.api.camunda.io/a5d45cd5-3aad-48a4-9fe1-2d25d8e0b5a6/tasklist/processes?search=camunda-release) ("Zeebe release") in Tasklist.
+
+### Start form
+
+| Field | Value | Note |
+|---|---|---|
+| Release version | `8.x.y` | From the train message, or from the release history (see above). |
+| Identity release version | `8.x.z` | From the train message, or from the release history. 8.11+: leave empty to keep the version on the release branch. |
+| The release is | Patch | |
+| Is it ad-hoc release? | **Yes** | Always yes for this flow. |
+| Custom ad-hoc delay (minutes) | `1` to start now | The process posts a notice and waits before it starts. If you leave it empty, it waits 120 minutes. |
+| Skip Release Candidate generation and QA process | Yes (default) | RCs are for alphas, not for ad-hoc patches. |
+| Confirm release to the release train before post-release steps | Yes (default) | The train can continue before the merge-back and benchmark steps finish. |
+| Release Date / Code Freeze Date | Now | Not used for patches. |
+| Release Manager | You | |
+| **Dry run** | ⚠️ **UNTICK IT for a real release** | **The default is `true`.** If you leave it ticked, nothing is released, but the process still creates a `dryrun-release-*` branch, commits and a Maven Central upload that can need clean-up. |
+
+### After the release
+
+1. Do the user tasks of the monorepo process. Tasklist assigns them to you, because you are the **Release Manager** in the start form. Examples are the Maven Central fallback, the merge-back and the benchmark update. If you are stuck, ask in [#top-monorepo-release](https://camunda.slack.com/archives/C06UWQNCU7M).
+2. **Confirm the release to the train.** The train form is not assigned to anyone, so you must open it from Slack. In the train's thread, find the message "@monorepo-release-manager please perform **Mono Repo** release and confirm successful release afterwards via this form". Open the form, enter your version and submit.
+3. **Watch the threads.** The train and the monorepo process ping `@monorepo-release-manager`, not you. You are probably not in that group, so Slack does not notify you. Keep an eye on the threads in #top-c8-release-train and #top-monorepo-release.
+
+**Released without a train (extreme case)?** On the next business day, start a train for that line. In **What is included in this ad-hoc release?**, untick **Monorepo**. The train then uses the latest published monorepo version, which is yours. If **Monorepo** stays ticked, ignore the suggested version, and enter your version in the **Perform Mono-Repo Release** form. See the [release train manual](https://team-eng-ops.int.camunda.com/release-train/ad-hoc-patch-releases#manual-start-an-ad-hoc-patch-train-yourself).
+
+### The Maven Central step failed
+
+A known cause is that Camunda reached its monthly Maven Central publishing quota. If you can, investigate with the internal [Maven Central publishing limits](https://team-eng-ops.int.camunda.com/maven-central-limits) playbook. If you cannot, open a `C8 Release incident` and make Engineering Operations the incident lead.
+
 ## Scope & Goal
 
 The goal of the C8 monorepo release process is to produce artifacts for patch, alpha and minor version releases of Camunda 8 components like Zeebe and (on 8.6+) most C8 webapps for SaaS and Self-Managed usage in a timely fashion. This includes [the ZPT (zeebe-process-test) project](https://github.com/camunda/zeebe-process-test) for 8.7-8.9.  Optimize is released separately for 8.7.
@@ -72,10 +135,10 @@ The C8 monorepo release process is implemented using [BPMN](https://en.wikipedia
 
 ### BPMN models
 
-The BPMN models are developed, versioned and tested in [this (internal) repository](https://github.com/camunda/zeebe-engineering-processes/tree/main?tab=readme-ov-file#release-process). BPMN models for noteworthy processes are:
+The BPMN models are developed, versioned and tested in [this (internal) repository](https://github.com/camunda/team-eng-ops/tree/main/monorepo-release). BPMN models for noteworthy processes are:
 
-* [Camunda Patch Release](https://github.com/camunda/zeebe-engineering-processes/blob/main/src/main/resources/release/patch_release.bpmn): is run for performing patch releases for versions 8.6+. Gathers the required inputs from the [release manager](#dris) and then starts “Camunda Release” process
-* [Camunda Release](https://github.com/camunda/zeebe-engineering-processes/blob/main/src/main/resources/release/camunda_release.bpmn): Implements a unified release process for all release type since version 8.6:
+* [Camunda Patch Release](https://github.com/camunda/team-eng-ops/blob/main/monorepo-release/src/main/resources/release/patch_release.bpmn): is run for performing patch releases for versions 8.6+. Gathers the required inputs from the [release manager](#dris) and then starts “Camunda Release” process
+* [Camunda Release](https://github.com/camunda/team-eng-ops/blob/main/monorepo-release/src/main/resources/release/camunda_release.bpmn): Implements a unified release process for all release type since version 8.6:
   - is started by the [release manager](#dris) with all the required inputs.
   - for non-patch releases waits for code freeze time.
   - performs the release process including artifact generation, uploads and QA, for a specific version
@@ -89,7 +152,7 @@ Resources:
 
 ### Runtime
 
-Those BPMN models are [tested and deployed from `main` via GitHub Actions](https://github.com/camunda/zeebe-engineering-processes/actions) into an (internal) [Camunda 8 SaaS cluster](https://console.camunda.io/org/9061128c-7381-4caa-abbe-e97057e0e1eb/cluster/a5d45cd5-3aad-48a4-9fe1-2d25d8e0b5a6). Resources:
+Those BPMN models are [tested and deployed from `main` via GitHub Actions](https://github.com/camunda/team-eng-ops/actions/workflows/monorepo-release-deploy.yml) into an (internal) [Camunda 8 SaaS cluster](https://console.camunda.io/org/9061128c-7381-4caa-abbe-e97057e0e1eb/cluster/a5d45cd5-3aad-48a4-9fe1-2d25d8e0b5a6). Resources:
 
 * [Camunda Release process in Operate](https://bru-2.operate.camunda.io/a5d45cd5-3aad-48a4-9fe1-2d25d8e0b5a6/operate)
 * [User tasks in Tasklist](https://bru-2.tasklist.camunda.io/a5d45cd5-3aad-48a4-9fe1-2d25d8e0b5a6/tasklist)
@@ -237,7 +300,7 @@ Scheduling releases:
 Changes to the release process are done in these steps:
 
 * Implementation:
-  * Check out [this (internal) repository](https://github.com/camunda/zeebe-engineering-processes/tree/main?tab=readme-ov-file#release-process) locally
+  * Check out [this (internal) repository](https://github.com/camunda/team-eng-ops/tree/main/monorepo-release) locally
   * Use the [Desktop Modeler](https://camunda.com/download/modeler/) locally to modify the BPMN models
   * Adjust/extend the Java/Kotlin unit tests covering the relevant BPMN models
   * Create a Pull Request against `main` including screenshots + description to explain the change
@@ -552,7 +615,7 @@ Announcement template:
 
 ## Troubleshooting
 
-### How to correlate [Git commits](https://github.com/camunda/zeebe-engineering-processes/commits) with deployed process version in C8 Operate?
+### How to correlate [Git commits](https://github.com/camunda/team-eng-ops/commits/main/monorepo-release) with deployed process version in C8 Operate?
 
 There is currently no way to see metadata (e.g. deploy timestamp) in or [download BPMN XML for a certain version](https://github.com/camunda/camunda/issues/22005) from Operate UI.
 
