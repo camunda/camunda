@@ -459,6 +459,15 @@ public interface CamundaClientBuilder {
   CamundaClientBuilder defaultJobWorkerExceptionHandler(JobExceptionHandler jobExceptionHandler);
 
   /**
+   * Appends a token, for example {@code my-app/1.0}, to the {@code User-Agent} header of REST
+   * requests. The Camunda tokens are kept and always come first. Repeated calls add tokens in call
+   * order. Null, empty and space-only values are ignored.
+   *
+   * @throws IllegalArgumentException if the token contains anything but printable ASCII characters
+   */
+  CamundaClientBuilder appendUserAgent(String userAgent);
+
+  /**
    * @return a new {@link CamundaClient} with the provided configuration options.
    */
   CamundaClient build();

@@ -20,6 +20,7 @@ import io.camunda.client.CredentialsProvider;
 import io.camunda.client.api.JsonMapper;
 import io.camunda.client.api.command.enums.TenantFilter;
 import io.camunda.client.api.worker.JobExceptionHandler;
+import io.camunda.client.impl.util.VersionUtil;
 import io.camunda.client.jobhandling.CamundaClientExecutorService;
 import io.camunda.client.jobhandling.JobExceptionHandlerSupplier;
 import io.camunda.client.jobhandling.JobExceptionHandlerSupplier.JobExceptionHandlerSupplierContext;
@@ -308,6 +309,21 @@ public class SpringCamundaClientConfiguration implements CamundaClientConfigurat
   @Override
   public boolean useClientSideLoadBalancing() {
     return camundaClientProperties.isUseClientSideLoadBalancing();
+  }
+
+  @Override
+  public String getUserAgent() {
+    return "camunda-spring-sdk/"
+        + getSpringSdkVersion()
+        + " "
+        + CamundaClientConfiguration.super.getUserAgent();
+  }
+
+  private static String getSpringSdkVersion() {
+    // The starter and the Java client can be on different versions, so read the starter's own
+    final var version =
+        SpringCamundaClientConfiguration.class.getPackage().getImplementationVersion();
+    return version != null ? version : VersionUtil.getVersion();
   }
 
   @Override

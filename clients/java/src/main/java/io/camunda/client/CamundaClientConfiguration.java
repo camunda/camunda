@@ -18,6 +18,7 @@ package io.camunda.client;
 import io.camunda.client.api.JsonMapper;
 import io.camunda.client.api.command.enums.TenantFilter;
 import io.camunda.client.api.worker.JobExceptionHandler;
+import io.camunda.client.impl.util.VersionUtil;
 import io.grpc.ClientInterceptor;
 import java.net.URI;
 import java.time.Duration;
@@ -207,6 +208,16 @@ public interface CamundaClientConfiguration {
    */
   default Duration getConnectTimeout() {
     return Duration.ofSeconds(10);
+  }
+
+  /**
+   * The User-Agent header sent with REST requests. The {@code camunda-client-java/<version>} token
+   * is added if an implementation leaves it out.
+   *
+   * @see CamundaClientBuilder#appendUserAgent(String)
+   */
+  default String getUserAgent() {
+    return "camunda-client-java/" + VersionUtil.getVersion();
   }
 
   /**
