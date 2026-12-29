@@ -318,20 +318,23 @@ class TaskPanelPage {
     }
   }
 
+  async listedTaskKeys(): Promise<string[]> {
+    const hrefs = await this.taskCards
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((link) => link.getAttribute('href') ?? ''),
+      );
+    return hrefs.map((href) => href.match(/\/tasklist\/(\d+)/)?.[1] ?? href);
+  }
+
   /**
-   * Asserts the whole list, in order. Only usable under a filter that no other
-   * test's tasks can match.
+   * Asserts the whole list, in any order. Only usable under a filter that no
+   * other test's tasks can match.
    */
   async assertListedTasks(userTaskKeys: string[]): Promise<void> {
-    await expect(this.taskCards).toHaveCount(userTaskKeys.length, {
-      timeout: 30000,
-    });
-    for (const [index, userTaskKey] of userTaskKeys.entries()) {
-      await expect(this.taskCards.nth(index).getByRole('link')).toHaveAttribute(
-        'href',
-        new RegExp(`/tasklist/${userTaskKey}(\\?|$)`),
-      );
-    }
+    await expect
+      .poll(async () => (await this.listedTaskKeys()).sort(), {timeout: 30000})
+      .toEqual([...userTaskKeys].sort());
   }
 
   async reloadPage(): Promise<void> {

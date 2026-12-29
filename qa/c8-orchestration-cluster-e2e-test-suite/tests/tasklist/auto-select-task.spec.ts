@@ -44,30 +44,35 @@ test.describe('Tasklist - Auto-select first available task', () => {
       instancesToCancel,
       3,
     );
-    const [oldest, middle, newest] = userTaskKeys;
-    await assignUserTaskAndExpectAssigned(request, oldest, 'demo');
+    const [completed, ...remaining] = userTaskKeys;
+    await assignUserTaskAndExpectAssigned(request, completed, 'demo');
 
     await navigateToAppHome(page, 'tasklist');
     await tasklistCustomFiltersPage.applyFilter({
       processName: processDefinitionId,
       status: 'Open',
     });
-    await taskPanelPage.assertListedTasks([newest, middle, oldest]);
+    await taskPanelPage.assertListedTasks(userTaskKeys);
+    // Tasks on different partitions can be created in another order than their
+    // instances were started, so the expected task comes from the list itself.
+    const [firstRemaining] = (await taskPanelPage.listedTaskKeys()).filter(
+      (userTaskKey) => userTaskKey !== completed,
+    );
     await taskPanelPage.autoSelectSwitch.click();
     await expect(taskPanelPage.autoSelectSwitch).toBeChecked();
 
-    await taskPanelPage.taskLinkByKey(oldest).click();
-    await expect(page).toHaveURL(new RegExp(`/tasklist/${oldest}`));
+    await taskPanelPage.taskLinkByKey(completed).click();
+    await expect(page).toHaveURL(new RegExp(`/tasklist/${completed}`));
     await taskDetailsPage.completeTaskButton.click();
     await expect(taskDetailsPage.taskCompletedBanner).toBeVisible();
 
-    await expect(page).toHaveURL(new RegExp(`/tasklist/${newest}`));
+    await expect(page).toHaveURL(new RegExp(`/tasklist/${firstRemaining}`));
     await expect(taskDetailsPage.detailsHeader).toContainText(
       processDefinitionId,
     );
     await expect(taskDetailsPage.assignToMeButton).toBeVisible();
     await expect(taskDetailsPage.pickATaskHeader).toBeHidden();
-    await taskPanelPage.assertListedTasks([newest, middle]);
+    await taskPanelPage.assertListedTasks(remaining);
   });
 
   test('should not open another task after a task is completed when the option is off', async ({
@@ -91,7 +96,7 @@ test.describe('Tasklist - Auto-select first available task', () => {
       processName: processDefinitionId,
       status: 'Open',
     });
-    await taskPanelPage.assertListedTasks([remaining, completed]);
+    await taskPanelPage.assertListedTasks(userTaskKeys);
     await expect(taskPanelPage.autoSelectSwitch).not.toBeChecked();
 
     await taskPanelPage.taskLinkByKey(completed).click();
