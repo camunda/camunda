@@ -32,7 +32,10 @@ import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpStreamResetException;
 import org.apache.hc.core5.http.Method;
 import org.apache.hc.core5.http.message.BasicHttpRequest;
+import org.apache.hc.core5.http.message.BasicHttpResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class HttpRetryStrategyTest {
 
@@ -90,5 +93,20 @@ class HttpRetryStrategyTest {
 
     // then
     assertThat(retry).isTrue();
+  }
+
+  /** A retried response never reaches the caller, so a status that ends a long poll must not be. */
+  @ParameterizedTest
+  @CsvSource({"429, true", "503, true", "500, false", "502, false"})
+  void shouldSendRequestAgainOnlyForRetriableStatusCodes(
+      final int statusCode, final boolean expectedRetry) {
+    // given
+    final BasicHttpResponse response = new BasicHttpResponse(statusCode);
+
+    // when
+    final boolean retry = retryStrategy.retryRequest(response, 1, null);
+
+    // then
+    assertThat(retry).isEqualTo(expectedRetry);
   }
 }

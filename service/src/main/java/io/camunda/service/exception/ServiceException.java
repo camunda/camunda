@@ -49,6 +49,7 @@ public class ServiceException extends RuntimeException {
     NOT_ACCEPTABLE,
     ALREADY_EXISTS,
     INVALID_STATE,
+    CANCELLED,
     UNKNOWN
   }
 }
