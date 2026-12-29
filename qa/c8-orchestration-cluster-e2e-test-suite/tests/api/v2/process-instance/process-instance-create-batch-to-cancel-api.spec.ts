@@ -9,19 +9,44 @@
 import {expect, test} from '@playwright/test';
 import {
   assertBadRequest,
+  assertInvalidArgument,
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
   jsonHeaders,
 } from '../../../../utils/http';
-import {createInstances, deploy} from '../../../../utils/zeebeClient';
+import {
+  cancelProcessInstance,
+  createInstances,
+  deploy,
+} from '../../../../utils/zeebeClient';
 import {validateResponse} from '../../../../json-body-assertions';
-import {defaultAssertionOptions} from '../../../../utils/constants';
+import {
+  defaultAssertionOptions,
+  extendedAssertionOptions,
+  uniquePrefixedId,
+} from '../../../../utils/constants';
+import {
+  deployServiceTaskProcess,
+  expectBatchState,
+  expectProcessInstanceCount,
+  expectProcessState,
+} from '@requestHelpers';
 
 /* eslint-disable playwright/expect-expect */
 test.describe.parallel('Create Process Instance Batch to Cancel Tests', () => {
+  const instancesToCancel: string[] = [];
+
   test.beforeAll(async () => {
     await deploy(['./resources/process_with_task_listener.bpmn']);
+  });
+
+  test.afterAll(async () => {
+    for (const processInstanceKey of instancesToCancel) {
+      await cancelProcessInstance(processInstanceKey).catch(() => {
+        // Already terminal.
+      });
+    }
   });
 
   test('Create a Batch Operation to Cancel Process Instances - Unauthorized', async ({
@@ -120,6 +145,74 @@ test.describe.parallel('Create Process Instance Batch to Cancel Tests', () => {
       res,
       'Request property [filter.invalidField] cannot be parsed',
     );
+  });
+
+  test('Create a Batch Operation to Cancel Process Instances - With Null In A Key List - Bad Request', async ({
+    request,
+  }) => {
+    const processDefinitionId = uniquePrefixedId('cancel-batch-null-key');
+    await deployServiceTaskProcess(
+      processDefinitionId,
+      uniquePrefixedId('cancel-batch-null-key-job'),
+    );
+    const [named, other] = (
+      await createInstances(processDefinitionId, 1, 2)
+    ).map((instance) => String(instance.processInstanceKey));
+    instancesToCancel.push(named, other);
+
+    await test.step('Both instances are visible as ACTIVE', async () => {
+      await expectProcessInstanceCount(
+        request,
+        {processDefinitionId, state: 'ACTIVE'},
+        2,
+        extendedAssertionOptions,
+      );
+    });
+
+    // processDefinitionId keeps a wrongly accepted filter away from the
+    // instances of other tests.
+    for (const filter of [
+      {processInstanceKey: {$in: [null, named], $exists: true}},
+      {processInstanceKey: {$notIn: [other, null], $exists: true}},
+      {$or: [{processInstanceKey: {$in: [null, named], $exists: true}}]},
+    ]) {
+      await test.step(`Reject ${JSON.stringify(filter)}`, async () => {
+        const res = await request.post(
+          buildUrl('/process-instances/cancellation'),
+          {
+            headers: jsonHeaders(),
+            data: {filter: {processDefinitionId, ...filter}},
+          },
+        );
+        await assertInvalidArgument(
+          res,
+          400,
+          "The filter property 'processInstanceKey' must not contain null values.",
+        );
+      });
+    }
+
+    await test.step('The same list without null cancels only the named instance', async () => {
+      const res = await request.post(
+        buildUrl('/process-instances/cancellation'),
+        {
+          headers: jsonHeaders(),
+          data: {
+            filter: {processDefinitionId, processInstanceKey: {$in: [named]}},
+          },
+        },
+      );
+      await assertStatusCode(res, 200);
+      const {batchOperationKey} = await res.json();
+      await expectBatchState(request, batchOperationKey, 'COMPLETED');
+      await expectProcessState(
+        request,
+        named,
+        'TERMINATED',
+        extendedAssertionOptions,
+      );
+      await expectProcessState(request, other, 'ACTIVE');
+    });
   });
 
   test('Create a Batch Operation to Cancel Process Instances - With Multiple Filters', async ({

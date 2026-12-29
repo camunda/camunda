@@ -20,11 +20,16 @@ import {
 import {
   defaultAssertionOptions,
   extendedAssertionOptions,
+  uniquePrefixedId,
 } from '../../../../utils/constants';
 import {
   createMammalProcessInstanceAndDeployMammalDecision,
   DecisionInstance,
   createUserWithResourceGrant,
+  deleteDecisionInstancesBatch,
+  deployAndEvaluateUniqueDecision,
+  getDecisionInstance,
+  searchDecisionInstancesByDecisionDefinitionId,
   type UserWithToken,
 } from '@requestHelpers';
 import {validateResponse} from '../../../../json-body-assertions';
@@ -198,6 +203,55 @@ test.describe.parallel('Delete Decision Instances Batch API Tests', () => {
       res,
       'Request property [filter.invalidField] cannot be parsed',
     );
+  });
+
+  test('Create a Batch Operation to Delete Decision Instances - With Null In A Key List - Bad Request', async ({
+    request,
+  }) => {
+    const decisionDefinitionId = uniquePrefixedId('delete-batch-null-key');
+    const decisionInstanceKey = await deployAndEvaluateUniqueDecision(
+      request,
+      decisionDefinitionId,
+    );
+    let decisionDefinitionKey: string;
+
+    await test.step('The decision instance is visible', async () => {
+      await expect(async () => {
+        const {items} = await searchDecisionInstancesByDecisionDefinitionId(
+          request,
+          decisionDefinitionId,
+        );
+        expect(items).toHaveLength(1);
+        decisionDefinitionKey = items[0].decisionDefinitionKey;
+      }).toPass(extendedAssertionOptions);
+    });
+
+    await test.step('Reject a null next to another operator', async () => {
+      // decisionDefinitionId keeps a wrongly accepted filter away from the
+      // decision instances of other tests.
+      const res = await deleteDecisionInstancesBatch(request, {
+        decisionDefinitionId,
+        decisionDefinitionKey: {$in: [null, decisionDefinitionKey], $neq: '1'},
+      });
+      await assertInvalidArgument(
+        res,
+        400,
+        "The filter property 'decisionDefinitionKey' must not contain null values.",
+      );
+    });
+
+    await test.step('The decision instance still exists', async () => {
+      const res = await getDecisionInstance(request, decisionInstanceKey);
+      await assertStatusCode(res, 200);
+      await validateResponse(
+        {
+          path: '/decision-instances/{decisionEvaluationInstanceKey}',
+          method: 'GET',
+          status: '200',
+        },
+        res,
+      );
+    });
   });
 
   test('Create a Batch Operation to Delete Decision Instances With Non-Existing Keys - 200 but batch operation is empty', async ({
