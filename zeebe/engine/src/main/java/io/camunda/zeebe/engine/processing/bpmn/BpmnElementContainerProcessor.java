@@ -35,7 +35,8 @@ public interface BpmnElementContainerProcessor<T extends ExecutableFlowElement>
   default Either<Failure, ?> onChildActivating(
       final T element,
       final BpmnElementContext flowScopeContext,
-      final BpmnElementContext childContext) {
+      final BpmnElementContext childContext,
+      final boolean isRetry) {
     return Either.right(null); // im always right
   }
 

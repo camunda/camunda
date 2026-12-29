@@ -19,7 +19,10 @@ public enum ProcessInstanceBatchIntent implements ProcessInstanceRelatedIntent {
   TERMINATE(0),
   ACTIVATE(1),
   TERMINATED(2),
-  ACTIVATED(3);
+  ACTIVATED(3),
+  CHILD_ACTIVATION_QUEUED(4),
+  CHILD_ACTIVATION_DISCARDED(5),
+  ACTIVATION_RESUMED(6);
 
   private final short value;
   private final boolean shouldBanInstance;
@@ -43,6 +46,12 @@ public enum ProcessInstanceBatchIntent implements ProcessInstanceRelatedIntent {
         return TERMINATED;
       case 3:
         return ACTIVATED;
+      case 4:
+        return CHILD_ACTIVATION_QUEUED;
+      case 5:
+        return CHILD_ACTIVATION_DISCARDED;
+      case 6:
+        return ACTIVATION_RESUMED;
       default:
         return UNKNOWN;
     }
@@ -58,6 +67,9 @@ public enum ProcessInstanceBatchIntent implements ProcessInstanceRelatedIntent {
     switch (this) {
       case TERMINATED:
       case ACTIVATED:
+      case CHILD_ACTIVATION_QUEUED:
+      case CHILD_ACTIVATION_DISCARDED:
+      case ACTIVATION_RESUMED:
         return true;
       default:
         return false;

@@ -33,6 +33,8 @@ public final class ProcessInstanceBatchRecord extends UnifiedRecordValue
    *       batch.
    *   <li>ACTIVATE - The index is a counter, indicating how many more child instances need to be
    *       activated.
+   *   <li>ACTIVATED - The index is the number of child instances the batch left unactivated. It is
+   *       greater than 0 only when loop detection ended the batch early.
    * </ul>
    */
   private final LongProperty indexProperty = new LongProperty("index", -1L);

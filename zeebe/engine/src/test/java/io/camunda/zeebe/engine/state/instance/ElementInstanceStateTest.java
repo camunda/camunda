@@ -11,12 +11,15 @@ import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 import static java.util.function.Predicate.not;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.zeebe.engine.state.appliers.EventAppliers;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceCreationRuntimeInstruction;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
@@ -77,6 +80,39 @@ public final class ElementInstanceStateTest {
     // then
     assertElementInstance(parentInstance, 1);
     assertChildInstance(childInstance, 101, "subProcess");
+  }
+
+  @Test
+  void shouldReplayPendingChildActivationUntilItsOwnDiscard() {
+    // given
+    final var bodyKey = processingState.getKeyGenerator().nextKey();
+    final var childKey = processingState.getKeyGenerator().nextKey();
+    final var otherChildKey = processingState.getKeyGenerator().nextKey();
+    elementInstanceState.newInstance(
+        bodyKey,
+        createProcessInstanceRecord().setBpmnElementType(BpmnElementType.MULTI_INSTANCE_BODY),
+        ProcessInstanceIntent.ELEMENT_ACTIVATED);
+    final var batch =
+        new ProcessInstanceBatchRecord()
+            .setProcessInstanceKey(PROCESS_KEY)
+            .setBatchElementInstanceKey(bodyKey);
+    final var appliers = new EventAppliers().registerEventAppliers(processingState);
+
+    // when
+    appliers.applyState(childKey, ProcessInstanceBatchIntent.CHILD_ACTIVATION_QUEUED, batch, 1);
+    appliers.applyState(
+        otherChildKey, ProcessInstanceBatchIntent.CHILD_ACTIVATION_DISCARDED, batch, 1);
+
+    // then
+    assertThat(elementInstanceState.getInstance(bodyKey).getNumberOfActiveElementInstances())
+        .isOne();
+
+    // when
+    appliers.applyState(childKey, ProcessInstanceBatchIntent.CHILD_ACTIVATION_DISCARDED, batch, 1);
+
+    // then
+    assertThat(elementInstanceState.getInstance(bodyKey).getNumberOfActiveElementInstances())
+        .isZero();
   }
 
   @Test
@@ -483,6 +519,39 @@ public final class ElementInstanceStateTest {
         elementInstanceState.hasActiveProcessInstances(
             processInstanceRecord.getProcessDefinitionKey(), Collections.emptyList());
     assertThat(hasRunningInstances).isFalse();
+  }
+
+  @Test
+  public void shouldRemoveElementActivationCountersOnProcessInstanceRemoval() {
+    // given
+    final var processInstanceRecord =
+        createProcessInstanceRecord().setBpmnElementType(BpmnElementType.PROCESS);
+    final var processInstanceKey = 101L;
+    elementInstanceState.newInstance(
+        processInstanceKey, processInstanceRecord, ProcessInstanceIntent.ELEMENT_ACTIVATED);
+
+    final DirectBuffer firstElementId = wrapString("task-a");
+    final DirectBuffer secondElementId = wrapString("task-b");
+    elementInstanceState.incrementElementActivationCounter(processInstanceKey, firstElementId);
+    elementInstanceState.incrementElementActivationCounter(processInstanceKey, firstElementId);
+    elementInstanceState.incrementElementActivationCounter(processInstanceKey, secondElementId);
+
+    // sanity check: counters are tracked before removal
+    assertThat(elementInstanceState.getElementActivationCounter(processInstanceKey, firstElementId))
+        .isEqualTo(2L);
+    assertThat(
+            elementInstanceState.getElementActivationCounter(processInstanceKey, secondElementId))
+        .isEqualTo(1L);
+
+    // when
+    elementInstanceState.removeInstance(processInstanceKey);
+
+    // then
+    assertThat(elementInstanceState.getElementActivationCounter(processInstanceKey, firstElementId))
+        .isZero();
+    assertThat(
+            elementInstanceState.getElementActivationCounter(processInstanceKey, secondElementId))
+        .isZero();
   }
 
   @Test

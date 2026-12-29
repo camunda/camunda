@@ -21,6 +21,7 @@ import io.camunda.zeebe.protocol.record.intent.CompensationSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
+import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
@@ -32,7 +33,13 @@ import org.junit.Test;
 
 public class CompensationIncidentTest {
 
-  @ClassRule public static final EngineRule ENGINE = EngineRule.singlePartition();
+  @ClassRule
+  public static final EngineRule ENGINE =
+      EngineRule.singlePartition()
+          .withEngineConfig(
+              config ->
+                  config.setMaxElementActivationCountByType(
+                      Map.of(BpmnElementType.BOUNDARY_EVENT, 1)));
 
   private static final String PROCESS_ID = "compensation-process";
   private static final String COMPENSATION_HANDLER_ID = "Undo-A";
@@ -138,6 +145,236 @@ public class CompensationIncidentTest {
             tuple(ValueType.INCIDENT, IncidentIntent.RESOLVED),
             tuple(ValueType.PROCESS_INSTANCE, ProcessInstanceIntent.ELEMENT_COMPLETED),
             tuple(ValueType.COMPENSATION_SUBSCRIPTION, CompensationSubscriptionIntent.COMPLETED));
+  }
+
+  @Test
+  public void shouldDeferCompensationUntilItsBoundaryLoopIncidentIsResolved() {
+    // given
+    final var processId = "compensation-boundary-loop";
+    final var boundaryId = "compensation-loop-boundary";
+    final var work = "compensable-work";
+    final var undo = "undo-compensable-work";
+    final var process =
+        Bpmn.createExecutableProcess(processId)
+            .startEvent()
+            .subProcess("repeat")
+            .multiInstance(m -> m.zeebeInputCollectionExpression("[1,2]"))
+            .embeddedSubProcess()
+            .startEvent()
+            .serviceTask(
+                work,
+                task ->
+                    task.zeebeJobType(work)
+                        .boundaryEvent(boundaryId)
+                        .compensation(handler -> handler.serviceTask(undo).zeebeJobType(undo)))
+            .endEvent()
+            .subProcessDone()
+            .endEvent("compensate")
+            .compensateEventDefinition()
+            .done();
+    ENGINE.deployment().withXmlResource(process).deploy();
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    for (final var job :
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(work)
+            .limit(2)
+            .toList()) {
+      ENGINE.job().withKey(job.getKey()).complete();
+    }
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId(boundaryId)
+            .getFirst();
+    final var firstHandler =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(undo)
+            .getFirst();
+    ENGINE.job().withKey(firstHandler.getKey()).complete();
+
+    // An independent termination would strand the waiting compensation throw.
+    final var rejection =
+        ENGINE
+            .processInstance()
+            .withInstanceKey(processInstanceKey)
+            .modification()
+            .terminateElement(incident.getValue().getElementInstanceKey())
+            .expectRejection()
+            .modify();
+    assertThat(rejection.getRejectionReason()).contains("Cannot terminate compensation boundary");
+
+    // when
+    ENGINE.incident().ofInstance(processInstanceKey).withKey(incident.getKey()).resolve();
+    final var secondHandler =
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(undo)
+            .skip(1)
+            .getFirst();
+    ENGINE.job().withKey(secondHandler.getKey()).complete();
+
+    // then
+    final var resolved =
+        RecordingExporter.incidentRecords(IncidentIntent.RESOLVED)
+            .withRecordKey(incident.getKey())
+            .getFirst();
+    final var completed =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+            .withRecordKey(processInstanceKey)
+            .getFirst();
+    assertThat(secondHandler.getPosition())
+        .isBetween(resolved.getPosition(), completed.getPosition());
+    final var deferred =
+        RecordingExporter.compensationSubscriptionRecords()
+            .withIntent(CompensationSubscriptionIntent.TRIGGER_DEFERRED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+    assertThat(
+            RecordingExporter.compensationSubscriptionRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .withRecordKey(deferred.getKey())
+                .limit(4))
+        .extracting(Record::getIntent)
+        .containsExactly(
+            CompensationSubscriptionIntent.CREATED,
+            CompensationSubscriptionIntent.TRIGGER_DEFERRED,
+            CompensationSubscriptionIntent.TRIGGERED,
+            CompensationSubscriptionIntent.COMPLETED);
+    assertThat(
+            RecordingExporter.compensationSubscriptionRecords()
+                .withIntent(CompensationSubscriptionIntent.TRIGGERED)
+                .withRecordKey(deferred.getKey())
+                .getFirst()
+                .getPosition())
+        .isGreaterThan(resolved.getPosition());
+  }
+
+  @Test
+  public void shouldRejectTerminatingThrowWaitingForPausedCompensationBoundary() {
+    // given
+    final var processInstanceKey = startPausedCompensationWithParallelBranch("throw-paused");
+    final var throwKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("throw")
+            .getFirst()
+            .getKey();
+
+    // when: the parallel branch would keep the scope, and the paused boundary, alive
+    final var rejection =
+        ENGINE
+            .processInstance()
+            .withInstanceKey(processInstanceKey)
+            .modification()
+            .terminateElement(throwKey)
+            .expectRejection()
+            .modify();
+
+    // then
+    assertThat(rejection.getRejectionReason())
+        .contains("Cannot terminate compensation throw event instance");
+  }
+
+  @Test
+  public void shouldTerminatePausedCompensationBoundaryTogetherWithItsEnclosingScope() {
+    // given
+    final var processInstanceKey = startPausedCompensationWithParallelBranch("scope-terminated");
+    final var outerKey =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("outer")
+            .getFirst()
+            .getKey();
+    final var incident =
+        RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withElementId("paused-boundary")
+            .getFirst();
+    final var deferred =
+        RecordingExporter.compensationSubscriptionRecords()
+            .withIntent(CompensationSubscriptionIntent.TRIGGER_DEFERRED)
+            .withProcessInstanceKey(processInstanceKey)
+            .getFirst();
+
+    // when
+    ENGINE
+        .processInstance()
+        .withInstanceKey(processInstanceKey)
+        .modification()
+        .terminateElement(incident.getValue().getElementInstanceKey())
+        .terminateElement(outerKey)
+        .modify();
+
+    // then
+    assertThat(
+            RecordingExporter.incidentRecords(IncidentIntent.RESOLVED)
+                .withRecordKey(incident.getKey())
+                .exists())
+        .isTrue();
+    final var terminated =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+            .withRecordKey(outerKey)
+            .getFirst();
+    final var deleted =
+        RecordingExporter.compensationSubscriptionRecords()
+            .withIntent(CompensationSubscriptionIntent.DELETED)
+            .withRecordKey(deferred.getKey())
+            .getFirst();
+    assertThat(deleted.getPosition()).isLessThan(terminated.getPosition());
+  }
+
+  /** Starts a compensation whose second boundary is paused while a parallel branch keeps going. */
+  private long startPausedCompensationWithParallelBranch(final String processId) {
+    final var work = processId + "-work";
+    final var undo = processId + "-undo";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .parallelGateway("fork")
+                .subProcess("outer")
+                .embeddedSubProcess()
+                .startEvent()
+                .subProcess("repeat")
+                .multiInstance(m -> m.zeebeInputCollectionExpression("[1,2]"))
+                .embeddedSubProcess()
+                .startEvent()
+                .serviceTask(
+                    "work",
+                    task ->
+                        task.zeebeJobType(work)
+                            .boundaryEvent("paused-boundary")
+                            .compensation(handler -> handler.serviceTask(undo).zeebeJobType(undo)))
+                .endEvent()
+                .subProcessDone()
+                .intermediateThrowEvent("throw")
+                .compensateEventDefinition()
+                .compensateEventDefinitionDone()
+                .endEvent()
+                .subProcessDone()
+                .endEvent()
+                .moveToNode("fork")
+                .serviceTask("keep", task -> task.zeebeJobType(processId + "-keep"))
+                .endEvent()
+                .done())
+        .deploy();
+    final var processInstanceKey = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    for (final var job :
+        RecordingExporter.jobRecords(JobIntent.CREATED)
+            .withProcessInstanceKey(processInstanceKey)
+            .withType(work)
+            .limit(2)
+            .toList()) {
+      ENGINE.job().withKey(job.getKey()).complete();
+    }
+    RecordingExporter.incidentRecords(IncidentIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .withElementId("paused-boundary")
+        .getFirst();
+    return processInstanceKey;
   }
 
   @Test

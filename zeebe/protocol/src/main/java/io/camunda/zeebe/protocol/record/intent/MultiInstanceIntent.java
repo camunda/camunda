@@ -16,7 +16,8 @@
 package io.camunda.zeebe.protocol.record.intent;
 
 public enum MultiInstanceIntent implements ProcessInstanceRelatedIntent {
-  INPUT_COLLECTION_EVALUATED(0);
+  INPUT_COLLECTION_EVALUATED(0),
+  COMPLETION_CONDITION_FULFILLED(1);
 
   final short value;
 
@@ -27,6 +28,9 @@ public enum MultiInstanceIntent implements ProcessInstanceRelatedIntent {
   public static Intent from(final short value) {
     if (value == 0) {
       return INPUT_COLLECTION_EVALUATED;
+    }
+    if (value == 1) {
+      return COMPLETION_CONDITION_FULFILLED;
     }
     return Intent.UNKNOWN;
   }

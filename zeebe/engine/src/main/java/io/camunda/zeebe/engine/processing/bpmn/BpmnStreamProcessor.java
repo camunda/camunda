@@ -16,11 +16,15 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementProcessor.TransitionOu
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnLoopDetectionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.LoopDetectionFilter;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.MultiInstanceInputCollectionBehavior;
 import io.camunda.zeebe.engine.processing.common.EventTriggerBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.common.ValidationException;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableExclusiveGateway;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
@@ -72,6 +76,8 @@ public final class BpmnStreamProcessor
   private final EventTriggerBehavior eventTriggerBehavior;
   private final VariableBehavior variableBehavior;
   private final EventScopeInstanceState eventScopeInstanceState;
+  private final BpmnLoopDetectionBehavior loopDetectionBehavior;
+  private final MultiInstanceInputCollectionBehavior inputCollectionBehavior;
 
   private final VariableSourceRecord listenerCompletionSource =
       new VariableSourceRecord().setType(VariableOperationType.EXECUTION_LISTENER_COMPLETION);
@@ -96,6 +102,7 @@ public final class BpmnStreamProcessor
             bpmnBehaviors.jobBehavior(),
             bpmnBehaviors.eventSubscriptionBehavior(),
             bpmnBehaviors.incidentBehavior(),
+            bpmnBehaviors.inputCollectionBehavior(),
             bpmnBehaviors.userTaskBehavior(),
             processEngineMetrics,
             this::getContainerProcessor,
@@ -114,6 +121,12 @@ public final class BpmnStreamProcessor
     eventTriggerBehavior = bpmnBehaviors.eventTriggerBehavior();
     variableBehavior = bpmnBehaviors.variableBehavior();
     eventScopeInstanceState = processingState.getEventScopeInstanceState();
+    loopDetectionBehavior = bpmnBehaviors.loopDetectionBehavior();
+    inputCollectionBehavior = bpmnBehaviors.inputCollectionBehavior();
+  }
+
+  public BpmnStateTransitionBehavior stateTransitionBehavior() {
+    return stateTransitionBehavior;
   }
 
   private BpmnElementContainerProcessor<ExecutableFlowElement> getContainerProcessor(
@@ -141,9 +154,17 @@ public final class BpmnStreamProcessor
               LOGGER.trace("Process process instance event [context: {}]", context);
               processEvent(intent, processor, element);
             },
-            violation ->
-                rejectionWriter.appendRejection(
-                    record, RejectionType.INVALID_STATE, violation.getMessage()));
+            violation -> {
+              rejectionWriter.appendRejection(
+                  record, RejectionType.INVALID_STATE, violation.getMessage());
+              if (intent == ProcessInstanceIntent.ACTIVATE_ELEMENT) {
+                final var flowScope = stateBehavior.getFlowScopeInstance(context);
+                if (flowScope != null
+                    && flowScope.getPendingChildActivationKey() == record.getKey()) {
+                  stateTransitionBehavior.discardPendingChildActivation(flowScope);
+                }
+              }
+            });
   }
 
   @Override
@@ -205,10 +226,17 @@ public final class BpmnStreamProcessor
 
     switch (intent) {
       case ACTIVATE_ELEMENT:
+        // If the element instance already exists when its ACTIVATE_ELEMENT command is processed,
+        // the command is being re-processed to resolve an incident. Loop detection is then skipped
+        // so the retry can proceed instead of raising the same incident again; the retry cooldown
+        // governs re-raising on later (fresh) activations.
+        final boolean isIncidentResolution = stateBehavior.getElementInstance(context) != null;
         final var activatingContext = stateTransitionBehavior.transitionToActivating(context);
         stateTransitionBehavior
-            .onElementActivating(element, activatingContext)
-            .flatMap(ok -> beforeActivating(element, processor, activatingContext))
+            .onElementActivating(element, activatingContext, isIncidentResolution)
+            .flatMap(ok -> runLoopDetection(element, activatingContext, isIncidentResolution))
+            .flatMap(
+                ok -> beforeActivating(element, processor, activatingContext, isIncidentResolution))
             .ifLeft(failure -> incidentBehavior.createIncident(failure, activatingContext));
         break;
       case COMPLETE_ELEMENT:
@@ -279,24 +307,46 @@ public final class BpmnStreamProcessor
   private Either<Failure, ?> beforeActivating(
       final ExecutableFlowElement element,
       final BpmnElementProcessor<ExecutableFlowElement> processor,
-      final BpmnElementContext context) {
+      final BpmnElementContext context,
+      final boolean isIncidentResolution) {
 
     if (element instanceof final ExecutableMultiInstanceBody multiInstanceBody) {
-      final List<ExecutionListener> beforeAllListeners =
-          multiInstanceBody.getBeforeAllExecutionListeners();
-      if (!beforeAllListeners.isEmpty()) {
-        return createExecutionListenerJob(context, element, beforeAllListeners.getFirst());
+      final var listenerIndex =
+          isIncidentResolution
+              ? stateBehavior.getElementInstance(context).getExecutionListenerIndex()
+              : 0;
+      final var nextListener =
+          findNextExecutionListener(
+              multiInstanceBody.getBeforeAllExecutionListeners(), listenerIndex);
+      if (nextListener.isPresent()) {
+        return createExecutionListenerJob(context, element, nextListener.get());
       }
     }
 
-    // No beforeAll listeners — proceed with normal activation.
-    return runActivationChain(element, processor, context);
+    return runActivationChain(element, processor, context, isIncidentResolution);
   }
 
   private Either<Failure, ?> runActivationChain(
       final ExecutableFlowElement element,
       final BpmnElementProcessor<ExecutableFlowElement> processor,
-      final BpmnElementContext context) {
+      final BpmnElementContext context,
+      final boolean isIncidentResolution) {
+    if (!isIncidentResolution
+        && element instanceof final ExecutableExclusiveGateway gateway
+        && loopDetectionBehavior.canDeferExclusiveGatewayBreach(gateway)) {
+      return processors.getExclusiveGatewayProcessor().finalizeActivation(gateway, context, true);
+    }
+    if (!isIncidentResolution
+        && element instanceof final ExecutableMultiInstanceBody multiInstanceBody) {
+      final var emptyCollectionCheck =
+          loopDetectionBehavior.checkEmptyMultiInstanceBodyActivationThreshold(
+              context,
+              multiInstanceBody.getInnerActivity().getElementType(),
+              () -> isInputCollectionEmpty(multiInstanceBody, context));
+      if (emptyCollectionCheck.isLeft()) {
+        return emptyCollectionCheck;
+      }
+    }
     return processor
         .onActivate(element, context)
         .flatMap(ok -> afterActivating(element, processor, context));
@@ -372,7 +422,7 @@ public final class BpmnStreamProcessor
         element,
         context,
         ExecutableFlowNode::getBeforeAllExecutionListeners,
-        (el, ctx) -> runActivationChain(el, processor, ctx));
+        (el, ctx) -> runActivationChain(el, processor, ctx, false));
   }
 
   public Either<Failure, ?> onStartExecutionListenerComplete(
@@ -473,6 +523,43 @@ public final class BpmnStreamProcessor
                   context.getElementInstanceKey(),
                   eventTrigger.getElementId());
             });
+  }
+
+  /**
+   * Runs the loop-detection activation-threshold check when it applies to this element activation,
+   * otherwise short-circuits to success.
+   */
+  private Either<Failure, ?> runLoopDetection(
+      final ExecutableFlowElement element,
+      final BpmnElementContext context,
+      final boolean isIncidentResolution) {
+    if (isIncidentResolution) {
+      // Resolving a loop-detection incident lets the activation proceed instead of raising the same
+      // incident again; the retry cooldown governs re-raising on later fresh activations.
+      return BpmnElementProcessor.SUCCESS;
+    }
+    if (!LoopDetectionFilter.shouldCount(context.getRecordValue())) {
+      return BpmnElementProcessor.SUCCESS;
+    }
+    // Multi-instance children are gated on the body type being enabled and are checked against
+    // their own (inner) element type; all other elements use the plain activation-threshold check.
+    final var flowScopeInstance = stateBehavior.getFlowScopeInstance(context);
+    if (LoopDetectionFilter.isMultiInstanceChild(flowScopeInstance)) {
+      return loopDetectionBehavior.checkMultiInstanceChildActivationThreshold(context);
+    }
+    if (element instanceof final ExecutableExclusiveGateway gateway
+        && loopDetectionBehavior.canDeferExclusiveGatewayBreach(gateway)) {
+      return BpmnElementProcessor.SUCCESS;
+    }
+    return loopDetectionBehavior.checkActivationThreshold(context);
+  }
+
+  private boolean isInputCollectionEmpty(
+      final ExecutableMultiInstanceBody element, final BpmnElementContext context) {
+    // An invalid collection is not treated as empty: the body raises its own incident on
+    // activation.
+    final var inputCollection = inputCollectionBehavior.getInputCollection(element, context);
+    return inputCollection.isRight() && inputCollection.get().isEmpty();
   }
 
   private ExecutableFlowElement getElement(

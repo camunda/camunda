@@ -13,8 +13,10 @@ import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.processing.Rejection;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCompensationSubscriptionBehaviour;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnUserTaskBehavior;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
@@ -57,6 +59,7 @@ import io.camunda.zeebe.protocol.record.intent.ProcessInstanceModificationIntent
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.BpmnEventType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationActivateInstructionValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationMoveInstructionValue;
@@ -71,6 +74,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -215,6 +219,8 @@ public final class ProcessInstanceModificationModifyProcessor
   private final BpmnUserTaskBehavior userTaskBehavior;
   private final CaseBehavior caseBehavior;
   private final CslAuthorizationCheck cslCheck;
+  private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
+  private final BpmnStateTransitionBehavior stateTransitionBehavior;
 
   public ProcessInstanceModificationModifyProcessor(
       final Writers writers,
@@ -222,6 +228,7 @@ public final class ProcessInstanceModificationModifyProcessor
       final ProcessState processState,
       final AsyncRequestState asyncRequestState,
       final BpmnBehaviors bpmnBehaviors,
+      final BpmnStateTransitionBehavior stateTransitionBehavior,
       final CslAuthorizationCheck cslCheck) {
     stateWriter = writers.state();
     commandWriter = writers.command();
@@ -242,6 +249,8 @@ public final class ProcessInstanceModificationModifyProcessor
                     .setType(VariableOperationType.PROCESS_INSTANCE_MODIFICATION));
     userTaskBehavior = bpmnBehaviors.userTaskBehavior();
     caseBehavior = bpmnBehaviors.caseBehavior();
+    compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
+    this.stateTransitionBehavior = stateTransitionBehavior;
     this.cslCheck = cslCheck;
   }
 
@@ -398,6 +407,7 @@ public final class ProcessInstanceModificationModifyProcessor
                 })
             .collect(Collectors.toSet());
 
+    final var suspendedBatchScopes = new LinkedHashSet<Long>();
     terminateInstructions.forEach(
         instruction -> {
           extendedRecord.addTerminateInstruction(instruction);
@@ -410,10 +420,16 @@ public final class ProcessInstanceModificationModifyProcessor
             return;
           }
           final var flowScopeKey = elementInstance.getValue().getFlowScopeKey();
+          final var suspendedBatchScope =
+              stateTransitionBehavior.getBatchScopeBlockedBy(elementInstance);
+          if (suspendedBatchScope > 0) {
+            suspendedBatchScopes.add(suspendedBatchScope);
+          }
 
           terminateElement(elementInstance);
           terminateFlowScopes(flowScopeKey, requiredKeysForActivation, process);
         });
+    suspendedBatchScopes.forEach(stateTransitionBehavior::resumeSuspendedChildInstanceBatch);
 
     stateWriter.appendFollowUpEvent(
         eventKey, ProcessInstanceModificationIntent.MODIFIED, extendedRecord);
@@ -905,6 +921,7 @@ public final class ProcessInstanceModificationModifyProcessor
         .flatMap(
             valid ->
                 validateElementInstanceExists(process, terminateInstructions, processInstanceKey))
+        .flatMap(valid -> validateNoCompensationBoundaryTermination(terminateInstructions))
         .flatMap(valid -> validateVariableScopeExists(process, activateInstructions))
         .flatMap(valid -> validateVariableScopeIsFlowScope(process, activateInstructions))
         .flatMap(valid -> validateAncestorKeys(process, activateInstructions, processInstanceKey))
@@ -1232,6 +1249,57 @@ public final class ProcessInstanceModificationModifyProcessor
     return Either.left(new Rejection(RejectionType.INVALID_ARGUMENT, reason));
   }
 
+  /**
+   * A compensation boundary paused by a loop-detection incident and the throw waiting for it must
+   * go down together: terminating only one of them strands the other. Terminating a common ancestor
+   * in the same request takes both down, so it is allowed.
+   */
+  private Either<Rejection, ?> validateNoCompensationBoundaryTermination(
+      final List<ProcessInstanceModificationTerminateInstructionValue> terminateInstructions) {
+    final var terminatedKeys =
+        terminateInstructions.stream()
+            .map(ProcessInstanceModificationTerminateInstructionValue::getElementInstanceKey)
+            .collect(Collectors.toSet());
+    for (final var key : terminatedKeys) {
+      final var element = elementInstanceState.getInstance(key).getValue();
+      if (element.getBpmnEventType() != BpmnEventType.COMPENSATION
+          || isAncestorTerminated(element.getFlowScopeKey(), terminatedKeys)) {
+        continue;
+      }
+      if (element.getBpmnElementType() == BpmnElementType.BOUNDARY_EVENT) {
+        return Either.left(
+            new Rejection(
+                RejectionType.INVALID_STATE,
+                "Cannot terminate compensation boundary event instance '%d' independently; resolve its incident or terminate its enclosing scope."
+                    .formatted(key)));
+      }
+      if (compensationSubscriptionBehaviour.hasDeferredCompensation(
+          element.getTenantId(), element.getProcessInstanceKey(), key)) {
+        return Either.left(
+            new Rejection(
+                RejectionType.INVALID_STATE,
+                "Cannot terminate compensation throw event instance '%d' independently; resolve the incident of its paused compensation boundary event or terminate its enclosing scope."
+                    .formatted(key)));
+      }
+    }
+    return VALID;
+  }
+
+  private boolean isAncestorTerminated(final long flowScopeKey, final Set<Long> terminatedKeys) {
+    var scopeKey = flowScopeKey;
+    while (scopeKey > 0) {
+      if (terminatedKeys.contains(scopeKey)) {
+        return true;
+      }
+      final var scope = elementInstanceState.getInstance(scopeKey);
+      if (scope == null) {
+        return false;
+      }
+      scopeKey = scope.getValue().getFlowScopeKey();
+    }
+    return false;
+  }
+
   private Either<Rejection, ?> validateVariableScopeExists(
       final DeployedProcess process,
       final List<ProcessInstanceModificationActivateInstructionValue> activateInstructions) {
@@ -1442,6 +1510,14 @@ public final class ProcessInstanceModificationModifyProcessor
       userTaskBehavior.cancelUserTask(currentElement);
       incidentBehavior.resolveIncidents(elementInstanceKey);
       catchEventBehavior.unsubscribeFromEvents(elementInstanceKey);
+      if (elementInstanceRecord.getBpmnEventType() == BpmnEventType.COMPENSATION
+          && (elementType == BpmnElementType.END_EVENT
+              || elementType == BpmnElementType.INTERMEDIATE_THROW_EVENT)) {
+        compensationSubscriptionBehaviour.deleteSubscriptionsOfDeferredCompensation(
+            elementInstanceRecord.getTenantId(),
+            elementInstanceRecord.getProcessInstanceKey(),
+            elementInstanceKey);
+      }
 
       elementInstancesTerminating.addAll(
           getChildInstances(elementType, elementInstanceKey, currentElement));

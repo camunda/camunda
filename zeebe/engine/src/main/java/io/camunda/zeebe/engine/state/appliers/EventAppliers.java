@@ -121,7 +121,20 @@ public final class EventAppliers implements EventApplier {
     registerBufferedCommandAppliers(state);
     register(ProcessInstanceResultIntent.COMPLETED, NOOP_EVENT_APPLIER);
     register(ProcessInstanceBatchIntent.ACTIVATED, NOOP_EVENT_APPLIER);
+    register(
+        ProcessInstanceBatchIntent.ACTIVATED,
+        2,
+        new ProcessInstanceBatchActivatedV2Applier(state.getElementInstanceState()));
     register(ProcessInstanceBatchIntent.TERMINATED, NOOP_EVENT_APPLIER);
+    register(
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_QUEUED,
+        new ProcessInstanceBatchChildActivationQueuedApplier(state.getElementInstanceState()));
+    register(
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_DISCARDED,
+        new ProcessInstanceBatchChildActivationDiscardedApplier(state.getElementInstanceState()));
+    register(
+        ProcessInstanceBatchIntent.ACTIVATION_RESUMED,
+        new ProcessInstanceBatchActivationResumedApplier(state.getElementInstanceState()));
     register(ElementInstanceWalkIntent.SUSPENDED, NOOP_EVENT_APPLIER);
 
     registerProcessAppliers(state);
@@ -372,6 +385,9 @@ public final class EventAppliers implements EventApplier {
     register(
         MultiInstanceIntent.INPUT_COLLECTION_EVALUATED,
         new MultiInstanceInputCollectionEvaluatedApplier(state.getMultiInstanceState()));
+    register(
+        MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+        new MultiInstanceCompletionConditionFulfilledApplier(state.getElementInstanceState()));
   }
 
   private void registerUsageMetricsAppliers(final MutableProcessingState state) {
@@ -461,6 +477,11 @@ public final class EventAppliers implements EventApplier {
         ProcessInstanceIntent.ELEMENT_ACTIVATING,
         3,
         new ProcessInstanceElementActivatingV3Applier(
+            elementInstanceState, processState, eventScopeInstanceState));
+    register(
+        ProcessInstanceIntent.ELEMENT_ACTIVATING,
+        4,
+        new ProcessInstanceElementActivatingV4Applier(
             elementInstanceState, processState, eventScopeInstanceState));
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATED,
@@ -838,6 +859,11 @@ public final class EventAppliers implements EventApplier {
         2,
         new IncidentCreatedV2Applier(state.getIncidentState(), state.getJobState()));
     register(
+        IncidentIntent.CREATED,
+        3,
+        new IncidentCreatedV3Applier(
+            state.getIncidentState(), state.getJobState(), state.getElementInstanceState()));
+    register(
         IncidentIntent.RESOLVED,
         1,
         new IncidentResolvedV1Applier(
@@ -857,7 +883,13 @@ public final class EventAppliers implements EventApplier {
         4,
         new IncidentResolvedV4Applier(
             state.getIncidentState(), state.getJobState(), state.getElementInstanceState()));
+    register(
+        IncidentIntent.RESOLVED,
+        5,
+        new IncidentResolvedV5Applier(
+            state.getIncidentState(), state.getJobState(), state.getElementInstanceState()));
     register(IncidentIntent.MIGRATED, new IncidentMigratedApplier(state.getIncidentState()));
+    register(IncidentIntent.MIGRATED, 2, new IncidentMigratedV2Applier(state.getIncidentState()));
   }
 
   private void registerProcessMessageSubscriptionEventAppliers(final MutableProcessingState state) {
@@ -1041,6 +1073,10 @@ public final class EventAppliers implements EventApplier {
             processingState.getCompensationSubscriptionState()));
     register(
         CompensationSubscriptionIntent.TRIGGERED,
+        new CompensationSubscriptionTriggeredApplier(
+            processingState.getCompensationSubscriptionState()));
+    register(
+        CompensationSubscriptionIntent.TRIGGER_DEFERRED,
         new CompensationSubscriptionTriggeredApplier(
             processingState.getCompensationSubscriptionState()));
     register(

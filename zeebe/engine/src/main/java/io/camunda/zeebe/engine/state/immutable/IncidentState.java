@@ -23,6 +23,8 @@ public interface IncidentState {
 
   long getJobIncidentKey(long jobKey);
 
+  boolean hasUnresolvedLoopDetectionIncident(long processInstanceKey, String elementId);
+
   boolean isJobIncident(IncidentRecord record);
 
   void forExistingProcessIncident(

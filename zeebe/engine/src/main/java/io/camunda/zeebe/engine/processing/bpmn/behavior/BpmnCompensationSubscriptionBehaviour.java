@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 import static java.util.function.Predicate.not;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBoundaryEvent;
@@ -51,18 +52,24 @@ public class BpmnCompensationSubscriptionBehaviour {
   private final ProcessState processState;
   private final TypedCommandWriter commandWriter;
   private final BpmnStateBehavior stateBehavior;
+  private final BpmnLoopDetectionBehavior loopDetectionBehavior;
+  private final BpmnIncidentBehavior incidentBehavior;
 
   public BpmnCompensationSubscriptionBehaviour(
       final KeyGenerator keyGenerator,
       final ProcessingState processingState,
       final Writers writers,
-      final BpmnStateBehavior stateBehavior) {
+      final BpmnStateBehavior stateBehavior,
+      final BpmnLoopDetectionBehavior loopDetectionBehavior,
+      final BpmnIncidentBehavior incidentBehavior) {
     this.keyGenerator = keyGenerator;
     processState = processingState.getProcessState();
     compensationSubscriptionState = processingState.getCompensationSubscriptionState();
     stateWriter = writers.state();
     commandWriter = writers.command();
     this.stateBehavior = stateBehavior;
+    this.loopDetectionBehavior = loopDetectionBehavior;
+    this.incidentBehavior = incidentBehavior;
   }
 
   public void createCompensationSubscription(
@@ -152,13 +159,13 @@ public class BpmnCompensationSubscriptionBehaviour {
       final Predicate<CompensationSubscription> subscriptionFilter) {
     final List<Long> compensationScopeKeys = getCompensationScopeKeys(element, context);
 
-    // ignore subscriptions that are already triggered
+    // Ignore subscriptions already assigned to a throw, including deferred ones.
     final var notTriggeredSubscriptions =
         compensationSubscriptionState
             .findSubscriptionsByProcessInstanceKey(
                 context.getTenantId(), context.getProcessInstanceKey())
             .stream()
-            .filter(not(BpmnCompensationSubscriptionBehaviour::isCompensationTriggered))
+            .filter(not(BpmnCompensationSubscriptionBehaviour::isAssignedToThrow))
             .toList();
 
     // filter subscriptions by their scope
@@ -202,7 +209,7 @@ public class BpmnCompensationSubscriptionBehaviour {
     return element.getFlowScope().getElementType() == BpmnElementType.EVENT_SUB_PROCESS;
   }
 
-  private static boolean isCompensationTriggered(
+  private static boolean isAssignedToThrow(
       final CompensationSubscription compensationSubscription) {
     return !compensationSubscription.getRecord().getThrowEventId().isEmpty();
   }
@@ -215,15 +222,103 @@ public class BpmnCompensationSubscriptionBehaviour {
 
     // invoke the compensation handler if present
     if (hasCompensationHandler(subscription)) {
-      compensationHandlerInstanceKey =
-          activateCompensationHandler(context, subscription.getRecord().getCompensableActivityId());
+      final var boundaryEvent =
+          getCompensationBoundaryEvent(
+              context, subscription.getRecord().getCompensableActivityId());
+      final var completing = activateCompensationBoundaryEvent(context, boundaryEvent);
+      final var activationCheck = loopDetectionBehavior.checkActivationThreshold(completing);
+      if (activationCheck.isLeft()) {
+        final var deferred =
+            assignToThrow(context, subscription)
+                .setDeferredBoundaryEventInstanceKey(completing.getElementInstanceKey());
+        stateWriter.appendFollowUpEvent(
+            subscription.getKey(), CompensationSubscriptionIntent.TRIGGER_DEFERRED, deferred);
+        incidentBehavior.createIncident(activationCheck.getLeft(), completing);
+        return;
+      }
+
+      completeCompensationBoundaryEvent(completing);
+      compensationHandlerInstanceKey = activateCompensationHandler(context, boundaryEvent);
     }
 
-    // mark the subscription as triggered
-    appendCompensationSubscriptionTriggerEvent(
-        context, subscription, compensationHandlerInstanceKey);
+    finishTriggeringSubscription(
+        context, subscriptions, subscription, compensationHandlerInstanceKey);
+  }
 
-    // propagate the compensation to subprocesses
+  /** Returns whether the throw event waits for a boundary paused by a loop-detection incident. */
+  public boolean hasDeferredCompensation(
+      final String tenantId, final long processInstanceKey, final long throwEventInstanceKey) {
+    return compensationSubscriptionState
+        .findSubscriptionsByThrowEventInstanceKey(
+            tenantId, processInstanceKey, throwEventInstanceKey)
+        .stream()
+        .anyMatch(BpmnCompensationSubscriptionBehaviour::isDeferred);
+  }
+
+  public void deleteSubscriptionsOfDeferredCompensation(
+      final String tenantId, final long processInstanceKey, final long throwEventInstanceKey) {
+    final var subscriptions =
+        compensationSubscriptionState.findSubscriptionsByThrowEventInstanceKey(
+            tenantId, processInstanceKey, throwEventInstanceKey);
+    if (subscriptions.stream().anyMatch(BpmnCompensationSubscriptionBehaviour::isDeferred)) {
+      subscriptions.forEach(this::appendCompensationSubscriptionDeleteEvent);
+    }
+  }
+
+  private static boolean isDeferred(final CompensationSubscription subscription) {
+    return subscription.getRecord().getDeferredBoundaryEventInstanceKey() > 0;
+  }
+
+  public boolean resumeDeferredCompensation(
+      final BpmnElementContext boundaryContext, final ExecutableBoundaryEvent boundaryEvent) {
+    final var subscriptions =
+        compensationSubscriptionState.findSubscriptionsByProcessInstanceKey(
+            boundaryContext.getTenantId(), boundaryContext.getProcessInstanceKey());
+    final var deferred =
+        subscriptions.stream()
+            .filter(
+                subscription ->
+                    subscription.getRecord().getDeferredBoundaryEventInstanceKey()
+                        == boundaryContext.getElementInstanceKey())
+            .findFirst();
+    if (deferred.isEmpty()) {
+      return false;
+    }
+
+    final var subscription = deferred.get();
+    final var throwEventKey = subscription.getRecord().getThrowEventInstanceKey();
+    final var throwEvent = stateBehavior.getElementInstance(throwEventKey);
+    if (throwEvent == null) {
+      throw new BpmnProcessingException(
+          boundaryContext,
+          "No compensation throw event found for key '%d'".formatted(throwEventKey));
+    }
+    final var throwContext = new BpmnElementContextImpl();
+    throwContext.init(throwEventKey, throwEvent.getValue(), throwEvent.getState());
+
+    completeCompensationBoundaryEvent(boundaryContext);
+    final var handlerKey = activateCompensationHandler(throwContext, boundaryEvent);
+    finishTriggeringSubscription(
+        throwContext,
+        subscriptions.stream()
+            .filter(not(BpmnCompensationSubscriptionBehaviour::isAssignedToThrow))
+            .toList(),
+        subscription,
+        handlerKey);
+    return true;
+  }
+
+  private void finishTriggeringSubscription(
+      final BpmnElementContext context,
+      final Collection<CompensationSubscription> subscriptions,
+      final CompensationSubscription subscription,
+      final long compensationHandlerInstanceKey) {
+    final var triggered =
+        assignToThrow(context, subscription)
+            .setDeferredBoundaryEventInstanceKey(-1)
+            .setCompensationHandlerInstanceKey(compensationHandlerInstanceKey);
+    stateWriter.appendFollowUpEvent(
+        subscription.getKey(), CompensationSubscriptionIntent.TRIGGERED, triggered);
     triggerCompensationFromTopToBottom(
         context, subscriptions, subscription.getRecord().getCompensableActivityInstanceKey());
   }
@@ -233,12 +328,7 @@ public class BpmnCompensationSubscriptionBehaviour {
   }
 
   private long activateCompensationHandler(
-      final BpmnElementContext context, final String elementId) {
-
-    final var boundaryEvent = getCompensationBoundaryEvent(context, elementId);
-    activateAndCompleteCompensationBoundaryEvent(context, boundaryEvent);
-
-    // activate the compensation handler
+      final BpmnElementContext context, final ExecutableBoundaryEvent boundaryEvent) {
     final var compensationHandler = boundaryEvent.getCompensation().getCompensationHandler();
 
     final var compensationHandlerRecord = new ProcessInstanceRecord();
@@ -282,7 +372,7 @@ public class BpmnCompensationSubscriptionBehaviour {
                     "No compensation boundary event found for activity '%s'".formatted(elementId)));
   }
 
-  private void activateAndCompleteCompensationBoundaryEvent(
+  private BpmnElementContext activateCompensationBoundaryEvent(
       final BpmnElementContext context, final ExecutableBoundaryEvent boundaryEvent) {
 
     final long boundaryEventKey = keyGenerator.nextKey();
@@ -306,26 +396,28 @@ public class BpmnCompensationSubscriptionBehaviour {
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, boundaryEventRecord);
     stateWriter.appendFollowUpEvent(
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, boundaryEventRecord);
+
     stateWriter.appendFollowUpEvent(
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_COMPLETING, boundaryEventRecord);
-    stateWriter.appendFollowUpEvent(
-        boundaryEventKey, ProcessInstanceIntent.ELEMENT_COMPLETED, boundaryEventRecord);
+    final var completing = new BpmnElementContextImpl();
+    completing.init(
+        boundaryEventKey, boundaryEventRecord, ProcessInstanceIntent.ELEMENT_COMPLETING);
+    return completing;
   }
 
-  private void appendCompensationSubscriptionTriggerEvent(
-      final BpmnElementContext context,
-      final CompensationSubscription subscription,
-      final long compensationHandlerInstanceKey) {
-
-    final var key = subscription.getKey();
-    final var compensationRecord = subscription.getRecord();
-    compensationRecord
-        .setThrowEventId(BufferUtil.bufferAsString(context.getElementId()))
-        .setThrowEventInstanceKey(context.getElementInstanceKey())
-        .setCompensationHandlerInstanceKey(compensationHandlerInstanceKey);
-
+  private void completeCompensationBoundaryEvent(final BpmnElementContext context) {
     stateWriter.appendFollowUpEvent(
-        key, CompensationSubscriptionIntent.TRIGGERED, compensationRecord);
+        context.getElementInstanceKey(),
+        ProcessInstanceIntent.ELEMENT_COMPLETED,
+        context.getRecordValue());
+  }
+
+  private static CompensationSubscriptionRecord assignToThrow(
+      final BpmnElementContext context, final CompensationSubscription subscription) {
+    return subscription
+        .getRecord()
+        .setThrowEventId(BufferUtil.bufferAsString(context.getElementId()))
+        .setThrowEventInstanceKey(context.getElementInstanceKey());
   }
 
   private void triggerCompensationFromTopToBottom(
@@ -352,7 +444,7 @@ public class BpmnCompensationSubscriptionBehaviour {
         .findSubscriptionsByProcessInstanceKey(
             context.getTenantId(), context.getProcessInstanceKey())
         .stream()
-        .filter(BpmnCompensationSubscriptionBehaviour::isCompensationTriggered)
+        .filter(BpmnCompensationSubscriptionBehaviour::isAssignedToThrow)
         .filter(
             subscription ->
                 subscription.getRecord().getCompensationHandlerInstanceKey()

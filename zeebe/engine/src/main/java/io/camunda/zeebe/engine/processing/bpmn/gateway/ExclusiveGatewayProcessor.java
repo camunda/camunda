@@ -13,6 +13,7 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementProcessor;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnLoopDetectionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
@@ -34,6 +35,7 @@ public final class ExclusiveGatewayProcessor
   private final BpmnIncidentBehavior incidentBehavior;
   private final ExpressionProcessor expressionBehavior;
   private final BpmnJobBehavior jobBehavior;
+  private final BpmnLoopDetectionBehavior loopDetectionBehavior;
 
   public ExclusiveGatewayProcessor(
       final BpmnBehaviors behaviors, final BpmnStateTransitionBehavior stateTransitionBehavior) {
@@ -41,6 +43,7 @@ public final class ExclusiveGatewayProcessor
     expressionBehavior = behaviors.expressionProcessor();
     incidentBehavior = behaviors.incidentBehavior();
     jobBehavior = behaviors.jobBehavior();
+    loopDetectionBehavior = behaviors.loopDetectionBehavior();
   }
 
   @Override
@@ -51,10 +54,29 @@ public final class ExclusiveGatewayProcessor
   @Override
   public Either<Failure, ?> finalizeActivation(
       final ExecutableExclusiveGateway element, final BpmnElementContext activating) {
+    return finalizeActivation(element, activating, false);
+  }
+
+  public Either<Failure, ?> finalizeActivation(
+      final ExecutableExclusiveGateway element,
+      final BpmnElementContext activating,
+      final boolean checkLoopDetection) {
     // find outgoing sequence flow with fulfilled condition or the default (or none if implicit end)
     return findSequenceFlowToTake(element, activating)
         .flatMap(
             optFlow -> {
+              if (checkLoopDetection) {
+                final var check = loopDetectionBehavior.checkActivationThreshold(activating);
+                if (check.isLeft()
+                    && !optFlow
+                        .map(
+                            flow ->
+                                loopDetectionBehavior.isSelectedActivityDueToBreach(
+                                    activating, flow))
+                        .orElse(false)) {
+                  return Either.left(check.getLeft());
+                }
+              }
               final var activated =
                   stateTransitionBehavior.transitionToActivated(activating, element.getEventType());
               final var completing = stateTransitionBehavior.transitionToCompleting(activated);

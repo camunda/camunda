@@ -47,6 +47,7 @@ public final class BpmnElementProcessors {
 
   private final Map<BpmnElementType, BpmnElementProcessor<?>> processors =
       new EnumMap<>(BpmnElementType.class);
+  private final ExclusiveGatewayProcessor exclusiveGatewayProcessor;
 
   public BpmnElementProcessors(
       final BpmnBehaviors bpmnBehaviors,
@@ -80,9 +81,9 @@ public final class BpmnElementProcessors {
         BpmnElementType.TASK, new UndefinedTaskProcessor(bpmnBehaviors, stateTransitionBehavior));
 
     // gateways
-    processors.put(
-        BpmnElementType.EXCLUSIVE_GATEWAY,
-        new ExclusiveGatewayProcessor(bpmnBehaviors, stateTransitionBehavior));
+    exclusiveGatewayProcessor =
+        new ExclusiveGatewayProcessor(bpmnBehaviors, stateTransitionBehavior);
+    processors.put(BpmnElementType.EXCLUSIVE_GATEWAY, exclusiveGatewayProcessor);
     processors.put(
         BpmnElementType.PARALLEL_GATEWAY,
         new ParallelGatewayProcessor(bpmnBehaviors, stateTransitionBehavior));
@@ -138,6 +139,10 @@ public final class BpmnElementProcessors {
     processors.put(
         BpmnElementType.BOUNDARY_EVENT,
         new BoundaryEventProcessor(bpmnBehaviors, stateTransitionBehavior));
+  }
+
+  ExclusiveGatewayProcessor getExclusiveGatewayProcessor() {
+    return exclusiveGatewayProcessor;
   }
 
   public <T extends ExecutableFlowElement> BpmnElementProcessor<T> getProcessor(

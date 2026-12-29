@@ -19,6 +19,10 @@
     "type" : "long",
     "hasDefault" : true
   },
+  "deferredBoundaryEventInstanceKey" : {
+    "type" : "long",
+    "hasDefault" : true
+  },
   "processDefinitionKey" : {
     "type" : "long",
     "hasDefault" : true
