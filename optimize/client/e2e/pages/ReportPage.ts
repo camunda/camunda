@@ -115,6 +115,19 @@ export class ReportPage {
     await this.choose('Visualization', visualization);
   }
 
+  // Opens the aggregation tab tip next to the measure and returns its panel.
+  async openAggregationTypes(): Promise<Locator> {
+    const aggregation = this.page.locator('.AggregationType');
+    await aggregation.getByRole('button').first().click();
+    const panel = aggregation.locator('.popoverContent');
+    await expect(panel).toBeVisible();
+    return panel;
+  }
+
+  async setAggregation(panel: Locator, name: string, enabled: boolean): Promise<void> {
+    await setToggle(panel.getByRole('switch', {name, exact: true}), enabled);
+  }
+
   async addMeasure(measure: string): Promise<void> {
     await this.page.getByRole('button', {name: '+ Add measure'}).click();
     await this.pickMenuItem(measure);
