@@ -1,5 +1,6 @@
 # description: Deletes expired load test namespaces based on TTL deadline labels.
 #              Posts deleted namespaces to Slack.
+# calls: loadtestctl cleanup (load-tests/loadtestctl)
 # type: CI
 # owner: camunda/reliability-testing
 name: Camunda Load Test TTL Cleanup
@@ -42,11 +43,14 @@ jobs:
           token: ${{ env.TELEPORT_JOIN_TOKEN }}
           kubernetes-cluster: ${{ env.CLUSTER }}
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
       - name: Delete namespaces eligible for deletion
         id: delete-namespaces
-        run: .github/scripts/clean-up-load-test-namespaces.sh --execute "${DATE}"
+        run: load-tests/loadtestctl/loadtestctl cleanup --execute --result-file "${GITHUB_OUTPUT}"
         env:
-          DATE: ${{ inputs.date }}
+          # Empty on scheduled runs, which loadtestctl treats as today.
+          LOADTESTCTL_CLEANUP_DATE: ${{ inputs.date }}
 
       - name: Import Slack webhook from Vault
         if: always()
