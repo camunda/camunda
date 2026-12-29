@@ -33,7 +33,9 @@ import org.slf4j.Marker;
  *
  * <p>The throttle is shared by all log levels and all threads that use the same instance: when
  * several threads log at the same time, exactly one of them wins the interval. Use a separate
- * instance for each use case, so that unrelated messages do not hide each other.
+ * instance for each use case, so that unrelated messages do not hide each other. A call at a level
+ * that the wrapped logger has disabled is ignored: it neither takes the interval nor counts as
+ * suppressed.
  *
  * <p>To show that something is still going on, a message that is logged after other calls were
  * suppressed gets a suffix such as {@code [3 suppressed since last log, ongoing for 1m 5s]}. The
@@ -93,27 +95,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void trace(final String s) {
-    checkAndLog(suffix -> log.trace(s + suffix));
+    checkAndLog(log.isTraceEnabled(), suffix -> log.trace(s + suffix));
   }
 
   @Override
   public void trace(final String s, final Object o) {
-    checkAndLog(suffix -> log.trace(s + suffix, o));
+    checkAndLog(log.isTraceEnabled(), suffix -> log.trace(s + suffix, o));
   }
 
   @Override
   public void trace(final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.trace(s + suffix, o, o1));
+    checkAndLog(log.isTraceEnabled(), suffix -> log.trace(s + suffix, o, o1));
   }
 
   @Override
   public void trace(final String s, final Object... objects) {
-    checkAndLog(suffix -> log.trace(s + suffix, objects));
+    checkAndLog(log.isTraceEnabled(), suffix -> log.trace(s + suffix, objects));
   }
 
   @Override
   public void trace(final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.trace(s + suffix, throwable));
+    checkAndLog(log.isTraceEnabled(), suffix -> log.trace(s + suffix, throwable));
   }
 
   @Override
@@ -123,27 +125,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void trace(final Marker marker, final String s) {
-    checkAndLog(suffix -> log.trace(marker, s + suffix));
+    checkAndLog(log.isTraceEnabled(marker), suffix -> log.trace(marker, s + suffix));
   }
 
   @Override
   public void trace(final Marker marker, final String s, final Object o) {
-    checkAndLog(suffix -> log.trace(marker, s + suffix, o));
+    checkAndLog(log.isTraceEnabled(marker), suffix -> log.trace(marker, s + suffix, o));
   }
 
   @Override
   public void trace(final Marker marker, final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.trace(marker, s + suffix, o, o1));
+    checkAndLog(log.isTraceEnabled(marker), suffix -> log.trace(marker, s + suffix, o, o1));
   }
 
   @Override
   public void trace(final Marker marker, final String s, final Object... objects) {
-    checkAndLog(suffix -> log.trace(marker, s + suffix, objects));
+    checkAndLog(log.isTraceEnabled(marker), suffix -> log.trace(marker, s + suffix, objects));
   }
 
   @Override
   public void trace(final Marker marker, final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.trace(marker, s + suffix, throwable));
+    checkAndLog(log.isTraceEnabled(marker), suffix -> log.trace(marker, s + suffix, throwable));
   }
 
   @Override
@@ -153,27 +155,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void debug(final String s) {
-    checkAndLog(suffix -> log.debug(s + suffix));
+    checkAndLog(log.isDebugEnabled(), suffix -> log.debug(s + suffix));
   }
 
   @Override
   public void debug(final String s, final Object o) {
-    checkAndLog(suffix -> log.debug(s + suffix, o));
+    checkAndLog(log.isDebugEnabled(), suffix -> log.debug(s + suffix, o));
   }
 
   @Override
   public void debug(final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.debug(s + suffix, o, o1));
+    checkAndLog(log.isDebugEnabled(), suffix -> log.debug(s + suffix, o, o1));
   }
 
   @Override
   public void debug(final String s, final Object... objects) {
-    checkAndLog(suffix -> log.debug(s + suffix, objects));
+    checkAndLog(log.isDebugEnabled(), suffix -> log.debug(s + suffix, objects));
   }
 
   @Override
   public void debug(final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.debug(s + suffix, throwable));
+    checkAndLog(log.isDebugEnabled(), suffix -> log.debug(s + suffix, throwable));
   }
 
   @Override
@@ -183,27 +185,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void debug(final Marker marker, final String s) {
-    checkAndLog(suffix -> log.debug(marker, s + suffix));
+    checkAndLog(log.isDebugEnabled(marker), suffix -> log.debug(marker, s + suffix));
   }
 
   @Override
   public void debug(final Marker marker, final String s, final Object o) {
-    checkAndLog(suffix -> log.debug(marker, s + suffix, o));
+    checkAndLog(log.isDebugEnabled(marker), suffix -> log.debug(marker, s + suffix, o));
   }
 
   @Override
   public void debug(final Marker marker, final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.debug(marker, s + suffix, o, o1));
+    checkAndLog(log.isDebugEnabled(marker), suffix -> log.debug(marker, s + suffix, o, o1));
   }
 
   @Override
   public void debug(final Marker marker, final String s, final Object... objects) {
-    checkAndLog(suffix -> log.debug(marker, s + suffix, objects));
+    checkAndLog(log.isDebugEnabled(marker), suffix -> log.debug(marker, s + suffix, objects));
   }
 
   @Override
   public void debug(final Marker marker, final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.debug(marker, s + suffix, throwable));
+    checkAndLog(log.isDebugEnabled(marker), suffix -> log.debug(marker, s + suffix, throwable));
   }
 
   @Override
@@ -213,27 +215,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void info(final String s) {
-    checkAndLog(suffix -> log.info(s + suffix));
+    checkAndLog(log.isInfoEnabled(), suffix -> log.info(s + suffix));
   }
 
   @Override
   public void info(final String s, final Object o) {
-    checkAndLog(suffix -> log.info(s + suffix, o));
+    checkAndLog(log.isInfoEnabled(), suffix -> log.info(s + suffix, o));
   }
 
   @Override
   public void info(final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.info(s + suffix, o, o1));
+    checkAndLog(log.isInfoEnabled(), suffix -> log.info(s + suffix, o, o1));
   }
 
   @Override
   public void info(final String s, final Object... objects) {
-    checkAndLog(suffix -> log.info(s + suffix, objects));
+    checkAndLog(log.isInfoEnabled(), suffix -> log.info(s + suffix, objects));
   }
 
   @Override
   public void info(final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.info(s + suffix, throwable));
+    checkAndLog(log.isInfoEnabled(), suffix -> log.info(s + suffix, throwable));
   }
 
   @Override
@@ -243,27 +245,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void info(final Marker marker, final String s) {
-    checkAndLog(suffix -> log.info(marker, s + suffix));
+    checkAndLog(log.isInfoEnabled(marker), suffix -> log.info(marker, s + suffix));
   }
 
   @Override
   public void info(final Marker marker, final String s, final Object o) {
-    checkAndLog(suffix -> log.info(marker, s + suffix, o));
+    checkAndLog(log.isInfoEnabled(marker), suffix -> log.info(marker, s + suffix, o));
   }
 
   @Override
   public void info(final Marker marker, final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.info(marker, s + suffix, o, o1));
+    checkAndLog(log.isInfoEnabled(marker), suffix -> log.info(marker, s + suffix, o, o1));
   }
 
   @Override
   public void info(final Marker marker, final String s, final Object... objects) {
-    checkAndLog(suffix -> log.info(marker, s + suffix, objects));
+    checkAndLog(log.isInfoEnabled(marker), suffix -> log.info(marker, s + suffix, objects));
   }
 
   @Override
   public void info(final Marker marker, final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.info(marker, s + suffix, throwable));
+    checkAndLog(log.isInfoEnabled(marker), suffix -> log.info(marker, s + suffix, throwable));
   }
 
   @Override
@@ -273,27 +275,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void warn(final String s) {
-    checkAndLog(suffix -> log.warn(s + suffix));
+    checkAndLog(log.isWarnEnabled(), suffix -> log.warn(s + suffix));
   }
 
   @Override
   public void warn(final String s, final Object o) {
-    checkAndLog(suffix -> log.warn(s + suffix, o));
+    checkAndLog(log.isWarnEnabled(), suffix -> log.warn(s + suffix, o));
   }
 
   @Override
   public void warn(final String s, final Object... objects) {
-    checkAndLog(suffix -> log.warn(s + suffix, objects));
+    checkAndLog(log.isWarnEnabled(), suffix -> log.warn(s + suffix, objects));
   }
 
   @Override
   public void warn(final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.warn(s + suffix, o, o1));
+    checkAndLog(log.isWarnEnabled(), suffix -> log.warn(s + suffix, o, o1));
   }
 
   @Override
   public void warn(final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.warn(s + suffix, throwable));
+    checkAndLog(log.isWarnEnabled(), suffix -> log.warn(s + suffix, throwable));
   }
 
   @Override
@@ -303,27 +305,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void warn(final Marker marker, final String s) {
-    checkAndLog(suffix -> log.warn(marker, s + suffix));
+    checkAndLog(log.isWarnEnabled(marker), suffix -> log.warn(marker, s + suffix));
   }
 
   @Override
   public void warn(final Marker marker, final String s, final Object o) {
-    checkAndLog(suffix -> log.warn(marker, s + suffix, o));
+    checkAndLog(log.isWarnEnabled(marker), suffix -> log.warn(marker, s + suffix, o));
   }
 
   @Override
   public void warn(final Marker marker, final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.warn(marker, s + suffix, o, o1));
+    checkAndLog(log.isWarnEnabled(marker), suffix -> log.warn(marker, s + suffix, o, o1));
   }
 
   @Override
   public void warn(final Marker marker, final String s, final Object... objects) {
-    checkAndLog(suffix -> log.warn(marker, s + suffix, objects));
+    checkAndLog(log.isWarnEnabled(marker), suffix -> log.warn(marker, s + suffix, objects));
   }
 
   @Override
   public void warn(final Marker marker, final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.warn(marker, s + suffix, throwable));
+    checkAndLog(log.isWarnEnabled(marker), suffix -> log.warn(marker, s + suffix, throwable));
   }
 
   @Override
@@ -333,27 +335,27 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void error(final String s) {
-    checkAndLog(suffix -> log.error(s + suffix));
+    checkAndLog(log.isErrorEnabled(), suffix -> log.error(s + suffix));
   }
 
   @Override
   public void error(final String s, final Object o) {
-    checkAndLog(suffix -> log.error(s + suffix, o));
+    checkAndLog(log.isErrorEnabled(), suffix -> log.error(s + suffix, o));
   }
 
   @Override
   public void error(final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.error(s + suffix, o, o1));
+    checkAndLog(log.isErrorEnabled(), suffix -> log.error(s + suffix, o, o1));
   }
 
   @Override
   public void error(final String s, final Object... objects) {
-    checkAndLog(suffix -> log.error(s + suffix, objects));
+    checkAndLog(log.isErrorEnabled(), suffix -> log.error(s + suffix, objects));
   }
 
   @Override
   public void error(final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.error(s + suffix, throwable));
+    checkAndLog(log.isErrorEnabled(), suffix -> log.error(s + suffix, throwable));
   }
 
   @Override
@@ -363,30 +365,34 @@ public class ThrottledLogger implements Logger {
 
   @Override
   public void error(final Marker marker, final String s) {
-    checkAndLog(suffix -> log.error(marker, s + suffix));
+    checkAndLog(log.isErrorEnabled(marker), suffix -> log.error(marker, s + suffix));
   }
 
   @Override
   public void error(final Marker marker, final String s, final Object o) {
-    checkAndLog(suffix -> log.error(marker, s + suffix, o));
+    checkAndLog(log.isErrorEnabled(marker), suffix -> log.error(marker, s + suffix, o));
   }
 
   @Override
   public void error(final Marker marker, final String s, final Object o, final Object o1) {
-    checkAndLog(suffix -> log.error(marker, s + suffix, o, o1));
+    checkAndLog(log.isErrorEnabled(marker), suffix -> log.error(marker, s + suffix, o, o1));
   }
 
   @Override
   public void error(final Marker marker, final String s, final Object... objects) {
-    checkAndLog(suffix -> log.error(marker, s + suffix, objects));
+    checkAndLog(log.isErrorEnabled(marker), suffix -> log.error(marker, s + suffix, objects));
   }
 
   @Override
   public void error(final Marker marker, final String s, final Throwable throwable) {
-    checkAndLog(suffix -> log.error(marker, s + suffix, throwable));
+    checkAndLog(log.isErrorEnabled(marker), suffix -> log.error(marker, s + suffix, throwable));
   }
 
-  private void checkAndLog(final Consumer<String> logger) {
+  private void checkAndLog(final boolean enabled, final Consumer<String> logger) {
+    if (!enabled) {
+      return;
+    }
+
     final var decision = nextDecision();
     if (decision.log()) {
       logger.accept(decision.suffix());
