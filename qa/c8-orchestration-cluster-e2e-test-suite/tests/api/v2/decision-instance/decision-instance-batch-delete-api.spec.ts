@@ -243,6 +243,14 @@ test.describe.parallel('Delete Decision Instances Batch API Tests', () => {
     await test.step('The decision instance still exists', async () => {
       const res = await getDecisionInstance(request, decisionInstanceKey);
       await assertStatusCode(res, 200);
+      await validateResponse(
+        {
+          path: '/decision-instances/{decisionEvaluationInstanceKey}',
+          method: 'GET',
+          status: '200',
+        },
+        res,
+      );
     });
   });
 

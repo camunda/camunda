@@ -159,6 +159,10 @@ test.describe('Job Batch Update Priority API Tests', () => {
         data: {filter: {type: batchPriorityJobType}},
       });
       await assertStatusCode(res, 200);
+      await validateResponse(
+        {path: '/jobs/search', method: 'POST', status: '200'},
+        res,
+      );
       return (await res.json()).items;
     };
     const updatePriority = (jobKey: Record<string, unknown>) =>
@@ -190,6 +194,10 @@ test.describe('Job Batch Update Priority API Tests', () => {
     await test.step('The same list without null updates only the named job', async () => {
       const res = await updatePriority({$in: [namedJobKey]});
       await assertStatusCode(res, 200);
+      await validateResponse(
+        {path: '/jobs/batch-update', method: 'POST', status: '200'},
+        res,
+      );
       const {batchOperationKey} = await res.json();
       await expectBatchState(request, batchOperationKey, 'COMPLETED');
       await expect(async () => {
