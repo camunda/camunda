@@ -54,7 +54,10 @@ export {
   type Authorization,
   expectAuthorizationCanNotBeFound,
 } from './authorization-requestHelpers';
-export {searchVariableByNameAndProcessInstanceKey} from './variable-requestHelpers';
+export {
+  searchVariableByNameAndProcessInstanceKey,
+  expectVariableValues,
+} from './variable-requestHelpers';
 export {assertRoleInResponse} from './role-requestHelpers';
 export {assertClientsInResponse} from './clients-requestHelpers';
 export {

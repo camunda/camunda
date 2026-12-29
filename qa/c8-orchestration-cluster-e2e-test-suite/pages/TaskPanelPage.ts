@@ -23,6 +23,7 @@ class TaskPanelPage {
   readonly taskListPageBanner: Locator;
   readonly collapseFilter: Locator;
   readonly completedHeading: Locator;
+  readonly autoSelectSwitch: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -43,6 +44,15 @@ class TaskPanelPage {
     this.completedHeading = page.getByRole('heading', {
       name: 'completed',
     });
+    this.autoSelectSwitch = page.getByRole('switch', {
+      name: 'Auto-select first available task',
+    });
+  }
+
+  async turnOnAutoSelect(): Promise<void> {
+    // Carbon draws the toggle inside its label, which covers the switch.
+    await this.page.locator('label[for="toggle-auto-select-task"]').click();
+    await expect(this.autoSelectSwitch).toBeChecked();
   }
 
   async openTask(name: string) {
@@ -170,6 +180,10 @@ class TaskPanelPage {
     return this.page.goto(`/tasklist/${taskKey}`);
   }
 
+  taskLinkByKey(userTaskKey: string): Locator {
+    return this.availableTasks.locator(`a[href*="/tasklist/${userTaskKey}"]`);
+  }
+
   private getTaskCards(task: TaskCard): Locator {
     let taskCards = this.taskCards.filter({
       has: this.page.getByText(task.name, {exact: true}),
@@ -205,6 +219,29 @@ class TaskPanelPage {
     for (const task of tasks) {
       await expect(this.getTaskCards(task)).toHaveCount(0);
     }
+  }
+
+  async assertTaskListed(userTaskKey: string): Promise<void> {
+    await expect(this.taskLinkByKey(userTaskKey)).toBeVisible({timeout: 60000});
+  }
+
+  async listedTaskKeys(): Promise<string[]> {
+    const hrefs = await this.taskCards
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((link) => link.getAttribute('href') ?? ''),
+      );
+    return hrefs.map((href) => href.match(/\/tasklist\/(\d+)/)?.[1] ?? href);
+  }
+
+  /**
+   * Asserts the whole list, in any order. Only usable under a filter that no
+   * other test's tasks can match.
+   */
+  async assertListedTasks(userTaskKeys: string[]): Promise<void> {
+    await expect
+      .poll(async () => (await this.listedTaskKeys()).sort(), {timeout: 30000})
+      .toEqual([...userTaskKeys].sort());
   }
 }
 
