@@ -30,11 +30,13 @@ import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+@NullMarked
 @Component
 @Profile("worker")
 public class Worker {
@@ -149,7 +151,7 @@ public class Worker {
   private boolean publishMessage(final String correlationKey) {
     final var messageName = workerCfg.getMessageName();
 
-    LOGGER.debug("Publish message '{}' with correlation key '{}'", messageName, correlationKey);
+    LOGGER.trace("Publish message '{}' with correlation key '{}'", messageName, correlationKey);
     final var messageSendFuture =
         client
             .newPublishMessageCommand()
@@ -163,7 +165,7 @@ public class Worker {
       return true;
     } catch (final Exception ex) {
       resultMetrics.recordMessagePublication(ex);
-      THROTTLED_LOGGER.error(
+      THROTTLED_LOGGER.warn(
           "Exception on publishing a message with name {} and correlationKey {}",
           messageName,
           correlationKey,
@@ -178,18 +180,18 @@ public class Worker {
       final var elapsedTime = System.currentTimeMillis() - startHandlingTime;
       if (elapsedTime < completionDelay) {
         final long sleepTime = completionDelay - elapsedTime;
-        LOGGER.debug("Sleep for {} ms", sleepTime);
+        LOGGER.trace("Sleep for {} ms", sleepTime);
         Thread.sleep(sleepTime);
       } else {
-        LOGGER.debug(
+        LOGGER.trace(
             "Skip sleep. Elapsed time {} is larger than {} completion delay.",
             elapsedTime,
             completionDelay);
       }
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
-      THROTTLED_LOGGER.error(
-          "Interrupted during completion delay sleep of {} ms", completionDelay, e);
+      // not throttled: a call at a disabled level would still use up the throttle interval
+      LOGGER.debug("Interrupted during completion delay sleep of {} ms", completionDelay, e);
     } catch (final Exception e) {
       THROTTLED_LOGGER.error("Exception on sleep with completion delay {}", completionDelay, e);
     }

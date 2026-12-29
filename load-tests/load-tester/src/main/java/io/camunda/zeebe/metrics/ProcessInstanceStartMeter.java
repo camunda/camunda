@@ -28,6 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +40,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+@NullMarked
 @Component
 @Profile("starter")
 @ConditionalOnProperty(
@@ -201,12 +204,12 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
   private void checkForProcessInstances() {
     final var batchKeys = pendingInstances.oldestKeys(AVAILABILITY_CHECK_BATCH_SIZE);
     if (batchKeys.isEmpty()) {
-      LOG.debug("No instances awaiting, skip check for process instances.");
+      LOG.trace("No instances awaiting, skip check for process instances.");
       rescheduleCheck(0);
       return;
     }
 
-    LOG.debug(
+    LOG.trace(
         "Current instances awaiting {}, checking {}", pendingInstances.size(), batchKeys.size());
     final var startQueryTime = clock.getNanos();
     findAvailableInstances(batchKeys)
@@ -225,10 +228,10 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
                   final boolean resultPageFull =
                       error == null && availableInstances.size() >= AVAILABILITY_CHECK_BATCH_SIZE;
                   if (error == null) {
-                    LOG.debug("Available process instances items: {}", availableInstances.size());
+                    LOG.trace("Available process instances items: {}", availableInstances.size());
                     processAvailableInstances(availableInstances);
                   } else {
-                    LOG.error("Error while checking for available process instances", error);
+                    LOG.warn("Error while checking for available process instances", error);
                   }
                   if (resultPageFull) {
                     fullPageCounter.increment();
@@ -299,7 +302,7 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
     final long now = clock.getNanos();
     for (final var instance : removed) {
       final long durationNanos = now - instance.startTimeNanos();
-      LOG.debug(
+      LOG.trace(
           "Process instance {} {} after {} ms",
           instance.processInstanceKey(),
           outcome,
@@ -340,8 +343,8 @@ public class ProcessInstanceStartMeter implements AutoCloseable {
      *
      * @param processInstanceKeys the list of process instance keys to check
      * @return a CompletionStage that, when completed, provides the list of available process
-     *     instance keys
+     *     instance keys; a {@code null} return counts as a failed check
      */
-    CompletionStage<List<Long>> findAvailableInstances(List<Long> processInstanceKeys);
+    @Nullable CompletionStage<List<Long>> findAvailableInstances(List<Long> processInstanceKeys);
   }
 }
