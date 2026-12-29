@@ -25,7 +25,9 @@ import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 @ExcludeAuthorizationCheck
 public final class ProcessInstanceBatchActivateProcessor
     implements TypedRecordProcessor<ProcessInstanceBatchRecord>,
@@ -33,6 +35,8 @@ public final class ProcessInstanceBatchActivateProcessor
 
   public static final String PARENT_NOT_FOUND_ERROR_MESSAGE =
       "Expected to activate child for batch element instance, but no parent element instance found for key '%s'. The parent was likely terminated before processing this batch activation.";
+  public static final String PARENT_NOT_ACTIVE_ERROR_MESSAGE =
+      "Expected to activate child for batch element instance with key '%s', but the parent element instance is in state '%s' instead of 'ELEMENT_ACTIVATED'. It was likely completed or terminated before processing this batch activation.";
   private final StateWriter stateWriter;
   private final TypedCommandWriter commandWriter;
   private final KeyGenerator keyGenerator;
@@ -65,6 +69,15 @@ public final class ProcessInstanceBatchActivateProcessor
           record,
           RejectionType.INVALID_STATE,
           PARENT_NOT_FOUND_ERROR_MESSAGE.formatted(batchElementInstanceKey));
+      return;
+    }
+
+    if (parentElementInstance.getState() != ProcessInstanceIntent.ELEMENT_ACTIVATED) {
+      rejectionWriter.appendRejection(
+          record,
+          RejectionType.INVALID_STATE,
+          PARENT_NOT_ACTIVE_ERROR_MESSAGE.formatted(
+              batchElementInstanceKey, parentElementInstance.getState()));
       return;
     }
 
