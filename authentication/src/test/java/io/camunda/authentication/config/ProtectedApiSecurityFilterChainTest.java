@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.authentication.config.controllers.TestApiController;
 import io.camunda.authentication.config.controllers.WebSecurityConfigTestContext;
+import io.camunda.security.spring.security.CamundaSecurityFilterChainConstants;
+import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
@@ -177,16 +179,30 @@ public class ProtectedApiSecurityFilterChainTest extends AbstractWebSecurityConf
 
   @Test
   public void shouldReachV1RedirectForPostWithoutCsrfToken() {
+    // given: a CSRF token is only required once a session exists
+    final Cookie sessionCookie =
+        logInAsDemo("https://localhost/login")
+            .getResponse()
+            .getCookie(CamundaSecurityFilterChainConstants.SESSION_COOKIE);
+    assertThat(sessionCookie).isNotNull();
+
     // when
-    final MvcTestResult result =
-        mockMvcTester
-            .post()
-            .headers(basicAuthDemo())
-            .uri("https://localhost" + TestApiController.V1_REDIRECT_USER_TASK_ENDPOINT)
-            .exchange();
+    final MvcTestResult v1Result =
+        postWithSession(sessionCookie, TestApiController.V1_REDIRECT_USER_TASK_ENDPOINT);
+    final MvcTestResult v2Result =
+        postWithSession(sessionCookie, TestApiController.DUMMY_V2_API_ENDPOINT);
 
     // then
-    assertThat(result).hasStatusOk();
+    assertThat(v1Result).hasStatusOk();
+    assertMissingCsrfToken(v2Result);
+  }
+
+  private MvcTestResult postWithSession(final Cookie sessionCookie, final String endpoint) {
+    return mockMvcTester
+        .post()
+        .cookie(sessionCookie)
+        .uri("https://localhost" + endpoint)
+        .exchange();
   }
 
   private static HttpHeaders basicAuthDemo() {
