@@ -8,14 +8,10 @@
 package io.camunda.zeebe.util.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.ignoreStubs;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -23,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -31,16 +28,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.Marker;
 import org.slf4j.event.Level;
+import org.slf4j.event.LoggingEvent;
+import org.slf4j.spi.LoggingEventAware;
 
 final class ThrottledLoggerTest {
 
@@ -80,8 +79,7 @@ final class ThrottledLoggerTest {
     }
 
     // then
-    verify(delegate, times(1)).debug("message");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate)).containsExactly("message");
   }
 
   @ParameterizedTest
@@ -93,14 +91,13 @@ final class ThrottledLoggerTest {
     final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     final var arguments = argumentsOf(method);
     method.invoke(logger, arguments);
-    clearInvocations(delegate);
 
     // when the level is enabled within the same interval
     levelEnabled.set(true);
     method.invoke(logger, arguments);
 
-    // then the call is logged, and the disabled one is not reported as suppressed
-    method.invoke(verify(delegate), arguments);
+    // then the call is logged once, and the disabled one is not reported as suppressed
+    assertThat(messagesSentTo(delegate)).containsExactly("message");
   }
 
   @Test
@@ -118,7 +115,7 @@ final class ThrottledLoggerTest {
     logger.warn("message");
 
     // then the next message reports no suppressed call
-    verify(delegate, times(2)).warn("message");
+    assertThat(messagesSentTo(delegate)).containsExactly("message", "message");
   }
 
   @ParameterizedTest
@@ -130,7 +127,7 @@ final class ThrottledLoggerTest {
     final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
     Arrays.stream(Level.values())
         .filter(level -> !level.name().equalsIgnoreCase(method.getName()))
-        .forEach(level -> log(logger, level, "other"));
+        .forEach(level -> logger.atLevel(level).log("other"));
     final var arguments = argumentsOf(method);
 
     // when the overload is called twice within the interval
@@ -138,7 +135,29 @@ final class ThrottledLoggerTest {
     method.invoke(logger, arguments);
 
     // then only the first of the two calls is logged
-    method.invoke(verify(delegate), arguments);
+    assertThat(messagesSentTo(delegate)).containsOnlyOnce("message");
+  }
+
+  @ParameterizedTest
+  @MethodSource("loggingMethods")
+  void shouldForwardEveryOverloadWithItsMarkerArgumentsAndCause(final Method method)
+      throws Exception {
+    // given
+    final var delegate = enabledDelegate();
+    final var logger = new ThrottledLogger(delegate, INTERVAL, clock);
+    final var arguments = argumentsOf(method);
+
+    // when
+    method.invoke(logger, arguments);
+
+    // then
+    final var event = eventsSentTo(delegate).getFirst();
+    assertThat(event.getLevel().name()).isEqualToIgnoringCase(method.getName());
+    assertThat(event.getMessage()).isEqualTo("message");
+    assertThat(event.getMarkers()).isEqualTo(takesMarker(method) ? List.of(arguments[0]) : null);
+    assertThat(argumentsAndCauseOf(event)).isEqualTo(valuesAfterTheMessage(method, arguments));
+    assertThat(event.getThrowable())
+        .isSameAs(arguments[arguments.length - 1] instanceof final Throwable cause ? cause : null);
   }
 
   @Test
@@ -155,8 +174,9 @@ final class ThrottledLoggerTest {
     logger.warn("warning");
 
     // then the suppressed warning is reported on the warning, not on the error
-    verify(delegate).error("error");
-    verify(delegate).warn("warning [1 suppressed since last log, ongoing for 10s]");
+    assertThat(messagesSentTo(delegate))
+        .containsExactly(
+            "warning", "error", "warning [1 suppressed since last log, ongoing for 10s]");
   }
 
   @Test
@@ -175,9 +195,8 @@ final class ThrottledLoggerTest {
     logger.debug("message");
 
     // then
-    verify(delegate).debug("message");
-    verify(delegate).debug("message [9 suppressed since last log, ongoing for 10s]");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate))
+        .containsExactly("message", "message [9 suppressed since last log, ongoing for 10s]");
   }
 
   @Test
@@ -193,7 +212,8 @@ final class ThrottledLoggerTest {
     }
 
     // then the count restarts after each logged message, the duration keeps growing
-    verify(delegate).debug("message [9 suppressed since last log, ongoing for 1m 0s]");
+    assertThat(messagesSentTo(delegate))
+        .contains("message [9 suppressed since last log, ongoing for 1m 0s]");
   }
 
   @ParameterizedTest
@@ -210,7 +230,9 @@ final class ThrottledLoggerTest {
     logger.warn("message");
 
     // then
-    verify(delegate).warn("message [1 suppressed since last log, ongoing for " + formatted + "]");
+    assertThat(messagesSentTo(delegate))
+        .containsExactly(
+            "message", "message [1 suppressed since last log, ongoing for " + formatted + "]");
   }
 
   @Test
@@ -227,8 +249,7 @@ final class ThrottledLoggerTest {
     logger.debug("message");
 
     // then
-    verify(delegate, times(3)).debug("message");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate)).containsExactly("message", "message", "message");
   }
 
   @Test
@@ -245,9 +266,8 @@ final class ThrottledLoggerTest {
     logger.debug("message");
 
     // then the suppressed call is still reported, but the new streak has no duration yet
-    verify(delegate).debug("message");
-    verify(delegate).debug("message [1 suppressed since last log]");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate))
+        .containsExactly("message", "message [1 suppressed since last log]");
   }
 
   @Test
@@ -265,8 +285,12 @@ final class ThrottledLoggerTest {
     logger.warn("second {}", "b", error);
 
     // then
-    verify(delegate).warn("first {}", "a", error);
-    verify(delegate).warn("second {} [1 suppressed since last log, ongoing for 10s]", "b", error);
+    final var events = eventsSentTo(delegate);
+    assertThat(events)
+        .extracting(LoggingEvent::getMessage)
+        .containsExactly("first {}", "second {} [1 suppressed since last log, ongoing for 10s]");
+    assertThat(events.getLast().getArguments()).containsExactly("b");
+    assertThat(events.getLast().getThrowable()).isSameAs(error);
   }
 
   @Test
@@ -286,8 +310,7 @@ final class ThrottledLoggerTest {
     } finally {
       Thread.interrupted();
     }
-    verify(delegate).debug("first");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate)).containsExactly("first");
   }
 
   @Test
@@ -314,9 +337,8 @@ final class ThrottledLoggerTest {
     }
 
     // and only its first call is logged, like for any other thread
-    verify(delegate).debug("first");
-    verify(delegate).debug("interrupted [1 suppressed since last log, ongoing for 10s]");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate))
+        .containsExactly("first", "interrupted [1 suppressed since last log, ongoing for 10s]");
   }
 
   @Test
@@ -344,8 +366,7 @@ final class ThrottledLoggerTest {
 
     // and it was counted as suppressed
     logger.debug("next");
-    verify(delegate).debug("next [1 suppressed since last log]");
-    verifyNoMoreInteractions(ignoreStubs(delegate));
+    assertThat(messagesSentTo(delegate)).containsExactly("next [1 suppressed since last log]");
   }
 
   @Test
@@ -382,13 +403,9 @@ final class ThrottledLoggerTest {
 
       // then exactly two messages were logged, and no suppressed call was lost; calls racing the
       // first message may be reported on it rather than on the second one
-      final var messages = ArgumentCaptor.forClass(String.class);
-      verify(delegate, times(2)).debug(messages.capture());
-      verifyNoMoreInteractions(ignoreStubs(delegate));
-      assertThat(
-              messages.getAllValues().stream()
-                  .mapToLong(ThrottledLoggerTest::suppressedCount)
-                  .sum())
+      final var messages = messagesSentTo(delegate);
+      assertThat(messages).hasSize(2);
+      assertThat(messages.stream().mapToLong(ThrottledLoggerTest::suppressedCount).sum())
           .isEqualTo(threads * callsPerThread - 1);
     } finally {
       executor.shutdownNow();
@@ -407,7 +424,7 @@ final class ThrottledLoggerTest {
               return null;
             })
         .when(delegate)
-        .debug(startsWith("message"));
+        .log(any(LoggingEvent.class));
     // the interval only has to outlast the test, so that it cannot expire while the threads race
     final var logger = new ThrottledLogger(delegate, OUTLASTS_THE_TEST);
 
@@ -441,8 +458,7 @@ final class ThrottledLoggerTest {
       executor.shutdown();
       assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
       // callers that lost the race may already be counted on the winner's message
-      verify(delegate, times(1)).debug(startsWith("message"));
-      verifyNoMoreInteractions(ignoreStubs(delegate));
+      assertThat(messagesSentTo(delegate)).singleElement().asString().startsWith("message");
     } finally {
       release.countDown();
       executor.shutdownNow();
@@ -454,24 +470,46 @@ final class ThrottledLoggerTest {
     return matcher.find() ? Long.parseLong(matcher.group(1)) : 0;
   }
 
-  private static Logger enabledDelegate() {
-    final var delegate = mock(Logger.class);
-    when(delegate.isTraceEnabled()).thenReturn(true);
-    when(delegate.isDebugEnabled()).thenReturn(true);
-    when(delegate.isInfoEnabled()).thenReturn(true);
-    when(delegate.isWarnEnabled()).thenReturn(true);
-    when(delegate.isErrorEnabled()).thenReturn(true);
-    return delegate;
+  private static EventLogger enabledDelegate() {
+    return delegate(levelCheck -> true);
   }
 
-  private static void log(final Logger logger, final Level level, final String message) {
-    switch (level) {
-      case ERROR -> logger.error(message);
-      case WARN -> logger.warn(message);
-      case INFO -> logger.info(message);
-      case DEBUG -> logger.debug(message);
-      default -> logger.trace(message);
-    }
+  private static EventLogger delegate(final Predicate<Method> levelCheck) {
+    return mock(
+        EventLogger.class,
+        invocation -> {
+          final var called = invocation.getMethod();
+          if (called.getReturnType() == boolean.class) {
+            return levelCheck.test(called);
+          }
+          return called.isDefault() ? invocation.callRealMethod() : null;
+        });
+  }
+
+  private static List<LoggingEvent> eventsSentTo(final Logger delegate) {
+    return mockingDetails(delegate).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("log"))
+        .map(call -> call.<LoggingEvent>getArgument(0))
+        .toList();
+  }
+
+  private static List<String> messagesSentTo(final Logger delegate) {
+    return eventsSentTo(delegate).stream().map(LoggingEvent::getMessage).toList();
+  }
+
+  private static List<Object> argumentsAndCauseOf(final LoggingEvent event) {
+    return Stream.concat(
+            Stream.ofNullable(event.getArguments()).flatMap(List::stream),
+            Stream.ofNullable(event.getThrowable()))
+        .toList();
+  }
+
+  private static List<Object> valuesAfterTheMessage(final Method method, final Object[] arguments) {
+    return Arrays.stream(arguments)
+        .skip(takesMarker(method) ? 2 : 1)
+        .flatMap(
+            value -> value instanceof final Object[] many ? Arrays.stream(many) : Stream.of(value))
+        .toList();
   }
 
   private static Stream<Method> loggingMethods() {
@@ -485,15 +523,7 @@ final class ThrottledLoggerTest {
    * other check says enabled, so that an overload which asks the wrong one fails the test.
    */
   private static Logger delegateWithLevelCheck(final Method logging, final AtomicBoolean enabled) {
-    return mock(
-        Logger.class,
-        invocation -> {
-          final var called = invocation.getMethod();
-          if (called.getReturnType() != boolean.class) {
-            return null;
-          }
-          return !isLevelCheckOf(called, logging) || enabled.get();
-        });
+    return delegate(check -> !isLevelCheckOf(check, logging) || enabled.get());
   }
 
   private static boolean isLevelCheckOf(final Method check, final Method logging) {
@@ -508,4 +538,7 @@ final class ThrottledLoggerTest {
   private static Object[] argumentsOf(final Method method) {
     return Arrays.stream(method.getParameterTypes()).map(SAMPLE_ARGUMENTS::get).toArray();
   }
+
+  /** A logger that takes whole events, as Logback does, so that the tests can assert on them. */
+  private interface EventLogger extends Logger, LoggingEventAware {}
 }

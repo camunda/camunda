@@ -48,14 +48,9 @@ final class LogThrottle {
     this.lock = lock;
   }
 
-  /**
-   * Runs the message if its level is enabled and the interval has passed, giving it the suffix to
-   * append. A call at a disabled level is ignored.
-   */
-  void logIfDue(final boolean levelEnabled, final Consumer<String> message) {
-    if (levelEnabled) {
-      claimInterval().ifPresentOrElse(message, suppressedCalls::increment);
-    }
+  /** Runs the message if the interval has passed, giving it the suffix to append. */
+  void logIfDue(final Consumer<String> message) {
+    claimInterval().ifPresentOrElse(message, suppressedCalls::increment);
   }
 
   /** The suffix for the message if this call wins the interval, empty if it is suppressed. */
