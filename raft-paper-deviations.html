@@ -63,6 +63,7 @@ html{scroll-padding-top:72px}
 .ph{font-size:clamp(34px,4.6vw,50px)}
 .mx td{white-space:normal}.mx td.mv b{color:var(--acc)}.mx td.md b{color:var(--ink)}.mx td.mn{color:var(--mute)}
 .mx td.mv{background:var(--soft)}
+a.ref{text-decoration:none;border-bottom:1px solid currentColor}a.ref:hover{color:var(--acc)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -119,7 +120,7 @@ html{scroll-padding-top:72px}
 
 <section class="part" id="paper">
 <h2 class="ph">1. Against the Raft paper</h2>
-<p>Ongaro &amp; Ousterhout, <em>In Search of an Understandable Consensus Algorithm (Extended Version)</em>: Figures 2, 3 and 13, sections 5–7. Tests: <code>RaftPaperConformanceTest</code>, 20 tests, 12 failures (D1–D9 and the end-to-end consequences of D2–D4), 8 passes (controls, bounded-disruption checks). E1 and E5 also break paper rules (§6, §7); they are described in part 2.</p>
+<p>Ongaro &amp; Ousterhout, <em>In Search of an Understandable Consensus Algorithm (Extended Version)</em>: Figures 2, 3 and 13, sections 5–7. Tests: <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java"><code>RaftPaperConformanceTest</code></a>, 20 tests, 12 failures (D1–D9 and the end-to-end consequences of D2–D4), 8 passes (controls, bounded-disruption checks). E1 and E5 also break paper rules (§6, §7); they are described in part 2.</p>
 </section>
 
 <h3 id="summary">Paper deviations at a glance</h3>
@@ -138,10 +139,10 @@ html{scroll-padding-top:72px}
 <p class="lbl">Implementation.</p>
 <ul>
 <li><code>InstallResponse</code> carries no term.</li>
-<li>A follower that is already in a higher term answers the old leader's install with an error (<code>roles/PassiveRole.java:599</code>, <code>preProcessInstallRequest</code>).</li>
-<li>The leader's <code>LeaderAppender.handleInstallResponseError</code> (<code>roles/LeaderAppender.java:675</code>) only restarts the snapshot.</li>
-<li><code>recordHeartbeat</code> (<code>LeaderAppender.java:1116</code>) counts the error response as contact with the follower, so the leader's quorum-loss step-down (check-quorum) never fires.</li>
-<li>The follower's polls carry the higher term, but the old leader's <code>LeaderRole.onPoll</code> (<code>roles/LeaderRole.java:560</code>) ignores that term. The follower's log is behind (it needs a snapshot), so it cannot win an election either.</li>
+<li>A follower that is already in a higher term answers the old leader's install with an error (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L599"><code>roles/PassiveRole.java:599</code></a>, <code>preProcessInstallRequest</code>).</li>
+<li>The leader's <code>LeaderAppender.handleInstallResponseError</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderAppender.java#L675"><code>roles/LeaderAppender.java:675</code></a>) only restarts the snapshot.</li>
+<li><code>recordHeartbeat</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderAppender.java#L1116"><code>LeaderAppender.java:1116</code></a>) counts the error response as contact with the follower, so the leader's quorum-loss step-down (check-quorum) never fires.</li>
+<li>The follower's polls carry the higher term, but the old leader's <code>LeaderRole.onPoll</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderRole.java#L560"><code>roles/LeaderRole.java:560</code></a>) ignores that term. The follower's log is behind (it needs a snapshot), so it cannot win an election either.</li>
 </ul>
 <p><span class="lbl">Scenario (3 nodes A, B, C).</span> A leads term t. B is behind A's compaction point, so it needs a snapshot. C, which is up to date, campaigns in t+1, gets B's vote, then crashes. A and B can talk to each other and form a majority, and A has the most recent log, yet:</p>
 <ul>
@@ -149,7 +150,7 @@ html{scroll-padding-top:72px}
 <li>B stays follower of t+1 and cannot be elected;</li>
 <li>nothing commits until C comes back.</li>
 </ul>
-<p><span class="lbl">Proof.</span> Test <code>leaderStepsDownWhenAnInstallIsRejectedWithAHigherTerm</code>, 12 s of wall clock with A and B connected without loss:</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L68"><code>leaderStepsDownWhenAnInstallIsRejectedWithAHigherTerm</code></a>, 12 s of wall clock with A and B connected without loss:</p>
 <pre><code>install-loop: heartbeats=9361 installs=9361 A=LEADER/t1 B=FOLLOWER/t2 failures(B)=0</code></pre>
 <p><span class="lbl">Why it matters.</span> A single node crash, timed after it has collected one vote, makes a 3-node partition unavailable for as long as that node stays down. This is the same class of bug as the earlier fix for Configure (<code>2987196829a</code>), which did not cover Install.</p>
 <p><span class="lbl">Fix direction.</span> Return the follower's term in <code>InstallResponse</code> and step down on a higher one. Or, without a protocol change: do not count an error response as contact, and/or step down in <code>onPoll</code>/<code>onVote</code> when the request's term is higher.</p>
@@ -161,13 +162,13 @@ html{scroll-padding-top:72px}
 <ul>
 <li>When the flush of an append fails, the follower rejects the append.</li>
 <li>If that rejection is lost (request timeout), the leader's next empty append has <code>prevLogIndex</code> equal to the unflushed entry.</li>
-<li>The follower matches that entry in its log, skips the flush because the request has no entries (<code>roles/PassiveRole.java:1024</code>), and answers success.</li>
+<li>The follower matches that entry in its log, skips the flush because the request has no entries (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L1024"><code>roles/PassiveRole.java:1024</code></a>), and answers success.</li>
 <li>The leader then counts the follower in the quorum for an entry that is not on its disk.</li>
 </ul>
 <p class="lbl">Proof.</p>
 <ul>
-<li>Handler test <code>followerAcknowledgesOnlyFlushedEntries</code>:<pre><code>unflushed-ack: acked=3 flushed(B)=2 committed(A)=3</code></pre></li>
-<li>End-to-end test <code>committedEntrySurvivesAPowerLossOfOneMember</code>. A commits entry 3 with B's acknowledgement. B then loses power, which drops what was not flushed, A becomes unreachable, and B and C elect a new leader.
+<li>Handler test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L306"><code>followerAcknowledgesOnlyFlushedEntries</code></a>:<pre><code>unflushed-ack: acked=3 flushed(B)=2 committed(A)=3</code></pre></li>
+<li>End-to-end test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L340"><code>committedEntrySurvivesAPowerLossOfOneMember</code></a>. A commits entry 3 with B's acknowledgement. B then loses power, which drops what was not flushed, A becomes unreachable, and B and C elect a new leader.
 <ul><li>Control (no flush failure): passes, entry 3 survives.</li>
 <li>With the flush failure: C is elected in term 2, and index 3 holds a term-1 entry on A but a term-2 entry on C. The committed entry is overwritten.</li></ul></li>
 </ul>
@@ -179,14 +180,14 @@ html{scroll-padding-top:72px}
 <p><span class="lbl">Paper.</span> Figure 2: <code>currentTerm</code> and <code>votedFor</code> are persistent state, updated on stable storage before responding to RPCs. Moving to a new term resets <code>votedFor</code>.</p>
 <p class="lbl">Implementation.</p>
 <ul>
-<li><code>RaftContext.setTerm</code> (<code>impl/RaftContext.java:1570</code>) writes the term with <code>meta.storeTerm(term)</code>, then clears the vote with <code>meta.clearVote()</code>. These are two separate DSYNC writes.</li>
+<li><code>RaftContext.setTerm</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/impl/RaftContext.java#L1570"><code>impl/RaftContext.java:1570</code></a>) writes the term with <code>meta.storeTerm(term)</code>, then clears the vote with <code>meta.clearVote()</code>. These are two separate DSYNC writes.</li>
 <li>A crash between the two leaves the new term on disk with the <em>previous term's</em> vote.</li>
-<li><code>PassiveRole.handleVote</code> then grants a request from that candidate through its third branch (<code>roles/PassiveRole.java:578</code>, <code>hasVotedFor</code>), which skips the log up-to-date check.</li>
+<li><code>PassiveRole.handleVote</code> then grants a request from that candidate through its third branch (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L578"><code>roles/PassiveRole.java:578</code></a>, <code>hasVotedFor</code>), which skips the log up-to-date check.</li>
 </ul>
 <p class="lbl">Proof.</p>
 <ul>
-<li>Handler test <code>voteOfAnEarlierTermDoesNotSurviveACrashInTheNextTerm</code>: after such a crash, B grants its vote in the new term to C, whose log is shorter.<pre><code>stale-vote: VoteResponse{status=OK, term=2, voted=true}</code></pre></li>
-<li>End-to-end test <code>electedLeaderHasAllCommittedEntries</code>, 5 nodes. N had voted for X in term t; in t the cluster commits index 4 without X. N then crashes between the term write and the vote clear of t+1, and X campaigns in t+1.
+<li>Handler test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L168"><code>voteOfAnEarlierTermDoesNotSurviveACrashInTheNextTerm</code></a>: after such a crash, B grants its vote in the new term to C, whose log is shorter.<pre><code>stale-vote: VoteResponse{status=OK, term=2, voted=true}</code></pre></li>
+<li>End-to-end test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L394"><code>electedLeaderHasAllCommittedEntries</code></a>, 5 nodes. N had voted for X in term t; in t the cluster commits index 4 without X. N then crashes between the term write and the vote clear of t+1, and X campaigns in t+1.
 <ul><li>Control (vote cleared): X stays CANDIDATE.</li>
 <li>With the crash image: N re-grants its stale vote, X is <strong>elected without committed index 4</strong>, and the cluster ends with commit index 3 everywhere.</li></ul>
 <pre><code>completeness crash=true: committed(A)=4 role(X)=LEADER/t3; end: X commit=3 N commit=3 last=3 O commit=3</code></pre></li>
@@ -199,10 +200,10 @@ html{scroll-padding-top:72px}
 <p><span class="lbl">Paper.</span> Figure 3, Leader Completeness / State Machine Safety, which §6 must preserve across configuration changes.</p>
 <p class="lbl">Implementation.</p>
 <ul>
-<li>The commit index is only written to the meta file's buffer and reaches disk with the next flush of the last flushed index (<code>storage/system/MetaStore.java:261</code>).</li>
-<li>On start, a member whose type is PASSIVE truncates “uncommitted” entries down to that persisted commit index (<code>roles/PassiveRole.java:114</code>, <code>truncateUncommittedEntries</code>), deleting entries it had acknowledged.</li>
+<li>The commit index is only written to the meta file's buffer and reaches disk with the next flush of the last flushed index (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/storage/system/MetaStore.java#L261"><code>storage/system/MetaStore.java:261</code></a>).</li>
+<li>On start, a member whose type is PASSIVE truncates “uncommitted” entries down to that persisted commit index (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L114"><code>roles/PassiveRole.java:114</code></a>, <code>truncateUncommittedEntries</code>), deleting entries it had acknowledged.</li>
 </ul>
-<p><span class="lbl">Proof.</span> Test <code>demotedVoterKeepsAcknowledgedEntriesOverACrash</code>: reconfigure {A, B, C} to A ACTIVE, B and C PASSIVE, while C is unreachable. A and B commit the joint configuration and an entry after it. Then B is killed.</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L218"><code>demotedVoterKeepsAcknowledgedEntriesOverACrash</code></a>: reconfigure {A, B, C} to A ACTIVE, B and C PASSIVE, while C is unreachable. A and B commit the joint configuration and an entry after it. Then B is killed.</p>
 <ul>
 <li>Control (no crash): consistent.</li>
 <li>With the crash: B goes from last index 5 to 2, B and C elect C in term 2 while A still leads term 1, and index 3 differs between A and C.</li>
@@ -220,7 +221,7 @@ html{scroll-padding-top:72px}
 <li><code>RaftLog.reset</code> refuses to delete committed entries and throws <code>IllegalStateException</code> (that guard keeps the data safe).</li>
 <li>The exception is not caught. In production, the uncaught-exception handler moves the member to INACTIVE.</li>
 </ul>
-<p><span class="lbl">Proof.</span> Test <code>delayedAppendFromTheLogStartIsHarmless</code>:</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L494"><code>delayedAppendFromTheLogStartIsHarmless</code></a>:</p>
 <pre><code>duplicate-first-append: last 402->402 failure=Uncaught exception java.lang.IllegalStateException:
 Expected to delete index after 1, but it is lower than the commit index 402.</code></pre>
 <p><span class="lbl">Reach.</span> The transport does not duplicate messages, so this needs a very late copy of the request. It is an availability problem for one member, not a safety problem.</p>
@@ -230,7 +231,7 @@ Expected to delete index after 1, but it is lower than the commit index 402.</co
 <div class="dh"><h2>D6 — The leader does not step down on an Install request with a higher term</h2><span class="tag">Low · latent</span></div>
 <p><span class="lbl">Paper.</span> Figure 2, <em>All Servers</em>: a request with a higher term converts the receiver to follower.</p>
 <p><span class="lbl">Implementation.</span> <code>LeaderRole.onInstall</code> updates the term and the leader, but the role stays LEADER.</p>
-<p><span class="lbl">Proof.</span> Test <code>leaderStepsDownOnAnInstallRequestWithAHigherTerm</code>:</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L132"><code>leaderStepsDownOnAnInstallRequestWithAHigherTerm</code></a>:</p>
 <pre><code>leader-install: LEADER term 1->2 leader=DefaultRaftMember{id=1, ...}</code></pre>
 <p><span class="lbl">Reach.</span> Latent: a new leader always sends Configure before any Install, and Configure demotes the old leader. It becomes live if that ordering ever changes or the Configure is lost while the Install arrives (each message type has its own connection).</p>
 </section>
@@ -240,9 +241,9 @@ Expected to delete index after 1, but it is lower than the commit index 402.</co
 <p class="lbl">Implementation.</p>
 <ul>
 <li><code>InactiveRole.onConfigure</code> and <code>PassiveRole.onInstall</code> update term and leader for a candidate, but do not change its role.</li>
-<li>Only Append demotes a candidate (<code>roles/CandidateRole.java:281</code>).</li>
+<li>Only Append demotes a candidate (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/CandidateRole.java#L281"><code>roles/CandidateRole.java:281</code></a>).</li>
 </ul>
-<p><span class="lbl">Proof.</span> Test <code>candidateStepsDownOnAnInstallRequestOfItsTerm</code>:</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L149"><code>candidateStepsDownOnAnInstallRequestOfItsTerm</code></a>:</p>
 <pre><code>candidate-install: CANDIDATE leader=DefaultRaftMember{id=1, ...}</code></pre>
 <p><span class="lbl">Impact.</span> Liveness only. If the appends that follow are lost, the candidate can time out and start another election against a working leader.</p>
 </section>
@@ -250,15 +251,15 @@ Expected to delete index after 1, but it is lower than the commit index 402.</co
 <div class="dh"><h2>D8 — Votes are not ignored while a leader is known to be live</h2><span class="tag">Low · liveness</span></div>
 <p><span class="lbl">Paper.</span> §6: “if a server receives a RequestVote RPC within the minimum election timeout of hearing from a current leader, it does not update its term or grant its vote.”</p>
 <p><span class="lbl">Implementation.</span> Neither the poll (pre-vote) nor the vote handler checks how recently the member heard from the leader. A member whose log is up to date and that cannot reach the leader gets the poll accepted and wins a vote in the next term.</p>
-<p><span class="lbl">Proof.</span> Test <code>followerOfALiveLeaderIgnoresPollsAndVotes</code>, B had just received a heartbeat:</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L537"><code>followerOfALiveLeaderIgnoresPollsAndVotes</code></a>, B had just received a heartbeat:</p>
 <pre><code>live-leader: poll accepted=true voted=true term 1->2</code></pre>
-<p><span class="lbl">Impact.</span> Liveness only and bounded: with one broken link in a 3-node cluster (each of the three links tried, 10 simulated minutes each), there was at most one leader change, then the cluster stayed stable (<code>singleBrokenLinkDoesNotChangeTheLeaderRepeatedly</code> passes).</p>
+<p><span class="lbl">Impact.</span> Liveness only and bounded: with one broken link in a 3-node cluster (each of the three links tried, 10 simulated minutes each), there was at most one leader change, then the cluster stayed stable (<a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L581"><code>singleBrokenLinkDoesNotChangeTheLeaderRepeatedly</code></a> passes).</p>
 </section>
 <section class="d" id="d9">
 <div class="dh"><h2>D9 — A stale InstallSnapshot aborts the current leader's snapshot transfer</h2><span class="tag">Low · liveness</span></div>
 <p><span class="lbl">Paper.</span> Figure 13, receiver rule 1: “Reply immediately if term &lt; currentTerm.”</p>
-<p><span class="lbl">Implementation.</span> <code>PassiveRole.onInstall</code> aborts the pending snapshot when the incoming chunk belongs to a different snapshot (<code>roles/PassiveRole.java:175</code>). This happens <em>before</em> the term check in <code>preProcessInstallRequest</code>, so a late chunk from an older leader destroys the transfer of the current one.</p>
-<p><span class="lbl">Proof.</span> Test <code>staleInstallDoesNotAbortTheSnapshotOfTheCurrentLeader</code>:</p>
+<p><span class="lbl">Implementation.</span> <code>PassiveRole.onInstall</code> aborts the pending snapshot when the incoming chunk belongs to a different snapshot (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L175"><code>roles/PassiveRole.java:175</code></a>). This happens <em>before</em> the term check in <code>preProcessInstallRequest</code>, so a late chunk from an older leader destroys the transfer of the current one.</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L611"><code>staleInstallDoesNotAbortTheSnapshotOfTheCurrentLeader</code></a>:</p>
 <pre><code>stale-install: events=[started, ended]   (expected: [started])</code></pre>
 <p><span class="lbl">Impact.</span> Liveness only: the current leader restarts the transfer.</p>
 <p><span class="lbl">Fix direction.</span> Do the term check first.</p>
@@ -266,7 +267,7 @@ Expected to delete index after 1, but it is lower than the commit index 402.</co
 <section class="d" id="d10">
 <div class="dh"><h2>D10 — Up-to-date check with a snapshot-only log</h2><span class="tag safe">Differs · safe</span></div>
 <ul>
-<li><code>PassiveRole.isLogUpToDate</code> (<code>roles/PassiveRole.java:488</code>) grants any vote when the log is empty, even if the member holds a snapshot. Test <code>memberWithOnlyASnapshotDoesNotVoteForAnEmptyLog</code>: <code>snapshot=7 voted for lastLogIndex=1: true</code>.</li>
+<li><code>PassiveRole.isLogUpToDate</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L488"><code>roles/PassiveRole.java:488</code></a>) grants any vote when the log is empty, even if the member holds a snapshot. Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftPaperConformanceTest.java#L644"><code>memberWithOnlyASnapshotDoesNotVoteForAnEmptyLog</code></a>: <code>snapshot=7 voted for lastLogIndex=1: true</code>.</li>
 <li>A candidate whose log is empty but holds a snapshot sends lastLogIndex/lastLogTerm (0, 0), not the snapshot's last included entry.</li>
 <li>The paper would compare against the snapshot's last included entry. The TLA+ model of the implementation, with this behaviour, found no safety violation: exhaustive at 3 servers, term ≤ 3, index ≤ 2, ≤ 7 messages (690,854 states), and partial at index ≤ 3, ≤ 9 messages (46M states). The reason: a member with only a snapshot holds only committed entries, and every quorum still intersects the quorum that committed them. Worth aligning with the paper anyway, as it removes a reason this is safe that depends on quorum arithmetic.</li>
 </ul>
@@ -278,7 +279,7 @@ Expected to delete index after 1, but it is lower than the commit index 402.</co
 
 <section class="part" id="thesis">
 <h2 class="ph">2. Against Ongaro's thesis</h2>
-<p>Ongaro, <em>Consensus: Bridging Theory and Practice</em> (2014): chapters 3–6, 9.6 and 10, plus his later correction for single-server membership changes. Tests: <code>RaftThesisConformanceTest</code>, 5 tests, 4 failures (E1–E4), 1 pass (the E1 split-brain attempt).</p>
+<p>Ongaro, <em>Consensus: Bridging Theory and Practice</em> (2014): chapters 3–6, 9.6 and 10, plus his later correction for single-server membership changes. Tests: <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftThesisConformanceTest.java"><code>RaftThesisConformanceTest</code></a>, 5 tests, 4 failures (E1–E4), 1 pass (the E1 split-brain attempt).</p>
 <p>D1–D9 break the corresponding thesis rules too (sections in the matrix above). New against the thesis:</p>
 <div class="tbl"><table class="stack">
 <thead><tr><th>#</th><th>Thesis rule</th><th>What Zeebe does</th><th>Consequence</th><th>Status</th></tr></thead>
@@ -295,19 +296,19 @@ Expected to delete index after 1, but it is lower than the commit index 402.</co
 <p><span class="lbl">Rule.</span> Thesis §4.1: “The new configuration takes effect on each server as soon as it is added to that server's log … a server must be prepared to fall back to the previous configuration in its log.” etcd changes configuration only when applying a committed entry or restoring a snapshot.</p>
 <p class="lbl">Implementation.</p>
 <ul>
-<li>The leader sends its current configuration by Configure RPC before any append (<code>roles/LeaderAppender.java:1007-1014</code>); the follower adopts it without checking its log (<code>roles/InactiveRole.java:96-125</code> → <code>cluster/impl/RaftClusterContext.java:775-805</code>).</li>
-<li>Fallback happens only when the log is truncated at or below the config's index (<code>roles/PassiveRole.java:125-133</code>); if the entry never arrived, nothing is truncated.</li>
-<li>A later leader's older or equal-index config is ignored, since only indexes are compared (<code>RaftClusterContext.java:782-784</code>), yet answered OK, so it is never resent.</li>
-<li>When commit passes that index, the abandoned config is stored as committed (<code>impl/RaftContext.java:826-831</code>); a follower that later leads in a joint config completes it (<code>roles/LeaderRole.java:142-164</code>).</li>
+<li>The leader sends its current configuration by Configure RPC before any append (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderAppender.java#L1007-L1014"><code>roles/LeaderAppender.java:1007-1014</code></a>); the follower adopts it without checking its log (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/InactiveRole.java#L96-L125"><code>roles/InactiveRole.java:96-125</code></a> → <a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/cluster/impl/RaftClusterContext.java#L775-L805"><code>cluster/impl/RaftClusterContext.java:775-805</code></a>).</li>
+<li>Fallback happens only when the log is truncated at or below the config's index (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L125-L133"><code>roles/PassiveRole.java:125-133</code></a>); if the entry never arrived, nothing is truncated.</li>
+<li>A later leader's older or equal-index config is ignored, since only indexes are compared (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/cluster/impl/RaftClusterContext.java#L782-L784"><code>RaftClusterContext.java:782-784</code></a>), yet answered OK, so it is never resent.</li>
+<li>When commit passes that index, the abandoned config is stored as committed (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/impl/RaftContext.java#L826-L831"><code>impl/RaftContext.java:826-831</code></a>); a follower that later leads in a joint config completes it (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderRole.java#L142-L164"><code>roles/LeaderRole.java:142-164</code></a>).</li>
 </ul>
-<p><span class="lbl">Proof.</span> Test <code>followerDoesNotCommitAConfigurationThatIsNotInItsLog</code>: A appends joint config J at index 3 demoting C; only J's Configure RPC reaches B; A crashes and loses the entry; C is elected in term 2 and its initial entry takes index 3.</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftThesisConformanceTest.java#L444"><code>followerDoesNotCommitAConfigurationThatIsNotInItsLog</code></a>: A appends joint config J at index 3 demoting C; only J's Configure RPC reaches B; A crashes and loses the entry; C is elected in term 2 and its initial entry takes index 3.</p>
 <pre><code>config-from-rpc: J index=3, B adopted J=true; leader=[2]/t2 config index=0;
 B commit=3 log last=3 config index=3 stored index=3</code></pre>
 <p>B's entry 3 is C's term-2 entry, yet B stores J as committed. Then B restarts and leads:</p>
 <pre><code>config-from-rpc after B leads: roles=[FOLLOWER/t3, LEADER/t3, PASSIVE/t3];
 C's type in configs of A,B,C=PASSIVE,PASSIVE,PASSIVE</code></pre>
 <p><span class="lbl">Why it matters.</span> C is demoted everywhere by a change never committed and unknown to the term-2 leader. A reconfiguration that failed for its requester can take effect later, at any moment, and the divergence survives restarts. Joint consensus relies on a majority of C<sub>old</sub> holding C<sub>old,new</sub> in their logs; here acknowledgements can come from members that never had it. </p>
-<p><span class="lbl">Split brain: attempted, not reproducible.</span> Test <code>abandonedJointConfigurationDoesNotSplitTheCluster</code> drives the 5-member sequence a reviewer proposed (C<sub>old</sub> = {A, B, C}, learners D, E, J → C<sub>new</sub> = {C, D, E}):</p>
+<p><span class="lbl">Split brain: attempted, not reproducible.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftThesisConformanceTest.java#L72"><code>abandonedJointConfigurationDoesNotSplitTheCluster</code></a> drives the 5-member sequence a reviewer proposed (C<sub>old</sub> = {A, B, C}, learners D, E, J → C<sub>new</sub> = {C, D, E}):</p>
 <ol>
 <li>Only J's Configure RPC reaches C, D, E; A crashes and loses J's entry.</li>
 <li>B is elected under C<sub>old</sub> and commits its initial entry at J's index; C, D, E <strong>store J as committed</strong> although that entry is B's (E1 again, with learners).</li>
@@ -320,35 +321,35 @@ C's type in configs of A,B,C=PASSIVE,PASSIVE,PASSIVE</code></pre>
 </section>
 <section class="d" id="e2">
 <div class="dh"><h2>E2 — A rejected poll raises the receiver's term and clears its leader</h2><span class="tag hi">Proven · liveness</span></div>
-<p><span class="lbl">Rule.</span> Thesis §9.6: pre-vote keeps a server that cannot win from disrupting the cluster. etcd never changes term on a pre-vote (<code>raft.go:1115-1116</code>, test <code>TestRecvMsgPreVote</code>).</p>
-<p><span class="lbl">Implementation.</span> <code>PassiveRole.onPoll</code> calls <code>updateTermAndLeader(request.term(), null)</code> before the log check (<code>roles/PassiveRole.java:448</code>). The leader's next append is rejected with the higher term and it steps down.</p>
-<p><span class="lbl">Proof.</span> Test <code>rejectedPollDoesNotChangeTheTermOfTheReceiver</code>: C, empty log, term two ahead, polls B.</p>
+<p><span class="lbl">Rule.</span> Thesis §9.6: pre-vote keeps a server that cannot win from disrupting the cluster. etcd never changes term on a pre-vote (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1115-L1116"><code>raft.go:1115-1116</code></a>, test <a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L1323"><code>TestRecvMsgPreVote</code></a>).</p>
+<p><span class="lbl">Implementation.</span> <code>PassiveRole.onPoll</code> calls <code>updateTermAndLeader(request.term(), null)</code> before the log check (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L448"><code>roles/PassiveRole.java:448</code></a>). The leader's next append is rejected with the higher term and it steps down.</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftThesisConformanceTest.java#L273"><code>rejectedPollDoesNotChangeTheTermOfTheReceiver</code></a>: C, empty log, term two ahead, polls B.</p>
 <pre><code>poll-term: accepted=false, B term 1->3 leader=null; then A=FOLLOWER/t3</code></pre>
 <p><span class="lbl">Reach.</span> A member gets ahead in term through failed candidacies (or D8); when it can reach followers again, its first poll deposes the leader although its log is behind. Independent of a D8 fix.</p>
 <p><span class="lbl">Fix direction.</span> Don't update term or leader in <code>onPoll</code>; reply with the local term.</p>
 </section>
 <section class="d" id="e4">
 <div class="dh"><h2>E4 — Hand-off does not catch the target up first</h2><span class="tag ">Proven · availability, rare path</span></div>
-<p><span class="lbl">Rule.</span> Thesis §3.10: stop accepting requests, fully update the target's log, then TimeoutNow (etcd: <code>TestLeaderTransferToSlowFollower</code>). The coordinated transfer conforms; <code>handOffLeadershipTo</code> (<code>rebalance/LeadershipTransferRunner.java:85-110</code>) does not.</p>
-<p><span class="lbl">Proof.</span> Test <code>handOffMovesLeadershipToALaggingTarget</code>, B lags 20 entries:</p>
+<p><span class="lbl">Rule.</span> Thesis §3.10: stop accepting requests, fully update the target's log, then TimeoutNow (etcd: <a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L3208"><code>TestLeaderTransferToSlowFollower</code></a>). The coordinated transfer conforms; <code>handOffLeadershipTo</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/rebalance/LeadershipTransferRunner.java#L85-L110"><code>rebalance/LeadershipTransferRunner.java:85-110</code></a>) does not.</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftThesisConformanceTest.java#L394"><code>handOffMovesLeadershipToALaggingTarget</code></a>, B lags 20 entries:</p>
 <pre><code>hand-off to lagging target: result=null leader=[2] term 1->3, 2750 ms without a leader</code></pre>
 <p><span class="lbl">Reach.</span> Only the rolling-upgrade path calls it (a leader meeting a record from a newer version), whose fallback is a plain step-down, so the cost there is at most one extra election.</p>
 </section>
 <section class="d" id="e5">
 <div class="dh"><h2>E5 — Snapshot install carries no configuration</h2><span class="tag">By reading · brief</span></div>
-<p><span class="lbl">Rule.</span> Paper §7 (“the snapshot also includes the latest configuration as of the last included index”) and thesis §5.1 / Figure 5.3: the follower loads the snapshot's configuration. etcd restores the snapshot's <code>ConfState</code> (<code>raft.go:1913-1928</code>).</p>
-<p><span class="lbl">Implementation.</span> <code>InstallRequest</code> has no configuration. After an install, <code>reloadStoredConfiguration()</code> (<code>roles/PassiveRole.java:287</code> → <code>cluster/impl/RaftClusterContext.java:667-681</code>) reverts to the member's last stored committed configuration, dropping one received by Configure just before.</p>
+<p><span class="lbl">Rule.</span> Paper §7 (“the snapshot also includes the latest configuration as of the last included index”) and thesis §5.1 / Figure 5.3: the follower loads the snapshot's configuration. etcd restores the snapshot's <code>ConfState</code> (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1913-L1928"><code>raft.go:1913-1928</code></a>).</p>
+<p><span class="lbl">Implementation.</span> <code>InstallRequest</code> has no configuration. After an install, <code>reloadStoredConfiguration()</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L287"><code>roles/PassiveRole.java:287</code></a> → <a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/cluster/impl/RaftClusterContext.java#L667-L681"><code>cluster/impl/RaftClusterContext.java:667-681</code></a>) reverts to the member's last stored committed configuration, dropping one received by Configure just before.</p>
 <p><span class="lbl">Impact.</span> An older membership view for about one heartbeat, until the next append response makes the leader resend its configuration. Not demonstrated by a test.</p>
 </section>
 <section class="d" id="e6">
 <div class="dh"><h2>E6 — Check-quorum window is twice the thesis bound</h2><span class="tag">By reading · harmless today</span></div>
-<p><span class="lbl">Rule.</span> Thesis §6.2: the leader steps down “if an election timeout elapses without a successful round of heartbeats to a majority”. etcd: one election timeout (<code>raft.go:866-872</code>).</p>
-<p><span class="lbl">Implementation.</span> Zeebe steps down after at least 3 failures to a member and no quorum response for <code>maxQuorumResponseTimeout</code> (default 2× election timeout), evaluated only when a send fails (<code>roles/LeaderAppender.java:98-103, 868-880</code>).</p>
+<p><span class="lbl">Rule.</span> Thesis §6.2: the leader steps down “if an election timeout elapses without a successful round of heartbeats to a majority”. etcd: one election timeout (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L866-L872"><code>raft.go:866-872</code></a>).</p>
+<p><span class="lbl">Implementation.</span> Zeebe steps down after at least 3 failures to a member and no quorum response for <code>maxQuorumResponseTimeout</code> (default 2× election timeout), evaluated only when a send fails (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderAppender.java#L98-L103"><code>roles/LeaderAppender.java:98-103</code></a>, <a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderAppender.java#L868-L880"><code>868-880</code></a>).</p>
 <p><span class="lbl">Impact.</span> A deposed but partitioned leader accepts writes it cannot commit for up to twice as long. Harmless for safety because Zeebe serves no reads from the Raft layer; it would matter for lease-based reads (and for a lease fix of D8).</p>
 </section>
 <section class="d" id="thesis-ok">
 <h2>Conforms to the thesis</h2>
-<p>Ongaro's single-server correction (no configuration entry before the leader commits an entry of its term, <code>roles/LeaderRole.java:191-200</code>); one pending change at a time; joint majorities for election and commit; a leader not in C<sub>new</sub> excluded from quorums and stepping down at commit; learners never vote or campaign; leader no-op and current-term commit rule; coordinated transfer with pause and catch-up; lower-term appends answered with the higher term. Not applicable: sessions and ReadIndex/lease reads (§6.3–6.4).</p>
+<p>Ongaro's single-server correction (no configuration entry before the leader commits an entry of its term, <a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/LeaderRole.java#L191-L200"><code>roles/LeaderRole.java:191-200</code></a>); one pending change at a time; joint majorities for election and commit; a leader not in C<sub>new</sub> excluded from quorums and stepping down at commit; learners never vote or campaign; leader no-op and current-term commit rule; coordinated transfer with pause and catch-up; lower-term appends answered with the higher term. Not applicable: sessions and ReadIndex/lease reads (§6.3–6.4).</p>
 <p class="meta">Full write-up with how etcd handles D1–D11: <code>raft-second-pass.md</code> in the worktree. Reproduce: <code>./gradlew --console=plain -Pskip.fe.build :zeebe-atomix-cluster:test --tests RaftThesisConformanceTest</code></p>
 </section>
 
@@ -358,31 +359,31 @@ C's type in configs of A,B,C=PASSIVE,PASSIVE,PASSIVE</code></pre>
 <div class="tbl"><table class="stack">
 <thead><tr><th>#</th><th>etcd behaviour</th><th>etcd code</th></tr></thead>
 <tbody>
-<tr><td><a href="#d1"><b>D1</b></a></td><td>Every message carries a term; a snapshot is answered with a <code>MsgAppResp</code> carrying the follower's term; a higher term deposes the leader before any handler runs</td><td><code>raft.go:1100-1131, 1832-1847</code></td></tr>
-<tr><td><a href="#d2"><b>D2</b></a></td><td>The append response is sent only after the entries are durable; a storage error is fatal</td><td><code>raft.go:546-592</code></td></tr>
-<tr><td><a href="#d3"><b>D3</b></a></td><td>One <code>HardState{Term, Vote, Commit}</code> record</td><td><code>raft.go:504-512</code></td></tr>
+<tr><td><a href="#d1"><b>D1</b></a></td><td>Every message carries a term; a snapshot is answered with a <code>MsgAppResp</code> carrying the follower's term; a higher term deposes the leader before any handler runs</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1100-L1131"><code>raft.go:1100-1131</code></a>, <a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1832-L1847"><code>1832-1847</code></a></td></tr>
+<tr><td><a href="#d2"><b>D2</b></a></td><td>The append response is sent only after the entries are durable; a storage error is fatal</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L546-L592"><code>raft.go:546-592</code></a></td></tr>
+<tr><td><a href="#d3"><b>D3</b></a></td><td>One <code>HardState{Term, Vote, Commit}</code> record</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L504-L512"><code>raft.go:504-512</code></a></td></tr>
 <tr><td><a href="#d4"><b>D4</b></a></td><td>Commit is part of <code>HardState</code>; nothing at or below commit is ever truncated</td><td><code>raft.go:2029-2036, log.go:118-119</code></td></tr>
-<tr><td><a href="#d5"><b>D5</b></a></td><td><code>prevLogIndex &lt; committed</code>: reply with the commit index, leave the log alone</td><td><code>raft.go:1788-1791</code></td></tr>
-<tr><td><a href="#d6"><b>D6</b></a></td><td>A higher-term snapshot turns the leader into a follower before the handler runs</td><td><code>raft.go:1126-1127</code></td></tr>
-<tr><td><a href="#d7"><b>D7</b></a></td><td>A same-term append, heartbeat or snapshot turns a (pre-)candidate into a follower</td><td><code>raft.go:1679-1687</code></td></tr>
-<tr><td><a href="#d8"><b>D8</b></a></td><td>Votes and pre-votes ignored while the leader lease is valid, except a forced transfer (<code>TestDisruptiveFollower</code>)</td><td><code>raft.go:1101-1112</code></td></tr>
-<tr><td><a href="#d9"><b>D9</b></a></td><td>Lower-term snapshot messages dropped before any snapshot state is touched</td><td><code>raft.go:1133-1187</code></td></tr>
-<tr><td><a href="#d10"><b>D10</b></a></td><td>Up-to-date check falls back to the snapshot's (index, term)</td><td><code>log.go:378-414</code></td></tr>
-<tr><td><a href="#d11"><b>D11</b></a></td><td>Snapshot, <code>HardState</code> and entries persisted together before acting on them</td><td><code>doc.go:75-77</code></td></tr>
-<tr><td><a href="#e1"><b>E1</b></a></td><td>Configuration changes only by applying committed entries or restoring a snapshot's <code>ConfState</code></td><td><code>raft.go:1913-1963</code></td></tr>
-<tr><td><a href="#e2"><b>E2</b></a></td><td>A pre-vote never changes the receiver's term (<code>TestRecvMsgPreVote</code>)</td><td><code>raft.go:1115-1116</code></td></tr>
-<tr><td><a href="#e3"><b>E3</b></a></td><td><code>findConflictByTerm</code> on both sides: about one round trip per term (<code>TestFastLogRejection</code>)</td><td><code>raft.go:1405-1509</code></td></tr>
-<tr><td><a href="#e4"><b>E4</b></a></td><td>TimeoutNow only once the target's match index is the last index; proposals dropped during transfer (<code>TestLeaderTransferToSlowFollower</code>)</td><td><code>raft.go:1565-1568, 1304-1307</code></td></tr>
-<tr><td><a href="#e5"><b>E5</b></a></td><td>Snapshot carries <code>ConfState</code>, restored on install</td><td><code>raft.go:1913-1928</code></td></tr>
-<tr><td><a href="#e6"><b>E6</b></a></td><td>Leader steps down after one election timeout without an active quorum</td><td><code>raft.go:866-872</code></td></tr>
+<tr><td><a href="#d5"><b>D5</b></a></td><td><code>prevLogIndex &lt; committed</code>: reply with the commit index, leave the log alone</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1788-L1791"><code>raft.go:1788-1791</code></a></td></tr>
+<tr><td><a href="#d6"><b>D6</b></a></td><td>A higher-term snapshot turns the leader into a follower before the handler runs</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1126-L1127"><code>raft.go:1126-1127</code></a></td></tr>
+<tr><td><a href="#d7"><b>D7</b></a></td><td>A same-term append, heartbeat or snapshot turns a (pre-)candidate into a follower</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1679-L1687"><code>raft.go:1679-1687</code></a></td></tr>
+<tr><td><a href="#d8"><b>D8</b></a></td><td>Votes and pre-votes ignored while the leader lease is valid, except a forced transfer (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L1823"><code>TestDisruptiveFollower</code></a>)</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1101-L1112"><code>raft.go:1101-1112</code></a></td></tr>
+<tr><td><a href="#d9"><b>D9</b></a></td><td>Lower-term snapshot messages dropped before any snapshot state is touched</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1133-L1187"><code>raft.go:1133-1187</code></a></td></tr>
+<tr><td><a href="#d10"><b>D10</b></a></td><td>Up-to-date check falls back to the snapshot's (index, term)</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/log.go#L378-L414"><code>log.go:378-414</code></a></td></tr>
+<tr><td><a href="#d11"><b>D11</b></a></td><td>Snapshot, <code>HardState</code> and entries persisted together before acting on them</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/doc.go#L75-L77"><code>doc.go:75-77</code></a></td></tr>
+<tr><td><a href="#e1"><b>E1</b></a></td><td>Configuration changes only by applying committed entries or restoring a snapshot's <code>ConfState</code></td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1913-L1963"><code>raft.go:1913-1963</code></a></td></tr>
+<tr><td><a href="#e2"><b>E2</b></a></td><td>A pre-vote never changes the receiver's term (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L1323"><code>TestRecvMsgPreVote</code></a>)</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1115-L1116"><code>raft.go:1115-1116</code></a></td></tr>
+<tr><td><a href="#e3"><b>E3</b></a></td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/log.go#L182"><code>findConflictByTerm</code></a> on both sides: about one round trip per term (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L3849"><code>TestFastLogRejection</code></a>)</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1405-L1509"><code>raft.go:1405-1509</code></a></td></tr>
+<tr><td><a href="#e4"><b>E4</b></a></td><td>TimeoutNow only once the target's match index is the last index; proposals dropped during transfer (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L3208"><code>TestLeaderTransferToSlowFollower</code></a>)</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1565-L1568"><code>raft.go:1565-1568</code></a>, <a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1304-L1307"><code>1304-1307</code></a></td></tr>
+<tr><td><a href="#e5"><b>E5</b></a></td><td>Snapshot carries <code>ConfState</code>, restored on install</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L1913-L1928"><code>raft.go:1913-1928</code></a></td></tr>
+<tr><td><a href="#e6"><b>E6</b></a></td><td>Leader steps down after one election timeout without an active quorum</td><td><a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft.go#L866-L872"><code>raft.go:866-872</code></a></td></tr>
 </tbody></table></div>
 <p>New against etcd only (the thesis calls it optional):</p>
 </section>
 <section class="d" id="e3">
 <div class="dh"><h2>E3 — No fast backtracking</h2><span class="tag ">Proven · liveness</span></div>
-<p><span class="lbl">Rule.</span> etcd finds the divergence point in about one round trip per term (<code>findConflictByTerm</code>, test <code>TestFastLogRejection</code>); thesis §3.5 describes it as optional.</p>
-<p><span class="lbl">Implementation.</span> A mismatch replies <code>prevLogIndex - 1</code> (<code>roles/PassiveRole.java:886, 898</code>); the leader retries from there, serialised after a failure (<code>cluster/impl/RaftMemberContext.java:201-205</code>).</p>
-<p><span class="lbl">Proof.</span> Test <code>leaderFindsTheDivergencePointInFewRoundTrips</code>, 5 members, 60 divergent entries on B:</p>
+<p><span class="lbl">Rule.</span> etcd finds the divergence point in about one round trip per term (<a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/log.go#L182"><code>findConflictByTerm</code></a>, test <a class="ref" href="https://github.com/etcd-io/raft/blob/2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8/raft_test.go#L3849"><code>TestFastLogRejection</code></a>); thesis §3.5 describes it as optional.</p>
+<p><span class="lbl">Implementation.</span> A mismatch replies <code>prevLogIndex - 1</code> (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L886"><code>roles/PassiveRole.java:886</code></a>, <a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/roles/PassiveRole.java#L898"><code>898</code></a>); the leader retries from there, serialised after a failure (<a class="ref" href="https://github.com/camunda/camunda/blob/4078143951e1edf3427fb972fb805cf6e2a137a9/zeebe/atomix/cluster/src/main/java/io/atomix/raft/cluster/impl/RaftMemberContext.java#L201-L205"><code>cluster/impl/RaftMemberContext.java:201-205</code></a>).</p>
+<p><span class="lbl">Proof.</span> Test <a class="ref" href="https://github.com/camunda/camunda/blob/760ece1ad3bf094bd63bf9f12c3bc10509027dd1/zeebe/atomix/cluster/src/test/java/io/atomix/raft/RaftThesisConformanceTest.java#L314"><code>leaderFindsTheDivergencePointInFewRoundTrips</code></a>, 5 members, 60 divergent entries on B:</p>
 <pre><code>backtracking: divergent entries on B=60, round trips until B has C's log=75, installs to B=0</code></pre>
 <p><span class="lbl">Impact.</span> Liveness only; bounded by the switch to snapshot replication (default threshold 100).</p>
 </section>
