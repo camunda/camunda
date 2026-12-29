@@ -34,6 +34,7 @@ final class ConfigurationSecretResolver {
    * Replaces every reference in the given configuration with its value. A property that is only
    * read from the root configuration is resolved from the default tenant's store, like the root.
    *
+   * @param sanitization records each resolved value for masking
    * @return the references that were resolved, by property
    * @throws IllegalStateException naming the tenant, the property and the reference (but not the
    *     value) when a reference can't be resolved
@@ -42,21 +43,23 @@ final class ConfigurationSecretResolver {
       final String physicalTenantId,
       final Object configuration,
       final Optional<SecretStore> store,
-      final Optional<SecretStore> defaultStore) {
-    return resolveInPlace(physicalTenantId, configuration, "", store, defaultStore);
+      final Optional<SecretStore> defaultStore,
+      final ConfigurationSanitization sanitization) {
+    return resolveInPlace(physicalTenantId, configuration, "", store, defaultStore, sanitization);
   }
 
   /**
-   * Like {@link #resolveInPlace(String, Object, Optional, Optional)}, for a configuration object
-   * bound under the given property prefix (relative to {@code camunda.}), such as {@code
-   * security.}.
+   * Like {@link #resolveInPlace(String, Object, Optional, Optional, ConfigurationSanitization)},
+   * for a configuration object bound under the given property prefix (relative to {@code
+   * camunda.}), such as {@code security.}.
    */
   static TenantReferences resolveInPlace(
       final String physicalTenantId,
       final Object configuration,
       final String prefix,
       final Optional<SecretStore> store,
-      final Optional<SecretStore> defaultStore) {
+      final Optional<SecretStore> defaultStore,
+      final ConfigurationSanitization sanitization) {
     final Map<String, ConfigurationSecretReference> references = new LinkedHashMap<>();
     final Map<String, ConfigurationSecretReference> rootReferences = new LinkedHashMap<>();
     final Set<String> exporterProperties = new HashSet<>();
@@ -98,6 +101,7 @@ final class ConfigurationSecretResolver {
               .formatted(physicalTenantId, String.join("; ", failures)));
     }
 
+    sanitization.registerResolvedValues(values.values());
     ConfigurationValues.walk(
         configuration, (relative, field, value) -> values.getOrDefault(prefix + relative, value));
     return new TenantReferences(references, rootReferences);

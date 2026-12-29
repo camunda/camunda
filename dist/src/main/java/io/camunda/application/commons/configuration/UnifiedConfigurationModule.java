@@ -8,6 +8,7 @@
 package io.camunda.application.commons.configuration;
 
 import io.camunda.application.commons.secrets.ConfigurationReferences;
+import io.camunda.application.commons.secrets.ConfigurationSanitization;
 import io.camunda.application.commons.secrets.ConfigurationSecretStores;
 import io.camunda.application.commons.secrets.ConfigurationSecrets;
 import io.camunda.configuration.Camunda;
@@ -43,6 +44,12 @@ public class UnifiedConfigurationModule {
   public ConfigurationSecretStores configurationSecretStores(
       final ConfigurationSecrets configurationSecrets, final PhysicalTenantResolver resolver) {
     return configurationSecrets.stores();
+  }
+
+  @Bean
+  public ConfigurationSanitization configurationSanitization(
+      final ConfigurationSecrets configurationSecrets) {
+    return configurationSecrets.sanitization();
   }
 
   @Bean

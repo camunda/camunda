@@ -9,6 +9,7 @@ package io.camunda.zeebe.shared;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.application.commons.secrets.ConfigurationSanitization;
 import io.camunda.zeebe.shared.ConfigSanitizingFunction.ConfigSanitizingProperties;
 import java.util.List;
 import java.util.Locale;
@@ -28,8 +29,6 @@ final class ConfigSanitizingFunctionLocaleTest {
   })
   void shouldSanitizeCaseInsensitivelyUnderTurkishLocale(final String key, final String keyword) {
     // given
-    final var function =
-        new ConfigSanitizingFunction(new ConfigSanitizingProperties(List.of(keyword)));
     final var data = new SanitizableData(null, key, "sample-value");
     final var previousLocale = Locale.getDefault();
     final var previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
@@ -37,6 +36,9 @@ final class ConfigSanitizingFunctionLocaleTest {
 
     try {
       Locale.setDefault(Locale.forLanguageTag("tr"));
+      final var function =
+          new ConfigSanitizingFunction(
+              new ConfigSanitizingProperties(List.of(keyword)), new ConfigurationSanitization());
 
       // when
       final var result = function.apply(data);

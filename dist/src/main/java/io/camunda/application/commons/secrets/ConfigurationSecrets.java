@@ -12,6 +12,7 @@ import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.ConfigurationSecretReference;
 import io.camunda.configuration.ConfigurationValues;
+import io.camunda.configuration.beans.LegacyBrokerBasedProperties;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import java.util.Map;
@@ -39,6 +40,7 @@ public final class ConfigurationSecrets
   private final Environment environment;
   private @Nullable ConfigurationSecretStores stores;
   private final ConfigurationReferences references = new ConfigurationReferences();
+  private final ConfigurationSanitization sanitization = new ConfigurationSanitization();
   private @Nullable PhysicalTenantResolver resolver;
   private volatile @Nullable BeanFactory beanFactory;
 
@@ -55,6 +57,8 @@ public final class ConfigurationSecrets
   public Object postProcessAfterInitialization(final Object bean, final String beanName) {
     if (bean instanceof final Camunda camunda) {
       resolve(camunda);
+    } else if (bean instanceof final LegacyBrokerBasedProperties legacy) {
+      sanitization.registerLegacyExporters(legacy);
     } else if (bean instanceof final CamundaSecurityLibraryProperties security
         && holdsReference(security)) {
       resolveOwnBinding(security, "security.");
@@ -115,6 +119,10 @@ public final class ConfigurationSecrets
     return references;
   }
 
+  public ConfigurationSanitization sanitization() {
+    return sanitization;
+  }
+
   /**
    * The security library and the cluster-admin chain bind parts of {@code camunda.security.*}
    * themselves, for the cluster as a whole, so their copies of the root configuration are resolved
@@ -132,7 +140,7 @@ public final class ConfigurationSecrets
     final var defaultTenantId = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
     final var defaultStore = stores().forPhysicalTenant(defaultTenantId);
     ConfigurationSecretResolver.resolveInPlace(
-        defaultTenantId, binding, prefix, defaultStore, defaultStore);
+        defaultTenantId, binding, prefix, defaultStore, defaultStore, sanitization);
   }
 
   private void resolve(
@@ -142,14 +150,20 @@ public final class ConfigurationSecrets
     final var defaultTenantId = PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
     final var defaultStore = stores.forPhysicalTenant(defaultTenantId);
     if (physicalTenants.get(defaultTenantId) != root) {
-      ConfigurationSecretResolver.resolveInPlace(defaultTenantId, root, defaultStore, defaultStore);
+      ConfigurationSecretResolver.resolveInPlace(
+          defaultTenantId, root, defaultStore, defaultStore, sanitization);
     }
     physicalTenants.forEach(
         (tenantId, configuration) ->
             references.put(
                 tenantId,
                 ConfigurationSecretResolver.resolveInPlace(
-                    tenantId, configuration, stores.forPhysicalTenant(tenantId), defaultStore)));
+                    tenantId,
+                    configuration,
+                    stores.forPhysicalTenant(tenantId),
+                    defaultStore,
+                    sanitization)));
+    sanitization.registerConfiguration(root, physicalTenants);
   }
 
   private static boolean holdsReference(final Object binding) {
