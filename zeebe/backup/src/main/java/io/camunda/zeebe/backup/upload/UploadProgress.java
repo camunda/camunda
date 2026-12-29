@@ -51,7 +51,7 @@ public interface UploadProgress {
    * <p>If no progress is stored yet, {@code progress} is accepted. If progress is already stored,
    * updates with a mismatched {@code historyId}, an {@code index <= current.index}, or a regressed
    * explicit {@code position} are ignored as defense in depth. When advancing across non-record
-   * Raft entries ({@code progress.position().isEmpty()}), any previously covered record position is
+   * Raft entries ({@code progress.position().isEmpty()}), only a previously verified position is
    * preserved.
    *
    * @return {@code true} if the stored progress changed, {@code false} if ignored

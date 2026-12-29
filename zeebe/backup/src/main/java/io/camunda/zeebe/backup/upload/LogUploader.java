@@ -573,18 +573,10 @@ public final class LogUploader {
     }
     if (storeTail.isPresent() && storeTail.get().index() >= journalFirstIndex - 1L) {
       final var tail = storeTail.get();
-      ensureJournalHoldsStoreTail(reader, historyId, tail, journalFirstIndex);
-      final var view = new BackupLogView(objectStore, Runnable::run);
-      view.resolveLineage(logId, historyId, tail.index());
-      manifestVerifiedForHistory = historyId;
-      // The previous leader awaited replication through a contiguous cursor. A manual migration
-      // must copy that prefix. Beyond it, even a valid tail may hide an interrupted replay.
-      final boolean cursorCovered = sameHistory.isPresent() && !storeChanged;
-      final long verifyFrom =
-          cursorCovered && sameHistory.get().contiguous()
-              ? Math.max(freshStartIndex, sameHistory.get().index() + 1L)
-              : freshStartIndex;
-      if (!verifyPrefix(view, logId, historyId, verifyFrom, tail)) {
+      final var covered = sameHistory.filter(cursor -> cursor.index() <= tail.index());
+      final var range =
+          new RecoveryRange(freshStartIndex, covered.filter(UploadedPosition::contiguous));
+      if (!range.verify(reader, logId, historyId, journalFirstIndex, tail)) {
         LOG.warn(
             "Incomplete upload range on partition {}; replaying from index {}",
             partitionId,
@@ -599,19 +591,21 @@ public final class LogUploader {
             true);
       }
       final Continuity markerlessContinuity =
-          cursorCovered && !sameHistory.get().contiguous()
-              ? new Continuity.NonContiguous(sameHistory.get().index())
+          covered.isPresent() && !covered.get().contiguous()
+              ? new Continuity.NonContiguous(covered.get().index())
               : Continuity.CONTIGUOUS;
       final Continuity continuity =
           continuityOf(tail, markerlessContinuity).supersededBy(confirmedCheckpointIndex);
-      awaitReplication(logId, historyId, tail.segmentKey());
       LOG.info(
           "Verified backup store tail on partition {} in {} ms (local index {}, store index {})",
           partitionId,
           TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - verificationStart),
           sameHistory.isPresent() ? sameHistory.get().index() : "none",
           tail.index());
-      return recoverStoreTail(historyId, tail, continuity, resetProgress, clearWatermark);
+      final var recovered =
+          new UploadedPosition(
+              historyId.toString(), tail.index(), range.provenPosition(), continuity.contiguous());
+      return recoverStoreTail(historyId, recovered, continuity, resetProgress, clearWatermark);
     }
 
     if (storeChanged && (storeLastIndex.isEmpty() || options.allowGaps())) {
@@ -655,39 +649,57 @@ public final class LogUploader {
   private void ensureJournalHoldsStoreTail(
       final JournalReader reader,
       final UUID historyId,
-      final StoreTail storeTail,
-      final long journalFirstIndex) {
-    final long tailIndex = storeTail.index();
+      final long tailIndex,
+      final long journalFirstIndex,
+      final RecoveryRange range,
+      final long rangeStart) {
     if (tailIndex < journalFirstIndex) {
       // Compacted right up to the tail, so the journal holds nothing to compare.
       return;
     }
+    final var position = range.provenPosition();
     seekExactly(reader, tailIndex);
     if (!hasEntryAt(reader, tailIndex)) {
       throw divergentStoreTail(
-          historyId, storeTail, "the committed journal ends at index " + reader.seekToLast());
+          historyId,
+          tailIndex,
+          position,
+          "the committed journal ends at index " + reader.seekToLast());
     }
-    if (storeTail.position().isPresent()
-        && !journalHasLatestPositionAt(reader, tailIndex, storeTail.position().getAsLong())) {
+    // Without a proven position, compare just the retained entries known to be recordless.
+    final long nextIndex;
+    if (position.isPresent()) {
+      nextIndex = reader.seekToAsqn(position.getAsLong());
+    } else {
+      nextIndex = Math.max(journalFirstIndex, rangeStart);
+      seekExactly(reader, nextIndex);
+    }
+    if (!journalMatchesRange(reader, nextIndex, tailIndex, rangeStart, range)) {
       throw divergentStoreTail(
-          historyId, storeTail, "the committed journal holds other records up to that index");
+          historyId,
+          tailIndex,
+          position,
+          "the committed journal holds other records up to that index");
     }
   }
 
   /**
-   * Returns whether {@code position} is the latest record position the journal holds up to {@code
-   * index}, or compaction removed every entry holding records up to it. The store tail may be a
-   * recordless entry after the one holding {@code position}, so this scans from that entry on.
+   * A record in the checked segments must match exactly. If they are all recordless, the journal
+   * may have advanced past the cursor position before that range, but not inside it. Compaction may
+   * already have removed all records up to the tail.
    */
-  private boolean journalHasLatestPositionAt(
-      final JournalReader reader, final long index, final long position) {
-    long nextIndex = reader.seekToAsqn(position);
+  private boolean journalMatchesRange(
+      final JournalReader reader,
+      long nextIndex,
+      final long index,
+      final long rangeStart,
+      final RecoveryRange range) {
     if (nextIndex > index) {
       final long firstIndex = reader.seekToFirst();
       if (firstIndex > index) {
         throw new JournalHeadMovedException(index, firstIndex);
       }
-      // The journal holds its latest record up to position only after index.
+      // The journal reaches the proven position only after the store tail.
       return false;
     }
     long latestPosition = -1L;
@@ -695,18 +707,23 @@ public final class LogUploader {
       final var records = raftEntryReader.read(reader.next().data()).records();
       PacedJournalReader.settlePacing(reader);
       for (var record = records.next(); record != null; record = records.next()) {
-        if (record.position() > position) {
+        if (range.lastRecord.isPresent()
+            ? record.position() > range.lastRecord.getAsLong()
+            : nextIndex >= rangeStart) {
           return false;
         }
         latestPosition = record.position();
       }
       nextIndex++;
     }
-    return latestPosition < 0L || latestPosition == position;
+    return latestPosition < 0L || latestPosition >= range.provenPosition().orElse(-1L);
   }
 
   private IllegalStateException divergentStoreTail(
-      final UUID historyId, final StoreTail storeTail, final String journalState) {
+      final UUID historyId,
+      final long tailIndex,
+      final OptionalLong position,
+      final String journalState) {
     final String message =
         ("Refusing to resume log uploads of partition %d, history %s from the object store tail at"
                 + " index %d (position %s), since %s. This typically indicates an in-place restore"
@@ -714,57 +731,99 @@ public final class LogUploader {
             .formatted(
                 partitionId,
                 historyId,
-                storeTail.index(),
-                storeTail.position().isPresent() ? storeTail.position().getAsLong() : "none",
+                tailIndex,
+                position.isPresent() ? position.getAsLong() : "none",
                 journalState);
     LOG.error(message);
     return new IllegalStateException(message);
   }
 
-  // Only deliberate gaps may shorten the range, and only when the operator allows them.
-  private boolean verifyPrefix(
-      final BackupLogView view,
-      final LogId logId,
-      final UUID historyId,
-      final long startIndex,
-      final StoreTail tail) {
-    final long from =
-        options.allowGaps()
-            ? Math.max(startIndex, tail.nonContiguousSince().orElse(0L))
-            : startIndex;
-    if (from >= tail.firstIndex()) {
-      return true;
+  /**
+   * Checks the required range once, retaining only a replication batch and the last record
+   * position. A contiguous cursor already covers its replicated prefix, which a migration must copy
+   * in full. A recordless segment advances the index but supplies no new compaction position.
+   */
+  private final class RecoveryRange {
+    private final List<String> batch = new ArrayList<>(REPLICATION_BATCH_SIZE);
+    private final long startIndex;
+    private final OptionalLong cursorPosition;
+    private OptionalLong lastRecord = OptionalLong.empty();
+
+    private RecoveryRange(final long freshStartIndex, final Optional<UploadedPosition> cursor) {
+      startIndex = Math.max(freshStartIndex, cursor.map(p -> p.index() + 1L).orElse(0L));
+      cursorPosition = cursor.map(UploadedPosition::position).orElse(OptionalLong.empty());
     }
-    final var batch = new ArrayList<String>(REPLICATION_BATCH_SIZE);
-    final boolean covered =
-        view.forEachSegmentCovering(
-            logId,
-            historyId,
-            from,
-            tail.firstIndex() - 1L,
-            segment -> {
-              batch.add(segment.key());
-              if (batch.size() == REPLICATION_BATCH_SIZE) {
-                objectStore.awaitReplication(List.copyOf(batch));
-                batch.clear();
-              }
-            });
-    if (covered && !batch.isEmpty()) {
-      objectStore.awaitReplication(batch);
+
+    // A previous leader may have recovered a recordless tail after compaction. Its cursor is a
+    // safe compaction bound, not necessarily the last record in this leader's retained journal.
+    private OptionalLong provenPosition() {
+      return lastRecord.isPresent() ? lastRecord : cursorPosition;
     }
-    return covered;
+
+    private boolean verify(
+        final JournalReader reader,
+        final LogId logId,
+        final UUID historyId,
+        final long journalFirstIndex,
+        final StoreTail tail) {
+      final var view = new BackupLogView(objectStore, Runnable::run);
+      view.resolveLineage(logId, historyId, tail.index());
+      manifestVerifiedForHistory = historyId;
+      // Only deliberate gaps may shorten the range, and only when the operator allows them.
+      final long from =
+          options.allowGaps()
+              ? Math.max(startIndex, tail.nonContiguousSince().orElse(0L))
+              : startIndex;
+      final long tailStart = tail.footer().indices().first();
+      final boolean complete =
+          from >= tailStart
+              || view.forEachSegmentCovering(logId, historyId, from, tailStart - 1L, this::add);
+      if (!complete) {
+        // Still check the tail for an in-place restore before replaying across a hole.
+        lastRecord = OptionalLong.empty();
+      }
+      include(tail.footer());
+      ensureJournalHoldsStoreTail(
+          reader,
+          historyId,
+          tail.index(),
+          journalFirstIndex,
+          this,
+          complete ? Math.min(from, tailStart) : tailStart);
+      if (complete) {
+        awaitBatch();
+        awaitReplication(logId, historyId, tail.segmentKey());
+      }
+      return complete;
+    }
+
+    private void include(final BackupSegmentFooter footer) {
+      footer.positions().ifPresent(range -> lastRecord = OptionalLong.of(range.last()));
+    }
+
+    private void add(final BackupLogView.UploadedSegment segment) {
+      include(segment.footer());
+      batch.add(segment.key());
+      if (batch.size() == REPLICATION_BATCH_SIZE) {
+        awaitBatch();
+      }
+    }
+
+    private void awaitBatch() {
+      if (!batch.isEmpty()) {
+        objectStore.awaitReplication(List.copyOf(batch));
+        batch.clear();
+      }
+    }
   }
 
   private StartState recoverStoreTail(
       final UUID historyId,
-      final StoreTail storeTail,
+      final UploadedPosition recovered,
       final Continuity continuity,
       final boolean resetProgress,
       final long clearWatermark) {
     rememberContinuity(historyId, continuity);
-    final var recovered =
-        new UploadedPosition(
-            historyId.toString(), storeTail.index(), storeTail.position(), continuity.contiguous());
     final boolean recorded =
         resetProgress
             ? uploadProgress.resetIfClearedAt(recovered, clearWatermark, generation)
@@ -777,8 +836,6 @@ public final class LogUploader {
           "Upload progress of partition %d ignored %s recovered from the object store"
               .formatted(partitionId, recovered));
     }
-    // Resume from what UploadProgress persisted: recovering a recordless store tail keeps the
-    // previously uploaded record position.
     final var persisted = persistedProgress(historyId, clearWatermark, recovered);
     progressListener.accept(persisted);
     return new StartState(persisted.index(), persisted.position(), continuity, false);

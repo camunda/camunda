@@ -10,7 +10,6 @@ package io.camunda.zeebe.backup.upload;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.segment.BackupSegment;
-import io.camunda.zeebe.backup.segment.BackupSegmentException;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.LogId;
@@ -25,11 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Finds the latest valid segment {@link LogUploader} uploaded for a history, and the latest record
- * position uploaded up to it. Segments that are truncated, unreadable, or whose footer or metadata
- * do not match their key are skipped, so they never supply the recovered position.
- */
+/** Finds the last valid segment of a history, without looking back for earlier records. */
 final class StoreTailLookup {
 
   /** The highest random suffix of a segment key, so its key sorts last among those of its index. */
@@ -51,8 +46,7 @@ final class StoreTailLookup {
   /**
    * Lists only segments that end at or after {@code minLastIndex} first, so a failover on a
    * long-lived history does not list its whole past. Falls back to listing the whole history if
-   * that finds no segment (to report a gap against the true store tail) or only recordless ones (to
-   * look further back for the uploaded position).
+   * that finds no segment, to report a gap against the true store tail.
    */
   Optional<StoreTail> find(final LogId logId, final UUID historyId, final long minLastIndex) {
     if (minLastIndex >= 1L) {
@@ -61,7 +55,7 @@ final class StoreTailLookup {
       final String startAfter =
           new BackupSegmentKey(logId, historyId, minLastIndex - 1L, LAST_SEGMENT_KEY_RAND).key();
       final var bounded = find(logId, historyId, startAfter);
-      if (bounded.isPresent() && bounded.get().position().isPresent()) {
+      if (bounded.isPresent()) {
         return bounded;
       }
     }
@@ -89,14 +83,7 @@ final class StoreTailLookup {
       startAfter = page.getLast().key();
     }
 
-    // Walk backward from the last page to the highest valid segment and, if it is recordless,
-    // further back until a segment with a record position is found.
-    BackupSegment tailSegment = null;
-    String tailSegmentKey = null;
-    OptionalLong latestPosition = OptionalLong.empty();
-    for (int pageIdx = pageStartAfters.size() - 1;
-        pageIdx >= 0 && latestPosition.isEmpty();
-        pageIdx--) {
+    for (int pageIdx = pageStartAfters.size() - 1; pageIdx >= 0; pageIdx--) {
       final List<ListedSegment> pageSegments =
           pageIdx == pageStartAfters.size() - 1
               ? lastPage
@@ -104,34 +91,14 @@ final class StoreTailLookup {
                   objectStore.list(prefix, pageStartAfters.get(pageIdx), listPageSize),
                   logId,
                   historyId);
-      for (int i = pageSegments.size() - 1; i >= 0 && latestPosition.isEmpty(); i--) {
-        final var opened = openValidated(pageSegments.get(i), logId, historyId);
-        if (opened.isPresent()) {
-          if (tailSegment == null) {
-            tailSegment = opened.get();
-            tailSegmentKey = pageSegments.get(i).object().key();
-          }
-          final var positions = opened.get().footer().positions();
-          if (positions.isPresent()) {
-            latestPosition = OptionalLong.of(positions.get().last());
-          }
+      for (final var segment : pageSegments.reversed()) {
+        final var tail = openValidated(segment, logId, historyId);
+        if (tail.isPresent()) {
+          return tail;
         }
       }
     }
-    if (tailSegment == null || tailSegmentKey == null) {
-      return Optional.empty();
-    }
-
-    final long latestIndex = tailSegment.footer().indices().last();
-    final byte[] marker =
-        tailSegment.metadata().unknown().get(LogUploader.METADATA_KEY_NON_CONTIGUOUS);
-    return Optional.of(
-        new StoreTail(
-            tailSegmentKey,
-            tailSegment.footer().indices().first(),
-            latestIndex,
-            latestPosition,
-            nonContiguousSince(marker, latestIndex)));
+    return Optional.empty();
   }
 
   /** A marker without a valid index still bounds the gap by the segment it marks. */
@@ -155,7 +122,7 @@ final class StoreTailLookup {
     return matched;
   }
 
-  private Optional<BackupSegment> openValidated(
+  private Optional<StoreTail> openValidated(
       final ListedSegment segment, final LogId expectedLogId, final UUID expectedHistoryId) {
     final StoredObject obj = segment.object();
     if (obj.size() < BackupSegmentFooter.LENGTH) {
@@ -169,10 +136,10 @@ final class StoreTailLookup {
               (offset, length) ->
                   objectStore
                       .getRange(obj.key(), offset, Math.toIntExact(length))
+                      .filter(bytes -> bytes.length == length)
                       .orElseThrow(
                           () ->
-                              new BackupSegmentException.Corrupt(
-                                  "Object disappeared while reading " + obj.key())));
+                              new IllegalStateException("Incomplete range read for " + obj.key())));
       final var footer = opened.footer();
       if (!footer.historyId().equals(expectedHistoryId)
           || footer.indices().last() != segment.key().lastIndex()
@@ -185,7 +152,10 @@ final class StoreTailLookup {
             opened.metadata().logId());
         return Optional.empty();
       }
-      return Optional.of(opened);
+      final byte[] marker =
+          opened.metadata().unknown().get(LogUploader.METADATA_KEY_NON_CONTIGUOUS);
+      return Optional.of(
+          new StoreTail(obj.key(), footer, nonContiguousSince(marker, footer.indices().last())));
     } catch (final IOException e) {
       LOG.warn("Ignoring unreadable segment '{}'", obj.key(), e);
       return Optional.empty();
@@ -193,21 +163,13 @@ final class StoreTailLookup {
   }
 
   /**
-   * The latest valid uploaded segment of a history.
-   *
-   * @param segmentKey the segment's object key
-   * @param firstIndex the first index the segment holds
-   * @param index the last index the segment holds
-   * @param position the latest record position uploaded up to it, if any segment holds records
-   * @param nonContiguousSince the index its non-contiguous marker bounds the latest gap by, or
-   *     empty if it has no marker
+   * Only the discovered segment. Earlier record positions require separate replication evidence.
    */
-  record StoreTail(
-      String segmentKey,
-      long firstIndex,
-      long index,
-      OptionalLong position,
-      OptionalLong nonContiguousSince) {}
+  record StoreTail(String segmentKey, BackupSegmentFooter footer, OptionalLong nonContiguousSince) {
+    long index() {
+      return footer.indices().last();
+    }
+  }
 
   private record ListedSegment(BackupSegmentKey key, StoredObject object) {}
 }

@@ -137,6 +137,20 @@ final class FileUploadProgressTest {
   }
 
   @Test
+  void shouldNotCarryDiskPositionAcrossRecordlessAdvance(@TempDir final Path dir) {
+    // given
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_A, 5, 100, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var recordless = UploadedPosition.withoutRecords(HISTORY_A, 7, true);
+
+    // when
+    progress.advance(recordless);
+
+    // then
+    assertThat(progress.verified()).contains(recordless);
+  }
+
+  @Test
   void shouldIgnoreRegressedExplicitPosition(@TempDir final Path dir) {
     // given
     final var progress = FileUploadProgress.open(dir);
@@ -697,30 +711,39 @@ final class FileUploadProgressTest {
       FileUploadProgress progress = FileUploadProgress.open(dir);
       Optional<UploadedPosition> expected = Optional.empty();
       long expectedClearedAt = UploadProgress.NO_CLEAR_POSITION;
+      boolean verified = false;
 
       // when / then
       for (final var op : operations) {
         switch (op) {
           case Operation.Advance(final var candidate) -> {
             final boolean changed = progress.advance(candidate);
-            final Optional<UploadedPosition> nextModel = modelAdvance(expected, candidate);
+            final Optional<UploadedPosition> nextModel =
+                modelAdvance(expected, candidate, verified);
             assertThat(changed).isEqualTo(!nextModel.equals(expected));
+            verified |= changed;
             expected = nextModel;
           }
           case Operation.Reset(final var replacement) -> {
             progress.reset(replacement);
             expected = Optional.of(replacement);
+            verified = true;
           }
           case Operation.ClearAt(final long clearPosition) -> {
             progress.clearAt(clearPosition);
             if (clearPosition > expectedClearedAt) {
               expected = Optional.empty();
+              verified = false;
               expectedClearedAt = clearPosition;
             }
           }
-          case Operation.Reopen() -> progress = FileUploadProgress.open(dir);
+          case Operation.Reopen() -> {
+            progress = FileUploadProgress.open(dir);
+            verified = false;
+          }
         }
         assertThat(progress.current()).isEqualTo(expected);
+        assertThat(progress.verified()).isEqualTo(verified ? expected : Optional.empty());
         assertThat(progress.clearedAtPosition()).isEqualTo(expectedClearedAt);
       }
       final var reopened = FileUploadProgress.open(dir);
@@ -733,7 +756,9 @@ final class FileUploadProgressTest {
   }
 
   private static Optional<UploadedPosition> modelAdvance(
-      final Optional<UploadedPosition> current, final UploadedPosition candidate) {
+      final Optional<UploadedPosition> current,
+      final UploadedPosition candidate,
+      final boolean verified) {
     if (current.isEmpty()) {
       return Optional.of(candidate);
     }
@@ -749,7 +774,7 @@ final class FileUploadProgressTest {
       }
       effectivePos = candidate.position();
     } else {
-      effectivePos = cur.position();
+      effectivePos = verified ? cur.position() : OptionalLong.empty();
     }
     return Optional.of(
         new UploadedPosition(

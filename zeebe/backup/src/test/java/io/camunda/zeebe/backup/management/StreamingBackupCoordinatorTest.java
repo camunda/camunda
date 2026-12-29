@@ -564,6 +564,26 @@ final class StreamingBackupCoordinatorTest {
     }
 
     @Test
+    void shouldPrepareAfterFailoverOnceTheCheckpointPositionIsVerified() {
+      // given - the recovered index alone cannot confirm a checkpoint
+      segment(1, 5, 1);
+      recordlessSegment(6, 7);
+      when(uploadProgress.verified())
+          .thenReturn(Optional.of(UploadedPosition.withoutRecords(HISTORY_ID.toString(), 7, true)));
+      assertThatThrownBy(() -> prepare(coordinator(7), -1, 5))
+          .cause()
+          .hasMessageContaining("has not reached checkpoint position 5");
+
+      // when - the next application entry carries a new checkpoint
+      segment(8, 8, 6);
+      uploaded(8, 6, true);
+      final var prepared = prepare(coordinator(8), -1, 6);
+
+      // then
+      assertThat(prepared.backup().descriptor().checkpointPosition()).isEqualTo(6L);
+    }
+
+    @Test
     void shouldFailWhenUploadedLogHasNotReachedCheckpoint() {
       // given
       segment(1, 100, 1);
@@ -929,7 +949,9 @@ final class StreamingBackupCoordinatorTest {
     void shouldClaimContinuityThroughRecordlessSegmentsFromIndexOne() {
       // given - only record-less entries were uploaded since the previous backup's checkpoint
       recordlessSegment(1, 100);
-      uploaded(100, 100, true);
+      when(uploadProgress.verified())
+          .thenReturn(
+              Optional.of(UploadedPosition.withoutRecords(HISTORY_ID.toString(), 100, true)));
       final var coordinator =
           coordinator(
               position -> CompletableFuture.completedFuture(100L), immediateFlusher, Runnable::run);

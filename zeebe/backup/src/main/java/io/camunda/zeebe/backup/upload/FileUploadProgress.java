@@ -212,7 +212,7 @@ public final class FileUploadProgress implements UploadProgress {
         }
         effectivePosition = progress.position();
       } else {
-        effectivePosition = current.position();
+        effectivePosition = verified == null ? OptionalLong.empty() : current.position();
       }
       effective =
           new UploadedPosition(

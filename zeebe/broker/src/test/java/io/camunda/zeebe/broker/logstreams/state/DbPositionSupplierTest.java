@@ -110,6 +110,27 @@ final class DbPositionSupplierTest {
   }
 
   @Test
+  void shouldWaitForTheFirstVerifiedRecordAfterFailover(@TempDir final Path dir) {
+    // given - the new leader can resume at index 8 but cannot confirm the old position
+    final var cfg = new BackupCfg();
+    cfg.setContinuous(true);
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+    FileUploadProgress.open(dir).advance(UploadedPosition.of("hist-1", 5, 345L, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, progress);
+
+    // when / then - a recordless broadcast leaves compaction at the confirmed checkpoint
+    progress.applyReplicated(
+        UploadedPosition.withoutRecords("hist-1", 7, true), progress.clearedAtPosition());
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+
+    // when / then - the next application entry releases the log through its position
+    progress.applyReplicated(
+        UploadedPosition.of("hist-1", 8, 346L, true), progress.clearedAtPosition());
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(346L);
+  }
+
+  @Test
   void shouldHoldCompactionUntilLeaderConfirmsOrReplacesDiskProgress(@TempDir final Path dir) {
     // given
     final var cfg = new BackupCfg();
