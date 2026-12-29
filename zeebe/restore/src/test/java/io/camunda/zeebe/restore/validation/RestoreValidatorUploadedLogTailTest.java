@@ -265,6 +265,24 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldRestoreToAMarkerPastEntriesUploadedAgainAfterAFailover() throws IOException {
+    // given - a new leader resumed uploading at index 101, though 101 to 120 were uploaded already;
+    // the last object is long enough for the walk back to meet both and the backup in one window
+    stubPartition(1, metadata(1, 1, Optional.of(CLUSTER_ID)), streamingBackup(1));
+    uploadLog(1, HISTORY_ID, 1, BACKUP_POSITION);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 20);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 1, BACKUP_POSITION + 30);
+    uploadLog(1, HISTORY_ID, BACKUP_POSITION + 31, MARKER_POSITION + 40);
+    final var validator = new RestoreValidator(1, backupStore, null);
+
+    // when
+    final var result = validator.validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+  }
+
+  @Test
   void shouldRestoreToAMarkerPastEntriesWithoutRecordsBetweenConsecutivePositions()
       throws IOException {
     // given - configuration entries 101 to 110 hold no records, and the record after the backup's
