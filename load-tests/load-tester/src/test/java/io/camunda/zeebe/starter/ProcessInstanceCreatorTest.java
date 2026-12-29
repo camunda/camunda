@@ -98,7 +98,8 @@ class ProcessInstanceCreatorTest {
     try (final var logs = LogRecorder.withDebugEnabled(ProcessInstanceCreator.class);
         final var creator = newCreator(starterProperties, response, registry)) {
       creator.start();
-      await().until(() -> skippedStarts(registry) > 0);
+      // A skip is counted before it is logged, so only the second one shows that a line was logged.
+      await().until(() -> skippedStarts(registry) >= 2);
 
       // when
       response.completeExceptionally(new ConnectException("Connection refused"));
