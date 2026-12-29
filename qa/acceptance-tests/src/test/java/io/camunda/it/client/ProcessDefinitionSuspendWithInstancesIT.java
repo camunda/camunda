@@ -27,6 +27,7 @@ import io.camunda.zeebe.test.util.Strings;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 
@@ -82,6 +83,60 @@ public class ProcessDefinitionSuspendWithInstancesIT {
         instances ->
             assertThat(instances)
                 .hasSize(3)
+                .extracting(ProcessInstance::getState)
+                .containsOnly(ProcessInstanceState.ACTIVE));
+    assertThat(getBatchItemKeys(resumeBatchOperationKey)).containsExactlyInAnyOrderElementsOf(keys);
+  }
+
+  @Test
+  void shouldSuspendAndResumeInstancesOfAllVersions() {
+    // given - instances of v1 and v2, and of another process
+    final var processId = Strings.newRandomValidBpmnId();
+    deployWaitingProcess(processId);
+    final var v1Keys = startInstances(processId, 2);
+    final var v2 = deployWaitingProcess(processId);
+    final var v2Keys = startInstances(v2.getProcessDefinitionKey(), 2);
+    final var keys = Stream.concat(v1Keys.stream(), v2Keys.stream()).toList();
+    final var otherProcessId = Strings.newRandomValidBpmnId();
+    deployWaitingProcess(otherProcessId);
+    final var otherKeys = startInstances(otherProcessId, 1);
+
+    // when
+    final var suspendBatchOperationKey =
+        camundaClient
+            .newSuspendProcessDefinitionCommand()
+            .processDefinitionId(processId)
+            .includeProcessInstances(true)
+            .send()
+            .join()
+            .getBatchOperationKey();
+
+    // then
+    waitForBatchOperationCompleted(camundaClient, suspendBatchOperationKey, 4, 0);
+    waitForProcessInstancesToBeSuspended(
+        camundaClient, f -> f.processInstanceKey(k -> k.in(keys)), 4);
+    assertThat(getBatchItemKeys(suspendBatchOperationKey))
+        .containsExactlyInAnyOrderElementsOf(keys);
+    assertThat(getState(otherKeys.getFirst())).isEqualTo(ProcessInstanceState.ACTIVE);
+
+    // when
+    final var resumeBatchOperationKey =
+        camundaClient
+            .newResumeProcessDefinitionCommand()
+            .processDefinitionId(processId)
+            .includeProcessInstances(true)
+            .send()
+            .join()
+            .getBatchOperationKey();
+
+    // then
+    waitForBatchOperationCompleted(camundaClient, resumeBatchOperationKey, 4, 0);
+    waitForProcessInstance(
+        camundaClient,
+        f -> f.processInstanceKey(k -> k.in(keys)),
+        instances ->
+            assertThat(instances)
+                .hasSize(4)
                 .extracting(ProcessInstance::getState)
                 .containsOnly(ProcessInstanceState.ACTIVE));
     assertThat(getBatchItemKeys(resumeBatchOperationKey)).containsExactlyInAnyOrderElementsOf(keys);
@@ -206,6 +261,19 @@ public class ProcessDefinitionSuspendWithInstancesIT {
                     .singleElement()
                     .satisfies(instance -> calledKey.set(instance.getProcessInstanceKey())));
     return calledKey.get();
+  }
+
+  private static List<Long> startInstances(final long processDefinitionKey, final int count) {
+    final var keys =
+        IntStream.range(0, count)
+            .mapToObj(
+                i ->
+                    startProcessInstance(camundaClient, processDefinitionKey)
+                        .getProcessInstanceKey())
+            .toList();
+    waitForProcessInstancesToStart(
+        camundaClient, f -> f.processInstanceKey(k -> k.in(keys)), count);
+    return keys;
   }
 
   private static List<Long> startInstances(final String processId, final int count) {
