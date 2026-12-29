@@ -91,7 +91,7 @@ final class EffectiveVariables {
     final int size = page.size() != null ? page.size() : SearchQueryPage.DEFAULT_SIZE;
     final int total = dedupedVariables.size();
     final int from = page.from() != null ? page.from() : 0;
-    final int end = Math.min(from + size, total);
+    final int end = (int) Math.min((long) from + size, total);
     final List<VariableEntity> pageItems =
         from < total ? new ArrayList<>(dedupedVariables.subList(from, end)) : List.of();
 

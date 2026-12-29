@@ -405,6 +405,31 @@ public final class ElementInstanceServiceTest {
     }
 
     @Test
+    void shouldReturnTheRemainingVariablesWhenThePageLimitIsTheLargestInteger() {
+      // given - from + limit does not fit in an int
+      givenElementInstance(3L, "1/3");
+      when(variableServices.search(any(), any()))
+          .thenReturn(
+              SearchQueryResult.of(
+                  variable(100L, "a", "1", 1L),
+                  variable(101L, "b", "2", 1L),
+                  variable(102L, "c", "3", 3L)));
+
+      // when
+      final var result =
+          services.searchEffectiveVariables(
+              3L,
+              SearchQueryBuilders.variableSearchQuery()
+                  .page(p -> p.from(1).size(Integer.MAX_VALUE))
+                  .build(),
+              authentication);
+
+      // then
+      assertThat(result.total()).isEqualTo(3);
+      assertThat(result.items()).extracting(VariableEntity::name).containsExactly("b", "c");
+    }
+
+    @Test
     void shouldNotReadVariablesWhenTheElementInstanceIsNotAuthorized() {
       // given
       when(client.getFlowNodeInstance(any(Long.class)))
