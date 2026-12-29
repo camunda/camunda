@@ -469,7 +469,7 @@ class LocalStorageDocumentStoreTest {
 
   private static List<String> provideInvalidDocumentId() {
     return List.of(
-          "/test", "\\what.txt", "..file.tiff", "../../../back.png, "doc-metadata", "-metadata"");
+          "/test", "\\what.txt", "..file.tiff", "../../../back.png", "doc-metadata", "-metadata");
   }
 
   private static final class CallerThreadExecutorService extends AbstractExecutorService {
