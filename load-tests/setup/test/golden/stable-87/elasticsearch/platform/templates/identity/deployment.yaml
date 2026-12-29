@@ -51,7 +51,7 @@ spec:
         []
       containers:
         - name: camunda-platform
-          image: camunda/identity:8.7.32
+          image: camunda/identity:8.7.33
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
