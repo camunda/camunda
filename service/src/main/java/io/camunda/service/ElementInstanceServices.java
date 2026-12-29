@@ -14,12 +14,14 @@ import io.camunda.search.clients.FlowNodeInstanceSearchClient;
 import io.camunda.search.clients.WaitStateSearchClient;
 import io.camunda.search.entities.FlowNodeInstanceEntity;
 import io.camunda.search.entities.IncidentEntity;
+import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.filter.Operation;
 import io.camunda.search.query.ElementInstanceWaitStateQuery;
 import io.camunda.search.query.FlowNodeInstanceQuery;
 import io.camunda.search.query.IncidentQuery;
 import io.camunda.search.query.SearchQueryResult;
+import io.camunda.search.query.VariableQuery;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.core.auth.SecurityContext;
@@ -45,6 +47,7 @@ public final class ElementInstanceServices
   private final WaitStateSearchClient waitStateSearchClient;
   private final ProcessCache processCache;
   private final IncidentServices incidentServices;
+  private final VariableServices variableServices;
 
   public ElementInstanceServices(
       final String physicalTenantId,
@@ -54,6 +57,7 @@ public final class ElementInstanceServices
       final WaitStateSearchClient waitStateSearchClient,
       final ProcessCache processCache,
       final IncidentServices incidentServices,
+      final VariableServices variableServices,
       final ApiServicesExecutorProvider executorProvider,
       final BrokerRequestAuthorizationConverter brokerRequestAuthorizationConverter) {
     super(
@@ -66,6 +70,7 @@ public final class ElementInstanceServices
     this.waitStateSearchClient = waitStateSearchClient;
     this.processCache = processCache;
     this.incidentServices = incidentServices;
+    this.variableServices = variableServices;
   }
 
   @Override
@@ -179,6 +184,25 @@ public final class ElementInstanceServices
                     .sort(query.sort())
                     .page(query.page())),
         authentication);
+  }
+
+  /**
+   * Searches the variables visible from an element instance: those of its own scope and of every
+   * enclosing scope, one per name, the innermost scope winning. Reading the element instance
+   * applies the caller's authorization; the variables are then read without it, as for its
+   * incidents.
+   */
+  public SearchQueryResult<VariableEntity> searchEffectiveVariables(
+      final long elementInstanceKey,
+      final VariableQuery query,
+      final CamundaAuthentication authentication) {
+    final var elementInstance = getByKey(elementInstanceKey, authentication);
+    return EffectiveVariables.search(
+        EffectiveVariables.scopeKeys(elementInstance.treePath()),
+        query,
+        variableQuery ->
+            executeSearchRequest(
+                () -> variableServices.search(variableQuery, CamundaAuthentication.anonymous())));
   }
 
   public SearchQueryResult<WaitStateEntity> searchWaitStates(

@@ -618,6 +618,20 @@ public class SimpleSearchQueryMapper {
     return fields;
   }
 
+  public static io.camunda.gateway.protocol.model.ElementInstanceVariableFilter
+      toElementInstanceVariableFilter(
+          final io.camunda.gateway.protocol.model.simple.@Nullable ElementInstanceVariableFilter
+              simple) {
+    if (simple == null) {
+      return io.camunda.gateway.protocol.model.ElementInstanceVariableFilter.Builder.create()
+          .build();
+    }
+
+    return io.camunda.gateway.protocol.model.ElementInstanceVariableFilter.Builder.create()
+        .name(getStringFilter(simple.getName()))
+        .build();
+  }
+
   public static io.camunda.gateway.protocol.model.UserTaskVariableFilter toUserTaskVariableFilter(
       final io.camunda.gateway.protocol.model.simple.@Nullable UserTaskVariableFilter simple) {
     if (simple == null) {

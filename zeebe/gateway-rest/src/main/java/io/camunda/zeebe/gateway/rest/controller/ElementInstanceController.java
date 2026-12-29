@@ -12,6 +12,7 @@ import static io.camunda.zeebe.gateway.rest.mapper.RestErrorMapper.mapErrorToRes
 import io.camunda.gateway.mapping.http.RequestMapper;
 import io.camunda.gateway.mapping.http.search.SearchQueryRequestMapper;
 import io.camunda.gateway.mapping.http.search.SearchQueryResponseMapper;
+import io.camunda.gateway.protocol.model.ElementInstanceEffectiveVariableSearchQueryRequest;
 import io.camunda.gateway.protocol.model.ElementInstanceResult;
 import io.camunda.gateway.protocol.model.ElementInstanceSearchQuery;
 import io.camunda.gateway.protocol.model.ElementInstanceSearchQueryResult;
@@ -19,10 +20,12 @@ import io.camunda.gateway.protocol.model.ElementInstanceWaitStateQueryResult;
 import io.camunda.gateway.protocol.model.IncidentSearchQuery;
 import io.camunda.gateway.protocol.model.IncidentSearchQueryResult;
 import io.camunda.gateway.protocol.model.SetVariableRequest;
+import io.camunda.gateway.protocol.model.VariableSearchQueryResult;
 import io.camunda.search.entities.FlowNodeInstanceEntity;
 import io.camunda.search.query.ElementInstanceWaitStateQuery;
 import io.camunda.search.query.FlowNodeInstanceQuery;
 import io.camunda.search.query.IncidentQuery;
+import io.camunda.search.query.VariableQuery;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.service.ElementInstanceServices.SetVariablesRequest;
 import io.camunda.service.registry.ServiceRegistry;
@@ -39,6 +42,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @CamundaRestController
 @RequestMapping("/v2/element-instances")
@@ -140,6 +144,22 @@ public class ElementInstanceController {
             incidentQuery -> searchIncidents(physicalTenantId, elementInstanceKey, incidentQuery));
   }
 
+  @RequiresSecondaryStorage
+  @CamundaPostMapping(path = "/{elementInstanceKey}/effective-variables/search")
+  public ResponseEntity<VariableSearchQueryResult> searchEffectiveVariables(
+      @PhysicalTenantId final String physicalTenantId,
+      @PathVariable("elementInstanceKey") final long elementInstanceKey,
+      @RequestBody(required = false) final ElementInstanceEffectiveVariableSearchQueryRequest query,
+      @RequestParam(name = "truncateValues", required = false, defaultValue = "true")
+          final boolean truncateValues) {
+    return SearchQueryRequestMapper.toElementInstanceEffectiveVariableQuery(query)
+        .fold(
+            RestErrorMapper::mapProblemToResponse,
+            variableQuery ->
+                searchEffectiveVariables(
+                    physicalTenantId, elementInstanceKey, variableQuery, truncateValues));
+  }
+
   private ResponseEntity<ElementInstanceSearchQueryResult> search(
       final String physicalTenantId, final FlowNodeInstanceQuery query) {
     final var elementInstanceServices = serviceRegistry.elementInstanceServices(physicalTenantId);
@@ -163,6 +183,23 @@ public class ElementInstanceController {
               elementInstanceKey, query, authenticationProvider.getCamundaAuthentication());
 
       return ResponseEntity.ok(SearchQueryResponseMapper.toIncidentSearchQueryResponse(result));
+    } catch (final Exception e) {
+      return mapErrorToResponse(e);
+    }
+  }
+
+  private ResponseEntity<VariableSearchQueryResult> searchEffectiveVariables(
+      final String physicalTenantId,
+      final long elementInstanceKey,
+      final VariableQuery query,
+      final boolean truncateValues) {
+    final var elementInstanceServices = serviceRegistry.elementInstanceServices(physicalTenantId);
+    try {
+      final var result =
+          elementInstanceServices.searchEffectiveVariables(
+              elementInstanceKey, query, authenticationProvider.getCamundaAuthentication());
+      return ResponseEntity.ok(
+          SearchQueryResponseMapper.toVariableSearchQueryResponse(result, truncateValues));
     } catch (final Exception e) {
       return mapErrorToResponse(e);
     }

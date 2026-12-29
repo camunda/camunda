@@ -7,6 +7,7 @@
  */
 package io.camunda.zeebe.gateway.rest.controller;
 
+import static io.camunda.search.query.SearchQueryBuilders.variableSearchQuery;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -22,6 +23,7 @@ import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeType;
 import io.camunda.search.entities.IncidentEntity;
 import io.camunda.search.entities.IncidentEntity.ErrorType;
 import io.camunda.search.entities.IncidentEntity.IncidentState;
+import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.exception.CamundaSearchException;
 import io.camunda.search.filter.FlowNodeInstanceFilter;
 import io.camunda.search.filter.IncidentFilter;
@@ -206,6 +208,50 @@ public class ElementInstanceQueryControllerTest extends RestControllerTest {
   static final String ELEMENT_INSTANCES_URL = "/v2/element-instances/";
   static final String ELEMENT_INSTANCES_SEARCH_URL = ELEMENT_INSTANCES_URL + "search";
   static final String INCIDENTS_SEARCH_URL = ELEMENT_INSTANCES_URL + "%d/incidents/search";
+  static final String EFFECTIVE_VARIABLES_SEARCH_URL =
+      ELEMENT_INSTANCES_URL + "%d/effective-variables/search";
+  private static final SearchQueryResult<VariableEntity> EFFECTIVE_VARIABLE_SEARCH_RESULT =
+      new Builder<VariableEntity>()
+          .total(2L)
+          .items(
+              List.of(
+                  new VariableEntity(
+                      0L, "city", "Berlin", null, false, 3L, 2L, 2L, "bpid", "<default>"),
+                  new VariableEntity(
+                      1L, "zip", "value", "valueLong", true, 2L, 2L, 2L, "bpid", "<default>")))
+          .build();
+  private static final String EXPECTED_EFFECTIVE_VARIABLE_SEARCH_RESPONSE =
+      """
+      {
+        "items": [
+          {
+            "variableKey": "0",
+            "name": "city",
+            "value": "Berlin",
+            "scopeKey": "3",
+            "processInstanceKey": "2",
+            "rootProcessInstanceKey": "2",
+            "tenantId": "<default>",
+            "isTruncated": false
+          },
+          {
+            "variableKey": "1",
+            "name": "zip",
+            "value": "%s",
+            "scopeKey": "2",
+            "processInstanceKey": "2",
+            "rootProcessInstanceKey": "2",
+            "tenantId": "<default>",
+            "isTruncated": %s
+          }
+        ],
+        "page": {
+          "totalItems": 2,
+          "startCursor": null,
+          "endCursor": null,
+          "hasMoreTotalItems": false
+        }
+      }""";
   private static final String EXPECTED_PROCESS_INSTANCE_INCIDENTS_SEARCH_RESPONSE =
       """
           {
@@ -677,6 +723,96 @@ public class ElementInstanceQueryControllerTest extends RestControllerTest {
         .json(EXPECTED_INCIDENT_SEARCH_RESPONSE, JsonCompareMode.STRICT);
     verify(elementInstanceServices)
         .searchIncidents(any(Long.class), any(IncidentQuery.class), any());
+  }
+
+  @Test
+  void shouldSearchEffectiveVariablesWithFilterSortAndPage() {
+    // given
+    final var expectedQuery =
+        variableSearchQuery()
+            .filter(f -> f.nameOperations(Operation.eq("city")))
+            .sort(s -> s.name().asc())
+            .page(p -> p.from(5).size(10))
+            .build();
+    when(elementInstanceServices.searchEffectiveVariables(eq(1L), eq(expectedQuery), any()))
+        .thenReturn(EFFECTIVE_VARIABLE_SEARCH_RESULT);
+
+    // when / then
+    webClient
+        .post()
+        .uri(String.format(EFFECTIVE_VARIABLES_SEARCH_URL, 1L))
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(
+            """
+            {
+              "filter": { "name": "city" },
+              "sort": [{ "field": "name", "order": "ASC" }],
+              "page": { "from": 5, "limit": 10 }
+            }""")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            EXPECTED_EFFECTIVE_VARIABLE_SEARCH_RESPONSE.formatted("value", true),
+            JsonCompareMode.STRICT);
+  }
+
+  @Test
+  void shouldSearchEffectiveVariablesWithoutBody() {
+    // given
+    when(elementInstanceServices.searchEffectiveVariables(
+            eq(1L), eq(variableSearchQuery().build()), any()))
+        .thenReturn(EFFECTIVE_VARIABLE_SEARCH_RESULT);
+
+    // when / then
+    webClient
+        .post()
+        .uri(String.format(EFFECTIVE_VARIABLES_SEARCH_URL, 1L))
+        .contentType(MediaType.APPLICATION_JSON)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            EXPECTED_EFFECTIVE_VARIABLE_SEARCH_RESPONSE.formatted("value", true),
+            JsonCompareMode.STRICT);
+  }
+
+  @Test
+  void shouldReturnFullEffectiveVariableValuesWhenNotTruncated() {
+    // given
+    when(elementInstanceServices.searchEffectiveVariables(eq(1L), any(), any()))
+        .thenReturn(EFFECTIVE_VARIABLE_SEARCH_RESULT);
+
+    // when / then
+    webClient
+        .post()
+        .uri(String.format(EFFECTIVE_VARIABLES_SEARCH_URL, 1L) + "?truncateValues=false")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{}")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .json(
+            EXPECTED_EFFECTIVE_VARIABLE_SEARCH_RESPONSE.formatted("valueLong", false),
+            JsonCompareMode.STRICT);
+  }
+
+  @Test
+  void shouldRejectEffectiveVariableSearchWithUnknownSortField() {
+    // when / then
+    webClient
+        .post()
+        .uri(String.format(EFFECTIVE_VARIABLES_SEARCH_URL, 1L))
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(
+            """
+            { "sort": [{ "field": "unknownField", "order": "ASC" }] }""")
+        .exchange()
+        .expectStatus()
+        .isBadRequest();
   }
 
   private static Stream<Arguments> provideAdvancedIncidentSearchParameters() {
