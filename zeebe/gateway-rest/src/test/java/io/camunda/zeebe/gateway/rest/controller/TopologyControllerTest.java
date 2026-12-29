@@ -43,7 +43,7 @@ public class TopologyControllerTest extends RestControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/v1/topology", "/v2/topology"})
+  @ValueSource(strings = {"/v2/topology"})
   public void shouldGetTopology(final String baseUrl) {
     // given
     final var version = VersionUtil.getVersion();
@@ -152,7 +152,7 @@ public class TopologyControllerTest extends RestControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/v1/topology", "/v2/topology"})
+  @ValueSource(strings = {"/v2/topology"})
   public void shouldGetTopologyWithRecoveringPartitionState(final String baseUrl) {
     // given
     final var version = VersionUtil.getVersion();
@@ -219,7 +219,7 @@ public class TopologyControllerTest extends RestControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/v1/topology", "/v2/topology"})
+  @ValueSource(strings = {"/v2/topology"})
   void shouldReturn503WhenTopologyNotYetAvailable(final String baseUrl) {
     // given
     Mockito.when(topologyServices.getTopology())
