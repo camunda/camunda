@@ -23,7 +23,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -67,13 +67,11 @@ public final class FileUploadProgress implements UploadProgress {
   private final Path tempFile;
   private final Durability durability;
   private final Object lock = new Object();
-  private final AtomicLong generation = new AtomicLong();
+  private final AtomicReference<Term> currentTerm = new AtomicReference<>(new Term(0L, () -> true));
 
   // Writers publish cached before clearedAtPosition, so a reader calling clearedAtPosition() before
   // current() never pairs a newer clear with progress recorded before it.
   private volatile @Nullable UploadedPosition cached;
-  private volatile @Nullable Verification verified;
-  private BooleanSupplier stillCurrent = () -> true;
   private volatile long clearedAtPosition;
 
   private FileUploadProgress(
@@ -144,30 +142,31 @@ public final class FileUploadProgress implements UploadProgress {
 
   @Override
   public Optional<UploadedPosition> verified() {
-    final var verification = verified;
-    return verification != null && verification.stillCurrent().getAsBoolean()
-        ? Optional.of(verification.progress())
-        : Optional.empty();
+    final var term = currentTerm.get();
+    final var verified = term.verified;
+    return verified != null && isCurrent(term) ? Optional.of(verified) : Optional.empty();
   }
 
   @Override
   public void beginTerm(final BooleanSupplier stillCurrent) {
-    synchronized (lock) {
-      verified = null;
-      this.stillCurrent = stillCurrent;
-      generation.incrementAndGet();
-    }
+    // A previous term's writer may still be blocked in fsync. Fence it without waiting for I/O.
+    currentTerm.updateAndGet(previous -> new Term(previous.generation + 1, stillCurrent));
   }
 
   @Override
   public long generation() {
-    return generation.get();
+    return currentTerm.get().generation;
   }
 
-  private boolean canWrite(final long expectedClear, final long expectedGeneration) {
-    return generation() == expectedGeneration
+  private boolean isCurrent(final Term term) {
+    return term.stillCurrent.getAsBoolean() && currentTerm.get() == term;
+  }
+
+  private boolean canWrite(
+      final Term term, final long expectedClear, final long expectedGeneration) {
+    return term.generation == expectedGeneration
         && clearedAtPosition == expectedClear
-        && stillCurrent.getAsBoolean();
+        && isCurrent(term);
   }
 
   @Override
@@ -179,11 +178,11 @@ public final class FileUploadProgress implements UploadProgress {
   public boolean advance(final UploadedPosition progress) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
-      return advanceLocked(progress);
+      return advanceLocked(currentTerm.get(), progress);
     }
   }
 
-  private boolean advanceLocked(final UploadedPosition progress) {
+  private boolean advanceLocked(final Term term, final UploadedPosition progress) {
     final var current = cached;
     final UploadedPosition effective;
     if (current == null) {
@@ -212,13 +211,14 @@ public final class FileUploadProgress implements UploadProgress {
         }
         effectivePosition = progress.position();
       } else {
-        effectivePosition = verified == null ? OptionalLong.empty() : current.position();
+        final var verified = term.verified;
+        effectivePosition = verified == null ? OptionalLong.empty() : verified.position();
       }
       effective =
           new UploadedPosition(
               progress.historyId(), progress.index(), effectivePosition, progress.contiguous());
     }
-    persistLocked(effective, clearedAtPosition);
+    persistLocked(term, effective, clearedAtPosition);
     return true;
   }
 
@@ -226,7 +226,7 @@ public final class FileUploadProgress implements UploadProgress {
   public void reset(final UploadedPosition progress) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
-      persistLocked(progress, clearedAtPosition);
+      persistLocked(currentTerm.get(), progress, clearedAtPosition);
     }
   }
 
@@ -237,7 +237,10 @@ public final class FileUploadProgress implements UploadProgress {
       final long generation) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
-      return canWrite(expectedClearedAtPosition, generation) && advanceLocked(progress);
+      final var term = currentTerm.get();
+      return canWrite(term, expectedClearedAtPosition, generation)
+          && advanceLocked(term, progress)
+          && isCurrent(term);
     }
   }
 
@@ -248,11 +251,12 @@ public final class FileUploadProgress implements UploadProgress {
       final long generation) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
-      if (!canWrite(expectedClearedAtPosition, generation)) {
+      final var term = currentTerm.get();
+      if (!canWrite(term, expectedClearedAtPosition, generation)) {
         return false;
       }
-      persistLocked(progress, clearedAtPosition);
-      return true;
+      persistLocked(term, progress, clearedAtPosition);
+      return isCurrent(term);
     }
   }
 
@@ -261,24 +265,26 @@ public final class FileUploadProgress implements UploadProgress {
       final String activeHistoryId, final long expectedClearedAtPosition, final long generation) {
     Objects.requireNonNull(activeHistoryId, "activeHistoryId");
     synchronized (lock) {
+      final var term = currentTerm.get();
       final var current = cached;
-      if (!canWrite(expectedClearedAtPosition, generation)
+      if (!canWrite(term, expectedClearedAtPosition, generation)
           || current == null
           || current.historyId().equals(activeHistoryId)) {
         return false;
       }
-      persistLocked(null, clearedAtPosition);
-      return true;
+      persistLocked(term, null, clearedAtPosition);
+      return isCurrent(term);
     }
   }
 
   @Override
   public void clearAt(final long clearPosition) {
     synchronized (lock) {
+      final var term = currentTerm.get();
       if (clearedAtPosition >= clearPosition) {
         return;
       }
-      persistLocked(null, clearPosition);
+      persistLocked(term, null, clearPosition);
       clearedAtPosition = clearPosition;
     }
   }
@@ -287,6 +293,7 @@ public final class FileUploadProgress implements UploadProgress {
   public void applyReplicated(final UploadedPosition progress, final long clearedAtPosition) {
     Objects.requireNonNull(progress, "progress");
     synchronized (lock) {
+      final var term = currentTerm.get();
       if (clearedAtPosition < this.clearedAtPosition) {
         LOG.debug(
             "Ignoring replicated upload progress cleared at {} older than local clear at {}",
@@ -297,23 +304,23 @@ public final class FileUploadProgress implements UploadProgress {
       final var current = cached;
       if (clearedAtPosition > this.clearedAtPosition
           || (current != null
-              && (verified == null || !current.historyId().equals(progress.historyId())))) {
+              && (term.verified == null || !current.historyId().equals(progress.historyId())))) {
         LOG.info(
             "Replacing upload progress {} (cleared at {}) with replicated {} (cleared at {})",
             current,
             this.clearedAtPosition,
             progress,
             clearedAtPosition);
-        persistLocked(progress, clearedAtPosition);
+        persistLocked(term, progress, clearedAtPosition);
         this.clearedAtPosition = clearedAtPosition;
         return;
       }
-      advanceLocked(progress);
+      advanceLocked(term, progress);
     }
   }
 
   private void persistLocked(
-      final @Nullable UploadedPosition progress, final long clearedAtPosition) {
+      final Term term, final @Nullable UploadedPosition progress, final long clearedAtPosition) {
     final var payload =
         progress == null
             ? new PersistedPayload(FORMAT_VERSION, null, null, null, null, clearedAtPosition)
@@ -360,7 +367,8 @@ public final class FileUploadProgress implements UploadProgress {
       throw new UncheckedIOException("Failed to persist upload progress to " + progressFile, e);
     }
     cached = progress;
-    verified = progress == null ? null : new Verification(progress, stillCurrent);
+    // The disk hint survives a term change, but only the term that started the write can trust it.
+    term.verified = progress;
   }
 
   private static Persisted loadIfPresent(final Path target) {
@@ -423,7 +431,16 @@ public final class FileUploadProgress implements UploadProgress {
     void flushDirectory(Path directory) throws IOException;
   }
 
-  private record Verification(UploadedPosition progress, BooleanSupplier stillCurrent) {}
+  private static final class Term {
+    private final long generation;
+    private final BooleanSupplier stillCurrent;
+    private volatile @Nullable UploadedPosition verified;
+
+    private Term(final long generation, final BooleanSupplier stillCurrent) {
+      this.generation = generation;
+      this.stillCurrent = stillCurrent;
+    }
+  }
 
   private record Persisted(@Nullable UploadedPosition progress, long clearedAtPosition) {
     static final Persisted NONE = new Persisted(null, NO_CLEAR_POSITION);

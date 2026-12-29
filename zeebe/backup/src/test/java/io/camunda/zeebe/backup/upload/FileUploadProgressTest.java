@@ -258,6 +258,72 @@ final class FileUploadProgressTest {
     assertThat(FileUploadProgress.open(dir).current()).contains(hint);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldFenceStalledWriteWithoutWaitingForFsync(
+      final boolean newLeaderIsLocal, @TempDir final Path dir) throws Exception {
+    // given - stall the second write after it passed the generation and clear checks
+    final var forcing = new CountDownLatch(1);
+    final var release = new CountDownLatch(1);
+    final var durability =
+        new FileUploadProgress.Durability() {
+          private int writes;
+
+          @Override
+          public void forceFile(final FileChannel channel) throws IOException {
+            if (++writes == 2) {
+              forcing.countDown();
+              try {
+                assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+              }
+            }
+            channel.force(true);
+          }
+
+          @Override
+          public void flushDirectory(final Path directory) {}
+        };
+    final var progress = FileUploadProgress.open(dir, durability);
+    final var first = UploadedPosition.of(HISTORY_A, 10, 100, true);
+    final var late = UploadedPosition.of(HISTORY_A, 20, 200, true);
+    progress.advance(first);
+    final long generation = progress.generation();
+    final long clear = progress.clearedAtPosition();
+    try (final var executor = Executors.newFixedThreadPool(2)) {
+      final var writer =
+          executor.submit(() -> progress.advanceIfClearedAt(late, clear, generation));
+      try {
+        assertThat(forcing.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(progress.verified()).contains(first);
+
+        // when - the transition must fence the writer even while it holds the persistence lock
+        executor.submit(() -> progress.beginTerm(() -> true)).get(5, TimeUnit.SECONDS);
+        assertThat(progress.generation()).isEqualTo(generation + 1);
+        assertThat(progress.verified()).isEmpty();
+      } finally {
+        release.countDown();
+      }
+
+      // then - the late completion is only a hint for the new term
+      assertThat(writer.get(5, TimeUnit.SECONDS)).isFalse();
+      assertThat(progress.current()).contains(late);
+      assertThat(progress.verified()).isEmpty();
+    }
+
+    if (newLeaderIsLocal) {
+      final var recordless = UploadedPosition.withoutRecords(HISTORY_A, 21, true);
+      assertThat(progress.advanceIfClearedAt(recordless, clear, progress.generation())).isTrue();
+      assertThat(progress.verified()).contains(recordless);
+    } else {
+      final var lower = UploadedPosition.of(HISTORY_A, 5, 50, true);
+      progress.applyReplicated(lower, clear);
+      assertThat(progress.verified()).contains(lower);
+    }
+  }
+
   @Test
   void shouldNotRecordProgressUploadedBeforeConcurrentClear(@TempDir final Path dir) {
     // given - the uploader read the clear position before uploading, then a clear ran
