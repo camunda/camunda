@@ -58,7 +58,8 @@ Both roles serve `/health/readiness` and `/health/liveness` on port 9600 (no `/a
   retries every error, so a pod that cannot authenticate stays not ready.
 - **Liveness (starter):** DOWN when no start request succeeded for the larger of 2 minutes and
   twice the interval between two requests. The clock starts once connected. Backpressure answers
-  (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) count as success, every other failure does not.
+  (gRPC `RESOURCE_EXHAUSTED`, HTTP 429, or a 503 titled `RESOURCE_EXHAUSTED`) count as success,
+  every other failure does not.
 - **Liveness (worker):** none. A worker without jobs cannot be told apart from one without load.
 
 A startup probe on `/health/readiness` restarts a pod that never connects. See
