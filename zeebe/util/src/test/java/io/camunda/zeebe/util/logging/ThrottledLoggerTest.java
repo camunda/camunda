@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.Marker;
+import org.slf4j.event.Level;
 
 final class ThrottledLoggerTest {
 
@@ -87,19 +88,58 @@ final class ThrottledLoggerTest {
 
   @Test
   void shouldNotCountACallAtADisabledLevelAsSuppressed() {
-    // given a logged warning, while debug is disabled
-    final var delegate = mock(Logger.class);
-    when(delegate.isWarnEnabled()).thenReturn(true);
+    // given a logged message
+    final var delegate = enabledDelegate();
     final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
     logger.warn("message");
 
-    // when a debug call falls within the interval of that warning
-    logger.debug("disabled");
+    // when the level is disabled for a call within the interval of that message
+    when(delegate.isWarnEnabled()).thenReturn(false);
+    logger.warn("disabled");
+    when(delegate.isWarnEnabled()).thenReturn(true);
     advance(Duration.ofSeconds(10));
     logger.warn("message");
 
-    // then the next warning reports no suppressed call
+    // then the next message reports no suppressed call
     verify(delegate, times(2)).warn("message");
+  }
+
+  @ParameterizedTest
+  @MethodSource("loggingMethods")
+  void shouldThrottleEveryOverloadOnlyByMessagesOfItsOwnLevel(final Method method)
+      throws Exception {
+    // given a logged message of every other level
+    final var delegate = delegateWithLevelCheck(method, new AtomicBoolean(true));
+    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    Arrays.stream(Level.values())
+        .filter(level -> !level.name().equalsIgnoreCase(method.getName()))
+        .forEach(level -> log(logger, level, "other"));
+    final var arguments = argumentsOf(method);
+
+    // when the overload is called twice within the interval
+    method.invoke(logger, arguments);
+    method.invoke(logger, arguments);
+
+    // then only the first of the two calls is logged
+    method.invoke(verify(delegate), arguments);
+  }
+
+  @Test
+  void shouldReportSuppressedCallsOnTheNextMessageOfTheSameLevel() {
+    // given a suppressed warning
+    final var delegate = enabledDelegate();
+    final var logger = new ThrottledLogger(delegate, Duration.ofSeconds(10), clock);
+    logger.warn("warning");
+    logger.warn("warning");
+
+    // when an error is logged before the next warning
+    logger.error("error");
+    advance(Duration.ofSeconds(10));
+    logger.warn("warning");
+
+    // then the suppressed warning is reported on the warning, not on the error
+    verify(delegate).error("error");
+    verify(delegate).warn("warning [1 suppressed since last log, ongoing for 10s]");
   }
 
   @Test
@@ -250,7 +290,7 @@ final class ThrottledLoggerTest {
     // given a lock held by the test thread, while the call comes from another one
     final var lock = new ReentrantLock();
     final var delegate = enabledDelegate();
-    final var logger = new ThrottledLogger(delegate, Duration.ofMinutes(1), clock, lock);
+    final var logger = new ThrottledLogger(delegate, Duration.ofMinutes(1), clock, () -> lock);
     final var caller = new Thread(() -> logger.debug("concurrent"));
     // a daemon thread cannot keep the JVM alive if the test fails
     caller.setDaemon(true);
@@ -382,9 +422,22 @@ final class ThrottledLoggerTest {
 
   private static Logger enabledDelegate() {
     final var delegate = mock(Logger.class);
+    when(delegate.isTraceEnabled()).thenReturn(true);
     when(delegate.isDebugEnabled()).thenReturn(true);
+    when(delegate.isInfoEnabled()).thenReturn(true);
     when(delegate.isWarnEnabled()).thenReturn(true);
+    when(delegate.isErrorEnabled()).thenReturn(true);
     return delegate;
+  }
+
+  private static void log(final Logger logger, final Level level, final String message) {
+    switch (level) {
+      case ERROR -> logger.error(message);
+      case WARN -> logger.warn(message);
+      case INFO -> logger.info(message);
+      case DEBUG -> logger.debug(message);
+      default -> logger.trace(message);
+    }
   }
 
   private static Stream<Method> loggingMethods() {
