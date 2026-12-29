@@ -9,6 +9,7 @@
 import {expect, test} from '@playwright/test';
 import {randomUUID} from 'crypto';
 import {
+  assertInvalidArgument,
   assertStatusCode,
   assertUnauthorizedRequest,
   buildUrl,
@@ -143,6 +144,67 @@ test.describe('Job Batch Update Priority API Tests', () => {
           expect(item.operationType).toBe('UPDATE_JOB');
           expect(item.state).toBe('COMPLETED');
         }
+      }).toPass(defaultAssertionOptions);
+    });
+  });
+
+  test('Batch update jobs - null in a job key list is rejected and changes no priority', async ({
+    request,
+  }) => {
+    const searchJobs = async (): Promise<
+      {jobKey: string; priority: number}[]
+    > => {
+      const res = await request.post(buildUrl('/jobs/search'), {
+        headers: jsonHeaders(),
+        data: {filter: {type: batchPriorityJobType}},
+      });
+      await assertStatusCode(res, 200);
+      await validateResponse(
+        {path: '/jobs/search', method: 'POST', status: '200'},
+        res,
+      );
+      return (await res.json()).items;
+    };
+    const updatePriority = (jobKey: Record<string, unknown>) =>
+      request.post(buildUrl('/jobs/batch-update'), {
+        headers: jsonHeaders(),
+        data: {
+          filter: {type: batchPriorityJobType, jobKey},
+          changeset: {priority: 7},
+        },
+      });
+    let namedJobKey = '';
+
+    await test.step('Confirm 3 pending jobs of batchPriorityJobType exist', async () => {
+      await expect(async () => {
+        const jobs = await searchJobs();
+        expect(jobs).toHaveLength(3);
+        namedJobKey = jobs[0].jobKey;
+      }).toPass(defaultAssertionOptions);
+    });
+
+    await test.step('Reject a null next to another operator', async () => {
+      await assertInvalidArgument(
+        await updatePriority({$in: [null, namedJobKey], $exists: true}),
+        400,
+        "The filter property 'jobKey' must not contain null values.",
+      );
+    });
+
+    await test.step('The same list without null updates only the named job', async () => {
+      const res = await updatePriority({$in: [namedJobKey]});
+      await assertStatusCode(res, 200);
+      await validateResponse(
+        {path: '/jobs/batch-update', method: 'POST', status: '200'},
+        res,
+      );
+      const {batchOperationKey} = await res.json();
+      await expectBatchState(request, batchOperationKey, 'COMPLETED');
+      await expect(async () => {
+        const updated = (await searchJobs()).filter(
+          ({priority}) => priority === 7,
+        );
+        expect(updated.map(({jobKey}) => jobKey)).toEqual([namedJobKey]);
       }).toPass(defaultAssertionOptions);
     });
   });
