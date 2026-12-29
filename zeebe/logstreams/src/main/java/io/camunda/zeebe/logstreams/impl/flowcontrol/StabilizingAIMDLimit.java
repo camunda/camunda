@@ -25,22 +25,19 @@ import java.util.concurrent.TimeUnit;
 public final class StabilizingAIMDLimit extends AbstractLimit {
 
   private static final long DEFAULT_MAX_RTT = TimeUnit.SECONDS.toNanos(2);
+  private final int recoveryLimit;
   private final int minLimit;
   private final int maxLimit;
   private final double backoffRatio;
   private final long expectedRTT;
 
-  private StabilizingAIMDLimit(
-      final int initialLimit,
-      final int maxLimit,
-      final int minLimit,
-      final double backoffRatio,
-      final long expectedRTT) {
-    super(initialLimit);
-    this.maxLimit = maxLimit;
-    this.minLimit = minLimit;
-    this.backoffRatio = backoffRatio;
-    this.expectedRTT = expectedRTT;
+  private StabilizingAIMDLimit(final Builder builder) {
+    super(builder.initialLimit);
+    recoveryLimit = builder.windowedSamples ? builder.initialLimit : builder.minLimit;
+    maxLimit = builder.maxLimit;
+    minLimit = builder.minLimit;
+    backoffRatio = builder.backoffRatio;
+    expectedRTT = builder.expectedRtt;
   }
 
   @Override
@@ -48,10 +45,13 @@ public final class StabilizingAIMDLimit extends AbstractLimit {
       final long startTime, final long rtt, final int inflight, final boolean didDrop) {
     int currentLimit = getLimit();
 
-    if ((didDrop || rtt > expectedRTT)) {
+    if (didDrop || rtt > expectedRTT) {
       if (inflight <= currentLimit) {
         currentLimit = (int) (currentLimit * backoffRatio);
       }
+    } else if (currentLimit < recoveryLimit && inflight == currentLimit && rtt < expectedRTT / 2) {
+      // Adding one slot per window can keep rejecting work long after a slowdown ends.
+      currentLimit = (int) Math.min(2L * currentLimit, recoveryLimit);
     } else if (inflight * 2 >= currentLimit) {
       currentLimit = currentLimit + 1;
     }
@@ -69,6 +69,7 @@ public final class StabilizingAIMDLimit extends AbstractLimit {
   }
 
   public static final class Builder {
+    private boolean windowedSamples;
     private int minLimit = 10;
     private int initialLimit = 100;
     private int maxLimit = 1000;
@@ -109,8 +110,14 @@ public final class StabilizingAIMDLimit extends AbstractLimit {
       return this;
     }
 
+    /** Only a full, fast window warrants faster recovery, not a single fast request. */
+    public Builder windowedSamples(final boolean windowedSamples) {
+      this.windowedSamples = windowedSamples;
+      return this;
+    }
+
     public StabilizingAIMDLimit build() {
-      return new StabilizingAIMDLimit(initialLimit, maxLimit, minLimit, backoffRatio, expectedRtt);
+      return new StabilizingAIMDLimit(this);
     }
   }
 }
