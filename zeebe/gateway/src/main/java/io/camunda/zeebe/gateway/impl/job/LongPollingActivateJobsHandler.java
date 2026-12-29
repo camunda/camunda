@@ -56,6 +56,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   private ActorControl actor;
 
   private final Function<String, Exception> resourceExhaustedExceptionProvider;
+  private final Function<String, Throwable> requestCanceledExceptionProvider;
 
   private LongPollingActivateJobsHandler(
       final BrokerClient brokerClient,
@@ -73,6 +74,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
         new RoundRobinActivateJobsHandler<>(
             brokerClient, maxMessageSize, activationResultMapper, requestCanceledExceptionProvider);
     this.resourceExhaustedExceptionProvider = resourceExhaustedExceptionProvider;
+    this.requestCanceledExceptionProvider = requestCanceledExceptionProvider;
     this.longPollingTimeout = Duration.ofMillis(longPollingTimeout);
     this.probeTimeoutMillis = probeTimeoutMillis;
     this.failedAttemptThreshold = failedAttemptThreshold;
@@ -109,7 +111,7 @@ public final class LongPollingActivateJobsHandler<T> implements ActivateJobsHand
   }
 
   private void failAllOpenRequests() {
-    final var error = new RuntimeException(PURGE_ERROR_MSG);
+    final var error = requestCanceledExceptionProvider.apply(PURGE_ERROR_MSG);
     LOG.info(
         "Cluster purge detected, cancelling all pending job activation requests across {} job types",
         jobTypeState.size());
