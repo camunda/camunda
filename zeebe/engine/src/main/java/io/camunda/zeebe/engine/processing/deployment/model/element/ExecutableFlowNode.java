@@ -22,11 +22,20 @@ public class ExecutableFlowNode extends AbstractFlowElement {
 
   private Optional<InputMappings> inputMappings = Optional.empty();
   private Optional<OutputMappings> outputMappings = Optional.empty();
+  private ExecutionLimit executionLimit = ExecutionLimit.UNSET;
 
   private final List<ExecutionListener> executionListeners = new ArrayList<>();
 
   public ExecutableFlowNode(final String id) {
     super(id);
+  }
+
+  public ExecutionLimit getExecutionLimit() {
+    return executionLimit;
+  }
+
+  public void setExecutionLimit(final ExecutionLimit executionLimit) {
+    this.executionLimit = executionLimit;
   }
 
   public List<ExecutableSequenceFlow> getOutgoing() {

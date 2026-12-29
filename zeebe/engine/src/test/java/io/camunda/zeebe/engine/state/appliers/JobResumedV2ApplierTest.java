@@ -37,8 +37,7 @@ final class JobResumedV2ApplierTest {
   @BeforeEach
   void setup() {
     jobState = processingState.getJobState();
-    incidentCreatedApplier =
-        new IncidentCreatedV2Applier(processingState.getIncidentState(), jobState);
+    incidentCreatedApplier = new IncidentCreatedV2Applier(processingState);
     suspendedApplier = new JobSuspendedApplier(processingState);
     applier = new JobResumedV2Applier(processingState);
   }

@@ -1762,6 +1762,16 @@ camunda: # Type: io.camunda.configuration.Camunda
         # retrying command distributions that have not been acknowledged.
         redistribution-interval: null # Type: Duration, Env: CAMUNDA_PROCESSING_ENGINE_DISTRIBUTION_REDISTRIBUTIONINTERVAL
       
+      execution-limit: # Type: io.camunda.configuration.processing.engine.EngineExecutionLimit  
+        # Global cap on activations of a BPMN element in a process instance. Defaults to unlimited
+        # (`Integer.MAX_VALUE`). Zero also disables the cap.
+        max-activations: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_EXECUTIONLIMIT_MAXACTIVATIONS
+        # Activation caps by BPMN element type, overriding the global engine cap for those types.
+        max-activations-by-type: null # Type: Map<String,Integer>, Env: CAMUNDA_PROCESSING_ENGINE_EXECUTIONLIMIT_MAXACTIVATIONSBYTYPE
+        # Activations allowed after resolving an execution limit incident, including the resumed activation.
+        # Defaults to 100; zero imposes no cap.
+        retry-activations: null # Type: Integer, Env: CAMUNDA_PROCESSING_ENGINE_EXECUTIONLIMIT_RETRYACTIVATIONS
+      
       job: # Type: io.camunda.configuration.processing.engine.EngineJob  
         include-variables-in-job-completed-event: null # Type: Boolean, Env: CAMUNDA_PROCESSING_ENGINE_JOB_INCLUDEVARIABLESINJOBCOMPLETEDEVENT
         # Configures the maximum number of timed-out jobs processed per timeout check.

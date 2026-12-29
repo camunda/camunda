@@ -19,14 +19,17 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.MultiInstanceInputCollectionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.MultiInstanceOutputCollectionBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.common.ExpressionLabel;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableMultiInstanceBody;
-import io.camunda.zeebe.engine.state.instance.ElementInstance;
+import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
 import io.camunda.zeebe.msgpack.spec.MsgPackHelper;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+import io.camunda.zeebe.protocol.impl.record.value.multiinstance.MultiInstanceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableSourceRecord;
+import io.camunda.zeebe.protocol.record.intent.MultiInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
 import io.camunda.zeebe.protocol.record.value.VariableOperationType;
@@ -75,19 +78,24 @@ public final class MultiInstanceBodyProcessor
   private final BpmnIncidentBehavior incidentBehavior;
   private final MultiInstanceInputCollectionBehavior multiInstanceInputCollectionBehavior;
   private final MultiInstanceOutputCollectionBehavior multiInstanceOutputCollectionBehavior;
+  private final MultiInstanceChildActivator childActivator;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
   private final BpmnJobBehavior jobBehavior;
+  private final StateWriter stateWriter;
 
   public MultiInstanceBodyProcessor(
       final BpmnBehaviors bpmnBehaviors,
-      final BpmnStateTransitionBehavior stateTransitionBehavior) {
+      final BpmnStateTransitionBehavior stateTransitionBehavior,
+      final StateWriter stateWriter) {
     this.stateTransitionBehavior = stateTransitionBehavior;
+    this.stateWriter = stateWriter;
     eventSubscriptionBehavior = bpmnBehaviors.eventSubscriptionBehavior();
     stateBehavior = bpmnBehaviors.stateBehavior();
     expressionBehavior = bpmnBehaviors.expressionProcessor();
     incidentBehavior = bpmnBehaviors.incidentBehavior();
     multiInstanceInputCollectionBehavior = bpmnBehaviors.inputCollectionBehavior();
     multiInstanceOutputCollectionBehavior = bpmnBehaviors.outputCollectionBehavior();
+    childActivator = bpmnBehaviors.multiInstanceChildActivator();
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
     jobBehavior = bpmnBehaviors.jobBehavior();
   }
@@ -204,10 +212,16 @@ public final class MultiInstanceBodyProcessor
       return updatedOrFailure;
     }
 
+    final var body = stateBehavior.getElementInstance(flowScopeContext);
+    if (body.isCompletionConditionFulfilled()) {
+      return Either.right(false);
+    }
+
+    final int inputSize = body.getMultiInstanceInputSize();
     // test that completion condition can be evaluated correctly
     final Either<Failure, Boolean> satisfiesCompletionConditionOrFailure =
         satisfiesCompletionCondition(element, childContext);
-    if (satisfiesCompletionConditionOrFailure.isLeft()) {
+    if (satisfiesCompletionConditionOrFailure.isLeft() || inputSize >= 0) {
       return satisfiesCompletionConditionOrFailure;
     }
 
@@ -227,52 +241,16 @@ public final class MultiInstanceBodyProcessor
       final BpmnElementContext childContext,
       final Boolean satisfiesCompletionCondition) {
 
-    boolean childInstanceCreated = false;
-
-    final var loopCharacteristics = element.getLoopCharacteristics();
-
     if (satisfiesCompletionCondition) {
-      // terminate all remaining child instances because the completion condition evaluates to true.
-      final boolean hasNoActiveChildren =
-          stateTransitionBehavior.terminateChildInstances(flowScopeContext);
-
-      if (hasNoActiveChildren || loopCharacteristics.isSequential()) {
-        // complete the multi-instance body immediately
-        stateTransitionBehavior.completeElement(flowScopeContext);
-      }
-      return;
-    }
-    final var inputCollectionOrFailure =
-        multiInstanceInputCollectionBehavior.getInputCollection(element, flowScopeContext);
-    if (inputCollectionOrFailure.isLeft()) {
-      // this incident is un-resolvable
-      incidentBehavior.createIncident(inputCollectionOrFailure.getLeft(), childContext);
-      return;
-    }
-
-    final ElementInstance multiInstanceElementInstance =
-        stateBehavior.getElementInstance(flowScopeContext);
-
-    if (loopCharacteristics.isSequential()) {
-      final var inputCollection = inputCollectionOrFailure.get();
-      final var loopCounter = multiInstanceElementInstance.getMultiInstanceLoopCounter();
-
-      if (loopCounter < inputCollection.size()) {
-        createInnerInstance(element, flowScopeContext);
-
-        // canBeCompleted() doesn't take the created child instance into account because
-        // it wrote just a ACTIVATE command that create no new instance immediately
-        childInstanceCreated = true;
+      stateWriter.appendFollowUpEvent(
+          flowScopeContext.getElementInstanceKey(),
+          MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+          new MultiInstanceRecord().setStorageOrdinal(flowScopeContext.getStorageOrdinal()));
+      if (!stateTransitionBehavior.terminateChildInstances(flowScopeContext)) {
+        return;
       }
     }
-
-    if (!childInstanceCreated && stateBehavior.canBeCompleted(childContext)) {
-      final int inputCollectionSize = inputCollectionOrFailure.get().size();
-      if (isAllChildrenHasCompletedOrTerminated(
-          multiInstanceElementInstance, inputCollectionSize)) {
-        stateTransitionBehavior.completeElement(flowScopeContext);
-      }
-    }
+    advanceAfterChild(element, flowScopeContext, childContext);
   }
 
   @Override
@@ -284,19 +262,36 @@ public final class MultiInstanceBodyProcessor
       if (stateBehavior.canBeTerminated(childContext)) {
         terminate(element, flowScopeContext);
       }
-    } else if (stateBehavior.canBeCompleted(childContext)) {
-      // complete the multi-instance body because it's completion condition was met previously and
-      // all remaining child instances were terminated.
-      stateTransitionBehavior.completeElement(flowScopeContext);
+    } else {
+      final var body = stateBehavior.getElementInstance(flowScopeContext);
+      if (body.isCompletionConditionFulfilled()) {
+        childActivator.completeIfReady(body, body.getMultiInstanceInputSize());
+      } else if (body.getMultiInstanceInputSize() < 0) {
+        // Older bodies did not persist completion-condition fulfillment.
+        if (stateBehavior.canBeCompleted(childContext)) {
+          stateTransitionBehavior.completeElement(flowScopeContext);
+        }
+      } else {
+        childActivator.resume(body);
+      }
     }
   }
 
-  private static boolean isAllChildrenHasCompletedOrTerminated(
-      final ElementInstance multiInstanceElementInstance, final int inputCollectionSize) {
-    final int completedOrTerminatedChildren =
-        multiInstanceElementInstance.getNumberOfCompletedElementInstances()
-            + multiInstanceElementInstance.getNumberOfTerminatedElementInstances();
-    return inputCollectionSize == completedOrTerminatedChildren;
+  private void advanceAfterChild(
+      final ExecutableMultiInstanceBody element,
+      final BpmnElementContext bodyContext,
+      final BpmnElementContext childContext) {
+    final var body = stateBehavior.getElementInstance(bodyContext);
+    final int size = body.getMultiInstanceInputSize();
+    if (size >= 0 || body.isCompletionConditionFulfilled()) {
+      childActivator.advanceAfterChild(body, element, size);
+      return;
+    }
+    multiInstanceInputCollectionBehavior
+        .getInputCollection(element, bodyContext)
+        .ifRightOrLeft(
+            collection -> childActivator.advanceAfterChild(body, element, collection.size()),
+            failure -> incidentBehavior.createIncident(failure, childContext));
   }
 
   private void activate(
@@ -313,17 +308,8 @@ public final class MultiInstanceBodyProcessor
                 multiInstanceOutputCollectionBehavior.initializeOutputCollection(
                     activated, variableName, inputCollection.size()));
 
-    if (inputCollection.isEmpty()) {
-      // complete the multi-instance body immediately
-      stateTransitionBehavior.completeElement(activated);
-      return;
-    }
-
-    if (loopCharacteristics.isSequential()) {
-      createInnerInstance(element, activated);
-    } else {
-      stateTransitionBehavior.activateChildInstancesInBatches(context, inputCollection.size());
-    }
+    childActivator.start(
+        stateBehavior.getElementInstance(activated), element, inputCollection.size());
   }
 
   private void terminate(
@@ -421,12 +407,6 @@ public final class MultiInstanceBodyProcessor
         .setType(type)
         .setElementInstanceKey(bodyContext.getElementInstanceKey())
         .setElementId(bodyContext.getElementId());
-  }
-
-  private void createInnerInstance(
-      final ExecutableMultiInstanceBody multiInstanceBody, final BpmnElementContext context) {
-    stateTransitionBehavior.activateChildInstanceWithKey(
-        context, multiInstanceBody.getInnerActivity());
   }
 
   private DirectBuffer wrapVariable(

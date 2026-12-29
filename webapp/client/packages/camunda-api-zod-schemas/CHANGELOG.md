@@ -2,6 +2,10 @@
 
 ## v0.0.98
 
+### ⚠️ Breaking Changes
+
+- Add `EXECUTION_LIMIT_EXCEEDED` to the 8.11 incident error types. Consumers with exhaustive matches must handle the new value.
+
 ### 🚀 Enhancements
 
 - Add the 8.11 `secret` module: the `listSecrets` endpoint, its request with the optional `filter.status` (a status, or the advanced operators `$eq`, `$neq`, `$exists`, `$in`, `$notIn`, `$like`) and its response ([#68644](https://github.com/camunda/camunda/issues/68644))

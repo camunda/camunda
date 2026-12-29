@@ -20,6 +20,7 @@ import io.camunda.security.core.authz.TenantAccess;
 import io.camunda.zeebe.engine.metrics.IncidentMetrics;
 import io.camunda.zeebe.engine.processing.Rejection;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslTenantCheck;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessor;
@@ -100,6 +101,7 @@ final class IncidentResolveProcessorTest {
             (TypedRecordProcessor<UserTaskRecord>) mock(TypedRecordProcessor.class),
             writers,
             jobActivationBehavior,
+            mock(MultiInstanceChildActivator.class),
             cslCheck,
             tenantCheck,
             mock(IncidentMetrics.class));

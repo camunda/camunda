@@ -149,6 +149,9 @@ public interface MutableProcessingState extends ProcessingState {
   MutableMultiInstanceState getMultiInstanceState();
 
   @Override
+  MutableExecutionCounterState getExecutionCounterState();
+
+  @Override
   MutableConditionalSubscriptionState getConditionalSubscriptionState();
 
   @Override

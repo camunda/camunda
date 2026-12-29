@@ -121,6 +121,9 @@ public final class EventAppliers implements EventApplier {
     registerBufferedCommandAppliers(state);
     register(ProcessInstanceResultIntent.COMPLETED, NOOP_EVENT_APPLIER);
     register(ProcessInstanceBatchIntent.ACTIVATED, NOOP_EVENT_APPLIER);
+    register(
+        ProcessInstanceBatchIntent.CHILD_ACTIVATION_RESERVED,
+        new ProcessInstanceBatchChildActivationReservedApplier(state.getElementInstanceState()));
     register(ProcessInstanceBatchIntent.TERMINATED, NOOP_EVENT_APPLIER);
     register(ElementInstanceWalkIntent.SUSPENDED, NOOP_EVENT_APPLIER);
 
@@ -372,6 +375,14 @@ public final class EventAppliers implements EventApplier {
     register(
         MultiInstanceIntent.INPUT_COLLECTION_EVALUATED,
         new MultiInstanceInputCollectionEvaluatedApplier(state.getMultiInstanceState()));
+    register(
+        MultiInstanceIntent.INPUT_COLLECTION_EVALUATED,
+        2,
+        new MultiInstanceInputCollectionEvaluatedV2Applier(
+            state.getMultiInstanceState(), state.getElementInstanceState()));
+    register(
+        MultiInstanceIntent.COMPLETION_CONDITION_FULFILLED,
+        new MultiInstanceCompletionConditionFulfilledApplier(state.getElementInstanceState()));
   }
 
   private void registerUsageMetricsAppliers(final MutableProcessingState state) {
@@ -446,6 +457,7 @@ public final class EventAppliers implements EventApplier {
     final var bufferedStartMessageEventStateApplier =
         new BufferedStartMessageEventStateApplier(processState, state.getMessageState());
     final var multiInstanceState = state.getMultiInstanceState();
+    final var executionCounterState = state.getExecutionCounterState();
 
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATING,
@@ -457,11 +469,15 @@ public final class EventAppliers implements EventApplier {
         2,
         new ProcessInstanceElementActivatingV2Applier(
             elementInstanceState, processState, eventScopeInstanceState));
+    final var elementActivatingV3 =
+        new ProcessInstanceElementActivatingV3Applier(
+            elementInstanceState, processState, eventScopeInstanceState);
+    register(ProcessInstanceIntent.ELEMENT_ACTIVATING, 3, elementActivatingV3);
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATING,
-        3,
-        new ProcessInstanceElementActivatingV3Applier(
-            elementInstanceState, processState, eventScopeInstanceState));
+        4,
+        new ProcessInstanceElementActivatingV4Applier(
+            elementActivatingV3, executionCounterState, state.getElementInstanceState()));
     register(
         ProcessInstanceIntent.ELEMENT_ACTIVATED,
         new ProcessInstanceElementActivatedApplier(elementInstanceState));
@@ -488,16 +504,19 @@ public final class EventAppliers implements EventApplier {
             processState,
             multiInstanceState,
             bufferedStartMessageEventStateApplier));
-    register(
-        ProcessInstanceIntent.ELEMENT_COMPLETED,
-        3,
+    final var elementCompletedV3 =
         new ProcessInstanceElementCompletedV3Applier(
             elementInstanceState,
             eventScopeInstanceState,
             variableState,
             processState,
             multiInstanceState,
-            bufferedStartMessageEventStateApplier));
+            bufferedStartMessageEventStateApplier);
+    register(ProcessInstanceIntent.ELEMENT_COMPLETED, 3, elementCompletedV3);
+    register(
+        ProcessInstanceIntent.ELEMENT_COMPLETED,
+        4,
+        new ProcessInstanceElementCompletedV4Applier(elementCompletedV3, executionCounterState));
     register(
         ProcessInstanceIntent.ELEMENT_TERMINATING,
         new ProcessInstanceElementTerminatingApplier(elementInstanceState));
@@ -517,15 +536,18 @@ public final class EventAppliers implements EventApplier {
             eventScopeInstanceState,
             multiInstanceState,
             bufferedStartMessageEventStateApplier));
-    register(
-        ProcessInstanceIntent.ELEMENT_TERMINATED,
-        3,
+    final var elementTerminatedV3 =
         new ProcessInstanceElementTerminatedV3Applier(
             elementInstanceState,
             eventScopeInstanceState,
             multiInstanceState,
             bufferedStartMessageEventStateApplier,
-            state.getSuspensionState()));
+            state.getSuspensionState());
+    register(ProcessInstanceIntent.ELEMENT_TERMINATED, 3, elementTerminatedV3);
+    register(
+        ProcessInstanceIntent.ELEMENT_TERMINATED,
+        4,
+        new ProcessInstanceElementTerminatedV4Applier(elementTerminatedV3, executionCounterState));
     register(
         ProcessInstanceIntent.SEQUENCE_FLOW_TAKEN,
         new ProcessInstanceSequenceFlowTakenApplier(elementInstanceState, processState));
@@ -833,10 +855,7 @@ public final class EventAppliers implements EventApplier {
         IncidentIntent.CREATED,
         1,
         new IncidentCreatedApplier(state.getIncidentState(), state.getJobState()));
-    register(
-        IncidentIntent.CREATED,
-        2,
-        new IncidentCreatedV2Applier(state.getIncidentState(), state.getJobState()));
+    register(IncidentIntent.CREATED, 2, new IncidentCreatedV2Applier(state));
     register(
         IncidentIntent.RESOLVED,
         1,
@@ -856,8 +875,12 @@ public final class EventAppliers implements EventApplier {
         IncidentIntent.RESOLVED,
         4,
         new IncidentResolvedV4Applier(
-            state.getIncidentState(), state.getJobState(), state.getElementInstanceState()));
+            state.getIncidentState(),
+            state.getJobState(),
+            state.getElementInstanceState(),
+            state.getExecutionCounterState()));
     register(IncidentIntent.MIGRATED, new IncidentMigratedApplier(state.getIncidentState()));
+    register(IncidentIntent.MIGRATED, 2, new IncidentMigratedV2Applier(state));
   }
 
   private void registerProcessMessageSubscriptionEventAppliers(final MutableProcessingState state) {
@@ -1042,6 +1065,10 @@ public final class EventAppliers implements EventApplier {
     register(
         CompensationSubscriptionIntent.TRIGGERED,
         new CompensationSubscriptionTriggeredApplier(
+            processingState.getCompensationSubscriptionState()));
+    register(
+        CompensationSubscriptionIntent.HANDLER_ASSIGNED,
+        new CompensationSubscriptionHandlerAssignedApplier(
             processingState.getCompensationSubscriptionState()));
     register(
         CompensationSubscriptionIntent.COMPLETED,

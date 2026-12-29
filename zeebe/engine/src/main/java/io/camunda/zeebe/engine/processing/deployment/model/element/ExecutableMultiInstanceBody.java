@@ -25,6 +25,10 @@ public class ExecutableMultiInstanceBody extends ExecutableActivity {
     return loopCharacteristics;
   }
 
+  public int getActivationWindow() {
+    return loopCharacteristics.isSequential() ? 1 : Integer.MAX_VALUE;
+  }
+
   public ExecutableActivity getInnerActivity() {
     return innerActivity;
   }

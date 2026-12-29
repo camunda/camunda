@@ -66,6 +66,8 @@ public class ZeebeConstants {
   public static final String ATTRIBUTE_VERSION_TAG = "versionTag";
 
   public static final String ATTRIBUTE_PRIORITY = "priority";
+  public static final String ATTRIBUTE_MAX_ACTIVATIONS = "maxActivations";
+  public static final String ATTRIBUTE_RETRY_ACTIVATIONS = "retryActivations";
   public static final String ATTRIBUTE_DISPLAY_NAME = "displayName";
 
   public static final String ATTRIBUTE_ACTIVE_ELEMENTS_COLLECTION = "activeElementsCollection";
@@ -112,6 +114,7 @@ public class ZeebeConstants {
   public static final String ELEMENT_USER_TASK = "userTask";
 
   public static final String ELEMENT_EXECUTION_LISTENERS = "executionListeners";
+  public static final String ELEMENT_EXECUTION_LIMIT_DEFINITION = "executionLimitDefinition";
   public static final String ELEMENT_EXECUTION_LISTENER = "executionListener";
   public static final String ELEMENT_TASK_LISTENERS = "taskListeners";
   public static final String ELEMENT_TASK_LISTENER = "taskListener";

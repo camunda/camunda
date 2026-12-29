@@ -1109,6 +1109,18 @@ public final class MultiInstanceActivityTest {
             tuple(elementInstanceKeys.get(0), "1"),
             tuple(elementInstanceKeys.get(1), "2"),
             tuple(elementInstanceKeys.get(2), "3"));
+    assertThat(
+            RecordingExporter.records()
+                .betweenProcessInstance(processInstanceKey)
+                .variableRecords()
+                .withProcessInstanceKey(processInstanceKey)
+                .withName(INPUT_ELEMENT_VARIABLE))
+        .extracting(Record::getValue)
+        .extracting(v -> tuple(v.getScopeKey(), v.getValue()))
+        .containsExactly(
+            tuple(elementInstanceKeys.get(0), INPUT_COLLECTION.get(0).toString()),
+            tuple(elementInstanceKeys.get(1), INPUT_COLLECTION.get(1).toString()),
+            tuple(elementInstanceKeys.get(2), INPUT_COLLECTION.get(2).toString()));
   }
 
   @Test

@@ -19,6 +19,7 @@ public final class EngineCfg implements ConfigurationEntry {
   private MessagesCfg messages = new MessagesCfg();
   private CachesCfg caches = new CachesCfg();
   private JobsCfg jobs = new JobsCfg();
+  private ExecutionLimitCfg executionLimit = new ExecutionLimitCfg();
   private ValidatorsCfg validators = new ValidatorsCfg();
   private BatchOperationCfg batchOperations = new BatchOperationCfg();
   private SecretResolutionCfg secretResolution = new SecretResolutionCfg();
@@ -80,6 +81,10 @@ public final class EngineCfg implements ConfigurationEntry {
 
   public void setJobs(final JobsCfg jobs) {
     this.jobs = jobs;
+  }
+
+  public void configureExecutionLimit(final ExecutionLimitCfg executionLimit) {
+    this.executionLimit = executionLimit;
   }
 
   public ValidatorsCfg getValidators() {
@@ -312,6 +317,9 @@ public final class EngineCfg implements ConfigurationEntry {
         .setCommandRedistributionInterval(distribution.getRedistributionInterval())
         .setCommandRedistributionMaxBackoff(distribution.getMaxBackoffDuration())
         .setMaxProcessDepth(getMaxProcessDepth())
+        .setExecutionLimitMaxActivations(executionLimit.getMaxActivations())
+        .setExecutionLimitRetryActivations(executionLimit.getRetryActivations())
+        .setExecutionLimitMaxActivationsByType(executionLimit.parseMaxActivationsByType())
         .setGlobalListeners(globalListeners.createGlobalListenersConfiguration())
         .setExpressionEvaluationTimeout(expression.getTimeout())
         .setBusinessIdUniquenessEnabled(processInstanceCreation.isBusinessIdUniquenessEnabled())

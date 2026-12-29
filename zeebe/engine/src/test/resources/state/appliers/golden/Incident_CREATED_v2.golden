@@ -7,9 +7,15 @@
  */
 package io.camunda.zeebe.engine.state.appliers;
 
+import static java.util.Objects.requireNonNull;
+
 import io.camunda.zeebe.engine.state.TypedEventApplier;
+import io.camunda.zeebe.engine.state.executionlimit.ExecutionCounterKind;
+import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
+import io.camunda.zeebe.engine.state.mutable.MutableExecutionCounterState;
 import io.camunda.zeebe.engine.state.mutable.MutableIncidentState;
 import io.camunda.zeebe.engine.state.mutable.MutableJobState;
+import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.protocol.impl.record.value.incident.IncidentRecord;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
 import io.camunda.zeebe.protocol.record.value.ErrorType;
@@ -32,16 +38,35 @@ final class IncidentCreatedV2Applier implements TypedEventApplier<IncidentIntent
 
   private final MutableIncidentState incidentState;
   private final MutableJobState jobState;
+  private final MutableElementInstanceState elementInstanceState;
+  private final MutableExecutionCounterState counters;
 
-  IncidentCreatedV2Applier(
-      final MutableIncidentState incidentState, final MutableJobState jobState) {
-    this.incidentState = incidentState;
-    this.jobState = jobState;
+  IncidentCreatedV2Applier(final MutableProcessingState state) {
+    incidentState = state.getIncidentState();
+    jobState = state.getJobState();
+    elementInstanceState = state.getElementInstanceState();
+    counters = state.getExecutionCounterState();
   }
 
   @Override
   public void applyState(final long incidentKey, final IncidentRecord value) {
     incidentState.createIncident(incidentKey, value);
+
+    if (value.getErrorType() == ErrorType.EXECUTION_LIMIT_EXCEEDED) {
+      final var element =
+          requireNonNull(
+              elementInstanceState.getInstance(value.getElementInstanceKey()),
+              "An execution limit incident requires an active element instance");
+      final var kind =
+          requireNonNull(ExecutionCounterKind.of(element.getValue().getBpmnElementType()));
+      counters.markBreach(value.getProcessInstanceKey(), kind, value.getElementIdBuffer());
+      final var body = elementInstanceState.getInstance(element.getValue().getFlowScopeKey());
+      if (body != null && body.isMultiInstanceBodyOf(element.getValue())) {
+        body.blockChild();
+        elementInstanceState.updateInstance(body);
+      }
+      return;
+    }
 
     final long jobKey = value.getJobKey();
     if (jobKey == -1) {

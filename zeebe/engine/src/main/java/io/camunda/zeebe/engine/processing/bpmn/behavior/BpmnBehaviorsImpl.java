@@ -18,6 +18,8 @@ import io.camunda.zeebe.engine.metrics.MessageCorrelationMetrics;
 import io.camunda.zeebe.engine.metrics.ProcessDefinitionMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.ProcessInstanceStateTransitionGuard;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
+import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.DecisionBehavior;
@@ -58,6 +60,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   private final BpmnEventPublicationBehavior eventPublicationBehavior;
   private final BpmnEventSubscriptionBehavior eventSubscriptionBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
+  private final ExecutionLimitBehavior executionLimitBehavior;
   private final BpmnStateBehavior stateBehavior;
   private final ProcessInstanceStateTransitionGuard stateTransitionGuard;
   private final BpmnProcessResultSenderBehavior processResultSenderBehavior;
@@ -65,6 +68,7 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   private final BpmnJobBehavior jobBehavior;
   private final MultiInstanceInputCollectionBehavior multiInstanceInputCollectionBehavior;
   private final MultiInstanceOutputCollectionBehavior multiInstanceOutputCollectionBehavior;
+  private final MultiInstanceChildActivator multiInstanceChildActivator;
   private final CatchEventBehavior catchEventBehavior;
   private final EventTriggerBehavior eventTriggerBehavior;
   private final VariableBehavior variableBehavior;
@@ -164,6 +168,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             evaluateBoundaryEventCorrelationKeyInActivityScope);
 
     stateBehavior = new BpmnStateBehavior(processingState, variableBehavior);
+    executionLimitBehavior =
+        new ExecutionLimitBehavior(config, processingState.getExecutionCounterState());
+    incidentBehavior =
+        new BpmnIncidentBehavior(
+            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
 
     eventTriggerBehavior =
         new EventTriggerBehavior(
@@ -172,7 +181,9 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             writers,
             processingState,
             stateBehavior,
-            variableBehavior);
+            variableBehavior,
+            executionLimitBehavior,
+            incidentBehavior);
 
     bpmnDecisionBehavior =
         new BpmnDecisionBehavior(
@@ -200,10 +211,6 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
     eventSubscriptionBehavior =
         new BpmnEventSubscriptionBehavior(
             catchEventBehavior, eventTriggerBehavior, processingState);
-
-    incidentBehavior =
-        new BpmnIncidentBehavior(
-            processingState, processingState.getKeyGenerator(), writers.state(), incidentMetrics);
 
     caseBehavior =
         new CaseBehavior(
@@ -259,6 +266,8 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
             expressionProcessor, stateBehavior, writers.state());
     multiInstanceOutputCollectionBehavior =
         new MultiInstanceOutputCollectionBehavior(stateBehavior, expressionProcessor());
+    multiInstanceChildActivator =
+        new MultiInstanceChildActivator(writers, processingState.getKeyGenerator());
 
     elementActivationBehavior =
         new ElementActivationBehavior(
@@ -313,7 +322,12 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
 
     compensationSubscriptionBehaviour =
         new BpmnCompensationSubscriptionBehaviour(
-            processingState.getKeyGenerator(), processingState, writers, stateBehavior);
+            processingState.getKeyGenerator(),
+            processingState,
+            writers,
+            stateBehavior,
+            executionLimitBehavior,
+            incidentBehavior);
 
     jobUpdateBehaviour =
         new JobUpdateBehaviour(processingState, clock, cslCheck, tenantCheck, writers);
@@ -412,6 +426,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   }
 
   @Override
+  public ExecutionLimitBehavior executionLimitBehavior() {
+    return executionLimitBehavior;
+  }
+
+  @Override
   public BpmnStateBehavior stateBehavior() {
     return stateBehavior;
   }
@@ -449,6 +468,11 @@ public final class BpmnBehaviorsImpl implements BpmnBehaviors {
   @Override
   public MultiInstanceOutputCollectionBehavior outputCollectionBehavior() {
     return multiInstanceOutputCollectionBehavior;
+  }
+
+  @Override
+  public MultiInstanceChildActivator multiInstanceChildActivator() {
+    return multiInstanceChildActivator;
   }
 
   @Override

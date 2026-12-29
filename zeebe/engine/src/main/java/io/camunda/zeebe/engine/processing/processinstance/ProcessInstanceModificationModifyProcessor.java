@@ -12,10 +12,13 @@ import static java.util.function.Predicate.not;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.Loggers;
 import io.camunda.zeebe.engine.processing.Rejection;
+import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCompensationSubscriptionBehaviour;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnUserTaskBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.common.CatchEventBehavior;
 import io.camunda.zeebe.engine.processing.common.ElementActivationBehavior;
@@ -57,6 +60,7 @@ import io.camunda.zeebe.protocol.record.intent.ProcessInstanceModificationIntent
 import io.camunda.zeebe.protocol.record.mapper.AuthzModelMapper;
 import io.camunda.zeebe.protocol.record.value.AuthorizationResourceType;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.BpmnEventType;
 import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationActivateInstructionValue;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceModificationRecordValue.ProcessInstanceModificationMoveInstructionValue;
@@ -208,6 +212,8 @@ public final class ProcessInstanceModificationModifyProcessor
   private final AsyncRequestState asyncRequestState;
   private final BpmnJobBehavior jobBehavior;
   private final BpmnIncidentBehavior incidentBehavior;
+  private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
+  private final MultiInstanceChildActivator multiInstanceChildActivator;
   private final TypedRejectionWriter rejectionWriter;
   private final CatchEventBehavior catchEventBehavior;
   private final ElementActivationBehavior elementActivationBehavior;
@@ -232,6 +238,8 @@ public final class ProcessInstanceModificationModifyProcessor
     this.asyncRequestState = asyncRequestState;
     jobBehavior = bpmnBehaviors.jobBehavior();
     incidentBehavior = bpmnBehaviors.incidentBehavior();
+    compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
+    multiInstanceChildActivator = bpmnBehaviors.multiInstanceChildActivator();
     catchEventBehavior = bpmnBehaviors.catchEventBehavior();
     elementActivationBehavior = bpmnBehaviors.elementActivationBehavior();
     variableBehavior =
@@ -396,8 +404,9 @@ public final class ProcessInstanceModificationModifyProcessor
 
                   return activatedElementKeys.getFlowScopeKeys().stream();
                 })
-            .collect(Collectors.toSet());
+            .collect(Collectors.toCollection(HashSet::new));
 
+    final var multiInstanceBodiesToResume = new HashSet<Long>();
     terminateInstructions.forEach(
         instruction -> {
           extendedRecord.addTerminateInstruction(instruction);
@@ -410,10 +419,24 @@ public final class ProcessInstanceModificationModifyProcessor
             return;
           }
           final var flowScopeKey = elementInstance.getValue().getFlowScopeKey();
+          final var scope = elementInstanceState.getInstance(flowScopeKey);
+          if (scope != null
+              && scope.isMultiInstanceBodyOf(elementInstance.getValue())
+              && incidentBehavior.hasExecutionLimitIncident(elementInstance.getKey())) {
+            requiredKeysForActivation.add(flowScopeKey);
+            multiInstanceBodiesToResume.add(flowScopeKey);
+          }
 
           terminateElement(elementInstance);
           terminateFlowScopes(flowScopeKey, requiredKeysForActivation, process);
         });
+
+    for (final long bodyKey : multiInstanceBodiesToResume) {
+      final var body = elementInstanceState.getInstance(bodyKey);
+      if (body != null) {
+        multiInstanceChildActivator.resume(body);
+      }
+    }
 
     stateWriter.appendFollowUpEvent(
         eventKey, ProcessInstanceModificationIntent.MODIFIED, extendedRecord);
@@ -1424,11 +1447,15 @@ public final class ProcessInstanceModificationModifyProcessor
       final ElementInstance elementInstance) {
     final var elementInstancesToTerminate = new Stack<ElementInstance>();
     final var elementInstancesTerminating = new Stack<ElementInstance>();
+    final var visited = new HashSet<Long>();
     elementInstancesTerminating.push(elementInstance);
 
     while (!elementInstancesTerminating.isEmpty()) {
       final var currentElement = elementInstancesTerminating.pop();
       final var elementInstanceKey = currentElement.getKey();
+      if (!visited.add(elementInstanceKey)) {
+        continue;
+      }
       final var elementInstanceRecord = currentElement.getValue();
       final BpmnElementType elementType = currentElement.getValue().getBpmnElementType();
 
@@ -1445,6 +1472,17 @@ public final class ProcessInstanceModificationModifyProcessor
 
       elementInstancesTerminating.addAll(
           getChildInstances(elementType, elementInstanceKey, currentElement));
+
+      if (elementInstanceRecord.getBpmnEventType() == BpmnEventType.COMPENSATION
+          && (elementType == BpmnElementType.INTERMEDIATE_THROW_EVENT
+              || elementType == BpmnElementType.END_EVENT)) {
+        compensationSubscriptionBehaviour
+            .getPendingBoundariesForThrow(elementInstanceKey, elementInstanceRecord)
+            .stream()
+            .map(elementInstanceState::getInstance)
+            .filter(Objects::nonNull)
+            .forEach(elementInstancesTerminating::push);
+      }
     }
     return elementInstancesToTerminate;
   }
@@ -1482,6 +1520,13 @@ public final class ProcessInstanceModificationModifyProcessor
       final var currentElement = elementsTerminating.pop();
       final long elementInstanceKey = currentElement.getKey();
       final var elementInstanceRecord = currentElement.getValue();
+      if (elementInstanceRecord.getBpmnEventType() == BpmnEventType.COMPENSATION
+          && elementInstanceRecord.getBpmnElementType() == BpmnElementType.BOUNDARY_EVENT) {
+        final var context = new BpmnElementContextImpl();
+        context.init(
+            elementInstanceKey, elementInstanceRecord, ProcessInstanceIntent.ELEMENT_TERMINATING);
+        compensationSubscriptionBehaviour.skipCompensationBoundary(context);
+      }
       findCancelRequest(currentElement)
           .ifPresentOrElse(
               cancelRequest -> {

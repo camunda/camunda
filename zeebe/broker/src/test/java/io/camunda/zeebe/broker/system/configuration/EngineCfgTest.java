@@ -22,6 +22,29 @@ final class EngineCfgTest {
   public final Map<String, String> environment = new HashMap<>();
 
   @Test
+  void shouldNotBindExecutionLimitsFromLegacyProperties() {
+    // given
+    final var properties =
+        Map.of(
+            "zeebe.broker.experimental.engine.execution-limit.max-activations", "20",
+            "zeebe.broker.experimental.engine.execution-limit.retry-activations", "5",
+            "zeebe.broker.experimental.engine.execution-limit.max-activations-by-type[SERVICE_TASK]",
+                "12");
+
+    // when
+    final var config =
+        TestConfigReader.readConfig("empty", properties)
+            .getExperimental()
+            .getEngine()
+            .createEngineConfiguration();
+
+    // then
+    assertThat(config.getExecutionLimitMaxActivations()).isEqualTo(Integer.MAX_VALUE);
+    assertThat(config.getExecutionLimitRetryActivations()).isEqualTo(100);
+    assertThat(config.getExecutionLimitMaxActivationsByType()).isEmpty();
+  }
+
+  @Test
   void shouldCreateEngineConfigurationFromDefaults() {
     // given
     final BrokerCfg cfg = TestConfigReader.readConfig("empty", environment);
@@ -46,6 +69,9 @@ final class EngineCfgTest {
         .isEqualTo(EngineConfiguration.DEFAULT_VALIDATORS_RESULTS_OUTPUT_MAX_SIZE);
     assertThat(configuration.getMaxProcessDepth())
         .isEqualTo(EngineConfiguration.DEFAULT_MAX_PROCESS_DEPTH);
+    assertThat(configuration.getExecutionLimitMaxActivations()).isEqualTo(Integer.MAX_VALUE);
+    assertThat(configuration.getExecutionLimitRetryActivations()).isEqualTo(100);
+    assertThat(configuration.getExecutionLimitMaxActivationsByType()).isEmpty();
     assertThat(configuration.getCommandRedistributionInterval())
         .isEqualTo(EngineConfiguration.DEFAULT_COMMAND_REDISTRIBUTION_INTERVAL);
     assertThat(configuration.getCommandRedistributionMaxBackoff())

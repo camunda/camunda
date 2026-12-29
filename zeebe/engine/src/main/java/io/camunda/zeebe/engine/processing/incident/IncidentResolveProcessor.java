@@ -10,6 +10,7 @@ package io.camunda.zeebe.engine.processing.incident;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.zeebe.engine.metrics.IncidentMetrics;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.multiinstance.MultiInstanceChildActivator;
 import io.camunda.zeebe.engine.processing.common.BannedInstanceCommandCheck;
 import io.camunda.zeebe.engine.processing.identity.AuthorizationRejectionMapper;
 import io.camunda.zeebe.engine.processing.identity.authorization.CslAuthorizationCheck;
@@ -66,6 +67,7 @@ public final class IncidentResolveProcessor
   private final UserTaskState userTaskState;
   private final TypedResponseWriter responseWriter;
   private final BpmnJobActivationBehavior jobActivationBehavior;
+  private final MultiInstanceChildActivator multiInstanceChildActivator;
   private final JobState jobState;
   private final CslAuthorizationCheck cslCheck;
   private final CslTenantCheck tenantCheck;
@@ -78,6 +80,7 @@ public final class IncidentResolveProcessor
       final TypedRecordProcessor<UserTaskRecord> userTaskProcessor,
       final Writers writers,
       final BpmnJobActivationBehavior jobActivationBehavior,
+      final MultiInstanceChildActivator multiInstanceChildActivator,
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final IncidentMetrics incidentMetrics) {
@@ -90,6 +93,7 @@ public final class IncidentResolveProcessor
     elementInstanceState = processingState.getElementInstanceState();
     userTaskState = processingState.getUserTaskState();
     this.jobActivationBehavior = jobActivationBehavior;
+    this.multiInstanceChildActivator = multiInstanceChildActivator;
     jobState = processingState.getJobState();
     this.cslCheck = cslCheck;
     this.tenantCheck = tenantCheck;
@@ -149,12 +153,26 @@ public final class IncidentResolveProcessor
 
     stateWriter.appendFollowUpEvent(key, IncidentIntent.RESOLVED, incident);
     responseWriter.writeAcceptedResponseOnCommand(key, IncidentIntent.RESOLVED, incident, command);
-    incidentMetrics.incidentResolved();
 
     publishIncidentRelatedJob(jobKey);
 
     // if it fails, a new incident is raised
     attemptToContinueProcessProcessing(command, incident);
+    resumeMultiInstanceBody(incident);
+    incidentMetrics.incidentResolved();
+  }
+
+  private void resumeMultiInstanceBody(final IncidentRecord incident) {
+    if (incident.getErrorType() != ErrorType.EXECUTION_LIMIT_EXCEEDED) {
+      return;
+    }
+    final var child = elementInstanceState.getInstance(incident.getElementInstanceKey());
+    if (child != null) {
+      final var body = elementInstanceState.getInstance(child.getValue().getFlowScopeKey());
+      if (body != null && body.isMultiInstanceBodyOf(child.getValue())) {
+        multiInstanceChildActivator.resume(body);
+      }
+    }
   }
 
   private void rejectResolveCommand(

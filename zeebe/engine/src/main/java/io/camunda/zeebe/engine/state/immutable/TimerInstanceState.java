@@ -9,6 +9,7 @@ package io.camunda.zeebe.engine.state.immutable;
 
 import io.camunda.zeebe.engine.state.instance.TimerInstance;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 public interface TimerInstanceState {
 
@@ -17,7 +18,12 @@ public interface TimerInstanceState {
    *
    * @return due date of the next scheduled timer (or {@code -1} if no succeeding timer exists)
    */
-  long processTimersWithDueDateBefore(long timestamp, TimerVisitor consumer);
+  default long processTimersWithDueDateBefore(final long timestamp, final TimerVisitor consumer) {
+    return processTimersWithDueDateBefore(timestamp, null, consumer);
+  }
+
+  long processTimersWithDueDateBefore(
+      long timestamp, @Nullable TimerPosition startAt, TimerVisitor consumer);
 
   /**
    * NOTE: the timer instance given to the consumer is shared and will be mutated on the next
@@ -26,6 +32,8 @@ public interface TimerInstanceState {
   void forEachTimerForElementInstance(long elementInstanceKey, Consumer<TimerInstance> action);
 
   TimerInstance get(long elementInstanceKey, long timerKey);
+
+  record TimerPosition(long dueDate, long elementInstanceKey, long timerKey) {}
 
   @FunctionalInterface
   interface TimerVisitor {

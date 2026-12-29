@@ -10,7 +10,9 @@ package io.camunda.zeebe.engine.processing.bpmn.behavior;
 import static java.util.function.Predicate.not;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
+import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
+import io.camunda.zeebe.engine.processing.bpmn.executionlimit.ExecutionLimitBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableActivity;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableBoundaryEvent;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCompensation;
@@ -51,18 +53,24 @@ public class BpmnCompensationSubscriptionBehaviour {
   private final ProcessState processState;
   private final TypedCommandWriter commandWriter;
   private final BpmnStateBehavior stateBehavior;
+  private final ExecutionLimitBehavior executionLimitBehavior;
+  private final BpmnIncidentBehavior incidentBehavior;
 
   public BpmnCompensationSubscriptionBehaviour(
       final KeyGenerator keyGenerator,
       final ProcessingState processingState,
       final Writers writers,
-      final BpmnStateBehavior stateBehavior) {
+      final BpmnStateBehavior stateBehavior,
+      final ExecutionLimitBehavior executionLimitBehavior,
+      final BpmnIncidentBehavior incidentBehavior) {
     this.keyGenerator = keyGenerator;
     processState = processingState.getProcessState();
     compensationSubscriptionState = processingState.getCompensationSubscriptionState();
     stateWriter = writers.state();
     commandWriter = writers.command();
     this.stateBehavior = stateBehavior;
+    this.executionLimitBehavior = executionLimitBehavior;
+    this.incidentBehavior = incidentBehavior;
   }
 
   public void createCompensationSubscription(
@@ -216,7 +224,7 @@ public class BpmnCompensationSubscriptionBehaviour {
     // invoke the compensation handler if present
     if (hasCompensationHandler(subscription)) {
       compensationHandlerInstanceKey =
-          activateCompensationHandler(context, subscription.getRecord().getCompensableActivityId());
+          triggerCompensationBoundary(context, subscription.getRecord());
     }
 
     // mark the subscription as triggered
@@ -233,16 +241,11 @@ public class BpmnCompensationSubscriptionBehaviour {
   }
 
   private long activateCompensationHandler(
-      final BpmnElementContext context, final String elementId) {
-
-    final var boundaryEvent = getCompensationBoundaryEvent(context, elementId);
-    activateAndCompleteCompensationBoundaryEvent(context, boundaryEvent);
-
-    // activate the compensation handler
+      final ProcessInstanceRecord throwEvent, final ExecutableBoundaryEvent boundaryEvent) {
     final var compensationHandler = boundaryEvent.getCompensation().getCompensationHandler();
 
     final var compensationHandlerRecord = new ProcessInstanceRecord();
-    compensationHandlerRecord.wrap(context.getRecordValue());
+    compensationHandlerRecord.wrap(throwEvent);
     compensationHandlerRecord
         .setElementId(compensationHandler.getId())
         .setBpmnElementType(compensationHandler.getElementType())
@@ -282,10 +285,12 @@ public class BpmnCompensationSubscriptionBehaviour {
                     "No compensation boundary event found for activity '%s'".formatted(elementId)));
   }
 
-  private void activateAndCompleteCompensationBoundaryEvent(
-      final BpmnElementContext context, final ExecutableBoundaryEvent boundaryEvent) {
-
+  private long triggerCompensationBoundary(
+      final BpmnElementContext context, final CompensationSubscriptionRecord subscription) {
+    final var boundaryEvent =
+        getCompensationBoundaryEvent(context, subscription.getCompensableActivityId());
     final long boundaryEventKey = keyGenerator.nextKey();
+    subscription.setBoundaryEventInstanceKey(boundaryEventKey);
 
     final var boundaryEventRecord = new ProcessInstanceRecord();
     boundaryEventRecord.wrap(context.getRecordValue());
@@ -304,12 +309,96 @@ public class BpmnCompensationSubscriptionBehaviour {
 
     stateWriter.appendFollowUpEvent(
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, boundaryEventRecord);
+    final var boundaryContext = new BpmnElementContextImpl();
+    boundaryContext.init(
+        boundaryEventKey, boundaryEventRecord, ProcessInstanceIntent.ELEMENT_COMPLETING);
+    final var admission = executionLimitBehavior.admit(boundaryEvent, boundaryContext);
     stateWriter.appendFollowUpEvent(
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, boundaryEventRecord);
     stateWriter.appendFollowUpEvent(
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_COMPLETING, boundaryEventRecord);
+    if (admission.isLeft()) {
+      incidentBehavior.createIncident(admission.getLeft(), boundaryContext);
+      return NONE_COMPENSATION_HANDLER_INSTANCE_KEY;
+    }
     stateWriter.appendFollowUpEvent(
         boundaryEventKey, ProcessInstanceIntent.ELEMENT_COMPLETED, boundaryEventRecord);
+    return activateCompensationHandler(context.getRecordValue(), boundaryEvent);
+  }
+
+  public void completeCompensationBoundary(
+      final ExecutableBoundaryEvent boundaryEvent, final BpmnElementContext context) {
+    final var subscription =
+        findPendingBoundary(context)
+            .orElseThrow(
+                () ->
+                    new BpmnProcessingException(
+                        context,
+                        "Expected a subscription for the completing compensation boundary"));
+
+    final var subscriptionRecord = subscription.getRecord();
+    final var throwEventKey = subscriptionRecord.getThrowEventInstanceKey();
+    stateWriter.appendFollowUpEvent(
+        context.getElementInstanceKey(),
+        ProcessInstanceIntent.ELEMENT_COMPLETED,
+        context.getRecordValue());
+    final var throwEvent = stateBehavior.getElementInstance(throwEventKey);
+    if (throwEvent == null) {
+      throw new BpmnProcessingException(
+          context, "Expected to find the compensation throw event '%d'".formatted(throwEventKey));
+    }
+    final long handlerKey = activateCompensationHandler(throwEvent.getValue(), boundaryEvent);
+    subscriptionRecord.setCompensationHandlerInstanceKey(handlerKey);
+    stateWriter.appendFollowUpEvent(
+        subscription.getKey(), CompensationSubscriptionIntent.HANDLER_ASSIGNED, subscriptionRecord);
+  }
+
+  public void skipCompensationBoundary(final BpmnElementContext context) {
+    findPendingBoundary(context)
+        .ifPresent(
+            subscription -> {
+              appendCompensationSubscriptionDeleteEvent(subscription);
+              completeFlowScopeSubscriptionFromBottomToTop(
+                  context, subscription.getRecord().getCompensableActivityScopeKey());
+              final long throwEventKey = subscription.getRecord().getThrowEventInstanceKey();
+              final var throwEvent = stateBehavior.getElementInstance(throwEventKey);
+              if (throwEvent != null
+                  && throwEvent.getState() == ProcessInstanceIntent.ELEMENT_ACTIVATED
+                  && !hasSubscriptionForThrowEvent(context, throwEventKey)) {
+                completeCompensationThrowEvent(throwEventKey);
+              }
+            });
+  }
+
+  public List<Long> getPendingBoundariesForThrow(
+      final long throwEventKey, final ProcessInstanceRecord throwEvent) {
+    return compensationSubscriptionState
+        .findSubscriptionsByThrowEventInstanceKey(
+            throwEvent.getTenantId(), throwEvent.getProcessInstanceKey(), throwEventKey)
+        .stream()
+        .map(CompensationSubscription::getRecord)
+        .filter(BpmnCompensationSubscriptionBehaviour::isHandlerPending)
+        .map(CompensationSubscriptionRecord::getBoundaryEventInstanceKey)
+        .toList();
+  }
+
+  private Optional<CompensationSubscription> findPendingBoundary(final BpmnElementContext context) {
+    return compensationSubscriptionState
+        .findSubscriptionsByProcessInstanceKey(
+            context.getTenantId(), context.getProcessInstanceKey())
+        .stream()
+        .filter(
+            subscription ->
+                subscription.getRecord().getBoundaryEventInstanceKey()
+                        == context.getElementInstanceKey()
+                    && isHandlerPending(subscription.getRecord()))
+        .findFirst();
+  }
+
+  private static boolean isHandlerPending(final CompensationSubscriptionRecord subscription) {
+    return subscription.getBoundaryEventInstanceKey() > 0
+        && subscription.getCompensationHandlerInstanceKey()
+            == NONE_COMPENSATION_HANDLER_INSTANCE_KEY;
   }
 
   private void appendCompensationSubscriptionTriggerEvent(

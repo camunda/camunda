@@ -36,6 +36,7 @@ import io.camunda.zeebe.engine.state.deployment.DbFormState;
 import io.camunda.zeebe.engine.state.deployment.DbProcessState;
 import io.camunda.zeebe.engine.state.deployment.DbResourceState;
 import io.camunda.zeebe.engine.state.distribution.DbDistributionState;
+import io.camunda.zeebe.engine.state.executionlimit.DbExecutionCounterState;
 import io.camunda.zeebe.engine.state.globallistener.DbGlobalListenersState;
 import io.camunda.zeebe.engine.state.globallistener.MutableGlobalListenersState;
 import io.camunda.zeebe.engine.state.group.DbGroupState;
@@ -80,6 +81,7 @@ import io.camunda.zeebe.engine.state.mutable.MutableDeploymentState;
 import io.camunda.zeebe.engine.state.mutable.MutableDistributionState;
 import io.camunda.zeebe.engine.state.mutable.MutableElementInstanceState;
 import io.camunda.zeebe.engine.state.mutable.MutableEventScopeInstanceState;
+import io.camunda.zeebe.engine.state.mutable.MutableExecutionCounterState;
 import io.camunda.zeebe.engine.state.mutable.MutableFormState;
 import io.camunda.zeebe.engine.state.mutable.MutableGroupState;
 import io.camunda.zeebe.engine.state.mutable.MutableHubEventState;
@@ -181,6 +183,7 @@ public class ProcessingDbState implements MutableProcessingState {
   private final MutableUsageMetricState usageMetricState;
   private final MutableAsyncRequestState asyncRequestState;
   private final MutableMultiInstanceState multiInstanceState;
+  private final MutableExecutionCounterState executionCounterState;
   private final TransientPendingSubscriptionState transientProcessMessageSubscriptionState;
   private final MutableConditionalSubscriptionState conditionalSubscriptionState;
   private final MutableGlobalListenersState globalListenersState;
@@ -265,6 +268,7 @@ public class ProcessingDbState implements MutableProcessingState {
     membershipState = new DbMembershipState(zeebeDb, transactionContext);
     usageMetricState = new DbUsageMetricState(zeebeDb, transactionContext);
     multiInstanceState = new DbMultiInstanceState(zeebeDb, transactionContext);
+    executionCounterState = new DbExecutionCounterState(zeebeDb, transactionContext);
     asyncRequestState = new DbAsyncRequestState(zeebeDb, transactionContext);
     conditionalSubscriptionState = new DbConditionalSubscriptionState(zeebeDb, transactionContext);
     this.transientProcessMessageSubscriptionState = transientProcessMessageSubscriptionState;
@@ -511,6 +515,11 @@ public class ProcessingDbState implements MutableProcessingState {
   @Override
   public MutableMultiInstanceState getMultiInstanceState() {
     return multiInstanceState;
+  }
+
+  @Override
+  public MutableExecutionCounterState getExecutionCounterState() {
+    return executionCounterState;
   }
 
   @Override

@@ -14,6 +14,7 @@ import io.camunda.configuration.UnifiedConfigurationHelper.BackwardsCompatibilit
 import io.camunda.configuration.processing.engine.Distribution;
 import io.camunda.configuration.processing.engine.EngineBatchOperation;
 import io.camunda.configuration.processing.engine.EngineCaches;
+import io.camunda.configuration.processing.engine.EngineExecutionLimit;
 import io.camunda.configuration.processing.engine.EngineJob;
 import io.camunda.configuration.processing.engine.EngineMappings;
 import io.camunda.configuration.processing.engine.EngineMessages;
@@ -38,6 +39,10 @@ public class Engine {
   private EngineBatchOperation batchOperations = new EngineBatchOperation();
 
   @NestedConfigurationProperty private EngineJob job = new EngineJob();
+
+  /** Configuration properties for the engine's BPMN execution limits. */
+  @NestedConfigurationProperty
+  private EngineExecutionLimit executionLimit = new EngineExecutionLimit();
 
   /** Configuration properties for the engine's caches. */
   @NestedConfigurationProperty private EngineCaches caches = new EngineCaches();
@@ -88,6 +93,14 @@ public class Engine {
 
   public void setJob(final EngineJob job) {
     this.job = job;
+  }
+
+  public EngineExecutionLimit getExecutionLimit() {
+    return executionLimit;
+  }
+
+  public void setExecutionLimit(final EngineExecutionLimit executionLimit) {
+    this.executionLimit = executionLimit;
   }
 
   public EngineCaches getCaches() {

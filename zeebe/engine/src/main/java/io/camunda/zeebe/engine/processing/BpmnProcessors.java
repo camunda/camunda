@@ -177,7 +177,8 @@ public final class BpmnProcessors {
         keyGenerator);
     addProcessInstanceBusinessIdStreamProcessors(
         typedRecordProcessors, processingState, writers, bpmnBehaviors, cslCheck, config);
-    addProcessInstanceBatchStreamProcessors(typedRecordProcessors, processingState, writers);
+    addProcessInstanceBatchStreamProcessors(
+        typedRecordProcessors, processingState, writers, bpmnBehaviors);
     addAdHocSubProcessActivityStreamProcessors(
         typedRecordProcessors, processingState, writers, cslCheck, bpmnBehaviors);
 
@@ -358,7 +359,7 @@ public final class BpmnProcessors {
         .onCommand(
             ValueType.TIMER,
             TimerIntent.TRIGGER,
-            new TimerTriggerProcessor(processingState, bpmnBehaviors, writers, clock))
+            new TimerTriggerProcessor(processingState, bpmnBehaviors, writers, timerChecker, clock))
         .onCommand(
             ValueType.TIMER,
             TimerIntent.CANCEL,
@@ -498,7 +499,8 @@ public final class BpmnProcessors {
   private static void addProcessInstanceBatchStreamProcessors(
       final TypedRecordProcessors typedRecordProcessors,
       final MutableProcessingState processingState,
-      final Writers writers) {
+      final Writers writers,
+      final BpmnBehaviors bpmnBehaviors) {
     typedRecordProcessors
         .onCommand(
             ValueType.PROCESS_INSTANCE_BATCH,
@@ -512,9 +514,9 @@ public final class BpmnProcessors {
             ProcessInstanceBatchIntent.ACTIVATE,
             new ProcessInstanceBatchActivateProcessor(
                 writers,
-                processingState.getKeyGenerator(),
                 processingState.getElementInstanceState(),
-                processingState.getProcessState()));
+                processingState.getProcessState(),
+                bpmnBehaviors));
   }
 
   private static void addAdHocSubProcessActivityStreamProcessors(

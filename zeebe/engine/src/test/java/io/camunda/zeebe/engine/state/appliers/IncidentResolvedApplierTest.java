@@ -98,7 +98,11 @@ public class IncidentResolvedApplierTest {
     when(jobStateMock.getJob(jobKey)).thenReturn(job);
 
     final var v4Applier =
-        new IncidentResolvedV4Applier(incidentState, jobStateMock, elementInstanceStateMock);
+        new IncidentResolvedV4Applier(
+            incidentState,
+            jobStateMock,
+            elementInstanceStateMock,
+            processingState.getExecutionCounterState());
 
     // when
     v4Applier.applyState(incidentKey, incidentRecord);
@@ -125,7 +129,11 @@ public class IncidentResolvedApplierTest {
             .setElementId(BufferUtil.wrapString("elementId"));
 
     final var v4Applier =
-        new IncidentResolvedV4Applier(incidentState, jobStateMock, elementInstanceStateMock);
+        new IncidentResolvedV4Applier(
+            incidentState,
+            jobStateMock,
+            elementInstanceStateMock,
+            processingState.getExecutionCounterState());
 
     // when
     v4Applier.applyState(incidentKey, incidentRecord);
@@ -150,7 +158,11 @@ public class IncidentResolvedApplierTest {
     when(jobStateMock.getState(jobKey)).thenReturn(State.WAITING_FOR_SECRET_RESOLUTION);
 
     final var v4Applier =
-        new IncidentResolvedV4Applier(incidentState, jobStateMock, elementInstanceStateMock);
+        new IncidentResolvedV4Applier(
+            incidentState,
+            jobStateMock,
+            elementInstanceStateMock,
+            processingState.getExecutionCounterState());
 
     // when
     v4Applier.applyState(incidentKey, incidentRecord);

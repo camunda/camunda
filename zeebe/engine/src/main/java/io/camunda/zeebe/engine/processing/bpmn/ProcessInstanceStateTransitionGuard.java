@@ -62,6 +62,7 @@ public final class ProcessInstanceStateTransitionGuard {
       case ACTIVATE_ELEMENT ->
           canActivateDefinition(context)
               .flatMap(ok -> hasActiveFlowScopeInstance(context))
+              .flatMap(this::hasUnfulfilledMultiInstanceBody)
               .flatMap(flowScopeInstance -> hasActiveProcessInstance(context, flowScopeInstance))
               .flatMap(ok -> canActivateParallelGateway(context, element))
               .flatMap(ok -> canActivateInclusiveGateway(context, element));
@@ -201,6 +202,18 @@ public final class ProcessInstanceStateTransitionGuard {
     } else {
       return Either.right(flowScopeInstance);
     }
+  }
+
+  private Either<String, ElementInstance> hasUnfulfilledMultiInstanceBody(
+      final ElementInstance flowScopeInstance) {
+    if (flowScopeInstance != null
+        && flowScopeInstance.getValue().getBpmnElementType() == BpmnElementType.MULTI_INSTANCE_BODY
+        && flowScopeInstance.isCompletionConditionFulfilled()) {
+      return Either.left(
+          "Expected to activate a multi-instance child, but the completion condition of its body '%d' was already fulfilled."
+              .formatted(flowScopeInstance.getKey()));
+    }
+    return Either.right(flowScopeInstance);
   }
 
   private Either<String, ElementInstance> hasActiveFlowScopeInstance(

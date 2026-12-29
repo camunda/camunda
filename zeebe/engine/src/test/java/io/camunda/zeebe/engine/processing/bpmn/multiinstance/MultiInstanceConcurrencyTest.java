@@ -15,11 +15,14 @@ import io.camunda.zeebe.engine.util.RecordToWrite;
 import io.camunda.zeebe.engine.util.Records;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.intent.JobIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceBatchIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
+import io.camunda.zeebe.protocol.record.value.ProcessInstanceRecordValue;
 import io.camunda.zeebe.test.util.BrokerClassRuleHelper;
+import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -119,5 +122,106 @@ public class MultiInstanceConcurrencyTest {
                 .getFirst()
                 .getRejectionReason())
         .isEqualTo(PARENT_NOT_FOUND_ERROR_MESSAGE.formatted(multiInstanceKey));
+  }
+
+  @Test
+  public void shouldNotActivateAnotherChildAfterTheCompletionConditionIsMet() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final var task = "multiInstanceTask";
+    ENGINE
+        .deployment()
+        .withXmlResource(
+            Bpmn.createExecutableProcess(processId)
+                .startEvent()
+                .serviceTask("wait", t -> t.zeebeJobType(processId))
+                .sequenceFlowId("to-multi-instance")
+                .serviceTask(task, t -> t.zeebeJobType(task))
+                .multiInstance(
+                    mi ->
+                        mi.parallel()
+                            .zeebeInputCollectionExpression("[1,2,3]")
+                            .completionCondition("= true"))
+                .endEvent()
+                .done())
+        .deploy();
+    final long instance = ENGINE.processInstance().ofBpmnProcessId(processId).create();
+    final var firstJob =
+        RecordingExporter.jobRecords(JobIntent.CREATED).withProcessInstanceKey(instance).getFirst();
+    final var wait =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
+            .withRecordKey(firstJob.getValue().getElementInstanceKey())
+            .getFirst();
+    final long definitionKey = wait.getValue().getProcessDefinitionKey();
+    final long bodyKey = firstJob.getKey() + 10000;
+    final long firstChildKey = bodyKey + 1;
+    final long secondChildKey = bodyKey + 2;
+    final var sequenceFlow =
+        Records.processInstance(instance, processId)
+            .setBpmnElementType(BpmnElementType.SEQUENCE_FLOW)
+            .setElementId("to-multi-instance")
+            .setFlowScopeKey(instance)
+            .setProcessDefinitionKey(definitionKey);
+    final var body =
+        Records.processInstance(instance, processId)
+            .setBpmnElementType(BpmnElementType.MULTI_INSTANCE_BODY)
+            .setElementId(task)
+            .setFlowScopeKey(instance)
+            .setProcessDefinitionKey(definitionKey);
+    final var child =
+        Records.processInstance(instance, processId)
+            .setBpmnElementType(BpmnElementType.SERVICE_TASK)
+            .setElementId(task)
+            .setFlowScopeKey(bodyKey)
+            .setProcessDefinitionKey(definitionKey);
+
+    // when
+    ENGINE.stop();
+    RecordingExporter.reset();
+    ENGINE.writeRecords(
+        RecordToWrite.event().key(firstJob.getKey()).job(JobIntent.COMPLETED, firstJob.getValue()),
+        instanceEvent(wait.getKey(), ProcessInstanceIntent.ELEMENT_COMPLETING, wait.getValue()),
+        instanceEvent(wait.getKey(), ProcessInstanceIntent.ELEMENT_COMPLETED, wait.getValue()),
+        instanceEvent(-1L, ProcessInstanceIntent.SEQUENCE_FLOW_TAKEN, sequenceFlow),
+        instanceEvent(bodyKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, body),
+        instanceEvent(bodyKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, body),
+        instanceEvent(firstChildKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, child),
+        instanceEvent(firstChildKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, child),
+        instanceEvent(secondChildKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, child),
+        instanceEvent(secondChildKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, child),
+        RecordToWrite.command()
+            .key(firstChildKey)
+            .processInstance(ProcessInstanceIntent.COMPLETE_ELEMENT, child),
+        RecordToWrite.command()
+            .key(bodyKey + 3)
+            .processInstanceBatch(
+                ProcessInstanceBatchIntent.ACTIVATE,
+                Records.processInstanceBatch(instance, bodyKey)
+                    .setProcessDefinitionKey(definitionKey)
+                    .setIndex(1)));
+    ENGINE.start();
+
+    // then
+    final var termination =
+        RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_TERMINATED)
+            .withRecordKey(secondChildKey)
+            .getFirst();
+    assertThat(
+            RecordingExporter.processInstanceRecords()
+                .limit(r -> r.getPosition() == termination.getPosition())
+                .withProcessInstanceKey(instance)
+                .withElementId(task)
+                .withElementType(BpmnElementType.SERVICE_TASK)
+                .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING))
+        .extracting(Record::getKey)
+        .containsExactly(firstChildKey, secondChildKey);
+    RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_COMPLETED)
+        .withRecordKey(instance)
+        .await();
+  }
+
+  private static RecordToWrite instanceEvent(
+      final long key, final ProcessInstanceIntent intent, final ProcessInstanceRecordValue record) {
+    return RecordToWrite.event().key(key).processInstance(intent, record);
   }
 }
