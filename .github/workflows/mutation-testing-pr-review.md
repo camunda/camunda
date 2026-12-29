@@ -1,12 +1,12 @@
 ---
-# description: Non-blocking PIT mutation review of pull requests that change Distributed Systems production code
+# description: PIT mutation review of pull requests that change Distributed Systems production code
 # test location: zeebe (DS-owned modules)
 # type: pull request agentic workflow
 # owner: @camunda/zeebe-distributed-platform
 emoji: 🧬
 name: mutation-testing-pr-review
-description: Runs targeted PIT mutation testing on the production lines a pull request changes and leaves a non-blocking review about surviving mutants
-intent: Tell the author which behaviour their change adds or alters that no test pins down, using mutants on the changed lines only, without blocking the merge
+description: Runs targeted PIT mutation testing on the production lines a pull request changes and leaves a review about surviving mutants
+intent: Tell the author which behaviour their change adds or alters that no test pins down, using mutants on the changed lines only, and request changes when it should be tested before the merge
 on:
   pull_request:
     # No ready_for_review: draft PRs are reviewed too, and marking one ready changes no code.

@@ -79,5 +79,6 @@ mutant with your test as `killingTest`.
 The [`mutation-testing` skill](../../.agents/skills/mutation-testing/SKILL.md) teaches an agent to
 scope a run, query the report and decide what a survivor means. The
 [`mutation-testing-pr-review`](../../.github/workflows/mutation-testing-pr-review.md) agentic
-workflow uses it for a non-blocking review of pull requests that change Distributed Systems
-production code, limited to mutants on the changed lines.
+workflow uses it to review pull requests that change Distributed Systems production code, limited
+to mutants on the changed lines. It requests changes when a surviving mutant should be tested before
+the merge.
