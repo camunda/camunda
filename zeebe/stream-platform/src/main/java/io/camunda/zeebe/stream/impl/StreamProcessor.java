@@ -23,6 +23,7 @@ import io.camunda.zeebe.scheduler.ActorSchedulingService;
 import io.camunda.zeebe.scheduler.clock.ActorClock;
 import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
+import io.camunda.zeebe.stream.api.IncompatibleStateException;
 import io.camunda.zeebe.stream.api.RecordProcessor;
 import io.camunda.zeebe.stream.api.StreamClock;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock.Modification;
@@ -35,6 +36,7 @@ import io.camunda.zeebe.stream.impl.state.DbKeyGenerator;
 import io.camunda.zeebe.stream.impl.state.StreamProcessorDbState;
 import io.camunda.zeebe.util.exception.UnrecoverableException;
 import io.camunda.zeebe.util.health.FailureListener;
+import io.camunda.zeebe.util.health.HealthIssue;
 import io.camunda.zeebe.util.health.HealthMonitorable;
 import io.camunda.zeebe.util.health.HealthReport;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
@@ -44,6 +46,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.agrona.CloseHelper;
 import org.jspecify.annotations.Nullable;
@@ -133,6 +136,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
 
   private final List<RecordProcessor> recordProcessors = new ArrayList<>();
   private @Nullable AsyncScheduleServiceContext asyncScheduleServiceContext;
+  private volatile @Nullable String incompatibleStateReason;
 
   protected StreamProcessor(final StreamProcessorBuilder processorBuilder) {
     super("StreamProcessor", processorBuilder.getProcessingContext().partitionId());
@@ -202,9 +206,17 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
           new ExtendedProcessingScheduleServiceImpl(asyncScheduleServiceContext);
       streamProcessorContext.scheduleService(processingScheduleService);
 
-      initRecordProcessors();
+      final var incompatibleState = initRecordProcessors();
 
       healthCheckTick();
+
+      if (incompatibleState != null) {
+        // the partition is installed and Raft keeps running, only this stream processor stops
+        publishIncompatibleState(incompatibleState);
+        requireNonNull(openFuture).complete(unit());
+        stopOnIncompatibleState(incompatibleState);
+        return;
+      }
 
       replayStateMachine =
           new ReplayStateMachine(recordProcessors, streamProcessorContext, this::shouldProcessNext);
@@ -391,7 +403,11 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
     return requireNonNull(openFuture);
   }
 
-  private void initRecordProcessors() {
+  /**
+   * @return the failure of a record processor that cannot run the recovered state, which must stop
+   *     this stream processor once it is open; {@code null} if all can run it
+   */
+  private @Nullable IncompatibleStateException initRecordProcessors() {
     final var processorContext =
         new RecordProcessorContextImpl(
             partitionId,
@@ -403,9 +419,14 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
             streamProcessorContext.getClock(),
             streamProcessorContext.getMeterRegistry());
 
-    recordProcessors.forEach(processor -> processor.init(processorContext));
+    try {
+      recordProcessors.forEach(processor -> processor.init(processorContext));
+    } catch (final IncompatibleStateException e) {
+      return e;
+    }
 
     lifecycleAwareListeners.addAll(processorContext.getLifecycleListeners());
+    return null;
   }
 
   private long recoverFromSnapshot() {
@@ -501,7 +522,27 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
         record.brokerVersion());
   }
 
+  private void onIncompatibleState(final IncompatibleStateException failure) {
+    publishIncompatibleState(failure);
+    stopOnIncompatibleState(failure);
+  }
+
+  private void publishIncompatibleState(final IncompatibleStateException failure) {
+    final var reason = failure.getMessage();
+    LOG.error("Stopping the stream processor of partition {}: {}", partitionId, reason);
+    incompatibleStateReason = reason;
+  }
+
+  private void stopOnIncompatibleState(final IncompatibleStateException failure) {
+    final var onIncompatibleState = streamProcessorContext.getOnIncompatibleState();
+    failActor(failure, true, () -> onIncompatibleState.accept(failure));
+  }
+
   private void onFailure(final Throwable throwable) {
+    if (throwable instanceof final IncompatibleStateException incompatibleState) {
+      onIncompatibleState(incompatibleState);
+      return;
+    }
     if (throwable instanceof final NoSuchProcessorException noProcessor) {
       onUnprocessableRecord(noProcessor, noProcessor.unprocessableRecord());
       return;
@@ -547,16 +588,14 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
           }
 
           if (reportUnhealthy) {
-            // If the stream processor is in replay mode, we do not want to report it as dead
-            // because it is not critical. The leaders are still active and able to process
-            // requests.
-            final var report = HealthReport.unhealthy(this).withIssue(throwable, instant);
+            // Not critical: the partition keeps running on this broker
+            final var report =
+                HealthReport.unhealthy(this)
+                    .withIssue(new HealthIssue(incompatibleStateReason, throwable, null, instant));
             failureListeners.forEach(l -> l.onFailure(report));
           } else {
-
-            // If it is a leader, we always want to report it as dead so that all related
-            // services
-            // are shutdown. (https://github.com/camunda/camunda/issues/16180)
+            // Dead, so that all related services are shut down
+            // (https://github.com/camunda/camunda/issues/16180)
             final var report = HealthReport.dead(this).withIssue(throwable, instant);
             failureListeners.forEach(l -> l.onUnrecoverableFailure(report));
           }
@@ -577,7 +616,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
   }
 
   public ActorFuture<Long> getLastProcessedPositionAsync() {
-    return actor.call(
+    return callUnlessIncompatible(
         () -> {
           if (isInReplayOnlyMode() || processingStateMachine == null) {
             final var replayStateMachine = requireNonNull(this.replayStateMachine);
@@ -593,7 +632,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
   }
 
   public ActorFuture<Long> getLastWrittenPositionAsync() {
-    return actor.call(
+    return callUnlessIncompatible(
         () -> {
           if (isInReplayOnlyMode()) {
             final var replayStateMachine = requireNonNull(this.replayStateMachine);
@@ -616,6 +655,10 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
   public HealthReport getHealthReport() {
     final var actorClock = ActorClock.current();
     final var instant = actorClock != null ? actorClock.instant() : Instant.now();
+    final var reason = incompatibleStateReason;
+    if (reason != null) {
+      return HealthReport.unhealthy(this).withMessage(reason, instant);
+    }
     if (actor.isClosed()) {
       return HealthReport.unhealthy(this).withMessage("actor is closed", instant);
     }
@@ -672,11 +715,12 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
   }
 
   public ActorFuture<Void> pauseProcessing() {
-    return actor.call(
+    return callUnlessIncompatible(
         () -> {
           if (shouldProcess) {
             setStateToPausedAndNotifyListeners();
           }
+          return null;
         });
   }
 
@@ -702,7 +746,7 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
   }
 
   public ActorFuture<Void> resumeProcessing() {
-    return actor.call(
+    return callUnlessIncompatible(
         () -> {
           if (!shouldProcess) {
             shouldProcess = true;
@@ -724,7 +768,25 @@ public class StreamProcessor extends Actor implements HealthMonitorable, LogReco
               LOG.debug("Resumed processing for partition {}", partitionId);
             }
           }
+          return null;
         });
+  }
+
+  /**
+   * Like {@link io.camunda.zeebe.scheduler.ActorControl#call}, but once this stream processor has
+   * stopped on an incompatible state, it fails the future like a call on a closed actor. The call
+   * may need replay objects that do not exist then, and throwing would fail the actor a second
+   * time.
+   */
+  private <T> ActorFuture<T> callUnlessIncompatible(final Callable<T> call) {
+    return actor
+        .call(
+            () ->
+                incompatibleStateReason != null
+                    ? CompletableActorFuture.<T>completedExceptionally(
+                        new RuntimeException("Actor is closed"))
+                    : CompletableActorFuture.completed(call.call()))
+        .andThen(future -> future, Runnable::run);
   }
 
   @Override

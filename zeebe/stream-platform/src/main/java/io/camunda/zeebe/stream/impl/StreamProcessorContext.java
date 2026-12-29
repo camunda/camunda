@@ -19,6 +19,7 @@ import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.ActorControl;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
 import io.camunda.zeebe.stream.api.EventFilter;
+import io.camunda.zeebe.stream.api.IncompatibleStateException;
 import io.camunda.zeebe.stream.api.InterPartitionCommandSender;
 import io.camunda.zeebe.stream.api.ReadonlyStreamProcessorContext;
 import io.camunda.zeebe.stream.api.StreamClock.ControllableStreamClock;
@@ -66,6 +67,7 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
   private @Nullable CommandResponseWriter commandResponseWriter;
   private @Nullable InterPartitionCommandSender partitionCommandSender;
   private Consumer<VersionInfo> onRecordFromNewerVersion = version -> {};
+  private Consumer<IncompatibleStateException> onIncompatibleState = failure -> {};
 
   // this is accessed outside, which is why we need to make sure that it is thread-safe
   private volatile StreamProcessor.Phase phase = Phase.INITIAL;
@@ -273,6 +275,14 @@ public final class StreamProcessorContext implements ReadonlyStreamProcessorCont
 
   public void onRecordFromNewerVersion(final Consumer<VersionInfo> onRecordFromNewerVersion) {
     this.onRecordFromNewerVersion = onRecordFromNewerVersion;
+  }
+
+  public Consumer<IncompatibleStateException> getOnIncompatibleState() {
+    return onIncompatibleState;
+  }
+
+  public void onIncompatibleState(final Consumer<IncompatibleStateException> onIncompatibleState) {
+    this.onIncompatibleState = onIncompatibleState;
   }
 
   public Phase getStreamProcessorPhase() {

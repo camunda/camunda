@@ -16,8 +16,8 @@ import java.util.Collection;
 import java.util.Optional;
 
 /**
- * Chooses the replica that a leader which cannot process a record from a newer broker version hands
- * leadership to: one that runs at least the version that wrote the record.
+ * Chooses the replica that a leader which must stop leading hands leadership to: one that runs at
+ * least the minimum version its caller requires.
  */
 final class HandOffTargetSelector {
 

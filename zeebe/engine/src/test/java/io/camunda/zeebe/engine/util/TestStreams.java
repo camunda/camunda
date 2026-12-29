@@ -15,6 +15,8 @@ import static org.mockito.Mockito.when;
 
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
+import io.camunda.zeebe.clusterbehavior.CapabilityCatalog;
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
 import io.camunda.zeebe.db.ZeebeDbFactory;
@@ -54,6 +56,7 @@ import io.camunda.zeebe.stream.impl.StreamProcessorMode;
 import io.camunda.zeebe.test.util.AutoCloseableRule;
 import io.camunda.zeebe.util.Either;
 import io.camunda.zeebe.util.FileUtil;
+import io.camunda.zeebe.util.VersionUtil;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
 import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -99,6 +102,10 @@ public final class TestStreams {
   private StreamProcessorMode streamProcessorMode = StreamProcessorMode.PROCESSING;
   private int maxCommandsInBatch = StreamProcessorContext.DEFAULT_MAX_COMMANDS_IN_BATCH;
   private ListLogStorage listLogStorage;
+  private ClusterBehavior supportedClusterBehavior =
+      ClusterBehavior.of(
+          VersionUtil.getSemanticVersion().orElse(ClusterBehavior.UNKNOWN_VERSION),
+          CapabilityCatalog.values());
 
   public TestStreams(
       final TemporaryFolder dataDirectory,
@@ -123,6 +130,10 @@ public final class TestStreams {
 
   public void withStreamProcessorMode(final StreamProcessorMode streamProcessorMode) {
     this.streamProcessorMode = streamProcessorMode;
+  }
+
+  public void withSupportedClusterBehavior(final ClusterBehavior supportedClusterBehavior) {
+    this.supportedClusterBehavior = supportedClusterBehavior;
   }
 
   public CommandResponseWriter getMockedResponseWriter() {
@@ -328,7 +339,12 @@ public final class TestStreams {
             .commandResponseWriter(mockCommandResponseWriter)
             .listener(new StreamProcessorListenerRelay(streamProcessorListeners))
             .recordProcessors(
-                List.of(new Engine(wrappedFactory, new EngineConfiguration(), securityConfig)))
+                List.of(
+                    new Engine(
+                        wrappedFactory,
+                        new EngineConfiguration(),
+                        securityConfig,
+                        supportedClusterBehavior)))
             .streamProcessorMode(streamProcessorMode)
             .maxCommandsInBatch(maxCommandsInBatch)
             .partitionCommandSender(isReplay ? null : mock(InterPartitionCommandSender.class))

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,16 +36,24 @@ import io.camunda.zeebe.protocol.impl.encoding.BrokerInfo;
 import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.scheduler.testing.TestActorFuture;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.stream.api.IncompatibleStateException;
 import io.camunda.zeebe.stream.impl.StreamProcessor;
 import io.camunda.zeebe.stream.impl.StreamProcessorBuilder;
+import io.camunda.zeebe.util.health.HealthIssue;
 import io.camunda.zeebe.util.health.HealthMonitor;
+import io.camunda.zeebe.util.health.HealthReport;
+import io.camunda.zeebe.util.health.HealthStatus;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.unit.DataSize;
 
 class StreamProcessorTransitionStepTest {
@@ -181,6 +190,21 @@ class StreamProcessorTransitionStepTest {
     assertThat(engineCfg.getMaxResponseMessageSize()).isEqualTo(7 * 1024 * 1024);
   }
 
+  @ParameterizedTest(name = "versionCheckRestrictionEnabled={0}")
+  @ValueSource(booleans = {true, false})
+  void shouldPassTheVersionCheckFlagToTheEngine(final boolean versionCheckRestrictionEnabled) {
+    // given
+    final var brokerCfg = new BrokerCfg();
+    brokerCfg.getExperimental().setVersionCheckRestrictionEnabled(versionCheckRestrictionEnabled);
+
+    // when
+    final var engineCfg = StreamProcessorTransitionStep.createEngineConfiguration(brokerCfg);
+
+    // then
+    assertThat(engineCfg.isVersionCheckRestrictionEnabled())
+        .isEqualTo(versionCheckRestrictionEnabled);
+  }
+
   @Test
   void shouldDisallowCampaigningThenStepDownWhenStillLeaderInTheStreamProcessorsTerm() {
     // given
@@ -190,7 +214,10 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnRecordFromNewerVersion()
+        .accept(RECORD_VERSION);
 
     // then
     final var inOrder = inOrder(raftPartition);
@@ -207,7 +234,10 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnRecordFromNewerVersion()
+        .accept(RECORD_VERSION);
 
     // then
     verify(raftPartition).disallowCampaigning();
@@ -227,7 +257,10 @@ class StreamProcessorTransitionStepTest {
     transitionContext.setRaftPartition(raftPartition);
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnRecordFromNewerVersion()
+        .accept(RECORD_VERSION);
 
     // then
     verify(raftPartition).disallowCampaigning();
@@ -244,7 +277,10 @@ class StreamProcessorTransitionStepTest {
     registerReplica(MemberId.from("1"), "8.11.0");
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnRecordFromNewerVersion()
+        .accept(RECORD_VERSION);
 
     // then
     final var inOrder = inOrder(raftPartition);
@@ -263,11 +299,125 @@ class StreamProcessorTransitionStepTest {
     registerReplica(MemberId.from("1"), "8.10.13");
 
     // when
-    StreamProcessorTransitionStep.onRecordFromNewerVersion(transitionContext, 5L, RECORD_VERSION);
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnRecordFromNewerVersion()
+        .accept(RECORD_VERSION);
 
     // then
     verify(raftPartition).stepDown();
     verify(raftPartition, never()).handOffLeadershipTo(any());
+  }
+
+  @Test
+  void shouldHandLeadershipOverToAReplicaNewerThanThisBinaryAndAtLeastTheCommittedVersion() {
+    // given
+    final var raftPartition =
+        raftPartitionWithReplicas(MemberId.from("0"), MemberId.from("1"), MemberId.from("2"));
+    when(raftPartition.getRole()).thenReturn(Role.LEADER);
+    when(raftPartition.term()).thenReturn(5L);
+    transitionContext.setRaftPartition(raftPartition);
+    registerReplica(MemberId.from("1"), "8.11.1");
+    registerReplica(MemberId.from("2"), "8.12.0");
+
+    // when
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnIncompatibleState()
+        .accept(new IncompatibleStateException("incompatible state", new VersionInfo(8, 12, 0)));
+
+    // then
+    final var inOrder = inOrder(raftPartition);
+    inOrder.verify(raftPartition).disallowCampaigning();
+    inOrder.verify(raftPartition).handOffLeadershipTo(MemberId.from("2"));
+    verify(raftPartition, times(1)).handOffLeadershipTo(any());
+    verify(raftPartition, never()).stepDown();
+  }
+
+  @ParameterizedTest(name = "minimum version {1}, replica runs {0}")
+  @CsvSource({
+    // the binary version is unknown, so there is no minimum even for a known committed version
+    "9.0.0, ",
+    // only a capability is unknown, so the minimum is this binary's next patch
+    "8.11.0, 8.11.1"
+  })
+  void shouldStepDownWithoutHandOffWhenNoSafeTargetExists(
+      final String replicaVersion, final String minimumVersion) {
+    // given
+    final var raftPartition = raftPartitionWithReplicas(MemberId.from("0"), MemberId.from("1"));
+    when(raftPartition.getRole()).thenReturn(Role.LEADER);
+    when(raftPartition.term()).thenReturn(5L);
+    transitionContext.setRaftPartition(raftPartition);
+    registerReplica(MemberId.from("1"), replicaVersion);
+
+    // when
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnIncompatibleState()
+        .accept(
+            new IncompatibleStateException(
+                "incompatible state",
+                minimumVersion == null ? null : VersionInfo.parse(minimumVersion)));
+
+    // then
+    final var inOrder = inOrder(raftPartition);
+    inOrder.verify(raftPartition).disallowCampaigning();
+    inOrder.verify(raftPartition).stepDown();
+    verify(raftPartition, never()).handOffLeadershipTo(any());
+  }
+
+  @ParameterizedTest(name = "{0} in term {1}")
+  @CsvSource({"FOLLOWER, 5", "LEADER, 6"})
+  void shouldOnlyDisallowCampaigningOutsideTheFailingLeadershipTerm(
+      final Role role, final long term) {
+    // given
+    final var raftPartition = raftPartitionWithReplicas(MemberId.from("0"), MemberId.from("1"));
+    when(raftPartition.getRole()).thenReturn(role);
+    when(raftPartition.term()).thenReturn(term);
+    transitionContext.setRaftPartition(raftPartition);
+    registerReplica(MemberId.from("1"), "8.12.0");
+
+    // when
+    StreamProcessorTransitionStep.newProcessorBuilder(transitionContext, 5L)
+        .getProcessingContext()
+        .getOnIncompatibleState()
+        .accept(new IncompatibleStateException("incompatible state", new VersionInfo(8, 12, 0)));
+
+    // then
+    verify(raftPartition).disallowCampaigning();
+    verify(raftPartition, never()).handOffLeadershipTo(any());
+    verify(raftPartition, never()).stepDown();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"LEADER", "FOLLOWER"})
+  void shouldInstallAStreamProcessorThatOpenedButAlreadyFailed(final Role role) {
+    // given
+    final var failedStreamProcessor = mock(StreamProcessor.class);
+    final var unhealthyReport =
+        new HealthReport(
+            "StreamProcessor-1",
+            HealthStatus.UNHEALTHY,
+            HealthIssue.of("incompatible state", Instant.now()),
+            Map.of());
+    when(failedStreamProcessor.openAsync(anyBoolean()))
+        .thenReturn(TestActorFuture.completedFuture(null));
+    when(failedStreamProcessor.isFailed()).thenReturn(true);
+    when(failedStreamProcessor.getHealthReport()).thenReturn(unhealthyReport);
+    final var healthMonitor = mock(HealthMonitor.class);
+    transitionContext.setComponentHealthMonitor(healthMonitor);
+    final var stepWithFailedProcessor =
+        new StreamProcessorTransitionStep((ctx, targetRole) -> failedStreamProcessor);
+
+    // when
+    stepWithFailedProcessor.prepareTransition(transitionContext, 1, role).join();
+    stepWithFailedProcessor.transitionTo(transitionContext, 1, role).join();
+
+    // then
+    assertThat(transitionContext.getStreamProcessor()).isSameAs(failedStreamProcessor);
+    verify(healthMonitor).registerComponent(failedStreamProcessor);
   }
 
   private RaftPartition raftPartitionWithReplicas(final MemberId... replicas) {

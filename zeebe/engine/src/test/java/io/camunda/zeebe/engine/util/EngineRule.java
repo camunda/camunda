@@ -16,6 +16,7 @@ import io.camunda.secretstore.SecretStoreRegistry;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.configuration.EngineSecurityConfig;
 import io.camunda.security.configuration.EngineSecurityConfigurations;
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.db.DbKey;
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.engine.EngineConfiguration;
@@ -88,6 +89,7 @@ import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.scheduler.ActorScheduler;
 import io.camunda.zeebe.scheduler.clock.ControlledActorClock;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
+import io.camunda.zeebe.stream.api.IncompatibleStateException;
 import io.camunda.zeebe.stream.api.StreamClock;
 import io.camunda.zeebe.stream.impl.ClusterContextImpl;
 import io.camunda.zeebe.stream.impl.StreamProcessor;
@@ -141,6 +143,7 @@ public final class EngineRule extends ExternalResource {
 
   private LongConsumer onProcessedCallback = position -> {};
   private Consumer<LoggedEvent> onSkippedCallback = record -> {};
+  private Consumer<IncompatibleStateException> onIncompatibleState = failure -> {};
 
   private long lastProcessedPosition = -1L;
   private JobStreamer jobStreamer = JobStreamer.noop();
@@ -289,6 +292,16 @@ public final class EngineRule extends ExternalResource {
     return this;
   }
 
+  /**
+   * Receives what a stream processor forwards to its owner when it cannot run the partition's
+   * state, like the broker does.
+   */
+  public EngineRule withOnIncompatibleState(
+      final Consumer<IncompatibleStateException> onIncompatibleState) {
+    this.onIncompatibleState = onIncompatibleState;
+    return this;
+  }
+
   public EngineRule withOnSkippedCallback(final Consumer<LoggedEvent> onSkippedCallback) {
     this.onSkippedCallback = this.onSkippedCallback.andThen(onSkippedCallback);
     return this;
@@ -317,6 +330,16 @@ public final class EngineRule extends ExternalResource {
   /** The fan-out client that a hub-managed partition 1 reads the feed of Hub with. */
   public EngineRule withHubFanoutFactory(final FanoutFactory hubFanoutFactory) {
     this.hubFanoutFactory = hubFanoutFactory;
+    return this;
+  }
+
+  /**
+   * The cluster behavior the engine supports, like a broker's catalog and version. Defaults to the
+   * real catalog with this binary's version. Can be changed between {@link #stop()} and {@link
+   * #start()}.
+   */
+  public EngineRule withSupportedClusterBehavior(final ClusterBehavior supportedClusterBehavior) {
+    environmentRule.withSupportedClusterBehavior(supportedClusterBehavior);
     return this;
   }
 
@@ -446,7 +469,7 @@ public final class EngineRule extends ExternalResource {
                       onSkippedCallback.accept(skippedRecord);
                     }
                   }),
-              cfg -> cfg.streamProcessorMode(mode),
+              cfg -> cfg.streamProcessorMode(mode).onIncompatibleState(onIncompatibleState),
               // when in replay mode, onRecovered callback is never called
               awaitOpening && mode != StreamProcessorMode.REPLAY,
               securityConfig);

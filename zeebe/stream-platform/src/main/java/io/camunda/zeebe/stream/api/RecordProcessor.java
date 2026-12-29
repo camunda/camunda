@@ -20,6 +20,9 @@ public interface RecordProcessor {
    * Called by platform to initialize the processor
    *
    * @param recordProcessorContext context object to initialize the processor
+   * @throws IncompatibleStateException if this broker cannot run the recovered state. The stream
+   *     processor then opens, stops before it replays any record and reports itself unhealthy,
+   *     never dead, in both modes. The partition keeps running.
    */
   void init(RecordProcessorContext recordProcessorContext);
 
@@ -53,6 +56,9 @@ public interface RecordProcessor {
    * </ul>
    *
    * @param record the record to replay
+   * @throws IncompatibleStateException if this broker cannot run the state after this record. The
+   *     stream processor then rolls back the record's batch, stops and reports itself unhealthy,
+   *     never dead, in both modes. The partition keeps running.
    */
   void replay(TypedRecord record);
 

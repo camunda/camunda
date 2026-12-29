@@ -54,6 +54,9 @@ public final class ReplayStateTest {
   @Rule
   public final EngineRule engine =
       EngineRule.singlePartition()
+          .withSupportedClusterBehavior(
+              ClusterBehavior.ofOrdinals(
+                  new SemanticVersion(8, 12, 0, null, null), 0, 1, 2, 3, 200))
           .withOnProcessedCallback(position -> lastProcessedPosition = position)
           .withOnSkippedCallback(record -> lastProcessedPosition = record.getPosition());
 

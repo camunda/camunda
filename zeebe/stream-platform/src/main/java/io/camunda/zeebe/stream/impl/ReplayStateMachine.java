@@ -28,6 +28,7 @@ import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.retry.RecoverableRetryStrategy;
 import io.camunda.zeebe.scheduler.retry.RetryStrategy;
 import io.camunda.zeebe.stream.api.EventFilter;
+import io.camunda.zeebe.stream.api.IncompatibleStateException;
 import io.camunda.zeebe.stream.api.RecordProcessor;
 import io.camunda.zeebe.stream.api.state.KeyGeneratorControls;
 import io.camunda.zeebe.stream.api.state.MutableLastProcessedPositionState;
@@ -158,7 +159,7 @@ public final class ReplayStateMachine implements LogRecordAwaiter, CloseableSile
   }
 
   void replayNextEvent() {
-    if (shouldPause.getAsBoolean()) {
+    if (currentState == State.STOPPED || shouldPause.getAsBoolean()) {
       return;
     }
 
@@ -175,6 +176,9 @@ public final class ReplayStateMachine implements LogRecordAwaiter, CloseableSile
                   if (failure instanceof final NoSuchProcessorException noProcessor) {
                     // it identifies the record itself and is classified by its type
                     throw noProcessor;
+                  } else if (failure instanceof final IncompatibleStateException incompatible) {
+                    // its owner reads the original failure
+                    throw incompatible;
                   } else if (failure != null) {
                     throw new RuntimeException(
                         "Failed to replay batch at '%s %s'"
@@ -216,18 +220,30 @@ public final class ReplayStateMachine implements LogRecordAwaiter, CloseableSile
       batch.head();
     }
 
-    zeebeDbTransaction = transactionContext.getCurrentTransaction();
-    requireNonNull(zeebeDbTransaction)
-        .run(
-            () -> {
-              batch.forEachRemaining(this::replayEvent);
+    final var transaction = requireNonNull(transactionContext.getCurrentTransaction());
+    zeebeDbTransaction = transaction;
+    try {
+      transaction.run(
+          () -> {
+            batch.forEachRemaining(this::replayEvent);
 
-              if (batchSourceEventPosition > snapshotPosition) {
-                lastProcessedPositionState.markAsProcessed(batchSourceEventPosition);
-              }
-            });
+            if (batchSourceEventPosition > snapshotPosition) {
+              lastProcessedPositionState.markAsProcessed(batchSourceEventPosition);
+            }
+          });
+    } catch (final IncompatibleStateException incompatible) {
+      // terminal before any queued job can replay a later batch
+      currentState = State.STOPPED;
+      zeebeDbTransaction = null;
+      try {
+        transaction.rollback();
+      } catch (final Exception rollbackError) {
+        incompatible.addSuppressed(rollbackError);
+      }
+      throw incompatible;
+    }
 
-    requireNonNull(zeebeDbTransaction).commit();
+    transaction.commit();
     zeebeDbTransaction = null;
 
     return true;
@@ -367,6 +383,7 @@ public final class ReplayStateMachine implements LogRecordAwaiter, CloseableSile
 
   private enum State {
     AWAIT_RECORD,
-    REPLAY_EVENT
+    REPLAY_EVENT,
+    STOPPED
   }
 }

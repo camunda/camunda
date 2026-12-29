@@ -244,7 +244,9 @@ public final class ClusterBehavior {
    * <p>Do not use it to check whether a binary supports the enabled capabilities, for example in
    * the join guard or the self-check of a broker: a binary with a lower behavior version than the
    * cluster can still support every enabled capability, and must not be refused for that. Use
-   * {@link #isSuperset} for such checks, which ignores the behavior versions.
+   * {@link #isSuperset} for such checks, which ignores the behavior versions. The engine's check of
+   * a committed behavior differs on purpose: when both versions are known, it also refuses a newer
+   * behavior version, because committing it closes the rollback window to the older version.
    *
    * <p>Examples, with each set written as its ordinals and the behavior version in front:
    *
