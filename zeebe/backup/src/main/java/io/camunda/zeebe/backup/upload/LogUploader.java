@@ -738,85 +738,6 @@ public final class LogUploader {
     return new IllegalStateException(message);
   }
 
-  /**
-   * Checks the required range once, retaining only a replication batch and the last record
-   * position. A contiguous cursor already covers its replicated prefix, which a migration must copy
-   * in full. A recordless segment advances the index but supplies no new compaction position.
-   */
-  private final class RecoveryRange {
-    private final List<String> batch = new ArrayList<>(REPLICATION_BATCH_SIZE);
-    private final long startIndex;
-    private final OptionalLong cursorPosition;
-    private OptionalLong lastRecord = OptionalLong.empty();
-
-    private RecoveryRange(final long freshStartIndex, final Optional<UploadedPosition> cursor) {
-      startIndex = Math.max(freshStartIndex, cursor.map(p -> p.index() + 1L).orElse(0L));
-      cursorPosition = cursor.map(UploadedPosition::position).orElse(OptionalLong.empty());
-    }
-
-    // A previous leader may have recovered a recordless tail after compaction. Its cursor is a
-    // safe compaction bound, not necessarily the last record in this leader's retained journal.
-    private OptionalLong provenPosition() {
-      return lastRecord.isPresent() ? lastRecord : cursorPosition;
-    }
-
-    private boolean verify(
-        final JournalReader reader,
-        final LogId logId,
-        final UUID historyId,
-        final long journalFirstIndex,
-        final StoreTail tail) {
-      final var view = new BackupLogView(objectStore, Runnable::run);
-      view.resolveLineage(logId, historyId, tail.index());
-      manifestVerifiedForHistory = historyId;
-      // Only deliberate gaps may shorten the range, and only when the operator allows them.
-      final long from =
-          options.allowGaps()
-              ? Math.max(startIndex, tail.nonContiguousSince().orElse(0L))
-              : startIndex;
-      final long tailStart = tail.footer().indices().first();
-      final boolean complete =
-          from >= tailStart
-              || view.forEachSegmentCovering(logId, historyId, from, tailStart - 1L, this::add);
-      if (!complete) {
-        // Still check the tail for an in-place restore before replaying across a hole.
-        lastRecord = OptionalLong.empty();
-      }
-      include(tail.footer());
-      ensureJournalHoldsStoreTail(
-          reader,
-          historyId,
-          tail.index(),
-          journalFirstIndex,
-          this,
-          complete ? Math.min(from, tailStart) : tailStart);
-      if (complete) {
-        awaitBatch();
-        awaitReplication(logId, historyId, tail.segmentKey());
-      }
-      return complete;
-    }
-
-    private void include(final BackupSegmentFooter footer) {
-      footer.positions().ifPresent(range -> lastRecord = OptionalLong.of(range.last()));
-    }
-
-    private void add(final BackupLogView.UploadedSegment segment) {
-      include(segment.footer());
-      batch.add(segment.key());
-      if (batch.size() == REPLICATION_BATCH_SIZE) {
-        awaitBatch();
-      }
-    }
-
-    private void awaitBatch() {
-      if (!batch.isEmpty()) {
-        objectStore.awaitReplication(List.copyOf(batch));
-        batch.clear();
-      }
-    }
-  }
-
   private StartState recoverStoreTail(
       final UUID historyId,
       final UploadedPosition recovered,
@@ -1116,6 +1037,85 @@ public final class LogUploader {
         long compressedBytes,
         long confirmedBackupPosition)
         implements UploadResult {}
+  }
+
+  /**
+   * Checks the required range once, retaining only a replication batch and the last record
+   * position. A contiguous cursor already covers its replicated prefix, which a migration must copy
+   * in full. A recordless segment advances the index but supplies no new compaction position.
+   */
+  private final class RecoveryRange {
+    private final List<String> batch = new ArrayList<>(REPLICATION_BATCH_SIZE);
+    private final long startIndex;
+    private final OptionalLong cursorPosition;
+    private OptionalLong lastRecord = OptionalLong.empty();
+
+    private RecoveryRange(final long freshStartIndex, final Optional<UploadedPosition> cursor) {
+      startIndex = Math.max(freshStartIndex, cursor.map(p -> p.index() + 1L).orElse(0L));
+      cursorPosition = cursor.map(UploadedPosition::position).orElse(OptionalLong.empty());
+    }
+
+    // A previous leader may have recovered a recordless tail after compaction. Its cursor is a
+    // safe compaction bound, not necessarily the last record in this leader's retained journal.
+    private OptionalLong provenPosition() {
+      return lastRecord.isPresent() ? lastRecord : cursorPosition;
+    }
+
+    private boolean verify(
+        final JournalReader reader,
+        final LogId logId,
+        final UUID historyId,
+        final long journalFirstIndex,
+        final StoreTail tail) {
+      final var view = new BackupLogView(objectStore, Runnable::run);
+      view.resolveLineage(logId, historyId, tail.index());
+      manifestVerifiedForHistory = historyId;
+      // Only deliberate gaps may shorten the range, and only when the operator allows them.
+      final long from =
+          options.allowGaps()
+              ? Math.max(startIndex, tail.nonContiguousSince().orElse(0L))
+              : startIndex;
+      final long tailStart = tail.footer().indices().first();
+      final boolean complete =
+          from >= tailStart
+              || view.forEachSegmentCovering(logId, historyId, from, tailStart - 1L, this::add);
+      if (!complete) {
+        // Still check the tail for an in-place restore before replaying across a hole.
+        lastRecord = OptionalLong.empty();
+      }
+      include(tail.footer());
+      ensureJournalHoldsStoreTail(
+          reader,
+          historyId,
+          tail.index(),
+          journalFirstIndex,
+          this,
+          complete ? Math.min(from, tailStart) : tailStart);
+      if (complete) {
+        awaitBatch();
+        awaitReplication(logId, historyId, tail.segmentKey());
+      }
+      return complete;
+    }
+
+    private void include(final BackupSegmentFooter footer) {
+      footer.positions().ifPresent(range -> lastRecord = OptionalLong.of(range.last()));
+    }
+
+    private void add(final BackupLogView.UploadedSegment segment) {
+      include(segment.footer());
+      batch.add(segment.key());
+      if (batch.size() == REPLICATION_BATCH_SIZE) {
+        awaitBatch();
+      }
+    }
+
+    private void awaitBatch() {
+      if (!batch.isEmpty()) {
+        objectStore.awaitReplication(List.copyOf(batch));
+        batch.clear();
+      }
+    }
   }
 
   private record StartState(
