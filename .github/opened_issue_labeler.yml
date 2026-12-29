@@ -92,3 +92,5 @@ qa/unit-integration-found:
   '(Unit and Integration Tests\+)'
 qa/automation-found:
   '(Automated\+)'
+qa/manual-found:
+  '(Manual\+)'
