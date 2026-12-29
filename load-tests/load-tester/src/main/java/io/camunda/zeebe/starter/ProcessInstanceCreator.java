@@ -14,14 +14,13 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.response.ProcessInstanceEvent;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.StarterProperties;
+import io.camunda.zeebe.metrics.ErrorType;
 import io.camunda.zeebe.metrics.ResultMetricKeyNames;
 import io.camunda.zeebe.metrics.StarterLatencyMetricsDoc;
 import io.camunda.zeebe.metrics.StarterMetricsDoc;
 import io.camunda.zeebe.util.PayloadReader;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
-import io.grpc.Status.Code;
-import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -55,7 +54,10 @@ public class ProcessInstanceCreator implements AutoCloseable {
       new TypeReference<>() {};
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
-  private final Logger throttledLogger = new ThrottledLogger(LOG, Duration.ofSeconds(5));
+  private final Logger failureLogger = new ThrottledLogger(LOG, Duration.ofSeconds(5));
+  // Separate, so that the messages about skipped requests cannot suppress the failures of the
+  // requests they are waiting for.
+  private final Logger skippedLogger = new ThrottledLogger(LOG, Duration.ofSeconds(5));
   private final CamundaClient loaderClient;
   private final ScheduledThreadPoolExecutor executor;
   private final StarterProperties starterCfg;
@@ -121,7 +123,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
         () -> {
           if (!inFlight.tryAcquire()) {
             processInstancesSkippedCounter.increment();
-            throttledLogger.debug(
+            skippedLogger.debug(
                 "Skipping process instance creation, {} requests are already in flight",
                 starterCfg.getMaxInFlightRequests());
             return;
@@ -143,7 +145,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
             processInstancesSubmittedCounter.increment();
           } catch (final Exception e) {
             inFlight.release();
-            throttledLogger.error("Error on creating new process instance", e);
+            failureLogger.error("Error on creating new process instance", e);
             return;
           } catch (final Error e) {
             // An Error escaping a scheduleAtFixedRate task silently cancels
@@ -161,13 +163,11 @@ public class ProcessInstanceCreator implements AutoCloseable {
                 final long durationNanos = System.nanoTime() - startTime;
                 responseLatencyTimer.record(durationNanos, TimeUnit.NANOSECONDS);
                 resultMetrics.record(error);
-                if (error instanceof final StatusRuntimeException statusRuntimeException) {
-                  if (statusRuntimeException.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
-                    throttledLogger.warn(
-                        "Error on creating new process instance with business key {}",
-                        businessKey.get(),
-                        error);
-                  }
+                if (error != null && !ErrorType.isBackpressure(error)) {
+                  failureLogger.warn(
+                      "Error on creating new process instance with business key {}",
+                      businessKey.get(),
+                      error);
                 }
               });
         },

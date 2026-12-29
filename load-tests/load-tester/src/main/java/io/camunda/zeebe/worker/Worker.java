@@ -17,13 +17,12 @@ import io.camunda.client.api.worker.JobClient;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.WorkerProperties;
 import io.camunda.zeebe.metrics.ConnectionMonitor;
+import io.camunda.zeebe.metrics.ErrorType;
 import io.camunda.zeebe.metrics.StarterMetricsDoc.StarterMetricKeyNames;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc.WorkerMetricKeyNames;
 import io.camunda.zeebe.util.PayloadReader;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
-import io.grpc.Status.Code;
-import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
@@ -138,8 +137,7 @@ public class Worker {
     completion.whenComplete(
         (ignored, error) -> {
           resultMetrics.recordJobCompletion(error);
-          if (error instanceof final StatusRuntimeException status
-              && status.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
+          if (error != null && !ErrorType.isBackpressure(error)) {
             completionFailureLogger.warn("Request failed", error);
           }
         });
