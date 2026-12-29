@@ -613,7 +613,7 @@ test.describe.parallel('Document API Tests', () => {
       });
       await assertStatusCode(created, 201);
       const body = await created.json();
-      expect(body.metadata.contentType).toBeNull();
+      expect(body.metadata.contentType).toBe('application/octet-stream');
 
       await expect(async () => {
         const res = await getDocumentContent(request, {
