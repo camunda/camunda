@@ -919,6 +919,22 @@ public final class ProcessStateTest {
   }
 
   @Test
+  public void shouldListEachProcessDefinitionWithPendingDeletionOnce() {
+    // given
+    processState.addPendingDeletion(100L, 2);
+    processState.addPendingDeletion(100L, 3);
+    processState.addPendingDeletion(200L, 2);
+    processState.addPendingDeletion(300L, 3);
+    processState.removePendingDeletion(300L, 3);
+
+    // when
+    final var keys = processState.getPendingDeletionProcessDefinitionKeys();
+
+    // then
+    assertThat(keys).containsExactlyInAnyOrder(100L, 200L);
+  }
+
+  @Test
   public void shouldRestoreStrayPendingDeletionProcessBackToActive() {
     // given
     final long processDefinitionKey = 100L;
