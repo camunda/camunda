@@ -17,7 +17,9 @@ package io.camunda.client.usertask;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.client.protocol.rest.SortOrderEnum;
 import io.camunda.client.protocol.rest.UserTaskEffectiveVariableSearchQueryRequest;
+import io.camunda.client.protocol.rest.UserTaskVariableSearchQuerySortRequest;
 import io.camunda.client.util.ClientRestTest;
 import org.junit.jupiter.api.Test;
 
@@ -34,5 +36,27 @@ public final class SearchUserTaskEffectiveVariableTest extends ClientRestTest {
     final UserTaskEffectiveVariableSearchQueryRequest request =
         gatewayService.getLastRequest(UserTaskEffectiveVariableSearchQueryRequest.class);
     assertThat(request.getFilter()).isNull();
+  }
+
+  @Test
+  void shouldSortByVariableKey() {
+    // when
+    client
+        .newUserTaskEffectiveVariableSearchRequest(1L)
+        .sort(s -> s.variableKey().asc())
+        .send()
+        .join();
+
+    // then
+    final UserTaskEffectiveVariableSearchQueryRequest request =
+        gatewayService.getLastRequest(UserTaskEffectiveVariableSearchQueryRequest.class);
+    assertThat(request.getSort())
+        .singleElement()
+        .satisfies(
+            sort -> {
+              assertThat(sort.getField())
+                  .isEqualTo(UserTaskVariableSearchQuerySortRequest.FieldEnum.VARIABLE_KEY);
+              assertThat(sort.getOrder()).isEqualTo(SortOrderEnum.ASC);
+            });
   }
 }

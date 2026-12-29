@@ -19,8 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.http.QueryParameter;
 import io.camunda.client.protocol.rest.BasicStringFilterProperty;
+import io.camunda.client.protocol.rest.SortOrderEnum;
 import io.camunda.client.protocol.rest.VariableFilter;
 import io.camunda.client.protocol.rest.VariableSearchQuery;
+import io.camunda.client.protocol.rest.VariableSearchQuerySortRequest;
 import io.camunda.client.util.ClientRestTest;
 import io.camunda.client.util.RestGatewayService;
 import java.util.Arrays;
@@ -158,5 +160,22 @@ public class SearchVariableTest extends ClientRestTest {
     // then
     final VariableSearchQuery request = gatewayService.getLastRequest(VariableSearchQuery.class);
     assertThat(request.getFilter().getVariableKey().get$Eq()).isEqualTo("1");
+  }
+
+  @Test
+  void shouldSortByVariableKey() {
+    // when
+    client.newVariableSearchRequest().sort(s -> s.variableKey().asc()).send().join();
+
+    // then
+    final VariableSearchQuery request = gatewayService.getLastRequest(VariableSearchQuery.class);
+    assertThat(request.getSort())
+        .singleElement()
+        .satisfies(
+            sort -> {
+              assertThat(sort.getField())
+                  .isEqualTo(VariableSearchQuerySortRequest.FieldEnum.VARIABLE_KEY);
+              assertThat(sort.getOrder()).isEqualTo(SortOrderEnum.ASC);
+            });
   }
 }

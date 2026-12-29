@@ -22,7 +22,7 @@ public class VariableSortImpl extends SearchRequestSortBase<VariableSort> implem
 
   @Override
   public VariableSort variableKey() {
-    return field("key");
+    return field("variableKey");
   }
 
   @Override
