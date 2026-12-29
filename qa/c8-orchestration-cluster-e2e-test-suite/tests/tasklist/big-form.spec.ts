@@ -32,7 +32,7 @@ const submittedValues = {
     Signature: true,
   },
   radios: {'Standard shipping': false, 'Express shipping': true},
-  tags: ['Fragile', 'Urgent'],
+  tagLists: {'Order labels': ['Fragile', 'Urgent']},
 };
 
 test.describe('Tasklist - Big form', () => {

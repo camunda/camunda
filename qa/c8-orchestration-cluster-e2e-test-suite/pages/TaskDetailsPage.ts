@@ -60,7 +60,6 @@ class TaskDetailsPage {
   readonly checkbox: Locator;
   readonly selectDropdown: Locator;
   readonly tagList: Locator;
-  readonly selectedTags: Locator;
   readonly detailsInfo: Locator;
   readonly taskCompletedBanner: Locator;
   readonly addDynamicListRowButton: Locator;
@@ -125,7 +124,6 @@ class TaskDetailsPage {
     this.checkbox = this.form.getByLabel('Checkbox');
     this.selectDropdown = this.form.getByText('Select').last();
     this.tagList = page.getByPlaceholder('Search');
-    this.selectedTags = this.form.locator('.fjs-taglist-tag-label');
     this.detailsInfo = page.getByTestId('details-info');
     this.taskCompletedBanner = this.page.getByText('Task completed');
     this.addDynamicListRowButton = page.getByRole('button', {name: 'add new'});
@@ -411,6 +409,12 @@ class TaskDetailsPage {
     return this.form.getByRole(role, {name: label, exact: true});
   }
 
+  // form-js gives selected tags no role or label. They are the only spans next
+  // to the search input of their tag list.
+  selectedTags(label: string): Locator {
+    return this.formField('textbox', label).locator('..').locator('span');
+  }
+
   async selectFormOption(label: string, option: string): Promise<void> {
     const select = this.formField('textbox', label);
     await expect(select).not.toHaveAttribute('readonly', {timeout: 60000});
@@ -424,13 +428,10 @@ class TaskDetailsPage {
     await expect(tagInput).not.toHaveAttribute('readonly', {timeout: 60000});
     for (const tag of tags) {
       await tagInput.fill(tag);
-      await this.form
-        .locator('.fjs-dropdownlist-item')
-        .getByText(tag, {exact: true})
-        .click();
+      await this.form.getByText(tag, {exact: true}).click();
     }
     await tagInput.blur();
-    await expect(this.selectedTags).toHaveText(tags);
+    await expect(this.selectedTags(label)).toHaveText(tags);
   }
 
   async assertFormValues(expected: {
@@ -438,7 +439,7 @@ class TaskDetailsPage {
     textboxes: Record<string, string>;
     checkboxes: Record<string, boolean>;
     radios: Record<string, boolean>;
-    tags: string[];
+    tagLists: Record<string, string[]>;
   }): Promise<void> {
     for (const text of expected.text) {
       await expect(this.form).toContainText(text);
@@ -452,7 +453,9 @@ class TaskDetailsPage {
     for (const [label, checked] of Object.entries(expected.radios)) {
       await expect(this.formField('radio', label)).toBeChecked({checked});
     }
-    await expect(this.selectedTags).toHaveText(expected.tags);
+    for (const [label, tags] of Object.entries(expected.tagLists)) {
+      await expect(this.selectedTags(label)).toHaveText(tags);
+    }
   }
 
   async clickRadioButton(label: string): Promise<void> {

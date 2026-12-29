@@ -66,11 +66,6 @@ class TasklistCustomFiltersPage {
     await expect(this.newFilterMenuItem).toBeVisible();
   }
 
-  async closeFilterMenu(): Promise<void> {
-    await this.page.keyboard.press('Escape');
-    await expect(this.newFilterMenuItem).toBeHidden();
-  }
-
   async applyFilter(criteria: {
     processName: string;
     status: 'All' | 'Open' | 'Completed';
