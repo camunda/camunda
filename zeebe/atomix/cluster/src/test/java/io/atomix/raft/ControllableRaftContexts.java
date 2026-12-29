@@ -405,7 +405,7 @@ public final class ControllableRaftContexts {
 
   // Execute an append on memberId. If memberId is not the leader, the append request will be
   // rejected.
-  private void clientAppend(final MemberId memberId) {
+  public void clientAppend(final MemberId memberId) {
     final var role = getRaftContext(memberId).getRaftRole();
     if (role instanceof final LeaderRole leaderRole) {
       LOG.info("Appending on leader {}", memberId.id());
@@ -553,6 +553,49 @@ public final class ControllableRaftContexts {
     if (bootstrappedMembers.contains(memberId)) {
       try (final var ignored = MDC.putCloseable("actor-scheduler", memberId.toString())) {
         newContext.getCluster().bootstrap(raftServers.keySet());
+      }
+    }
+  }
+
+  /**
+   * Like a kill -9 followed by a restart: the member comes back with exactly the bytes its files
+   * had at this point, without the final writes of an orderly close. The function can change the
+   * files before the member starts again, e.g. to model a crash between two writes.
+   */
+  public void crash(final MemberId memberId, final Consumer<Path> beforeStart) {
+    final var data = getMemberDirectory(directory, memberId.toString()).toPath();
+    final var image = data.resolveSibling(memberId + "-crash-image");
+    try {
+      FileUtil.deleteFolderIfExists(image);
+      copyTree(data, image);
+      // not executed on the scheduler: requests which are queued there must not be answered anymore
+      closeRaftContext(raftServers.get(memberId));
+      deterministicExecutors.remove(memberId).close();
+      snapshotStores.get(memberId).close();
+      MicrometerUtil.close(meterRegistries.get(memberId));
+      failPendingMemberOperation(memberId);
+      FileUtil.deleteFolder(data);
+      copyTree(image, data);
+      FileUtil.deleteFolder(image);
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    beforeStart.accept(data);
+    messageQueue.remove(memberId);
+    createRaftContextForMember(random, Integer.parseInt(memberId.id()))
+        .getCluster()
+        .bootstrap(raftServers.keySet());
+    runUntilDone(memberId);
+  }
+
+  private static void copyTree(final Path from, final Path to) throws IOException {
+    try (final var files = java.nio.file.Files.walk(from)) {
+      for (final var file : files.toList()) {
+        try {
+          java.nio.file.Files.copy(file, to.resolve(from.relativize(file).toString()));
+        } catch (final java.nio.file.NoSuchFileException e) {
+          // a compacted segment, deleted asynchronously after the listing
+        }
       }
     }
   }

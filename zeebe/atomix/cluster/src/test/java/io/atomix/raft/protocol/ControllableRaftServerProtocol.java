@@ -67,6 +67,7 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
   private long currentTime = 0;
   private int receivedInstallRequests = 0;
   private boolean installRequestsHeld = false;
+  private final java.util.Set<MemberId> brokenLinks = new java.util.HashSet<>();
   private final List<RaftRequest> sentRequests = new ArrayList<>();
   private final long requestTimeoutMillis = Duration.ofSeconds(5).toMillis();
 
@@ -106,6 +107,33 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
    */
   public void holdInstallRequests() {
     installRequestsHeld = true;
+  }
+
+  /** The next incoming message is delivered once more, later. */
+  public void duplicateNextMessage() {
+    final var queue = messageQueue.get(localMemberId);
+    final var next = queue.peek();
+    if (next != null) {
+      queue.add(next);
+    }
+  }
+
+  /** The next incoming message is delivered after all others. */
+  public void delayNextMessage() {
+    final var queue = messageQueue.get(localMemberId);
+    final var next = queue.poll();
+    if (next != null) {
+      queue.add(next);
+    }
+  }
+
+  public void repairLinkTo(final MemberId member) {
+    brokenLinks.remove(member);
+  }
+
+  /** From now on, requests of this member to the given member are lost. */
+  public void breakLinkTo(final MemberId member) {
+    brokenLinks.add(member);
   }
 
   public void releaseInstallRequests() {
@@ -161,6 +189,10 @@ public class ControllableRaftServerProtocol implements RaftServerProtocol {
       final MemberId memberId,
       final Runnable requestHandler,
       final CompletableFuture<?> responseFuture) {
+    if (brokenLinks.contains(memberId)) {
+      addTimeOut(responseFuture); // nobody answers
+      return;
+    }
     final var message = new Tuple<Runnable, CompletableFuture<?>>(requestHandler, responseFuture);
     messageQueue.computeIfAbsent(memberId, m -> new LinkedList<>()).add(message);
     addTimeOut(responseFuture);

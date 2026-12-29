@@ -12,8 +12,8 @@
   </Appenders>
 
   <Loggers>
-    <Logger name="io.camunda.zeebe" level="debug"/>
-    <Logger name="io.atomix" level="trace"/>
+    <Logger name="io.camunda.zeebe" level="off"/>
+    <Logger name="io.atomix" level="off"/>
 
     <Root level="info">
       <AppenderRef ref="AsyncConsole"/>
