@@ -52,7 +52,7 @@ public class ConnectionMonitor {
                 b -> {
                   LOG.info("Broker {} - {} ({})", b.getNodeId(), b.getAddress(), b.getVersion());
                   b.getPartitions()
-                      .forEach(p -> LOG.info("{} - {}", p.getPartitionId(), p.getRole()));
+                      .forEach(p -> LOG.debug("{} - {}", p.getPartitionId(), p.getRole()));
                 });
         connected.set(1);
         return;
