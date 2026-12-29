@@ -43,6 +43,7 @@ import io.camunda.zeebe.protocol.record.intent.MultiInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
+import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.scheduler.testing.ActorSchedulerRule;
 import io.camunda.zeebe.stream.api.CommandResponseWriter;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
@@ -182,6 +183,71 @@ public final class EngineErrorHandlingTest {
 
     assertThat(deploymentRejection.getKey()).isEqualTo(failingKey.get());
     assertThat(deploymentRejection.getRejectionType()).isEqualTo(RejectionType.PROCESSING_ERROR);
+  }
+
+  @Test
+  public void shouldNotCountActivatableJobOfFailedCommand() {
+    // given
+    streamProcessor =
+        streams.startStreamProcessor(
+            STREAM_NAME,
+            DefaultZeebeDbFactory.defaultFactory(),
+            (processingContext) -> {
+              final var jobState = processingContext.getProcessingState().getJobState();
+              return TypedRecordProcessors.processors()
+                  .onCommand(
+                      ValueType.DEPLOYMENT,
+                      DeploymentIntent.CREATE,
+                      new TypedRecordProcessor<DeploymentRecord>() {
+                        @Override
+                        public void processRecord(final TypedRecord<DeploymentRecord> record) {
+                          final var job =
+                              new JobRecord()
+                                  .setType("job-type")
+                                  .setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER)
+                                  .setRetries(1);
+                          jobState.insertJobRecordActivatable(record.getKey(), job);
+                          jobState.makeJobActivatableByPriority(
+                              job.getTypeBuffer(),
+                              record.getKey(),
+                              job.getTenantId(),
+                              job.getPriority());
+                          throw new RuntimeException("expected");
+                        }
+                      });
+            });
+
+    // when the command fails after it made a job activatable
+    streams
+        .newRecord(STREAM_NAME)
+        .event(deployment("failing"))
+        .recordType(RecordType.COMMAND)
+        .intent(DeploymentIntent.CREATE)
+        .key(1000L)
+        .write();
+
+    // then the rolled-back job is not counted by the error handling result
+    Awaitility.await("until the command is rejected")
+        .untilAsserted(
+            () ->
+                assertThat(
+                        new RecordStream(streams.events(STREAM_NAME))
+                            .onlyDeploymentRecords()
+                            .onlyRejections()
+                            .withIntent(DeploymentIntent.CREATE)
+                            .exists())
+                    .isTrue());
+    Awaitility.await("until the gauge stays at zero")
+        .during(java.time.Duration.ofMillis(300))
+        .untilAsserted(
+            () ->
+                assertThat(
+                        streams
+                            .getMeterRegistry(STREAM_NAME)
+                            .get("zeebe.job.activatable.count")
+                            .gauge()
+                            .value())
+                    .isZero());
   }
 
   DeploymentRecord deployment(final String name) {
