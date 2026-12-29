@@ -99,8 +99,9 @@ export class OperateOperationsDetailsPage {
    * before the new batch is visible to the command (404, not retried by the UI),
    * and the view needs a reload to refresh (#52021). Throws if the batch
    * finishes first, since it can no longer be suspended; only a plain
-   * Completed with no suspension call answered 204 is the recoverable
-   * BatchFinishedBeforeSuspendError.
+   * Completed is the recoverable BatchFinishedBeforeSuspendError, and only if
+   * no suspension call was answered 204 or went unanswered. Any answer other
+   * than 204, 404 or 409 (already suspended, view still stale) throws.
    */
   async suspendUntilCommandAccepted(maxAttempts = 10): Promise<void> {
     const isSuspensionCall = (response: Response) =>
@@ -109,6 +110,7 @@ export class OperateOperationsDetailsPage {
         new URL(response.url()).pathname,
       );
     let suspendAccepted = false;
+    let suspendOutcomeUnknown = false;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const status = await this.getBatchOperationStatus();
@@ -120,6 +122,12 @@ export class OperateOperationsDetailsPage {
           throw new Error(
             `Batch reached "${status}" after the suspend command was ` +
               `accepted (204); the suspension did not persist.`,
+          );
+        }
+        if (suspendOutcomeUnknown) {
+          throw new Error(
+            `Batch reached "${status}" after a suspend command whose ` +
+              `response was never seen; it may have been accepted.`,
           );
         }
         const message =
@@ -135,14 +143,26 @@ export class OperateOperationsDetailsPage {
         .isEnabled()
         .catch(() => false);
       if (suspendable) {
-        const [response] = await Promise.all([
+        const [response, clicked] = await Promise.all([
           this.page
             .waitForResponse(isSuspensionCall, {timeout: 15_000})
             .catch(() => null),
-          this.suspendButton.click(),
+          // The view polls and drops the button once the batch finishes, so a
+          // failed click is left to the next status read to explain.
+          this.suspendButton.click().then(
+            () => true,
+            () => false,
+          ),
         ]);
-        if (response?.status() === 204) {
+        const responseStatus = response?.status();
+        if (responseStatus === 204) {
           suspendAccepted = true;
+        } else if (responseStatus === undefined) {
+          suspendOutcomeUnknown ||= clicked;
+        } else if (responseStatus !== 404 && responseStatus !== 409) {
+          throw new Error(
+            `Suspend command failed with unexpected HTTP ${responseStatus}.`,
+          );
         }
       }
       await this.page.reload();
