@@ -34,6 +34,7 @@ test.describe('Tasklist - Auto-select first available task', () => {
   test('should open the first available task after a task is completed when the option is on', async ({
     request,
     page,
+    loginUser,
     taskPanelPage,
     taskDetailsPage,
     tasklistCustomFiltersPage,
@@ -45,7 +46,11 @@ test.describe('Tasklist - Auto-select first available task', () => {
       3,
     );
     const [completed, ...remaining] = userTaskKeys;
-    await assignUserTaskAndExpectAssigned(request, completed, 'demo');
+    await assignUserTaskAndExpectAssigned(
+      request,
+      completed,
+      loginUser.username,
+    );
 
     await navigateToAppHome(page, 'tasklist');
     await tasklistCustomFiltersPage.applyFilter({
@@ -78,6 +83,7 @@ test.describe('Tasklist - Auto-select first available task', () => {
   test('should not open another task after a task is completed when the option is off', async ({
     request,
     page,
+    loginUser,
     taskPanelPage,
     taskDetailsPage,
     tasklistCustomFiltersPage,
@@ -89,7 +95,11 @@ test.describe('Tasklist - Auto-select first available task', () => {
       2,
     );
     const [completed, remaining] = userTaskKeys;
-    await assignUserTaskAndExpectAssigned(request, completed, 'demo');
+    await assignUserTaskAndExpectAssigned(
+      request,
+      completed,
+      loginUser.username,
+    );
 
     await navigateToAppHome(page, 'tasklist');
     await tasklistCustomFiltersPage.applyFilter({
