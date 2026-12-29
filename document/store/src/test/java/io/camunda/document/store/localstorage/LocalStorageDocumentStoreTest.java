@@ -275,6 +275,23 @@ class LocalStorageDocumentStoreTest {
   }
 
   @Test
+  void shouldNotDeleteExistingDocumentWhenDeletingMetadataSuffixedId() {
+    // given
+    final String documentId = "Y1";
+    final byte[] content = "test-content".getBytes();
+    createDocumentForTest(content, documentId);
+
+    // when
+    final var deleteResult =
+        documentStore.deleteDocument(documentId + LocalStorageDocumentStore.METADATA_SUFFIX).join();
+
+    // then
+    assertThat(deleteResult.isLeft()).isTrue();
+    assertThat(deleteResult.getLeft()).isInstanceOf(InvalidInput.class);
+    assertThat(documentStore.getDocument(documentId).join().isRight()).isTrue();
+  }
+
+  @Test
   void createLinkShouldFail() {
     // given
     final String documentId = UUID.randomUUID().toString();
@@ -451,7 +468,8 @@ class LocalStorageDocumentStoreTest {
   }
 
   private static List<String> provideInvalidDocumentId() {
-    return List.of("/test", "\\what.txt", "..file.tiff", "../../../back.png");
+    return List.of(
+          "/test", "\\what.txt", "..file.tiff", "../../../back.png, "doc-metadata", "-metadata"");
   }
 
   private static final class CallerThreadExecutorService extends AbstractExecutorService {
