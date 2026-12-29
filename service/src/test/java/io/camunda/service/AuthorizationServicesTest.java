@@ -8,6 +8,7 @@
 package io.camunda.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,6 +24,8 @@ import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
 import io.camunda.security.core.auth.RequiredAuthorization;
+import io.camunda.service.exception.ServiceException;
+import io.camunda.service.exception.ServiceException.Status;
 import io.camunda.service.security.SecurityContextProvider;
 import io.camunda.zeebe.gateway.api.util.StubbedBrokerClient;
 import java.util.List;
@@ -31,6 +34,8 @@ import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 public class AuthorizationServicesTest {
@@ -153,5 +158,44 @@ public class AuthorizationServicesTest {
     verify(client).searchAuthorizations(queryCaptor.capture());
     assertThat(queryCaptor.getValue().sort()).isEqualTo(callerQuery.sort());
     assertThat(queryCaptor.getValue().page()).isEqualTo(callerQuery.page());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"bm90IGpzb24=", "e30=", "not!base64"})
+  public void shouldRejectUndecodableAfterCursorForAnonymousCaller(final String invalidCursor) {
+    final var authentication = CamundaAuthentication.none();
+    final var callerQuery = AuthorizationQuery.of(q -> q.page(p -> p.after(invalidCursor)));
+
+    assertThatThrownBy(() -> services.searchOwnAuthorizations(callerQuery, authentication))
+        .isInstanceOf(ServiceException.class)
+        .hasMessageContaining("Cannot decode pagination cursor '%s'".formatted(invalidCursor))
+        .extracting(e -> ((ServiceException) e).getStatus())
+        .isEqualTo(Status.INVALID_ARGUMENT);
+    verify(client, never()).searchAuthorizations(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"bm90IGpzb24=", "e30=", "not!base64"})
+  public void shouldRejectUndecodableBeforeCursorForAnonymousCaller(final String invalidCursor) {
+    final var authentication = CamundaAuthentication.none();
+    final var callerQuery = AuthorizationQuery.of(q -> q.page(p -> p.before(invalidCursor)));
+
+    assertThatThrownBy(() -> services.searchOwnAuthorizations(callerQuery, authentication))
+        .isInstanceOf(ServiceException.class)
+        .hasMessageContaining("Cannot decode pagination cursor '%s'".formatted(invalidCursor))
+        .extracting(e -> ((ServiceException) e).getStatus())
+        .isEqualTo(Status.INVALID_ARGUMENT);
+    verify(client, never()).searchAuthorizations(any());
+  }
+
+  @Test
+  public void shouldReturnEmptyResultForAnonymousCallerWithValidCursor() {
+    final var authentication = CamundaAuthentication.none();
+    final var callerQuery = AuthorizationQuery.of(q -> q.page(p -> p.after("WzFd")));
+
+    final var result = services.searchOwnAuthorizations(callerQuery, authentication);
+
+    assertThat(result).isEqualTo(SearchQueryResult.empty());
+    verify(client, never()).searchAuthorizations(any());
   }
 }
