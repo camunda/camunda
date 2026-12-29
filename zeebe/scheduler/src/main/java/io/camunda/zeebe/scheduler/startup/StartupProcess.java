@@ -44,8 +44,10 @@ import org.slf4j.MDC;
  *   <li>If the exceptions is related to a certain step, it is wrapped in a {@code
  *       StartupProcessStepException}, which is then added as suppressed exception to a {@code
  *       StartupProcessException}, which is returned by the future
- *   <li>If the exception is not related to a step (e.g. startup is aborted due to concurrent
- *       shutdown), this is propagated as a plain {@code StartupProcessException}
+ *   <li>If a shutdown aborts the startup, the future completes with a {@code
+ *       StartupProcessShutdownException}. This occurs when the shutdown starts between two steps,
+ *       or when it interrupts an interruptible step. In the second case, the interruption is the
+ *       cause.
  *   <li>{@code}IllegalStateExceptions are not propagated via the future but thrown directly to the
  *       caller
  * </ul>
@@ -76,6 +78,7 @@ public final class StartupProcess<CONTEXT> {
   private Map<String, String> loggingContext = Map.of();
   private StartupStep<CONTEXT> ongoingStartupStep;
   private ActorFuture<CONTEXT> ongoingStartupStepFuture;
+  private InterruptedException startupStepInterruption;
 
   /**
    * Constructs the startup process
@@ -211,7 +214,10 @@ public final class StartupProcess<CONTEXT> {
                 (completedAt - before) / 1e6);
             ongoingStartupStep = null;
             ongoingStartupStepFuture = null;
-            if (error != null) {
+            // only the exact interruption is an abort; other errors stay startup failures
+            if (error != null && error == startupStepInterruption) {
+              abortStartupForShutdownSynchronized(startupFuture, stepToStart, error);
+            } else if (error != null) {
               completeStartupFutureExceptionallySynchronized(startupFuture, stepToStart, error);
             } else {
               proceedWithStartupSynchronized(
@@ -219,6 +225,18 @@ public final class StartupProcess<CONTEXT> {
             }
           });
     }
+  }
+
+  private void abortStartupForShutdownSynchronized(
+      final ActorFuture<CONTEXT> startupFuture,
+      final StartupStep<CONTEXT> stepToStart,
+      final Throwable interruption) {
+    final var message =
+        "Aborting startup process because shutdown interrupted step " + stepToStart.getName();
+    setCustomMDC();
+    logger.info(message);
+    clearCustomMDC();
+    startupFuture.completeExceptionally(new StartupProcessShutdownException(message, interruption));
   }
 
   private void completeStartupFutureExceptionallySynchronized(
@@ -253,12 +271,13 @@ public final class StartupProcess<CONTEXT> {
             "Interrupting ongoing startup step {} due to shutdown request",
             ongoingStartupStep.getName());
         clearCustomMDC();
+        startupStepInterruption =
+            new InterruptedException(
+                "Interrupting ongoing startup step "
+                    + ongoingStartupStep.getName()
+                    + " due to shutdown request");
         try {
-          ongoingStartupStepFuture.completeExceptionally(
-              new InterruptedException(
-                  "Interrupting ongoing startup step "
-                      + ongoingStartupStep.getName()
-                      + " due to shutdown request"));
+          ongoingStartupStepFuture.completeExceptionally(startupStepInterruption);
         } catch (final Exception e) {
           logger.warn(
               "Failed to interrupt ongoing startup step {} due to shutdown request",

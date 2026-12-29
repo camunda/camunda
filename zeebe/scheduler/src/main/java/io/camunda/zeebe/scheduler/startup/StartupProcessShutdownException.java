@@ -12,4 +12,8 @@ public final class StartupProcessShutdownException extends Exception {
   StartupProcessShutdownException(final String message) {
     super(message);
   }
+
+  StartupProcessShutdownException(final String message, final Throwable cause) {
+    super(message, cause);
+  }
 }
