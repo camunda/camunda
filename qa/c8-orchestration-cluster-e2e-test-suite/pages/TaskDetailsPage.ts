@@ -63,6 +63,7 @@ class TaskDetailsPage {
   readonly processTab: Locator;
   readonly bpmnDiagram: Locator;
   readonly assignedToMeText: Locator;
+  readonly completionLabel: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -112,6 +113,7 @@ class TaskDetailsPage {
     this.assignedToMeText = this.page
       .getByTestId('assignee')
       .getByText('Assigned to me');
+    this.completionLabel = page.getByTestId('completion-label');
   }
 
   async clickAssignToMeButton() {
@@ -190,6 +192,29 @@ class TaskDetailsPage {
     await expect(this.getNthVariableNameInput(1)).toHaveValue(name);
     await expect(this.getNthVariableValueInput(1)).toHaveValue(value);
     await sleep(200);
+  }
+
+  async completeTaskWithVariable(payload: {name: string; value: string}) {
+    const taskUrl = this.page.url();
+    await waitForAssertion({
+      assertion: async () => {
+        await expect(this.detailsHeader).toBeVisible({timeout: 60000});
+        // A previous submit can complete the task, with the variable, even though its banner was missed.
+        if (await this.completionLabel.isVisible()) {
+          return;
+        }
+        if (await this.getNthVariableNameInput(1).isHidden()) {
+          await this.addVariable(payload);
+        }
+        await this.completeTaskButton.click({timeout: 60000});
+        await expect(this.taskCompletedBanner.first()).toBeVisible({
+          timeout: 60000,
+        });
+      },
+      onFailure: async () => {
+        await this.page.goto(taskUrl);
+      },
+    });
   }
 
   async fillNumber(number: string): Promise<void> {
