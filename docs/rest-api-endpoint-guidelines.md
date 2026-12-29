@@ -830,7 +830,7 @@ Ensure that `securitySchemes` in the OpenAPI YAML mirrors the security schemes d
 
 Every public endpoint in a REST controller **must** have a corresponding path/operation in the OpenAPI spec. Conversely, every spec operation must be backed by a controller method.
 
-> **Note:** `SpecControllerAlignmentTest` in `zeebe/gateway-rest` fails the build in both directions: when a spec operation has no matching controller method, and when a public controller endpoint has no spec operation (unless its handler is `@Hidden`). Legacy `/v1` aliases are exempt.
+> **Note:** `SpecControllerAlignmentTest` in `zeebe/gateway-rest` fails the build in both directions: when a spec operation has no matching controller method, and when a public controller endpoint has no spec operation (unless its handler is `@Hidden`). It also fails when a controller serves a `/v1` route, even a `@Hidden` one; only the redirects to `/v2` in `ZeebeRestV1RedirectController` are allowed.
 
 #### `@Hidden` for undocumented internal endpoints
 
