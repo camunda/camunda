@@ -24,7 +24,7 @@ We focus as part of the reliability testing on topics like load testing (stress 
 
 ## Load testing
 
-Load testing, or previously called "benchmarks" is a practice that was introduced [in early 2019](https://github.com/zeebe-io/zeebe-benchmark). As of today, we run load tests on a regular basis.
+Load testing, or previously called "benchmarks" is a practice that was introduced in early 2019 (in the former `zeebe-io/zeebe-benchmark` repository, which is no longer publicly available). As of today, we run load tests on a regular basis; see [`load-tests/`](../../load-tests/README.md).
 
 ### General Goals
 
@@ -219,7 +219,7 @@ For how to run load tests and monitor them, see the [load-tests README](../../lo
 
 Chaos engineering and with this the experimenting part was introduced at Camunda in late 2019 with the first [ChaosToolkit](https://chaostoolkit.org/) experiment. At this time we had no Helm charts to deploy load tests or our Platform/Zeebe, everything was done by Kubernetes manifests.
 
-[The first experiments](https://github.com/zeebe-io/zeebe-benchmark/commit/6ac98341e6b7dc020e773b26503f0e252995233f) used different shell/bash or Kubernetes commands to inject chaos. All of them were written in so-called [experiment definitions](https://chaostoolkit.org/reference/api/experiment/) (JSON files compatible with ChaosToolKit). This allowed us to automate them later on CI, with Jenkins and ChaosToolkit.
+The first experiments (in the former `zeebe-io/zeebe-benchmark` repository) used different shell/bash or Kubernetes commands to inject chaos. All of them were written in so-called [experiment definitions](https://chaostoolkit.org/reference/api/experiment/) (JSON files compatible with ChaosToolKit). This allowed us to automate them later on CI, with Jenkins and ChaosToolkit.
 
 At some point, we started to eat more of our own dog food or drink our champagne, and started with an initiative called [Zeebe Cluster TestBench](https://github.com/camunda/zeebe-cluster-testbench). That allows us to automatically set up SaaS clusters and run tests against them.
 
