@@ -1,0 +1,162 @@
+{
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.8.0",
+  "schemaVersion": 18,
+  "id": "all_components_form",
+  "components": [
+    {
+      "type": "text",
+      "id": "Text_Summary",
+      "layout": {
+        "row": "Row_Text_Summary",
+        "columns": null
+      },
+      "text": "# Order {{orderNumber}}\n\nPrepared for {{customerName}}"
+    },
+    {
+      "type": "textfield",
+      "id": "Textfield_Customer",
+      "layout": {
+        "row": "Row_Textfield_Customer",
+        "columns": null
+      },
+      "label": "Customer name",
+      "key": "customerName"
+    },
+    {
+      "type": "textarea",
+      "id": "Textarea_Comments",
+      "layout": {
+        "row": "Row_Textarea_Comments",
+        "columns": null
+      },
+      "label": "Comments",
+      "key": "comments"
+    },
+    {
+      "type": "number",
+      "id": "Number_Quantity",
+      "layout": {
+        "row": "Row_Number_Quantity",
+        "columns": null
+      },
+      "label": "Quantity",
+      "key": "quantity"
+    },
+    {
+      "type": "datetime",
+      "id": "Datetime_Delivery",
+      "layout": {
+        "row": "Row_Datetime_Delivery",
+        "columns": null
+      },
+      "key": "deliveryAt",
+      "subtype": "datetime",
+      "dateLabel": "Delivery date",
+      "timeLabel": "Delivery time",
+      "timeSerializingFormat": "no_timezone",
+      "timeInterval": 15
+    },
+    {
+      "type": "checkbox",
+      "id": "Checkbox_Gift",
+      "layout": {
+        "row": "Row_Checkbox_Gift",
+        "columns": null
+      },
+      "label": "Gift wrap",
+      "key": "giftWrap"
+    },
+    {
+      "type": "select",
+      "id": "Select_Country",
+      "layout": {
+        "row": "Row_Select_Country",
+        "columns": null
+      },
+      "label": "Country",
+      "key": "country",
+      "values": [
+        {
+          "label": "Germany",
+          "value": "de"
+        },
+        {
+          "label": "Portugal",
+          "value": "pt"
+        }
+      ],
+      "defaultValue": "de"
+    },
+    {
+      "type": "radio",
+      "id": "Radio_Shipping",
+      "layout": {
+        "row": "Row_Radio_Shipping",
+        "columns": null
+      },
+      "label": "Shipping method",
+      "key": "shippingMethod",
+      "values": [
+        {
+          "label": "Standard shipping",
+          "value": "standard"
+        },
+        {
+          "label": "Express shipping",
+          "value": "express"
+        }
+      ],
+      "defaultValue": "standard"
+    },
+    {
+      "type": "checklist",
+      "id": "Checklist_Extras",
+      "layout": {
+        "row": "Row_Checklist_Extras",
+        "columns": null
+      },
+      "label": "Extras",
+      "key": "extras",
+      "values": [
+        {
+          "label": "Insurance",
+          "value": "insurance"
+        },
+        {
+          "label": "Tracking",
+          "value": "tracking"
+        },
+        {
+          "label": "Signature",
+          "value": "signature"
+        }
+      ]
+    },
+    {
+      "type": "taglist",
+      "id": "Taglist_Labels",
+      "layout": {
+        "row": "Row_Taglist_Labels",
+        "columns": null
+      },
+      "label": "Order labels",
+      "key": "orderLabels",
+      "values": [
+        {
+          "label": "Fragile",
+          "value": "fragile"
+        },
+        {
+          "label": "Urgent",
+          "value": "urgent"
+        },
+        {
+          "label": "Bulky",
+          "value": "bulky"
+        }
+      ]
+    }
+  ],
+  "type": "default"
+}

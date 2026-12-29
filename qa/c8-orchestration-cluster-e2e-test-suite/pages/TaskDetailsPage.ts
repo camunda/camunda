@@ -336,6 +336,59 @@ class TaskDetailsPage {
     await this.page.getByText(value).click();
   }
 
+  formField(role: 'textbox' | 'checkbox' | 'radio', label: string): Locator {
+    return this.form.getByRole(role, {name: label, exact: true});
+  }
+
+  // form-js gives selected tags no role or label. They are the only spans next
+  // to the search input of their tag list.
+  selectedTags(label: string): Locator {
+    return this.formField('textbox', label).locator('..').locator('span');
+  }
+
+  async selectFormOption(label: string, option: string): Promise<void> {
+    const select = this.formField('textbox', label);
+    await expect(select).not.toHaveAttribute('readonly', {timeout: 60000});
+    await select.locator('..').click();
+    await this.form.getByText(option, {exact: true}).click();
+    await expect(select).toHaveValue(option);
+  }
+
+  async selectFormTags(label: string, tags: string[]): Promise<void> {
+    const tagInput = this.formField('textbox', label);
+    await expect(tagInput).not.toHaveAttribute('readonly', {timeout: 60000});
+    for (const tag of tags) {
+      await tagInput.fill(tag);
+      await this.form.getByText(tag, {exact: true}).click();
+    }
+    await tagInput.blur();
+    await expect(this.selectedTags(label)).toHaveText(tags);
+  }
+
+  async assertFormValues(expected: {
+    text: string[];
+    textboxes: Record<string, string>;
+    checkboxes: Record<string, boolean>;
+    radios: Record<string, boolean>;
+    tagLists: Record<string, string[]>;
+  }): Promise<void> {
+    for (const text of expected.text) {
+      await expect(this.form).toContainText(text);
+    }
+    for (const [label, value] of Object.entries(expected.textboxes)) {
+      await expect(this.formField('textbox', label)).toHaveValue(value);
+    }
+    for (const [label, checked] of Object.entries(expected.checkboxes)) {
+      await expect(this.formField('checkbox', label)).toBeChecked({checked});
+    }
+    for (const [label, checked] of Object.entries(expected.radios)) {
+      await expect(this.formField('radio', label)).toBeChecked({checked});
+    }
+    for (const [label, tags] of Object.entries(expected.tagLists)) {
+      await expect(this.selectedTags(label)).toHaveText(tags);
+    }
+  }
+
   async clickRadioButton(label: string): Promise<void> {
     // form-js hides the real radio <input> (custom-styled), so .check() on it
     // fails as "not visible" — click the visible label instead. Gate on the
