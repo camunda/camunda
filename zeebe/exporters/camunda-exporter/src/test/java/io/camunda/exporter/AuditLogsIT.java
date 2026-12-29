@@ -431,6 +431,44 @@ public class AuditLogsIT {
         TestParameter.record(
                 ImmutableRecord.builder()
                     .withRecordType(RecordType.EVENT)
+                    .withValueType(ValueType.PROCESS_DEFINITION_SUSPENSION)
+                    .withIntent(ProcessDefinitionSuspensionIntent.SUSPENDED)
+                    .withValue(
+                        ImmutableProcessDefinitionSuspensionRecordValue.builder()
+                            .withProcessDefinitionKey(-1L)
+                            .withBpmnProcessId("my-suspend-request-process")
+                            .withVersion(-1)
+                            .withIncludeProcessInstances(true)
+                            .withBatchOperationKey(7001L)
+                            .build())
+                    .withKey(5604L)
+                    .withPosition(812L)
+                    .withPartitionId(1)
+                    .withTimestamp(Instant.parse("2026-07-15T14:12:00Z").toEpochMilli())
+                    .build())
+            .expectedAuditLog(
+                Map.ofEntries(
+                    Map.entry("id", "1-812"),
+                    Map.entry("actorType", "UNKNOWN"),
+                    Map.entry("batchOperationKey", 7001),
+                    Map.entry("category", "DEPLOYED_RESOURCES"),
+                    Map.entry("entityKey", "my-suspend-request-process"),
+                    Map.entry(
+                        "entityOperationIntent",
+                        (int) ProcessDefinitionSuspensionIntent.SUSPENDED.value()),
+                    Map.entry("entityType", "RESOURCE"),
+                    Map.entry(
+                        "entityValueType", (int) ValueType.PROCESS_DEFINITION_SUSPENSION.value()),
+                    Map.entry("entityVersion", 0),
+                    Map.entry("operationType", "SUSPEND"),
+                    Map.entry("processDefinitionId", "my-suspend-request-process"),
+                    Map.entry("result", "SUCCESS"),
+                    Map.entry("tenantScope", "TENANT"),
+                    Map.entry("timestamp", "2026-07-15T14:12:00.000+0000")))
+            .build(),
+        TestParameter.record(
+                ImmutableRecord.builder()
+                    .withRecordType(RecordType.EVENT)
                     .withValueType(ValueType.HISTORY_DELETION)
                     .withIntent(HistoryDeletionIntent.DELETED)
                     .withValue(

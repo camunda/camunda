@@ -39,5 +39,9 @@ public class ProcessDefinitionSuspensionAuditLogTransformer
     } else {
       log.setEntityKey(value.getBpmnProcessId());
     }
+
+    if (value.isIncludeProcessInstances() && value.getBatchOperationKey() > 0) {
+      log.setBatchOperationKey(value.getBatchOperationKey());
+    }
   }
 }

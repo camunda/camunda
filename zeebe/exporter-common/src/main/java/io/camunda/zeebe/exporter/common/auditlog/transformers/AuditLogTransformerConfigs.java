@@ -150,9 +150,14 @@ public class AuditLogTransformerConfigs {
               ProcessIntent.SUSPENDED,
               ProcessIntent.RESUMED);
 
-  // Only rejections: successful changes are audited per version by PROCESS_CONFIG.
+  // Audits each request once, on top of the per-version entries of PROCESS_CONFIG: a request that
+  // changes no version still suspends or resumes instances through an anonymous batch operation,
+  // and its entry is the only one that names the user and that batch operation.
   public static final TransformerConfig PROCESS_DEFINITION_SUSPENSION_CONFIG =
       TransformerConfig.with(ValueType.PROCESS_DEFINITION_SUSPENSION)
+          .withIntents(
+              ProcessDefinitionSuspensionIntent.SUSPENDED,
+              ProcessDefinitionSuspensionIntent.RESUMED)
           .withRejections(
               ProcessDefinitionSuspensionIntent.SUSPEND, ProcessDefinitionSuspensionIntent.RESUME)
           .withRejectionTypes(RejectionType.INVALID_STATE);
