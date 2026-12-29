@@ -10,6 +10,7 @@ package io.camunda.zeebe.gateway.rest.controller;
 import io.camunda.zeebe.gateway.rest.annotation.ClusterScoped;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 @CamundaRestController
 @ClusterScoped
 @Hidden
+@NullMarked
 public class ZeebeRestV1RedirectController {
 
   static final String V2_SEGMENT = "v2/";
