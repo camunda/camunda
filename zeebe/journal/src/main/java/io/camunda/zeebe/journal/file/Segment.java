@@ -57,6 +57,9 @@ final class Segment implements AutoCloseable, FlushableSegment {
   private volatile boolean open = true;
   // This need to be volatile because both the writer and the readers access it concurrently
   private volatile boolean markedForDeletion = false;
+  // Only the writer changes this. Even after a successful flush, old records can remain beyond
+  // the invalidated frame until they are overwritten.
+  private volatile boolean forceBeforeSeal;
 
   Segment(
       final SegmentFile file,
@@ -322,13 +325,28 @@ final class Segment implements AutoCloseable, FlushableSegment {
     return markedForDeletion;
   }
 
-  void updateDescriptor() {
+  void requireForceBeforeSeal() {
+    forceBeforeSeal = true;
+  }
+
+  void seal() {
+    // After rollover a flush can start in the next segment, skipping the deletion. Force it
+    // before publishing the last-entry hint: a partially persisted hint could otherwise point
+    // past a gap at a valid but deleted record from the old tail.
+    if (forceBeforeSeal) {
+      try {
+        flush();
+      } catch (final FlushException e) {
+        throw new JournalException("Failed to flush truncated segment before rolling over", e);
+      }
+    }
     descriptor =
         descriptor.withUpdatedIndices(writer.getLastIndex(), writer.getLastEntryPosition());
     descriptorSerializer.writeTo(descriptor, buffer);
   }
 
   void resetLastEntryInDescriptor() {
+    requireForceBeforeSeal();
     descriptor = descriptor.reset();
     descriptorSerializer.writeTo(descriptor, buffer);
     // flush immediately to prevent inconsistencies between descriptor and actual last written entry

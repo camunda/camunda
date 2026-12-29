@@ -230,8 +230,8 @@ class SegmentedJournalReader implements JournalReader {
     return journal.getFirstIndex();
   }
 
-  /** An explicit seek positions the reader itself, so there is nothing left to rewind. */
-  private void discardPendingTruncation() {
+  /** After a seek or a journal reset, a previous truncation must not reposition this reader. */
+  void discardPendingTruncation() {
     pendingTruncationIndex = NO_TRUNCATION;
   }
 
@@ -275,7 +275,9 @@ class SegmentedJournalReader implements JournalReader {
    * truncated records mapped, while the thread that reads may still be using them.
    */
   void onTruncatedAfter(final long index) {
-    pendingTruncationIndex = index;
+    // Several truncations can arrive before this reader gets to apply the first one.
+    pendingTruncationIndex =
+        pendingTruncationIndex == NO_TRUNCATION ? index : Math.min(pendingTruncationIndex, index);
   }
 
   /**

@@ -39,6 +39,7 @@ final class SegmentedJournalWriter {
 
   private Segment currentSegment;
   private SegmentWriter currentWriter;
+  private boolean rolloverPending;
 
   SegmentedJournalWriter(
       final SegmentsManager segments,
@@ -113,7 +114,7 @@ final class SegmentedJournalWriter {
     // journal
     metaStore.resetLastFlushedIndex();
     try {
-      segments.resetSegments(index);
+      resetSegments(index);
       // the new segment is empty; the next flush stores this
       lastFlushedIndex = index - 1;
     } catch (final RuntimeException e) {
@@ -122,9 +123,18 @@ final class SegmentedJournalWriter {
       final var lastSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
       lastFlushedIndex = Math.min(lastFlushedIndex, lastSegment.lastIndex());
       throw e;
+    }
+  }
+
+  private void resetSegments(final long index) {
+    try {
+      segments.resetSegments(index);
     } finally {
-      currentSegment = requireNonNull(segments.getCurrentSegment(), "journal not open");
-      currentWriter = currentSegment.writer();
+      // The replacement can become current even when flushing the old segment's rename failed.
+      final var segment = requireNonNull(segments.getCurrentSegment(), "journal not open");
+      if (segment != currentSegment) {
+        useSegment(segment);
+      }
     }
   }
 
@@ -151,8 +161,7 @@ final class SegmentedJournalWriter {
     // Delete all segments with first indexes greater than the given index.
     while (index < currentSegment.index() && currentSegment != segments.getFirstSegment()) {
       segments.removeSegment(currentSegment);
-      currentSegment = requireNonNull(segments.getLastSegment(), "journal not open");
-      currentWriter = currentSegment.writer();
+      useSegment(requireNonNull(segments.getLastSegment(), "journal not open"));
     }
 
     // Only records in the middle of a segment are overwritten by the next append; if the segment
@@ -166,22 +175,22 @@ final class SegmentedJournalWriter {
     // `index + 1`
     currentWriter.truncate(index);
 
-    if (overwritesDeletedRecords && preserveDeletedRecords) {
-      LOGGER.debug(
-          "Continuing in a new segment after deleting records after index {}, to keep the deleted records readable",
-          index);
-      if (currentWriter.getLastIndex() < currentSegment.index()) {
-        // Nothing is left of this segment, so replacing it is enough: a deleted segment is only
-        // unmapped once the last reader let go of it.
-        currentSegment = segments.resetSegments(index + 1);
-      } else {
-        // Recovery finds the end of a segment's records by the invalidated frame that truncating
-        // left behind. Flush it before the next segment exists, or a restart can find records after
-        // it and resurrect the records deleted here.
-        currentWriter.flushEndOfRecords();
-        journalMetrics.observeSegmentCreation(this::createNewSegment);
-      }
-      currentWriter = currentSegment.writer();
+    if (rolloverPending || (overwritesDeletedRecords && preserveDeletedRecords)) {
+      rolloverPending = true;
+      finishRollover();
+    }
+  }
+
+  boolean hasPendingRollover() {
+    return rolloverPending;
+  }
+
+  private void finishRollover() {
+    // If nothing is left, replace the segment instead of creating a second one at the same index.
+    if (currentWriter.getLastIndex() < currentSegment.index()) {
+      resetSegments(currentSegment.index());
+    } else {
+      journalMetrics.observeSegmentCreation(this::createNewSegment);
     }
   }
 
@@ -230,8 +239,13 @@ final class SegmentedJournalWriter {
   }
 
   private void createNewSegment() {
-    currentSegment.updateDescriptor();
-    currentSegment = segments.getNextSegment();
-    currentWriter = currentSegment.writer();
+    currentSegment.seal();
+    useSegment(segments.getNextSegment());
+  }
+
+  private void useSegment(final Segment segment) {
+    currentSegment = segment;
+    currentWriter = segment.writer();
+    rolloverPending = false;
   }
 }

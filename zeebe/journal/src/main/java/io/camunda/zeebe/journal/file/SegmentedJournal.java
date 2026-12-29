@@ -81,7 +81,7 @@ public final class SegmentedJournal implements Journal {
 
   @Override
   public JournalRecord append(final long asqn, final BufferWriter recordDataWriter) {
-    assertOpen();
+    prepareAppend();
     try (final var ignored = journalMetrics.observeAppendLatency()) {
       return writer.append(asqn, recordDataWriter);
     }
@@ -89,7 +89,7 @@ public final class SegmentedJournal implements Journal {
 
   @Override
   public void append(final JournalRecord record) {
-    assertOpen();
+    prepareAppend();
     try (final var ignored = journalMetrics.observeAppendLatency()) {
       writer.append(record);
     }
@@ -97,9 +97,18 @@ public final class SegmentedJournal implements Journal {
 
   @Override
   public JournalRecord append(final long checksum, final byte[] serializedRecord) {
-    assertOpen();
+    prepareAppend();
     try (final var ignored = journalMetrics.observeAppendLatency()) {
       return writer.append(checksum, serializedRecord);
+    }
+  }
+
+  private void prepareAppend() {
+    assertOpen();
+    if (writer.hasPendingRollover()) {
+      // A failed truncation can leave a reader holding bytes the next append would overwrite.
+      // Retry under the write lock and notify readers if the empty segment is replaced.
+      deleteAfter(writer.getLastIndex());
     }
   }
 
@@ -111,6 +120,11 @@ public final class SegmentedJournal implements Journal {
           try {
             writer.deleteAfter(indexExclusive, hasConcurrentReaderPast(indexExclusive));
             readers.forEach(reader -> reader.onTruncatedAfter(indexExclusive));
+          } catch (final RuntimeException e) {
+            // A rollover can fail after the writer has already removed the tail.
+            final long lastIndex = writer.getLastIndex();
+            readers.forEach(reader -> reader.onTruncatedAfter(lastIndex));
+            throw e;
           } finally {
             rwlock.unlockWrite(stamp);
           }
@@ -133,6 +147,7 @@ public final class SegmentedJournal implements Journal {
     try {
       journalIndex.clear();
       writer.reset(nextIndex);
+      readers.forEach(SegmentedJournalReader::discardPendingTruncation);
     } catch (final RuntimeException e) {
       // a failed reset can leave a prefix of the log; readers past it must not continue there
       final long lastIndex = writer.getLastIndex();
