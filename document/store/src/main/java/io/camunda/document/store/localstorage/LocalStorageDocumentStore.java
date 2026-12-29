@@ -108,7 +108,7 @@ public class LocalStorageDocumentStore implements DocumentStore {
 
     final Path documentPath;
     try {
-      documentPath = resolveInStorage(documentId);
+      documentPath = resolveDocumentPath(documentId);
     } catch (final IllegalArgumentException e) {
       return Either.left(new InvalidInput(e.getMessage()));
     }
@@ -149,7 +149,7 @@ public class LocalStorageDocumentStore implements DocumentStore {
   private Either<DocumentError, DocumentContent> getDocumentInternal(final String documentId) {
     final Path documentPath;
     try {
-      documentPath = resolveInStorage(documentId);
+      documentPath = resolveDocumentPath(documentId);
     } catch (final IllegalArgumentException e) {
       return Either.left(new InvalidInput(e.getMessage()));
     }
@@ -175,7 +175,7 @@ public class LocalStorageDocumentStore implements DocumentStore {
   private Either<DocumentError, Void> deleteDocumentInternal(final String documentId) {
     final Path documentPath;
     try {
-      documentPath = resolveInStorage(documentId);
+      documentPath = resolveDocumentPath(documentId);
     } catch (final IllegalArgumentException e) {
       return Either.left(new InvalidInput(e.getMessage()));
     }
@@ -198,7 +198,7 @@ public class LocalStorageDocumentStore implements DocumentStore {
       final String documentId, final String contentHash) {
     final Path documentPath;
     try {
-      documentPath = resolveInStorage(documentId);
+      documentPath = resolveDocumentPath(documentId);
     } catch (final IllegalArgumentException e) {
       return Either.left(new InvalidInput(e.getMessage()));
     }
@@ -222,7 +222,15 @@ public class LocalStorageDocumentStore implements DocumentStore {
   private static String getDocumentId(final DocumentCreationRequest request) {
     return request.documentId() == null ? UUID.randomUUID().toString() : request.documentId();
   }
-
+  
+  private Path resolveDocumentPath(final String documentId) {
+    if (documentId.endsWith(METADATA_SUFFIX)) {
+      throw new IllegalArgumentException(
+          "Document ID '" + documentId + "' cannot end with '" + METADATA_SUFFIX + "'");
+    }
+    return resolveInStorage(documentId);
+  }
+  
   private Path resolveInStorage(final String fileName) {
     if (fileNameIsInvalid(fileName)) {
       throw new IllegalArgumentException(generateInvalidDocumentIdMessage(fileName));
