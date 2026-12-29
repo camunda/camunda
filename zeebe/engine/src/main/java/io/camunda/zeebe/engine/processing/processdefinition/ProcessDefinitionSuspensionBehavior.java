@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.jspecify.annotations.NullMarked;
@@ -451,6 +452,11 @@ public final class ProcessDefinitionSuspensionBehavior {
    * Returns the command that creates the batch operation of the given type for the instances of the
    * resolved versions now in its target state or draining. Empty without {@code
    * includeProcessInstances}.
+   *
+   * <p>A request for all versions also selects the instances of versions this partition already
+   * deleted while other partitions still drain them. Such a version can't be resolved anymore, but
+   * this partition still knows its key until every partition finished draining it. It doesn't know
+   * the key's BPMN process ID, so the filter also matches on the ID.
    */
   Optional<BatchOperationCreationRecord> createInstanceSuspensionBatchOperation(
       final ProcessDefinitionSuspensionRecord value, final BatchOperationType type) {
@@ -465,12 +471,14 @@ public final class ProcessDefinitionSuspensionBehavior {
               throw new IllegalArgumentException(
                   "Expected a suspend or resume batch operation type, but got " + type);
         };
-    final var versionKeys = versionKeysWithOutcome(value, targetOutcomes);
     final var filter =
-        new ProcessInstanceFilter.Builder()
-            .processDefinitionKeyOperations(List.of(Operation.in(versionKeys)))
-            .tenantIds(value.getTenantId())
-            .build();
+        isAllVersions(value)
+            ? allVersionsFilter(value, targetOutcomes)
+            : new ProcessInstanceFilter.Builder()
+                .processDefinitionKeyOperations(
+                    List.of(Operation.in(versionKeysWithOutcome(value, targetOutcomes))))
+                .tenantIds(value.getTenantId())
+                .build();
     return Optional.of(
         new BatchOperationCreationRecord()
             .setBatchOperationKey(value.getBatchOperationKey())
@@ -479,6 +487,36 @@ public final class ProcessDefinitionSuspensionBehavior {
             .setAuthentication(
                 new UnsafeBuffer(
                     MsgPackConverter.convertToMsgPack(CamundaAuthentication.anonymous()))));
+  }
+
+  private static boolean isAllVersions(final ProcessDefinitionSuspensionRecord value) {
+    return !isByKey(value) && value.getVersion() == ALL_VERSIONS;
+  }
+
+  private ProcessInstanceFilter allVersionsFilter(
+      final ProcessDefinitionSuspensionRecord value,
+      final Set<ProcessDefinitionSuspensionOutcome> targetOutcomes) {
+    final String tenantId = value.getTenantId();
+    final var keys =
+        Stream.concat(
+                versionKeysWithOutcome(value, targetOutcomes).stream(),
+                keysDeletedHereButStillDraining(tenantId).stream())
+            .distinct()
+            .sorted()
+            .toList();
+    return new ProcessInstanceFilter.Builder()
+        .processDefinitionKeyOperations(List.of(Operation.in(keys)))
+        .processDefinitionIdOperations(List.of(Operation.eq(value.getBpmnProcessId())))
+        .tenantIds(tenantId)
+        .build();
+  }
+
+  private List<Long> keysDeletedHereButStillDraining(final String tenantId) {
+    // a pending deletion this partition still knows is either resolved or of another process, so
+    // leaving it out keeps the key list short
+    return processState.getPendingDeletionProcessDefinitionKeys().stream()
+        .filter(key -> processState.getProcessMetadataByKeyAndTenant(key, tenantId) == null)
+        .toList();
   }
 
   private static List<Long> versionKeysWithOutcome(

@@ -155,6 +155,9 @@ public interface ProcessState {
   /** The partitions that still owe a drain report for the given process definition. */
   Set<Integer> getPendingDeletionPartitions(long processDefinitionKey);
 
+  /** The process definitions for which any partition still owes a drain report. */
+  Set<Long> getPendingDeletionProcessDefinitionKeys();
+
   /**
    * Whether the startup cleanup that restores stray resting {@code PENDING_DELETION} process
    * definitions back to {@code ACTIVE} has already run on this partition.

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.search.clients.SearchClientsProxy;
 import io.camunda.search.entities.ProcessInstanceEntity;
 import io.camunda.search.filter.Operation;
+import io.camunda.search.filter.Operator;
 import io.camunda.search.filter.ProcessInstanceFilter;
 import io.camunda.search.query.ProcessInstanceQuery;
 import io.camunda.search.query.SearchQueryResult;
@@ -33,7 +34,10 @@ import io.camunda.zeebe.protocol.record.intent.ProcessDefinitionSuspensionIntent
 import io.camunda.zeebe.protocol.record.intent.ProcessIntent;
 import io.camunda.zeebe.protocol.record.value.BatchOperationCreationRecordValue;
 import io.camunda.zeebe.protocol.record.value.BatchOperationType;
+import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionOutcome;
 import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionRecordValue;
+import io.camunda.zeebe.protocol.record.value.ProcessDefinitionSuspensionResolvedVersionValue;
+import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.util.Strings;
 import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.test.util.record.RecordingExporterTestWatcher;
@@ -119,7 +123,7 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
   }
 
   @Test
-  public void shouldFilterSuspendBatchByResolvedKeys() {
+  public void shouldFilterAllVersionsBatchByKeysAndProcessId() {
     // given
     final var processId = Strings.newRandomValidBpmnId();
     final long firstVersionKey = deploy(processId);
@@ -134,9 +138,11 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
             .suspend();
 
     // then
-    final var filter = filterOf(batchCreated(suspended.getValue().getBatchOperationKey()));
-    assertThat(filter.processDefinitionKeyOperations())
-        .containsExactly(Operation.in(List.of(firstVersionKey, secondVersionKey)));
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(suspended.getValue().getBatchOperationKey())),
+        processId,
+        firstVersionKey,
+        secondVersionKey);
   }
 
   @Test
@@ -156,9 +162,15 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
             .suspend();
 
     // then
-    final var filter = filterOf(batchCreated(suspended.getValue().getBatchOperationKey()));
-    assertThat(filter.processDefinitionKeyOperations())
-        .containsExactly(Operation.in(List.of(firstVersionKey, secondVersionKey)));
+    assertThat(suspended.getValue().getResolvedVersions())
+        .filteredOn(version -> version.getProcessDefinitionKey() == firstVersionKey)
+        .extracting(ProcessDefinitionSuspensionResolvedVersionValue::getOutcome)
+        .containsExactly(ProcessDefinitionSuspensionOutcome.DRAINING);
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(suspended.getValue().getBatchOperationKey())),
+        processId,
+        firstVersionKey,
+        secondVersionKey);
   }
 
   @Test
@@ -177,10 +189,165 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
             .suspend();
 
     // then
+    assertThat(suspended.getValue().getResolvedVersions())
+        .extracting(ProcessDefinitionSuspensionResolvedVersionValue::getOutcome)
+        .containsExactly(ProcessDefinitionSuspensionOutcome.DRAINING);
     final long batchOperationKey = suspended.getValue().getBatchOperationKey();
     assertThat(batchOperationKey).isPositive();
-    assertThat(filterOf(batchCreated(batchOperationKey)).processDefinitionKeyOperations())
-        .containsExactly(Operation.in(List.of(processDefinitionKey)));
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(batchOperationKey)), processId, processDefinitionKey);
+  }
+
+  @Test
+  public void shouldLeaveOutVersionsDeployedAfterRequestIsProcessed() {
+    // given - the suspension sent to the other partition is lost, so the batch waits for it
+    final var processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deploy(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+    final var dropped = new AtomicBoolean();
+    engine.interceptInterPartitionCommands(
+        (receiver, valueType, intent, key, command) ->
+            receiver != OTHER_PARTITION
+                || valueType != ValueType.PROCESS_DEFINITION_SUSPENSION
+                || !dropped.compareAndSet(false, true));
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .suspend();
+    final long batchOperationKey = suspended.getValue().getBatchOperationKey();
+    acknowledgedOnDeploymentPartition(suspended.getKey(), LAST_PARTITION);
+
+    // when - a new version is deployed before the batch is created; its distribution queues
+    // behind the lost suspension, so only the deployment partition has it yet
+    final long thirdVersionKey =
+        engine
+            .deployment()
+            .withXmlResource(
+                Bpmn.createExecutableProcess(processId).startEvent().task("v3").endEvent().done())
+            .expectCreated()
+            .deploy()
+            .getValue()
+            .getProcessesMetadata()
+            .getFirst()
+            .getProcessDefinitionKey();
+    resendUntilAppliedOnOtherPartition(List.of(suspended.getKey()));
+
+    // then
+    final var thirdVersionCreated =
+        RecordingExporter.processRecords(ProcessIntent.CREATED)
+            .withPartitionId(DEPLOYMENT_PARTITION)
+            .withProcessDefinitionKey(thirdVersionKey)
+            .getFirst();
+    assertThat(batchCreateCommandOnDeploymentPartition(batchOperationKey).getPosition())
+        .isGreaterThan(thirdVersionCreated.getPosition());
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(batchOperationKey)), processId, firstVersionKey, secondVersionKey);
+  }
+
+  @Test
+  public void shouldFilterSingleVersionBatchByKey() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    deploy(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withVersion(2)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    final var filter = filterOf(batchCreated(suspended.getValue().getBatchOperationKey()));
+    assertThat(filter.processDefinitionKeyOperations())
+        .containsExactly(Operation.in(List.of(secondVersionKey)));
+    assertThat(filter.processDefinitionIdOperations()).isNullOrEmpty();
+  }
+
+  /**
+   * Once the deployment partition finished its part of the deletion, it no longer knows the
+   * version, but the version's instances on other partitions must still be in the batch.
+   */
+  @Test
+  public void shouldIncludeVersionDeletedOnDeploymentPartitionInSuspendBatch() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deployWithServiceTask(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+    drainOnlyOnOtherPartition(processId, 1, firstVersionKey);
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    assertThat(suspended.getValue().getResolvedVersions())
+        .extracting(ProcessDefinitionSuspensionResolvedVersionValue::getProcessDefinitionKey)
+        .containsExactly(secondVersionKey);
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(suspended.getValue().getBatchOperationKey())),
+        processId,
+        firstVersionKey,
+        secondVersionKey);
+  }
+
+  @Test
+  public void shouldIncludeVersionDeletedOnDeploymentPartitionInResumeBatch() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long firstVersionKey = deployWithServiceTask(processId);
+    final long secondVersionKey = deploy(processId, "v2");
+    drainOnlyOnOtherPartition(processId, 1, firstVersionKey);
+
+    // when
+    final var resumed =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .resume();
+
+    // then
+    assertThat(resumed.getValue().getResolvedVersions())
+        .extracting(ProcessDefinitionSuspensionResolvedVersionValue::getProcessDefinitionKey)
+        .containsExactly(secondVersionKey);
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(resumed.getValue().getBatchOperationKey())),
+        processId,
+        firstVersionKey,
+        secondVersionKey);
+  }
+
+  @Test
+  public void shouldLeaveOutDrainingVersionsOfOtherProcesses() {
+    // given
+    final var processId = Strings.newRandomValidBpmnId();
+    final long processDefinitionKey = deploy(processId);
+    final var otherProcessId = Strings.newRandomValidBpmnId();
+    drain(otherProcessId, deployWithServiceTask(otherProcessId));
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withBpmnProcessId(processId)
+            .withIncludeProcessInstances(true)
+            .suspend();
+
+    // then
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(suspended.getValue().getBatchOperationKey())),
+        processId,
+        processDefinitionKey);
   }
 
   @Test
@@ -200,9 +367,15 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
             .resume();
 
     // then
-    final var filter = filterOf(batchCreated(resumed.getValue().getBatchOperationKey()));
-    assertThat(filter.processDefinitionKeyOperations())
-        .containsExactly(Operation.in(List.of(firstVersionKey, secondVersionKey)));
+    assertThat(resumed.getValue().getResolvedVersions())
+        .filteredOn(version -> version.getProcessDefinitionKey() == firstVersionKey)
+        .extracting(ProcessDefinitionSuspensionResolvedVersionValue::getOutcome)
+        .containsExactly(ProcessDefinitionSuspensionOutcome.DRAINING);
+    assertFilteredByKeysOfProcessId(
+        filterOf(batchCreated(resumed.getValue().getBatchOperationKey())),
+        processId,
+        firstVersionKey,
+        secondVersionKey);
   }
 
   @Test
@@ -482,6 +655,47 @@ public class ProcessDefinitionSuspensionIncludeProcessInstancesTest {
         .withPartitionId(DEPLOYMENT_PARTITION)
         .withProcessDefinitionKey(processDefinitionKey)
         .await();
+  }
+
+  /**
+   * A deleted definition whose only running instance is on another partition: the deployment
+   * partition finishes its part of the deletion right away, while the other partition keeps
+   * draining.
+   */
+  private void drainOnlyOnOtherPartition(
+      final String processId, final int version, final long processDefinitionKey) {
+    final long processInstanceKey =
+        engine
+            .processInstance()
+            .ofBpmnProcessId(processId)
+            .withVersion(version)
+            .onPartition(OTHER_PARTITION)
+            .create();
+    RecordingExporter.jobRecords(JobIntent.CREATED)
+        .withProcessInstanceKey(processInstanceKey)
+        .await();
+    engine.resourceDeletion().withResourceKey(processDefinitionKey).delete();
+    RecordingExporter.processRecords(ProcessIntent.DELETED)
+        .withPartitionId(DEPLOYMENT_PARTITION)
+        .withProcessDefinitionKey(processDefinitionKey)
+        .await();
+  }
+
+  private static void assertFilteredByKeysOfProcessId(
+      final ProcessInstanceFilter filter,
+      final String processId,
+      final Long... processDefinitionKeys) {
+    assertThat(filter.processDefinitionKeyOperations())
+        .singleElement()
+        .satisfies(
+            operation -> {
+              assertThat(operation.operator()).isEqualTo(Operator.IN);
+              assertThat(operation.values()).containsExactlyInAnyOrder(processDefinitionKeys);
+            });
+    assertThat(filter.processDefinitionIdOperations()).containsExactly(Operation.eq(processId));
+    assertThat(filter.processDefinitionVersionOperations()).isNullOrEmpty();
+    assertThat(filter.tenantIdOperations())
+        .containsExactly(Operation.eq(TenantOwned.DEFAULT_TENANT_IDENTIFIER));
   }
 
   private static Record<BatchOperationCreationRecordValue> batchCreated(

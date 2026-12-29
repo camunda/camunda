@@ -982,6 +982,14 @@ public final class DbProcessState implements MutableProcessState {
     return partitions;
   }
 
+  @Override
+  public Set<Long> getPendingDeletionProcessDefinitionKeys() {
+    final var keys = new HashSet<Long>();
+    pendingProcessDeletionsPerPartitionColumnFamily.forEachKey(
+        key -> keys.add(key.first().getValue()));
+    return keys;
+  }
+
   private boolean canStartInstances(final DeployedProcess process) {
     return process.isActive() && !isSuspended(process.getKey());
   }
