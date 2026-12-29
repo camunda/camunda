@@ -9,7 +9,6 @@ package io.camunda.zeebe.engine.processing.deployment.model.element;
 
 import io.camunda.zeebe.el.Expression;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeBindingType;
-import java.util.Optional;
 
 public class ExecutableCallActivity extends ExecutableActivity {
 
@@ -23,12 +22,6 @@ public class ExecutableCallActivity extends ExecutableActivity {
    * non-empty static expression a literal one, and a FEEL expression a dynamically evaluated one.
    */
   private Expression calledElementBusinessId;
-
-  /**
-   * The tenant to call the process in, parsed from the {@code tenantId} attribute of the called
-   * element. {@code null} if absent: the process is called in the caller's tenant.
-   */
-  private Expression calledElementTenantId;
 
   private boolean propagateAllChildVariablesEnabled;
   private boolean propagateAllParentVariablesEnabled;
@@ -60,14 +53,6 @@ public class ExecutableCallActivity extends ExecutableActivity {
 
   public void setCalledElementBusinessId(final Expression calledElementBusinessId) {
     this.calledElementBusinessId = calledElementBusinessId;
-  }
-
-  public Optional<Expression> getTargetTenantId() {
-    return Optional.ofNullable(calledElementTenantId);
-  }
-
-  public void setTargetTenantId(final Expression calledElementTenantId) {
-    this.calledElementTenantId = calledElementTenantId;
   }
 
   public boolean isPropagateAllChildVariablesEnabled() {

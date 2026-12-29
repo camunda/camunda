@@ -102,7 +102,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldRefuseOtherTenantWhenFlagIsOff() {
     // given
-    deploy(ENGINE_FLAG_OFF, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE_FLAG_OFF, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE_FLAG_OFF, BILLING, child());
 
     // when
@@ -115,7 +115,8 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldRefuseOtherTenantWhenAuthorizationsAreOff() {
     // given
-    deploy(ENGINE_AUTHORIZATIONS_OFF, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(
+        ENGINE_AUTHORIZATIONS_OFF, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE_AUTHORIZATIONS_OFF, BILLING, child());
 
     // when
@@ -130,7 +131,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldCreateChildInTargetTenant() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), BILLING + "/" + childId());
 
@@ -147,7 +148,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldCompleteParentAfterChildInTargetTenantCompletes() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), BILLING + "/" + childId());
     final long parentKey = startParent(ENGINE, Map.of());
@@ -178,7 +179,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldResolveTargetTenantFromExpression() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantIdExpression("target")));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessIdExpression(childIn("target"))));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), BILLING + "/" + childId());
 
@@ -205,7 +206,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldNeedNoGrantWhenOwnTenantIsModelled() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(SALES)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(SALES + "/" + childId())));
     deploy(ENGINE, SALES, child());
 
     // when
@@ -218,7 +219,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldCreateIncidentWhenProcessNotFoundInTargetTenant() {
     // given: the child exists only in the caller's tenant
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, SALES, child());
     grant(SALES + "/" + parentId(), BILLING + "/" + childId());
 
@@ -232,23 +233,9 @@ public class CrossTenantCallActivityTest {
   }
 
   @Test
-  public void shouldCreateIncidentForNonStringTargetTenant() {
+  public void shouldCreateIncidentForEmptyTenantBeforeSeparator() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantIdExpression("target")));
-
-    // when
-    final long parentKey = startParent(ENGINE, Map.of("target", 42));
-
-    // then
-    final var incident = incident(parentKey);
-    assertThat(incident.getErrorType()).isEqualTo(ErrorType.EXTRACT_VALUE_ERROR);
-    assertThat(incident.getErrorMessage()).contains("tenant id expression");
-  }
-
-  @Test
-  public void shouldCreateIncidentForEmptyTargetTenant() {
-    // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantIdExpression("target")));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessIdExpression(childIn("target"))));
 
     // when
     final long parentKey = startParent(ENGINE, Map.of("target", ""));
@@ -256,31 +243,66 @@ public class CrossTenantCallActivityTest {
     // then
     final var incident = incident(parentKey);
     assertThat(incident.getErrorType()).isEqualTo(ErrorType.EXTRACT_VALUE_ERROR);
-    assertThat(incident.getErrorMessage()).contains("tenant id expression");
+    assertThat(incident.getErrorMessage())
+        .contains("to be '<processId>' or '<tenantId>/<processId>'");
   }
 
   @Test
-  public void shouldCreateIncidentForDeploymentBindingWithOtherTenant() {
-    // given: deploy-time validation requires the called process in the same deployment
-    ENGINE
-        .deployment()
-        .withXmlResource(
-            "parent.bpmn",
-            parent(c -> c.zeebeTenantId(BILLING).zeebeBindingType(ZeebeBindingType.deployment)))
-        .withXmlResource("child.bpmn", child())
-        .withTenantId(SALES)
-        .deploy(SALES_USER.getUsername());
-    deploy(ENGINE, BILLING, child());
-    grant(SALES + "/" + parentId(), BILLING + "/" + childId());
+  public void shouldCreateIncidentForEmptyProcessIdAfterSeparator() {
+    // given
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessIdExpression("target + \"/\"")));
+
+    // when
+    final long parentKey = startParent(ENGINE, Map.of("target", BILLING));
+
+    // then
+    final var incident = incident(parentKey);
+    assertThat(incident.getErrorType()).isEqualTo(ErrorType.EXTRACT_VALUE_ERROR);
+    assertThat(incident.getErrorMessage())
+        .contains("to be '<processId>' or '<tenantId>/<processId>'");
+  }
+
+  @Test
+  public void shouldCreateIncidentForWildcardProcessId() {
+    // given: a wildcard names grants, never a process to call
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/*")));
 
     // when
     final long parentKey = startParent(ENGINE, Map.of());
 
     // then
     final var incident = incident(parentKey);
-    assertThat(incident.getErrorType()).isEqualTo(ErrorType.CALLED_ELEMENT_ERROR);
+    assertThat(incident.getErrorType()).isEqualTo(ErrorType.EXTRACT_VALUE_ERROR);
     assertThat(incident.getErrorMessage())
-        .contains("binding type 'deployment' cannot call a process in another tenant");
+        .contains("to be '<processId>' or '<tenantId>/<processId>'");
+  }
+
+  @Test
+  public void shouldRejectDeploymentBindingWithOtherTenantAtDeployTime() {
+    // given: the deployment binding needs the called process in the same deployment, and a
+    // tenant-qualified process id never matches a process of the deployment
+    final var calledProcessId = BILLING + "/" + childId();
+
+    // when
+    final var rejection =
+        ENGINE
+            .deployment()
+            .withXmlResource(
+                "parent.bpmn",
+                parent(
+                    c ->
+                        c.zeebeProcessId(calledProcessId)
+                            .zeebeBindingType(ZeebeBindingType.deployment)))
+            .withXmlResource("child.bpmn", child())
+            .withTenantId(SALES)
+            .expectRejection()
+            .deploy(SALES_USER.getUsername());
+
+    // then
+    assertThat(rejection.getRejectionReason())
+        .contains(
+            "Expected to find process with id '%s' in current deployment"
+                .formatted(calledProcessId));
   }
 
   @Test
@@ -291,7 +313,7 @@ public class CrossTenantCallActivityTest {
         SALES,
         parent(
             c ->
-                c.zeebeTenantId(BILLING)
+                c.zeebeProcessId(BILLING + "/" + childId())
                     .zeebeBindingType(ZeebeBindingType.versionTag)
                     .zeebeVersionTag("v1")));
     final var taggedChild =
@@ -317,7 +339,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldRefuseWithoutGrant() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
 
     // when
@@ -333,7 +355,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldCallWithCalleeWildcard() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), BILLING + "/*");
 
@@ -347,7 +369,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldRefuseGrantForOtherCaller() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/other-process", BILLING + "/" + childId());
 
@@ -361,7 +383,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldRefuseCalleeWildcardOfOtherTenant() {
     // given: the wildcard covers the caller's own tenant, not the target tenant
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), SALES + "/*");
 
@@ -375,7 +397,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldNotLetTheCalleeGrantTheReverseDirection() {
     // given: billing's process may call sales' process, not the other way round
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(BILLING + "/" + childId(), SALES + "/" + parentId());
 
@@ -389,7 +411,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldCallAfterGrantAddedAndIncidentResolved() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     final long parentKey = startParent(ENGINE, Map.of());
     final long incidentKey =
@@ -409,7 +431,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldRefuseAgainOnRetryWithoutGrant() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     final long parentKey = startParent(ENGINE, Map.of());
     final long incidentKey =
@@ -442,7 +464,7 @@ public class CrossTenantCallActivityTest {
         SALES,
         Bpmn.createExecutableProcess(parentId())
             .startEvent()
-            .callActivity("call", c -> c.zeebeProcessId(childId()).zeebeTenantId(BILLING))
+            .callActivity("call", c -> c.zeebeProcessId(BILLING + "/" + childId()))
             .boundaryEvent("caught", b -> b.error("INVOICE_FAILED"))
             .endEvent()
             .moveToActivity("call")
@@ -483,7 +505,7 @@ public class CrossTenantCallActivityTest {
         SALES,
         Bpmn.createExecutableProcess(parentId())
             .startEvent()
-            .callActivity("call", c -> c.zeebeProcessId(childId()).zeebeTenantId(BILLING))
+            .callActivity("call", c -> c.zeebeProcessId(BILLING + "/" + childId()))
             .boundaryEvent("escalated", b -> b.escalation("NEEDS_APPROVAL"))
             .endEvent()
             .moveToActivity("call")
@@ -516,7 +538,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldTerminateChildInOtherTenantWhenParentIsCanceled() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), BILLING + "/" + childId());
     final long parentKey = startParent(ENGINE, Map.of());
@@ -537,7 +559,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldKeepRunningChildAfterGrantIsRevoked() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     final long grantKey = grant(SALES + "/" + parentId(), BILLING + "/" + childId());
     final long parentKey = startParent(ENGINE, Map.of());
@@ -564,7 +586,7 @@ public class CrossTenantCallActivityTest {
         SALES,
         parent(
             c ->
-                c.zeebeTenantIdExpression("tenant")
+                c.zeebeProcessIdExpression(childIn("tenant"))
                     .multiInstance(
                         m ->
                             m.zeebeInputCollectionExpression("tenants")
@@ -593,7 +615,7 @@ public class CrossTenantCallActivityTest {
         SALES,
         Bpmn.createExecutableProcess(parentId())
             .startEvent()
-            .callActivity("call", c -> c.zeebeProcessId(middleId).zeebeTenantId(BILLING))
+            .callActivity("call", c -> c.zeebeProcessId(BILLING + "/" + middleId))
             .endEvent()
             .done());
     deploy(
@@ -601,7 +623,7 @@ public class CrossTenantCallActivityTest {
         BILLING,
         Bpmn.createExecutableProcess(middleId)
             .startEvent()
-            .callActivity("call-back", c -> c.zeebeProcessId(leafId).zeebeTenantId(SALES))
+            .callActivity("call-back", c -> c.zeebeProcessId(SALES + "/" + leafId))
             .endEvent()
             .done());
     deploy(
@@ -646,7 +668,7 @@ public class CrossTenantCallActivityTest {
   @Test
   public void shouldMigrateParentWhileChildRunsInOtherTenant() {
     // given
-    deploy(ENGINE, SALES, parent(c -> c.zeebeTenantId(BILLING)));
+    deploy(ENGINE, SALES, parent(c -> c.zeebeProcessId(BILLING + "/" + childId())));
     deploy(ENGINE, BILLING, child());
     grant(SALES + "/" + parentId(), BILLING + "/" + childId());
     final long parentKey = startParent(ENGINE, Map.of());
@@ -657,7 +679,7 @@ public class CrossTenantCallActivityTest {
             .withXmlResource(
                 Bpmn.createExecutableProcess(parentId())
                     .startEvent()
-                    .callActivity("call", c -> c.zeebeProcessId(childId()).zeebeTenantId(BILLING))
+                    .callActivity("call", c -> c.zeebeProcessId(BILLING + "/" + childId()))
                     .userTask("after")
                     .endEvent()
                     .done())
@@ -697,6 +719,11 @@ public class CrossTenantCallActivityTest {
 
   String childId() {
     return "child-" + helper.getBpmnProcessId();
+  }
+
+  /** FEEL for the child's process id in the tenant held by the given variable. */
+  String childIn(final String tenantVariable) {
+    return tenantVariable + " + \"/" + childId() + "\"";
   }
 
   BpmnModelInstance parent(final Consumer<CallActivityBuilder> callActivity) {

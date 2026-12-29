@@ -21,6 +21,7 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.TenantQualifiedId;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
@@ -98,11 +99,7 @@ public final class CallActivityProcessor
   @Override
   public Either<Failure, ?> finalizeActivation(
       final ExecutableCallActivity element, final BpmnElementContext context) {
-    return evaluateProcessId(context, element)
-        .flatMap(
-            processId ->
-                evaluateTargetTenantId(context, element)
-                    .map(tenantId -> new ResolvedTarget(tenantId, processId)))
+    return evaluateTarget(context, element)
         .flatMap(
             target -> {
               final var processId = target.processId();
@@ -325,23 +322,46 @@ public final class CallActivityProcessor
             });
   }
 
-  private Either<Failure, DirectBuffer> evaluateProcessId(
+  private Either<Failure, ResolvedTarget> evaluateTarget(
       final BpmnElementContext context, final ExecutableCallActivity element) {
     final var processIdExpression = element.getCalledElementProcessId();
     return expressionProcessor
         .evaluateAnyExpression(
             processIdExpression, context.getElementInstanceKey(), context.getTenantId())
-        .flatMap(result -> resolveProcessIdFromResult(result, element, context));
+        .flatMap(result -> resolveTargetFromResult(result, element, context));
   }
 
-  private Either<Failure, DirectBuffer> resolveProcessIdFromResult(
+  /**
+   * A process id with a {@code /} names the tenant of the called process ({@code
+   * <tenantId>/<processId>}); without one, the process is called in the caller's tenant. Neither
+   * BPMN ids nor tenant ids may contain a {@code /}, so the split is unambiguous.
+   */
+  private Either<Failure, ResolvedTarget> resolveTargetFromResult(
       final EvaluationResult result,
       final ExecutableCallActivity element,
       final BpmnElementContext context) {
     if (result.getType() != ResultType.STRING) {
       return Either.left(nonStringProcessIdFailure(result, element, context));
     }
-    return Either.right(wrapProcessId(result.getString()));
+    final var value = result.getString();
+    if (!value.contains(TenantQualifiedId.SEPARATOR)) {
+      return Either.right(new ResolvedTarget(context.getTenantId(), wrapProcessId(value)));
+    }
+    return TenantQualifiedId.parse(value)
+        .filter(id -> !TenantQualifiedId.WILDCARD.equals(id.processId()))
+        .<Either<Failure, ResolvedTarget>>map(
+            id -> Either.right(new ResolvedTarget(id.tenantId(), wrapProcessId(id.processId()))))
+        .orElseGet(
+            () ->
+                Either.left(
+                    new Failure(
+                        "Expected the process id '%s' on call activity '%s' to be '<processId>' or '<tenantId>/<processId>'.%s"
+                            .formatted(
+                                value,
+                                BufferUtil.bufferAsString(element.getId()),
+                                formatWarnings(result)),
+                        ErrorType.EXTRACT_VALUE_ERROR,
+                        context.getElementInstanceKey())));
   }
 
   private DirectBuffer wrapProcessId(final String processId) {
@@ -462,40 +482,6 @@ public final class CallActivityProcessor
         + warnings.stream()
             .map(warning -> "[%s] %s".formatted(warning.getType(), warning.getMessage()))
             .collect(Collectors.joining("\n"));
-  }
-
-  /**
-   * Evaluates the tenant to call the process in. Without a modelled tenant, the process is called
-   * in the caller's tenant. The expression is evaluated in the caller's scope and tenant.
-   */
-  private Either<Failure, String> evaluateTargetTenantId(
-      final BpmnElementContext context, final ExecutableCallActivity element) {
-    final var tenantIdExpression = element.getTargetTenantId();
-    if (tenantIdExpression.isEmpty()) {
-      return Either.right(context.getTenantId());
-    }
-    return expressionProcessor
-        .evaluateAnyExpression(
-            tenantIdExpression.get(), context.getElementInstanceKey(), context.getTenantId())
-        .flatMap(
-            result -> {
-              if (result.getType() != ResultType.STRING || result.getString().isEmpty()) {
-                return Either.left(
-                    new Failure(
-                        "Expected the tenant id expression '%s' on call activity '%s' to be a non-empty %s, but was %s.%s"
-                            .formatted(
-                                result.getExpression(),
-                                BufferUtil.bufferAsString(element.getId()),
-                                ResultType.STRING,
-                                result.getType() == ResultType.STRING
-                                    ? "an empty string"
-                                    : result.getType(),
-                                formatWarnings(result)),
-                        ErrorType.EXTRACT_VALUE_ERROR,
-                        context.getElementInstanceKey()));
-              }
-              return Either.right(result.getString());
-            });
   }
 
   /** Calls within the caller's tenant need no check: that is the behaviour without the feature. */

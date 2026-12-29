@@ -51,11 +51,6 @@ public final class CallActivityTransformer implements ModelElementTransformer<Ca
 
     transformBusinessId(calledElement, callActivity, expressionLanguage);
 
-    final var tenantId = calledElement.getTenantId();
-    if (tenantId != null) {
-      callActivity.setTargetTenantId(expressionLanguage.parseExpression(tenantId));
-    }
-
     final var propagateAllChildVariablesEnabled =
         calledElement.isPropagateAllChildVariablesEnabled();
     callActivity.setPropagateAllChildVariablesEnabled(propagateAllChildVariablesEnabled);
