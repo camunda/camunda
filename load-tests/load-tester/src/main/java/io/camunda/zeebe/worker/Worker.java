@@ -41,9 +41,8 @@ public class Worker {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(Worker.class);
   private static final Logger THROTTLED_LOGGER = new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
-  private static final Logger COMPLETION_FAILURE_LOGGER =
-      new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
 
+  private final Logger completionFailureLogger = new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
   private final CamundaClient client;
   private final WorkerProperties workerCfg;
   private final String variables;
@@ -141,7 +140,7 @@ public class Worker {
           resultMetrics.recordJobCompletion(error);
           if (error instanceof final StatusRuntimeException status
               && status.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
-            COMPLETION_FAILURE_LOGGER.warn("Request failed", error);
+            completionFailureLogger.warn("Request failed", error);
           }
         });
   }

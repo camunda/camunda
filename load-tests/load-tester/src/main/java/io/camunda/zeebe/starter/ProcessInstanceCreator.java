@@ -49,15 +49,13 @@ import org.springframework.stereotype.Component;
 @Profile("starter")
 public class ProcessInstanceCreator implements AutoCloseable {
 
-  private static final Logger THROTTLED_LOGGER =
-      new ThrottledLogger(
-          LoggerFactory.getLogger(ProcessInstanceCreator.class), Duration.ofSeconds(5));
   private static final Logger LOG = LoggerFactory.getLogger(ProcessInstanceCreator.class);
   private static final long NANOS_PER_SECOND = Duration.ofSeconds(1).toNanos();
   private static final TypeReference<HashMap<String, Object>> VARIABLES_TYPE_REF =
       new TypeReference<>() {};
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
+  private final Logger throttledLogger = new ThrottledLogger(LOG, Duration.ofSeconds(5));
   private final CamundaClient loaderClient;
   private final ScheduledThreadPoolExecutor executor;
   private final StarterProperties starterCfg;
@@ -123,7 +121,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
         () -> {
           if (!inFlight.tryAcquire()) {
             processInstancesSkippedCounter.increment();
-            THROTTLED_LOGGER.debug(
+            throttledLogger.debug(
                 "Skipping process instance creation, {} requests are already in flight",
                 starterCfg.getMaxInFlightRequests());
             return;
@@ -145,7 +143,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
             processInstancesSubmittedCounter.increment();
           } catch (final Exception e) {
             inFlight.release();
-            THROTTLED_LOGGER.error("Error on creating new process instance", e);
+            throttledLogger.error("Error on creating new process instance", e);
             return;
           } catch (final Error e) {
             // An Error escaping a scheduleAtFixedRate task silently cancels
@@ -165,7 +163,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
                 resultMetrics.record(error);
                 if (error instanceof final StatusRuntimeException statusRuntimeException) {
                   if (statusRuntimeException.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
-                    THROTTLED_LOGGER.warn(
+                    throttledLogger.warn(
                         "Error on creating new process instance with business key {}",
                         businessKey.get(),
                         error);
