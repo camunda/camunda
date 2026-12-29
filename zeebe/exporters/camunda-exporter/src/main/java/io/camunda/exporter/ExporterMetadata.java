@@ -12,12 +12,15 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.camunda.webapps.schema.entities.usertask.TaskEntity.TaskImplementation;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -49,7 +52,10 @@ public final class ExporterMetadata {
   public ExporterMetadata(final ObjectMapper objectMapper) {
     // Specialized reader/writer for this class for efficiency
     objectWriter = objectMapper.writerFor(ExporterMetadata.class);
-    objectReader = objectMapper.readerForUpdating(this);
+    objectReader =
+        objectMapper
+            .readerForUpdating(this)
+            .with(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL);
   }
 
   public long getLastIncidentUpdatePosition() {
@@ -86,8 +92,9 @@ public final class ExporterMetadata {
     return firstUserTaskKeys;
   }
 
+  @JsonDeserialize(as = EnumMap.class)
   public void setFirstUserTaskKeys(final Map<TaskImplementation, Long> firstUserTaskKeys) {
-    this.firstUserTaskKeys = firstUserTaskKeys;
+    this.firstUserTaskKeys.putAll(firstUserTaskKeys);
   }
 
   public long getFirstProcessMessageSubscriptionKey() {
