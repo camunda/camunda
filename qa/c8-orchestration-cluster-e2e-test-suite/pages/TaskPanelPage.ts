@@ -30,6 +30,7 @@ class TaskPanelPage {
   private page: Page;
   readonly taskListPageBanner: Locator;
   readonly completedHeading: Locator;
+  readonly autoSelectSwitch: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -48,6 +49,9 @@ class TaskPanelPage {
     });
     this.completedHeading = this.filterSelectButton.getByText('Completed', {
       exact: true,
+    });
+    this.autoSelectSwitch = page.getByRole('switch', {
+      name: 'Auto-select first available task',
     });
   }
 
@@ -80,6 +84,10 @@ class TaskPanelPage {
     return this.taskCards
       .filter({has: this.page.getByText(text, {exact: true})})
       .first();
+  }
+
+  taskLinkByKey(userTaskKey: string): Locator {
+    return this.availableTasks.locator(`a[href*="/tasklist/${userTaskKey}"]`);
   }
 
   taskLinkByName(name: string): Locator {
@@ -308,6 +316,25 @@ class TaskPanelPage {
     for (const task of tasks) {
       await expect(this.getTaskCards(task)).toHaveCount(0);
     }
+  }
+
+  async listedTaskKeys(): Promise<string[]> {
+    const hrefs = await this.taskCards
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((link) => link.getAttribute('href') ?? ''),
+      );
+    return hrefs.map((href) => href.match(/\/tasklist\/(\d+)/)?.[1] ?? href);
+  }
+
+  /**
+   * Asserts the whole list, in any order. Only usable under a filter that no
+   * other test's tasks can match.
+   */
+  async assertListedTasks(userTaskKeys: string[]): Promise<void> {
+    await expect
+      .poll(async () => (await this.listedTaskKeys()).sort(), {timeout: 30000})
+      .toEqual([...userTaskKeys].sort());
   }
 
   async reloadPage(): Promise<void> {

@@ -96,7 +96,7 @@ export async function expectVariableValue(
 export async function expectVariableValues(
   request: APIRequestContext,
   processInstanceKey: string,
-  values: Record<string, string | number | boolean>,
+  values: Record<string, string | number | boolean | string[]>,
   assertionOptions = extendedAssertionOptions,
 ): Promise<void> {
   for (const [name, value] of Object.entries(values)) {

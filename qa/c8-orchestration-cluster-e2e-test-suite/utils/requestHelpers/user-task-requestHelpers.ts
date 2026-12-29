@@ -660,3 +660,35 @@ export function variableValues(task: UserTask): Record<string, unknown> {
     task.variables.map(({name, value}) => [name, JSON.parse(value)]),
   );
 }
+
+/**
+ * Starts a user task whose linked form holds one of each component. The process
+ * is named after its unique id, so the task card can be found by that id.
+ */
+export async function startBigFormTask(
+  request: APIRequestContext,
+  instancesToCancel: string[],
+  variables: JSONDoc,
+) {
+  const formId = uniquePrefixedId('all_components_form');
+  await deployWithSubstitutions('./resources/all_components_form.form', {
+    all_components_form: formId,
+  });
+  const processDefinitionId = await deployProcessModel('big_form_process', {
+    all_components_form: formId,
+  });
+  const {processInstanceKey} = await createInstanceOnceDeployed(
+    processDefinitionId,
+    1,
+    variables,
+  );
+  instancesToCancel.push(processInstanceKey);
+  const userTaskKey = await findUserTask(
+    request,
+    processInstanceKey,
+    'CREATED',
+    undefined,
+    extendedAssertionOptions,
+  );
+  return {processDefinitionId, processInstanceKey, userTaskKey};
+}
