@@ -24,11 +24,12 @@
   </Appenders>
 
   <Loggers>
-    <!-- Bootstrap default. Spring Boot's LoggingSystem replaces this with
+    <!-- Bootstrap defaults. Spring Boot's LoggingSystem replaces these with
          logging.level.* from application.yaml ~500ms after JVM start, so
-         this only governs the very first init lines. Reading the same
+         they only govern the very first init lines. Reading the same
          LOG_LEVEL env var as application.yaml keeps the bootstrap window
          consistent with the steady-state runtime level. -->
+    <Logger name="io.camunda.zeebe" level="${env:LOG_LEVEL:-INFO}"/>
     <Root level="${env:LOG_LEVEL:-WARN}">
       <AppenderRef ref="${env:LOAD_TESTER_LOG_APPENDER:-Console}"/>
     </Root>

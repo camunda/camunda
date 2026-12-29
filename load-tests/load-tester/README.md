@@ -19,6 +19,9 @@ java -jar target/camunda-load-tester-*.jar --spring.profiles.active=starter
 java -jar target/camunda-load-tester-*.jar --spring.profiles.active=worker
 ```
 
+The load tester's own packages log at `INFO` and libraries at `WARN`. Set `LOG_LEVEL` to override
+both.
+
 Configuration is in `src/main/resources/application.yaml`. Override any property via environment
 variables (e.g. `CAMUNDA_CLIENT_GRPC_ADDRESS`, `LOAD_TESTER_STARTER_RATE`) or Spring Boot
 `--property=value` arguments.

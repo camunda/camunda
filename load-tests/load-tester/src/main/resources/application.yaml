@@ -9,7 +9,9 @@ server:
 # Logging configuration
 logging:
   level:
+    # Libraries default to WARN, the load tester's own packages to INFO. LOG_LEVEL overrides both.
     root: ${LOG_LEVEL:WARN}
+    io.camunda.zeebe: ${LOG_LEVEL:INFO}
     io.camunda.client.job.poller: ERROR
     # Apache HC5 (used by CamundaClient's REST transport) logs every 503 retry
     # at INFO, flooding starter/worker pod logs under benchmark load when
