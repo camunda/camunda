@@ -114,6 +114,10 @@ safe-outputs:
     max: 1
     allowed-events: [COMMENT, REQUEST_CHANGES]
     supersede-older-reviews: true
+  # Fail closed: by default gh-aw only warns when the threat scan fails or finds something, and
+  # still posts the review.
+  threat-detection:
+    continue-on-error: false
 ---
 
 # Mutation testing review of a pull request
