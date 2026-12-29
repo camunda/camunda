@@ -27,7 +27,10 @@ import {
   createInstanceOnceDeployed,
   deployUserTaskProcess,
 } from './process-definition-requestHelpers';
-import {deployWithSubstitutions} from '../zeebeClient';
+import {
+  deployWithSubstitutions,
+  waitForLatestProcessVersion,
+} from '../zeebeClient';
 
 export async function findUserTask(
   request: APIRequestContext,
@@ -119,6 +122,9 @@ export async function startUserTaskInstances(
 ) {
   const processDefinitionId = uniquePrefixedId(prefix);
   await deployUserTaskProcess(processDefinitionId);
+  // Tasklist loads the process options of a custom filter only once, so a
+  // definition that is indexed after its tasks would never be listed.
+  await waitForLatestProcessVersion(processDefinitionId, 1);
   const processInstanceKeys: string[] = [];
   for (let i = 0; i < count; i++) {
     const {processInstanceKey} = await createInstanceOnceDeployed(
