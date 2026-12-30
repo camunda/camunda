@@ -21,9 +21,11 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -47,7 +49,10 @@ import org.yaml.snakeyaml.Yaml;
  * </ul>
  *
  * <p>A recipe has one key, {@code request}, with {@code method}, {@code path} and an optional
- * {@code body} (YAML, sent as JSON). Path and body may use placeholders:
+ * {@code body} (YAML, sent as JSON). An operation whose spec takes {@code multipart/form-data} has
+ * {@code multipart} instead of {@code body}: a list of parts, each with a {@code name}, a {@code
+ * content} (text, or YAML sent as JSON), and optionally a {@code filename} and a {@code
+ * contentType}. Path, body and parts may use placeholders:
  *
  * <ul>
  *   <li>{@code {uuid}}: a new random UUID on every call, for names that must be unique;
@@ -75,7 +80,9 @@ final class RequiredPermissionsDriftRecipes {
   private static final Pattern PLACEHOLDER =
       Pattern.compile("\\{(fresh\\.)?([A-Za-z]+)(?:\\.([A-Za-z]+))?}");
   private static final Set<String> RECIPE_KEYS = Set.of("request");
-  private static final Set<String> REQUEST_KEYS = Set.of("method", "path", "body");
+  private static final Set<String> REQUEST_KEYS = Set.of("method", "path", "body", "multipart");
+  private static final Set<String> PART_KEYS = Set.of("name", "filename", "contentType", "content");
+  private static final String JSON_TYPE = "application/json";
   private static final ObjectMapper JSON = new ObjectMapper();
 
   static {
@@ -140,9 +147,29 @@ final class RequiredPermissionsDriftRecipes {
     requireOnlyKeys(where + " request", request, REQUEST_KEYS);
     final var method = requireString(where, request, "method").toUpperCase();
     final var path = requireString(where, request, "path");
-    requireSpecOperation(where, operationId, method, path);
-    final var body = request.containsKey("body") ? toJson(where, request.get("body")) : null;
+    final var operation = requireSpecOperation(where, operationId, method, path);
+    requireBodyKind(where, operation, request);
     requireKnownSeeds(where, path);
+    if (request.containsKey("multipart")) {
+      final var parts = readParts(where, request.get("multipart"));
+      return ctx -> {
+        final Map<String, Map<String, String>> fresh = new HashMap<>();
+        final var filled =
+            parts.stream()
+                .map(
+                    part ->
+                        new Part(
+                            part.name(),
+                            part.filename() == null
+                                ? null
+                                : fill(where, part.filename(), ctx, fresh),
+                            part.contentType(),
+                            fill(where, part.content(), ctx, fresh)))
+                .toList();
+        return Request.multipart(method, fill(where, path, ctx, fresh), filled);
+      };
+    }
+    final var body = request.containsKey("body") ? toJson(where, request.get("body")) : null;
     if (body != null) {
       requireKnownSeeds(where, body);
     }
@@ -151,8 +178,79 @@ final class RequiredPermissionsDriftRecipes {
       return new Request(
           method,
           fill(where, path, ctx, fresh),
-          body == null ? null : fill(where, body, ctx, fresh));
+          body == null ? null : fill(where, body, ctx, fresh),
+          JSON_TYPE);
     };
+  }
+
+  /**
+   * A multipart operation takes {@code multipart}, any other takes {@code body}: a JSON body sent
+   * to a multipart endpoint is refused with 415 before any permission is checked.
+   */
+  private static void requireBodyKind(
+      final String where, final SpecOperation operation, final Map<String, Object> request) {
+    if (operation.multipart() && request.containsKey("body")) {
+      throw new IllegalStateException(
+          where
+              + ": "
+              + operation.operationId()
+              + " takes "
+              + RequiredPermissionsSpec.MULTIPART
+              + ", use request.multipart instead of request.body");
+    }
+    if (operation.multipart() && !request.containsKey("multipart")) {
+      throw new IllegalStateException(
+          where
+              + ": "
+              + operation.operationId()
+              + " takes "
+              + RequiredPermissionsSpec.MULTIPART
+              + ", request.multipart is missing");
+    }
+    if (!operation.multipart() && request.containsKey("multipart")) {
+      throw new IllegalStateException(
+          where
+              + ": "
+              + operation.operationId()
+              + " doesn't take "
+              + RequiredPermissionsSpec.MULTIPART
+              + ", use request.body instead of request.multipart");
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Part> readParts(final String where, final Object multipart) {
+    if (!(multipart instanceof final List<?> list) || list.isEmpty()) {
+      throw new IllegalStateException(where + ": request.multipart must be a non-empty list");
+    }
+    final List<Part> parts = new ArrayList<>();
+    for (final var item : list) {
+      if (!(item instanceof final Map<?, ?> rawPart)) {
+        throw new IllegalStateException(where + ": every request.multipart item must be a map");
+      }
+      final var part = (Map<String, Object>) rawPart;
+      final var partWhere = where + " part '" + part.get("name") + "'";
+      requireOnlyKeys(partWhere, part, PART_KEYS);
+      final var name = requireString(where, part, "name");
+      final var rawContent = part.get("content");
+      if (rawContent == null) {
+        throw new IllegalStateException(partWhere + ": content is missing");
+      }
+      // Text goes as is; YAML (a map or a list) goes as JSON, for parts like document metadata.
+      final var isText = rawContent instanceof String;
+      final var content = isText ? (String) rawContent : toJson(partWhere, rawContent);
+      final var filename = part.get("filename") instanceof final String f ? f : null;
+      final var contentType =
+          part.get("contentType") instanceof final String type
+              ? type
+              : isText ? "text/plain" : JSON_TYPE;
+      requireKnownSeeds(partWhere, content);
+      if (filename != null) {
+        requireKnownSeeds(partWhere, filename);
+      }
+      parts.add(new Part(name, filename, contentType, content));
+    }
+    return List.copyOf(parts);
   }
 
   /**
@@ -160,7 +258,7 @@ final class RequiredPermissionsDriftRecipes {
    * path. Otherwise a recipe could call another endpoint that needs the same permission, and the
    * drift IT would report the named operation as checked.
    */
-  private static void requireSpecOperation(
+  private static SpecOperation requireSpecOperation(
       final String where, final String operationId, final String method, final String path) {
     final var operation = RequiredPermissionsSpec.operations().get(operationId);
     if (operation == null) {
@@ -185,6 +283,7 @@ final class RequiredPermissionsDriftRecipes {
               + API_PREFIX
               + operation.path());
     }
+    return operation;
   }
 
   /**
@@ -341,9 +440,33 @@ final class RequiredPermissionsDriftRecipes {
     Request prepare(DriftContext ctx);
   }
 
-  record Request(String method, String path, @Nullable String body) {
+  record Request(String method, String path, @Nullable String body, String contentType) {
     static Request get(final String path) {
-      return new Request("GET", path, null);
+      return new Request("GET", path, null, JSON_TYPE);
+    }
+
+    /** Writes the parts as a {@code multipart/form-data} body with a fresh boundary. */
+    static Request multipart(final String method, final String path, final List<Part> parts) {
+      final var boundary = "drift-" + UUID.randomUUID();
+      final var body = new StringBuilder();
+      for (final var part : parts) {
+        body.append("--").append(boundary).append("\r\n");
+        body.append("Content-Disposition: form-data; name=\"").append(part.name()).append('"');
+        if (part.filename() != null) {
+          body.append("; filename=\"").append(part.filename()).append('"');
+        }
+        body.append("\r\nContent-Type: ").append(part.contentType()).append("\r\n\r\n");
+        body.append(part.content()).append("\r\n");
+      }
+      body.append("--").append(boundary).append("--\r\n");
+      return new Request(
+          method,
+          path,
+          body.toString(),
+          RequiredPermissionsSpec.MULTIPART + "; boundary=" + boundary);
     }
   }
+
+  /** One part of a multipart request: its field name, optional file name, type and content. */
+  record Part(String name, @Nullable String filename, String contentType, String content) {}
 }
