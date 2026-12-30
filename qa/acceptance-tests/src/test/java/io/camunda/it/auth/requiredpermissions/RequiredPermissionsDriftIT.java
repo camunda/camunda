@@ -34,6 +34,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
@@ -45,6 +46,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -61,6 +63,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * For every operation with a recipe in {@link RequiredPermissionsDriftRecipes}, derives two kinds
@@ -76,15 +81,25 @@ import org.junit.jupiter.params.provider.MethodSource;
  *       caller holding less, whatever other roles it has.
  * </ul>
  *
- * <p>Callers are created at runtime from the spec, one per distinct permission set, so a recipe
- * never names a permission.
+ * <p>Callers are derived from the spec, so a recipe never names a permission. All of them are
+ * created before the first case: one per "enough" case, and one per distinct permission set for the
+ * "required" cases.
  */
 @MultiDbTest
 class RequiredPermissionsDriftIT {
 
+  // The cheapest BCrypt cost: every request checks the caller's password, and at the default cost
+  // that check is most of the run time. It has no bearing on which permissions are checked.
   @MultiDbTestApplication
   static final TestStandaloneBroker BROKER =
-      new TestStandaloneBroker().withBasicAuth().withAuthorizationsEnabled();
+      new TestStandaloneBroker()
+          .withBasicAuth()
+          .withAuthorizationsEnabled()
+          .withBean(
+              "passwordEncoder",
+              new DelegatingPasswordEncoder(
+                  "bcrypt", Map.of("bcrypt", new BCryptPasswordEncoder(4))),
+              PasswordEncoder.class);
 
   private static final String ADMIN = "driftAdmin";
   private static final String PASSWORD = "password";
@@ -102,10 +117,11 @@ class RequiredPermissionsDriftIT {
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final Map<String, Object> SEEDS = new ConcurrentHashMap<>();
 
-  /** Grants → the test user created for them, so cases that need the same caller share it. */
-  private static final Map<Set<Pair>, String> CALLERS = new ConcurrentHashMap<>();
+  /** Scope and grants → the username of the test user that holds them. */
+  private static final Map<CallerKey, String> CALLERS = new ConcurrentHashMap<>();
 
   private static final AtomicInteger CALLER_NUMBER = new AtomicInteger();
+  private static final int CALLER_CREATION_THREADS = 16;
 
   /** Comma-separated operationIds to run only those, e.g. while writing a recipe. */
   private static final String OPERATIONS_PROPERTY = "drift.operations";
@@ -115,8 +131,8 @@ class RequiredPermissionsDriftIT {
   private static ResettableClassFileTransformer recorder;
 
   @BeforeAll
-  static void setUp(@Authenticated(ADMIN) final CamundaClient client) {
-    // A rerun of this class gets a fresh broker and database: forget users and seeds of the last.
+  static void setUp(@Authenticated(ADMIN) final CamundaClient client) throws Exception {
+    // A rerun of this class gets a fresh broker and database: forget the seeds of the last.
     SEEDS.clear();
     CALLERS.clear();
     adminClient = client;
@@ -138,11 +154,18 @@ class RequiredPermissionsDriftIT {
             return (T) SEEDS.computeIfAbsent(name, n -> creator.get());
           }
         };
+    // Seeded data is exported within milliseconds, and the seeds wait for it many times: with the
+    // default 100 ms before each first look, most of their time is spent asleep.
+    Awaitility.setDefaultPollDelay(Duration.ZERO);
+    Awaitility.setDefaultPollInterval(Duration.ofMillis(10));
+    rehashAdminPassword();
+    createCallers();
     recorder = installRecorder();
   }
 
   @AfterAll
   static void tearDown() {
+    Awaitility.reset();
     // CI reuses the JVM for later test classes: take the hook out of the security library again.
     if (recorder != null) {
       recorder.reset(
@@ -167,7 +190,10 @@ class RequiredPermissionsDriftIT {
                                 op.operationId(),
                                 "allowed with only " + grants,
                                 grants,
-                                Set.of())));
+                                Set.of(),
+                                // Its own caller: a batch operation keeps running checks as its
+                                // creator, which must not be recorded in a later case.
+                                callerName(op.operationId(), grants))));
   }
 
   static Stream<DriftCase> requiredCases() {
@@ -177,12 +203,15 @@ class RequiredPermissionsDriftIT {
             op ->
                 op.requirements().stream()
                     .map(
-                        alternatives ->
-                            new DriftCase(
-                                op.operationId(),
-                                "denied with all permissions except " + alternatives,
-                                allPairsExcept(Set.copyOf(alternatives)),
-                                Set.copyOf(alternatives))));
+                        alternatives -> {
+                          final var grants = allPairsExcept(Set.copyOf(alternatives));
+                          return new DriftCase(
+                              op.operationId(),
+                              "denied with all permissions except " + alternatives,
+                              grants,
+                              Set.copyOf(alternatives),
+                              callerName("", grants));
+                        }));
   }
 
   /** All operations with a recipe, or only those named in {@code -Ddrift.operations}. */
@@ -208,11 +237,9 @@ class RequiredPermissionsDriftIT {
   void shouldAllowCallerWithOnlyTheDeclaredPermission(final DriftCase driftCase) throws Exception {
     // given
     final var operation = RequiredPermissionsSpec.operation(driftCase.operationId());
-    final var caller = ensureCaller(driftCase.grants());
+    final var caller = driftCase.caller();
     final var request = prepare(operation);
-    if (operation.filter()) {
-      awaitAdminSeesItems(operation, request);
-    }
+    awaitSeededData(operation, request);
 
     // when
     CheckRecorder.start(caller);
@@ -247,12 +274,10 @@ class RequiredPermissionsDriftIT {
   void shouldDenyCallerWithoutTheDeclaredPermission(final DriftCase driftCase) throws Exception {
     // given
     final var operation = RequiredPermissionsSpec.operation(driftCase.operationId());
-    final var caller = ensureCaller(driftCase.grants());
+    final var caller = driftCase.caller();
     final var request = prepare(operation);
-    if (operation.filter()) {
-      // Before the denied call, or "no items" could just mean "not indexed yet".
-      awaitAdminSeesItems(operation, request);
-    }
+    // Before the denied call, or "no items" could just mean "not indexed yet".
+    awaitSeededData(operation, request);
 
     // when
     final var response = send(caller, request);
@@ -359,27 +384,77 @@ class RequiredPermissionsDriftIT {
     }
   }
 
-  /** Waits until the admin's search returns items, so an empty result means something. */
-  private static void awaitAdminSeesItems(final SpecOperation operation, final Request request) {
+  /**
+   * Seeds don't all wait for their data to be exported, so wait here for what reads it: until the
+   * admin's search returns items, so an empty result means something, or until the admin's GET
+   * finds the entity. Other calls change data, so they can't be tried first.
+   */
+  private static void awaitSeededData(final SpecOperation operation, final Request request) {
+    if (!operation.filter() && !"GET".equals(request.method())) {
+      return;
+    }
     Awaitility.await(operation.operationId() + ": seeded data is visible to the admin")
         .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
         .ignoreExceptions()
-        .untilAsserted(() -> assertThat(items(send(ADMIN, request))).isNotEmpty());
+        .untilAsserted(
+            () -> {
+              final var response = send(ADMIN, request);
+              if (operation.filter()) {
+                assertThat(items(response)).isNotEmpty();
+              } else {
+                assertThat(response.statusCode()).as(response.body()).isBetween(200, 299);
+              }
+            });
   }
 
   // ---------------------------------------------------------------- callers
 
   /**
-   * Creates (once) a user holding exactly {@code grants}, on every resource id, and waits for it.
+   * The admin comes from the broker's initial configuration, which the engine hashes at the default
+   * cost whatever the encoder bean is. Setting the same password through the API hashes it cheaply.
    */
-  private static String ensureCaller(final Set<Pair> grants) {
-    final var existing = CALLERS.get(grants);
-    if (existing != null) {
-      return existing;
+  private static void rehashAdminPassword() {
+    adminClient
+        .newUpdateUserCommand(ADMIN)
+        .name(ADMIN)
+        .email(ADMIN + "@example.com")
+        .password(PASSWORD)
+        .send()
+        .join();
+  }
+
+  /**
+   * Same scope and grants, same user. Numbered, not derived from them: two grant sets must never
+   * share a user.
+   */
+  private static String callerName(final String scope, final Set<Pair> grants) {
+    return CALLERS.computeIfAbsent(
+        new CallerKey(scope, grants), key -> "drift-caller-" + CALLER_NUMBER.incrementAndGet());
+  }
+
+  /**
+   * Creates the callers of all cases up front and concurrently: one by one inside the cases, this
+   * takes minutes.
+   */
+  private static void createCallers() throws Exception {
+    final var callers =
+        Stream.concat(enoughCases(), requiredCases())
+            .collect(
+                Collectors.toMap(DriftCase::caller, DriftCase::grants, (first, same) -> first));
+    try (final var executor = Executors.newFixedThreadPool(CALLER_CREATION_THREADS)) {
+      final var creations =
+          callers.entrySet().stream()
+              .map(
+                  caller -> executor.submit(() -> createCaller(caller.getKey(), caller.getValue())))
+              .toList();
+      for (final var creation : creations) {
+        creation.get();
+      }
     }
-    // Numbered, not derived from the grants: two grant sets must never share a user. Never reset,
-    // so a retry after a half-created user gets a new name.
-    final var username = "drift-caller-" + CALLER_NUMBER.incrementAndGet();
+  }
+
+  /** Creates a user holding exactly {@code grants}, on every resource id, and waits for it. */
+  private static void createCaller(final String username, final Set<Pair> grants) {
     adminClient
         .newCreateUserCommand()
         .username(username)
@@ -426,9 +501,6 @@ class RequiredPermissionsDriftIT {
                           .map(a -> a.getResourceType().name()))
                   .containsAll(byType.keySet());
             });
-    // Only now: if creating it failed, the next case with the same grants tries again.
-    CALLERS.put(Set.copyOf(grants), username);
-    return username;
   }
 
   private static Map<String, List<String>> byResourceType(final Set<Pair> grants) {
@@ -575,13 +647,17 @@ class RequiredPermissionsDriftIT {
         .installOn(ByteBuddyAgent.install());
   }
 
+  record CallerKey(String scope, Set<Pair> grants) {}
+
   /**
    * One case of an operation.
    *
    * @param grants what the caller holds, on every resource id
    * @param withheld for a denied case, the alternatives the caller lacks; empty for allowed cases
+   * @param caller the username of the test user holding {@code grants}
    */
-  record DriftCase(String operationId, String label, Set<Pair> grants, Set<Pair> withheld) {
+  record DriftCase(
+      String operationId, String label, Set<Pair> grants, Set<Pair> withheld, String caller) {
     @Override
     public String toString() {
       return operationId + ": " + label.toLowerCase(Locale.ROOT);
