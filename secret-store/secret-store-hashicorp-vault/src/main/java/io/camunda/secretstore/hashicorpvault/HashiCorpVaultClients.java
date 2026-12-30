@@ -182,7 +182,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
       response = bounded(what, login);
     } catch (final VaultException e) {
       // no cause: the driver's message for an HTTP error embeds the response body
-      final var message = "HashiCorp Vault is unavailable: cannot " + what + ": " + describe(e);
+      final var message = message(what, describe(e));
       final var status = e.getHttpStatusCode();
       if (status == 400 || status == 401 || status == 403) {
         throw new SignInRefusedException(message);
@@ -213,8 +213,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
       lease = bounded("renew the token", () -> vault.auth().renewSelf()).getAuthLeaseDuration();
     } catch (final VaultException e) {
       // no cause: the driver's message for an HTTP error embeds the response body
-      throw new SecretStoreUnavailableException(
-          "HashiCorp Vault is unavailable: cannot renew the token: " + describe(e));
+      throw new SecretStoreUnavailableException(message("renew the token", describe(e)));
     }
     if (lease <= 0) {
       // a token that never expires is only possible at sign-in: a renewal of one is not asked for
@@ -242,6 +241,18 @@ final class HashiCorpVaultClients implements AutoCloseable {
     }
   }
 
+  /**
+   * The exception for a call that failed for {@code reason}, which must hold no part of Vault's
+   * answer: only a status or the kind of I/O failure, as {@link #describe} gives.
+   */
+  static SecretStoreUnavailableException unavailable(final String what, final String reason) {
+    return new SecretStoreUnavailableException(message(what, reason));
+  }
+
+  private static String message(final String what, final String reason) {
+    return "HashiCorp Vault is unavailable: cannot " + what + ": " + reason;
+  }
+
   static String describe(final VaultException e) {
     final var status = e.getHttpStatusCode();
     if (status != 0) {
@@ -256,8 +267,8 @@ final class HashiCorpVaultClients implements AutoCloseable {
    * percent-encoded so that it reaches Vault as written.
    *
    * <p>Empty, {@code .} and {@code ..} segments are not refused: Vault resolves {@code ..}, and the
-   * driver drops empty segments for KV version 2, so a caller must refuse such paths
-   * (camunda/camunda#71205).
+   * driver drops empty segments for KV version 2, so a caller must refuse such paths: the resolver
+   * refuses names that are not one plain segment.
    *
    * @param pathInMount the path of the entry inside the mount, segments separated by {@code /}
    */

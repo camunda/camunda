@@ -2119,8 +2119,11 @@ camunda: # Type: io.camunda.configuration.Camunda
         # Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix}, instead
         # of its own entry. The same rules as {@link #mount}. Not set by default.
         container-path: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CONTAINERPATH
-        # Field read from each entry when every reference is its own entry. Must not be blank. Defaults to
-        # `value`.
+        # Field read from each entry when every reference is its own entry, found at the mount, then the path
+        # prefix, then the reference name. A reference may only hold letters, digits, `.`, `_` and `-`, and
+        # must not be `.` or `..`: others are refused as invalid, although Vault allows more. An empty value
+        # is reported as not found; any other value, whitespace included, is returned unchanged. Must not be
+        # blank. Defaults to `value`.
         field: "value" # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_FIELD
         # Kubernetes: the file holding the service account token. Not set by default, so the token Kubernetes
         # mounts into the pod is used.
@@ -2135,10 +2138,11 @@ camunda: # Type: io.camunda.configuration.Camunda
         # set. Not set by default.
         namespace: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_NAMESPACE
         # Path inside the mount under which every entry lives, such as `camunda/`. The same rules as {@link
-        # #mount}, except that it may end with `/`. Not set by default, so entries live at the root of the
-        # mount. Two physical tenants may use the same location; each then needs its own Vault role and policy
-        # to keep their secrets apart, and must override both {@link #role} and its credential source, or it
-        # signs in with the identity it inherits.
+        # #mount}, except that it may end with `/`. It is joined to the reference name as written and no `/`
+        # is added, so a prefix without a trailing `/` is part of the entry name: use `camunda/` for a folder.
+        # Not set by default, so entries live at the root of the mount. Two physical tenants may use the same
+        # location; each then needs its own Vault role and policy to keep their secrets apart, and must
+        # override both {@link #role} and its credential source, or it signs in with the identity it inherits.
         path-prefix: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_PATHPREFIX
         # Kubernetes: the Vault role to sign in as. AppRole: the `role_id`. Required for both.
         role: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_ROLE

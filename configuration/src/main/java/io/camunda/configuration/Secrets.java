@@ -1320,10 +1320,12 @@ public class Secrets {
 
     /**
      * Path inside the mount under which every entry lives, such as {@code camunda/}. The same rules
-     * as {@link #mount}, except that it may end with {@code /}. Not set by default, so entries live
-     * at the root of the mount. Two physical tenants may use the same location; each then needs its
-     * own Vault role and policy to keep their secrets apart, and must override both {@link #role}
-     * and its credential source, or it signs in with the identity it inherits.
+     * as {@link #mount}, except that it may end with {@code /}. It is joined to the reference name
+     * as written and no {@code /} is added, so a prefix without a trailing {@code /} is part of the
+     * entry name: use {@code camunda/} for a folder. Not set by default, so entries live at the
+     * root of the mount. Two physical tenants may use the same location; each then needs its own
+     * Vault role and policy to keep their secrets apart, and must override both {@link #role} and
+     * its credential source, or it signs in with the identity it inherits.
      */
     private @Nullable String pathPrefix;
 
@@ -1334,8 +1336,12 @@ public class Secrets {
     private @Nullable String containerPath;
 
     /**
-     * Field read from each entry when every reference is its own entry. Must not be blank. Defaults
-     * to {@code value}.
+     * Field read from each entry when every reference is its own entry, found at the mount, then
+     * the path prefix, then the reference name. A reference may only hold letters, digits, {@code
+     * .}, {@code _} and {@code -}, and must not be {@code .} or {@code ..}: others are refused as
+     * invalid, although Vault allows more. An empty value is reported as not found; any other
+     * value, whitespace included, is returned unchanged. Must not be blank. Defaults to {@code
+     * value}.
      */
     private String field = DEFAULT_FIELD;
 
