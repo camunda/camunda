@@ -127,7 +127,7 @@ public class RaftLeadershipTransferPromoteTest {
     final var targetId = CoordinatedTransferDriver.memberId(target);
     final var sends = new LongAdder();
     final var firstToTargetDropped = new AtomicBoolean(true);
-    ((TestRaftServerProtocol) leader.getContext().getProtocol())
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol())
         .interceptDelivery(
             TimeoutNowRequest.class,
             (receiver, request) -> {
@@ -264,7 +264,7 @@ public class RaftLeadershipTransferPromoteTest {
   }
 
   private static void rejectTimeoutNow(final RaftServer member) {
-    ((TestRaftServerProtocol) member.getContext().getProtocol())
+    ((TestRaftServerProtocol) member.getContext().getTransportProtocol())
         .registerTimeoutNowHandler(
             request ->
                 CompletableFuture.completedFuture(
@@ -276,7 +276,7 @@ public class RaftLeadershipTransferPromoteTest {
 
   private static LongAdder countTimeoutNow(final RaftServer leader) {
     final var sends = new LongAdder();
-    ((TestRaftServerProtocol) leader.getContext().getProtocol())
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol())
         .interceptRequest(
             TimeoutNowRequest.class,
             request -> {
@@ -286,7 +286,7 @@ public class RaftLeadershipTransferPromoteTest {
   }
 
   private static void holdVotes(final RaftServer member, final CompletableFuture<Void> release) {
-    ((TestRaftServerProtocol) member.getContext().getProtocol())
+    ((TestRaftServerProtocol) member.getContext().getTransportProtocol())
         .interceptRequest(VoteRequest.class, request -> release);
   }
 
@@ -325,7 +325,7 @@ public class RaftLeadershipTransferPromoteTest {
 
   private static AtomicBoolean gateTimeoutNow(final RaftServer leader) {
     final var dropping = new AtomicBoolean(true);
-    ((TestRaftServerProtocol) leader.getContext().getProtocol())
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol())
         .interceptRequest(
             TimeoutNowRequest.class,
             request -> {
@@ -338,7 +338,7 @@ public class RaftLeadershipTransferPromoteTest {
   }
 
   private static void dropVotes(final RaftServer member) {
-    final var protocol = (TestRaftServerProtocol) member.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) member.getContext().getTransportProtocol();
     protocol.interceptRequest(
         VoteRequest.class,
         request -> {
@@ -354,7 +354,7 @@ public class RaftLeadershipTransferPromoteTest {
   private static LongAdder dropTimeoutNow(
       final RaftServer leader, final CompletableFuture<Void> firstSend) {
     final var sends = new LongAdder();
-    ((TestRaftServerProtocol) leader.getContext().getProtocol())
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol())
         .interceptRequest(
             TimeoutNowRequest.class,
             request -> {

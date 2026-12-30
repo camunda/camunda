@@ -339,7 +339,7 @@ public class RaftLeadershipTransferInitiateTest {
   }
 
   private static TestRaftServerProtocol protocolOf(final RaftServer server) {
-    return (TestRaftServerProtocol) server.getContext().getProtocol();
+    return (TestRaftServerProtocol) server.getContext().getTransportProtocol();
   }
 
   /** Builds a membership change that removes {@code follower}, so it is not a no-op. */

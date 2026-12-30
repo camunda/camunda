@@ -150,7 +150,7 @@ final class ReconfigurationTest {
    */
   private static void dropEntryAppendsTo(
       final RaftServer sender, final MemberId receiver, final AtomicBoolean enabled) {
-    final var protocol = (TestRaftServerProtocol) sender.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) sender.getContext().getTransportProtocol();
     protocol.interceptDelivery(
         VersionedAppendRequest.class,
         (target, request) -> {
@@ -171,7 +171,7 @@ final class ReconfigurationTest {
   /** Delays entry-carrying appends to {@code receiver}, so replication is slow but progressing. */
   private static void delayEntryAppendsTo(
       final RaftServer sender, final MemberId receiver, final Duration delay) {
-    final var protocol = (TestRaftServerProtocol) sender.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) sender.getContext().getTransportProtocol();
     protocol.interceptDelivery(
         VersionedAppendRequest.class,
         (target, request) ->
@@ -186,7 +186,7 @@ final class ReconfigurationTest {
   private static void dropEntryAppendsToAfter(
       final RaftServer sender, final MemberId receiver, final int allowed) {
     final var delivered = new AtomicInteger();
-    final var protocol = (TestRaftServerProtocol) sender.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) sender.getContext().getTransportProtocol();
     protocol.interceptDelivery(
         VersionedAppendRequest.class,
         (target, request) -> {
@@ -204,7 +204,7 @@ final class ReconfigurationTest {
   }
 
   private static void dropPollsFrom(final RaftServer sender, final AtomicBoolean enabled) {
-    final var protocol = (TestRaftServerProtocol) sender.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) sender.getContext().getTransportProtocol();
     protocol.interceptDelivery(
         PollRequest.class,
         (target, request) ->
@@ -365,7 +365,7 @@ final class ReconfigurationTest {
       // when - the connection fails before the first join request is delivered, and connectivity
       // returns well within the configuration change timeout
       final var joinRequests = new AtomicInteger();
-      final var joinerProtocol = (TestRaftServerProtocol) m2.getContext().getProtocol();
+      final var joinerProtocol = (TestRaftServerProtocol) m2.getContext().getTransportProtocol();
       joinerProtocol.interceptRequest(
           JoinRequest.class,
           (final JoinRequest request) -> {
@@ -1031,7 +1031,8 @@ final class ReconfigurationTest {
       // append counter for the leaving member.
       final var holdBackCommit = new AtomicBoolean(false);
       final var appendsToLeavingMember = new AtomicInteger();
-      final var leaderProtocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+      final var leaderProtocol =
+          (TestRaftServerProtocol) leader.getContext().getTransportProtocol();
       leaderProtocol.interceptRequest(
           ConfigureRequest.class,
           (receiver, request) -> {
@@ -1161,7 +1162,8 @@ final class ReconfigurationTest {
       // thread. A few milliseconds is negligible against this test's assertions, which all operate
       // on a scale of several heartbeat intervals or more.
       final var holdBackCommit = new AtomicBoolean(false);
-      final var leaderProtocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+      final var leaderProtocol =
+          (TestRaftServerProtocol) leader.getContext().getTransportProtocol();
       leaderProtocol.interceptRequest(
           ConfigureRequest.class,
           (receiver, request) -> {
@@ -1944,7 +1946,7 @@ final class ReconfigurationTest {
      */
     private static void interceptEntryAppends(
         final RaftServer sender, final MemberId receiver, final AtomicBoolean blocked) {
-      final var protocol = (TestRaftServerProtocol) sender.getContext().getProtocol();
+      final var protocol = (TestRaftServerProtocol) sender.getContext().getTransportProtocol();
       protocol.interceptDelivery(
           VersionedAppendRequest.class,
           (to, request) -> {

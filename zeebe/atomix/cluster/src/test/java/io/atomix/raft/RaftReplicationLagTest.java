@@ -47,7 +47,7 @@ public class RaftReplicationLagTest {
   @Before
   public void setup() {
     leader = raftRule.getLeader().orElseThrow();
-    leaderProtocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+    leaderProtocol = (TestRaftServerProtocol) leader.getContext().getTransportProtocol();
   }
 
   @Test

@@ -8,6 +8,7 @@
 package io.atomix.raft;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.RaftServer.Role;
@@ -22,6 +23,7 @@ import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.InstallRequest;
+import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.PollResponse;
 import io.atomix.raft.protocol.RaftResponse;
@@ -33,11 +35,14 @@ import io.atomix.raft.protocol.TestRaftServerProtocol;
 import io.atomix.raft.protocol.VersionedAppendRequest;
 import io.atomix.raft.protocol.VoteRequest;
 import io.atomix.raft.roles.LeaderRole;
+import io.atomix.raft.snapshot.InMemorySnapshot;
 import io.atomix.raft.snapshot.TestSnapshotStore;
+import io.atomix.raft.snapshot.impl.SnapshotChunkImpl;
 import io.atomix.raft.storage.RaftStorage;
 import io.atomix.raft.storage.log.entry.ConfigurationEntry;
 import io.atomix.raft.storage.log.entry.RaftLogEntry;
 import io.atomix.raft.storage.system.Configuration;
+import io.camunda.zeebe.snapshots.SnapshotChunkReader;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
@@ -48,6 +53,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -59,6 +65,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The fence list of the system partition keeps a removed or replaced replica out for good: the
@@ -144,6 +152,128 @@ final class RaftFencingTest {
   }
 
   @Test
+  void shouldRejectAnOffThreadInstallBeforeChangingTheLeaderTerm() {
+    // given
+    final var leader = createServer(id1, true, List.of(id2));
+    leader.bootstrap(id1).orTimeout(10, TimeUnit.SECONDS).join();
+    final var term = leader.getTerm();
+    final var snapshot =
+        InMemorySnapshot.newPersistedSnapshot(
+            id2.nodeIdx(), 1L, term, 1, new TestSnapshotStore(new AtomicReference<>()));
+    try (final var reader = snapshot.newChunkReader()) {
+      final var install = nextChunk(id2, snapshot, reader, true).withCurrentTerm(term + 1).build();
+
+      // when the role is called directly from outside the Raft thread
+      assertThatThrownBy(() -> leader.getContext().getRaftRole().onInstall(install))
+          .isInstanceOf(IllegalStateException.class);
+
+      // then
+      assertThat(leader.getTerm()).isEqualTo(term);
+      assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+    }
+  }
+
+  @Test
+  void shouldStepDownAndFinishTheSnapshotOnlyForTheUnfencedIncarnation() {
+    // given a cluster whose voters have all replaced their initial incarnations
+    final var cluster = startClusterWithReplacedVoters();
+    final var leader = awaitLeader(cluster);
+    final var successor = followersOf(cluster, leader).getFirst();
+    final var successorId = idOf(successor);
+    final var sender = successor.getContext().getProtocol();
+    final var term = leader.getTerm();
+    final var index = onRaftThread(leader, () -> leader.getContext().getLog().getLastIndex()) + 1;
+    final var snapshot =
+        InMemorySnapshot.newPersistedSnapshot(
+            successorId.nodeIdx(),
+            index,
+            term - 1,
+            2,
+            new TestSnapshotStore(new AtomicReference<>()));
+
+    try (final var reader = snapshot.newChunkReader()) {
+      // when the fenced incarnation claims the higher term
+      final var first = nextChunk(successorId, snapshot, reader, true);
+      final var old = stamped(first.withCurrentTerm(term + 1).build(), 0L);
+      final var rejected = successor.getContext().getTransportProtocol().install(idOf(leader), old);
+
+      // then the rejection happens before the leader changes its term or role
+      assertThat(errorTypeOf(rejected)).isEqualTo(RaftError.Type.FENCED);
+      assertThat(leader.getTerm()).isEqualTo(term);
+      assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+
+      // when the current incarnation sends a stale request, the leader stays in charge
+      final var stale = first.withCurrentTerm(term - 1).build();
+      assertThat(errorTypeOf(sender.install(idOf(leader), stale)))
+          .isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+      assertThat(leader.getTerm()).isEqualTo(term);
+      assertThat(leader.getRole()).isEqualTo(Role.LEADER);
+
+      // when the current incarnation sends the snapshot in the higher term
+      final var current = first.withCurrentTerm(term + 1).build();
+      assertThat(errorTypeOf(sender.install(idOf(leader), current))).isNull();
+      assertThat(leader.getRole()).isEqualTo(Role.FOLLOWER);
+      final var last =
+          nextChunk(successorId, snapshot, reader, false).withCurrentTerm(term + 1).build();
+      assertThat(errorTypeOf(sender.install(idOf(leader), last))).isNull();
+    }
+
+    // then the follower owns the transfer from the first chunk through completion
+    assertThat(leader.getTerm()).isEqualTo(term + 1);
+    assertThat(onRaftThread(leader, () -> leader.getContext().getLeader().memberId()))
+        .isEqualTo(successorId);
+    assertThat(onRaftThread(leader, leader.getContext()::getCurrentSnapshotIndex)).isEqualTo(index);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldInstallAHigherTermSnapshotBeforeCampaigningAgainAsTheOnlyVoter(
+      final boolean senderKnownAsPassive) {
+    // given the next leader is passive or missing in the local configuration
+    final var sender = protocolFactory.newServerProtocol(id2);
+    final var server = createServer(id1, true, List.of(id2));
+    final var members =
+        senderKnownAsPassive
+            ? Map.of(id1, Type.ACTIVE, id2, Type.PASSIVE)
+            : Map.of(id1, Type.ACTIVE);
+    server.bootstrap(members).orTimeout(10, TimeUnit.SECONDS).join();
+    assertThat(server.getRole()).isEqualTo(Role.LEADER);
+    final var term = server.getTerm() + 1;
+    final var index = onRaftThread(server, () -> server.getContext().getLog().getLastIndex()) + 1;
+    final var snapshot =
+        InMemorySnapshot.newPersistedSnapshot(
+            id2.nodeIdx(), index, term, 2, new TestSnapshotStore(new AtomicReference<>()));
+
+    try (final var reader = snapshot.newChunkReader()) {
+      // when the first chunk makes the sole voter step down
+      final var first = nextChunk(id2, snapshot, reader, true).withCurrentTerm(term).build();
+      assertThat(errorTypeOf(sender.install(id1, first))).isNull();
+
+      // then a retransmitted chunk keeps the transfer alive past the maximum election timeout
+      Awaitility.await("the snapshot sender is still in contact")
+          .during(server.getContext().getElectionTimeout().multipliedBy(2))
+          .untilAsserted(
+              () -> {
+                assertThat(errorTypeOf(sender.install(id1, first))).isNull();
+                assertThat(server.getRole()).isEqualTo(Role.FOLLOWER);
+                assertThat(server.getTerm()).isEqualTo(term);
+              });
+      final var last = nextChunk(id2, snapshot, reader, false).withCurrentTerm(term).build();
+      assertThat(errorTypeOf(sender.install(id1, last))).isNull();
+      assertThat(onRaftThread(server, server.getContext()::getCurrentSnapshotIndex))
+          .isEqualTo(index);
+    }
+
+    // and the normal election timer lets it recover when the sender falls silent
+    Awaitility.await("the sole voter can campaign again")
+        .untilAsserted(
+            () -> {
+              assertThat(server.getRole()).isEqualTo(Role.LEADER);
+              assertThat(server.getTerm()).isGreaterThan(term);
+            });
+  }
+
+  @Test
   void shouldNotLetAFencedIncarnationJoinTheConfigurationAgain() {
     // given a cluster whose committed configuration fences an incarnation of member 9
     final var cluster = startCluster(true);
@@ -167,6 +297,41 @@ final class RaftFencingTest {
     assertThat(members)
         .noneMatch(
             member -> member.memberId().equals(id9) && member.incarnation() == FENCED_INCARNATION);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, FENCED_INCARNATION})
+  void shouldRejectAJoinForwardedByANewerIncarnationOfTheSameMember(final long oldIncarnation) {
+    // given a passive replica that knows the leader but has not learned the fence yet
+    final var leader = createServer(id1, true, List.of(id2));
+    leader.bootstrap(id1).orTimeout(10, TimeUnit.SECONDS).join();
+    try (final var meta = storage(id2).openMetaStore()) {
+      meta.storeIncarnation(NEXT_INCARNATION);
+    }
+    final var replica = createServer(id2, true, List.of(id1));
+    replica.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), 0L),
+            new DefaultRaftMember(id2, Type.PASSIVE, Instant.now(), NEXT_INCARNATION));
+    reconfigureMembers(leader, members, List.of(), 1L);
+    Awaitility.await()
+        .until(() -> onRaftThread(replica, () -> replica.getContext().getLeader() != null));
+    ((TestRaftServerProtocol) leader.getContext().getTransportProtocol()).disconnect(id2);
+    reconfigureMembers(leader, members, List.of(new FencedMember(id2, oldIncarnation)), 2L);
+
+    // when a delayed join from the previous incarnation reaches the new replica
+    final var join =
+        JoinRequest.builder()
+            .withJoiningMember(
+                new DefaultRaftMember(id2, Type.PASSIVE, Instant.now(), oldIncarnation))
+            .build();
+    final var response =
+        protocolFactory.newServerProtocol(id9).join(id2, stamped(join, oldIncarnation));
+
+    // then the leader rejects the original sender and the forwarding replica stays passive
+    assertThat(errorTypeOf(response)).isEqualTo(RaftError.Type.FENCED);
+    assertThat(replica.getRole()).isEqualTo(Role.PASSIVE);
   }
 
   @Test
@@ -778,7 +943,7 @@ final class RaftFencingTest {
             () ->
                 cluster.stream()
                     .allMatch(s -> onRaftThread(s, () -> s.getContext().getCommitIndex()) == last));
-    final var protocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+    final var protocol = (TestRaftServerProtocol) leader.getContext().getTransportProtocol();
     protocol.interceptDelivery(
         VersionedAppendRequest.class,
         (receiver, request) ->
@@ -852,6 +1017,25 @@ final class RaftFencingTest {
 
   // ---- helpers ----
 
+  private static InstallRequest.Builder nextChunk(
+      final MemberId leader,
+      final InMemorySnapshot snapshot,
+      final SnapshotChunkReader reader,
+      final boolean initial) {
+    final var chunkId = reader.nextId();
+    final var chunk = reader.next();
+    return InstallRequest.builder()
+        .withLeader(leader)
+        .withIndex(snapshot.getIndex())
+        .withTerm(snapshot.getTerm())
+        .withVersion(snapshot.version())
+        .withChunkId(chunkId)
+        .withNextChunkId(reader.nextId())
+        .withData(new SnapshotChunkImpl(chunk).toByteBuffer())
+        .withInitial(initial)
+        .withComplete(!reader.hasNext());
+  }
+
   private PollRequest poll(final long term) {
     return PollRequest.builder()
         .withTerm(term)
@@ -923,6 +1107,26 @@ final class RaftFencingTest {
 
   private List<RaftServer> followersOf(final List<RaftServer> cluster, final RaftServer leader) {
     return cluster.stream().filter(server -> server != leader).toList();
+  }
+
+  private List<RaftServer> startClusterWithReplacedVoters() {
+    final var members =
+        List.<RaftMember>of(
+            new DefaultRaftMember(id1, Type.ACTIVE, Instant.now(), FENCED_INCARNATION),
+            new DefaultRaftMember(id2, Type.ACTIVE, Instant.now(), NEXT_INCARNATION),
+            new DefaultRaftMember(id3, Type.ACTIVE, Instant.now(), EARLIER_INCARNATION));
+    final var fenced =
+        members.stream().map(member -> new FencedMember(member.memberId(), 0L)).toList();
+    final var configuration =
+        new Configuration(0, 0, System.currentTimeMillis(), members, List.of(), false, fenced, 1L);
+    for (final var member : members) {
+      try (final var meta = storage(member.memberId()).openMetaStore()) {
+        meta.storeIncarnation(member.incarnation());
+        meta.storeConfiguration(configuration);
+        meta.storeTerm(1);
+      }
+    }
+    return startCluster(true);
   }
 
   private List<RaftServer> startCluster(final boolean systemPartition) {

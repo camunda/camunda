@@ -24,6 +24,16 @@ public abstract class AbstractRaftRequest implements RaftRequest {
   // Not part of equals and hashCode: it is set by the sender when it sends, and it is 0 for every
   // partition that does not replace incarnations.
   private long incarnation;
+  private transient boolean received;
+
+  /** A received request keeps its sender's incarnation when forwarded, even if it is zero. */
+  public void markReceived() {
+    received = true;
+  }
+
+  public boolean isReceived() {
+    return received;
+  }
 
   /**
    * Returns the incarnation of the sender: the life of the member with the sender's id that sent
@@ -34,8 +44,8 @@ public abstract class AbstractRaftRequest implements RaftRequest {
   }
 
   /**
-   * Sets the incarnation of the sender. Only the sender calls this, once, before it sends the
-   * request.
+   * Sets the incarnation of the sender. The protocol of the sender calls this before it sends the
+   * request, and only for a request whose sender is that server, not for one that it forwards.
    */
   public void stampIncarnation(final long incarnation) {
     this.incarnation = incarnation;

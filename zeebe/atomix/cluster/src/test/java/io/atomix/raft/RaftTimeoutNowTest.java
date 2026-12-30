@@ -53,7 +53,7 @@ public class RaftTimeoutNowTest {
     final var targetId = memberId(target);
     final long term = leader.getContext().getTerm();
 
-    final var targetProtocol = (TestRaftServerProtocol) target.getContext().getProtocol();
+    final var targetProtocol = (TestRaftServerProtocol) target.getContext().getTransportProtocol();
     final var pollCount = new LongAdder();
     final var voteCount = new LongAdder();
     targetProtocol.interceptRequest(
@@ -235,7 +235,7 @@ public class RaftTimeoutNowTest {
     final var targetId = memberId(target);
     final var targetTermBefore = target.getContext().getTerm();
 
-    final var leaderProtocol = (TestRaftServerProtocol) leader.getContext().getProtocol();
+    final var leaderProtocol = (TestRaftServerProtocol) leader.getContext().getTransportProtocol();
     final Function<TimeoutNowRequest, CompletableFuture<Void>> failRequest =
         request ->
             CompletableFuture.failedFuture(

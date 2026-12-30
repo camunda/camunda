@@ -36,6 +36,8 @@ import io.atomix.raft.protocol.ConfigureRequest;
 import io.atomix.raft.protocol.ConfigureResponse;
 import io.atomix.raft.protocol.ForceConfigureRequest;
 import io.atomix.raft.protocol.ForceConfigureResponse;
+import io.atomix.raft.protocol.InstallRequest;
+import io.atomix.raft.protocol.InstallResponse;
 import io.atomix.raft.protocol.InternalAppendRequest;
 import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.JoinResponse;
@@ -943,6 +945,17 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       raft.transition(Role.FOLLOWER);
     }
     return super.onConfigure(request);
+  }
+
+  @Override
+  public CompletableFuture<InstallResponse> onInstall(final InstallRequest request) {
+    raft.checkThread();
+    if (updateTermAndLeader(request.currentTerm(), request.leader())) {
+      raft.transition(Role.FOLLOWER);
+      // The follower must own the first chunk: stopping the old role aborts pending snapshots.
+      return raft.getRaftRole().onInstall(request);
+    }
+    return super.onInstall(request);
   }
 
   @Override
