@@ -1,0 +1,21 @@
+request:
+  method: POST
+  path: /v2/deployments
+  multipart:
+    - name: resources
+      filename: drift-{uuid}.bpmn
+      contentType: application/xml
+      content: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+            id="drift-definitions" targetNamespace="http://camunda.org/drift">
+          <bpmn:process id="drift-{uuid}" isExecutable="true">
+            <bpmn:startEvent id="start">
+              <bpmn:outgoing>flow</bpmn:outgoing>
+            </bpmn:startEvent>
+            <bpmn:sequenceFlow id="flow" sourceRef="start" targetRef="end" />
+            <bpmn:endEvent id="end">
+              <bpmn:incoming>flow</bpmn:incoming>
+            </bpmn:endEvent>
+          </bpmn:process>
+        </bpmn:definitions>

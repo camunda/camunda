@@ -23,9 +23,12 @@ import org.yaml.snakeyaml.Yaml;
 /**
  * Reads every operation of the v2 REST API from the spec on the classpath (the gateway-protocol
  * jar), starting at {@code /v2/rest-api.yaml} and following each path's {@code $ref}, together with
- * its {@code x-required-permissions} and {@code x-permission-enforcement}.
+ * its {@code x-required-permissions}, its {@code x-permission-enforcement} and whether its request
+ * body is {@code multipart/form-data}.
  */
 final class RequiredPermissionsSpec {
+
+  static final String MULTIPART = "multipart/form-data";
 
   private static final Set<String> HTTP_METHODS =
       Set.of("get", "put", "post", "delete", "patch", "head", "options");
@@ -72,7 +75,8 @@ final class RequiredPermissionsSpec {
                     entry.getKey(),
                     parseRequirements(op.get("x-required-permissions")),
                     isDynamic(op.get("x-required-permissions")),
-                    "filter".equals(op.get("x-permission-enforcement"))));
+                    "filter".equals(op.get("x-permission-enforcement")),
+                    isMultipart(op.get("requestBody"))));
         if (previous != null) {
           throw new IllegalStateException("duplicate operationId in the spec: " + operationId);
         }
@@ -136,13 +140,20 @@ final class RequiredPermissionsSpec {
             .stream().anyMatch(e -> Boolean.TRUE.equals(e.get("dynamic")));
   }
 
+  private static boolean isMultipart(final Object requestBody) {
+    return requestBody instanceof final Map<?, ?> body
+        && body.get("content") instanceof final Map<?, ?> content
+        && content.containsKey(MULTIPART);
+  }
+
   record SpecOperation(
       String operationId,
       String method,
       String path,
       List<List<Pair>> requirements,
       boolean dynamic,
-      boolean filter) {}
+      boolean filter,
+      boolean multipart) {}
 
   /** One {@code RESOURCE_TYPE:PERMISSION_TYPE} pair, as the spec and the recorder spell it. */
   record Pair(String resourceType, String permissionType) {

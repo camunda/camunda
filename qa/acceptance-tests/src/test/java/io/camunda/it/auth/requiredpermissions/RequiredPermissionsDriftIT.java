@@ -606,7 +606,7 @@ class RequiredPermissionsDriftIT {
         HttpRequest.newBuilder(
                 URI.create(BROKER.restAddress().toString().replaceAll("/$", "") + request.path()))
             .header("Authorization", "Basic " + auth)
-            .header("Content-Type", "application/json")
+            .header("Content-Type", request.contentType())
             .method(
                 request.method(),
                 request.body() == null

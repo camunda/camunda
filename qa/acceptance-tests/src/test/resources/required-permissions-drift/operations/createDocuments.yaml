@@ -1,0 +1,10 @@
+request:
+  method: POST
+  path: /v2/documents/batch
+  multipart:
+    - name: files
+      filename: drift-{uuid}-1.txt
+      content: first drift document
+    - name: files
+      filename: drift-{uuid}-2.txt
+      content: second drift document
