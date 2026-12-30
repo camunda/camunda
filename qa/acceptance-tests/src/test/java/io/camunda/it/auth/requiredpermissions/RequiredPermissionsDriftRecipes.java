@@ -12,14 +12,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.it.auth.requiredpermissions.RequiredPermissionsSpec.SpecOperation;
 import io.camunda.it.auth.requiredpermissions.seeds.DriftContext;
 import io.camunda.it.auth.requiredpermissions.seeds.Seeds;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -31,10 +35,16 @@ import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * {@link #RECIPES}: per operationId, how the drift IT calls it. Read from {@code
- * required-permissions-drift/operations/<operationId>.yaml}. The drift IT derives its cases
- * (permission is enough, permission is required) from the spec, so a recipe says nothing about
- * permissions.
+ * The two lists the drift guard works from:
+ *
+ * <ul>
+ *   <li>{@link #RECIPES}: per operationId, how to call it. Read from {@code
+ *       required-permissions-drift/operations/<operationId>.yaml}. The drift IT derives its cases
+ *       (permission is enough, permission is required) from the spec, so a recipe says nothing
+ *       about permissions.
+ *   <li>{@link #exclusions()}: operations the IT can't call, each with a reason, read from {@code
+ *       required-permissions-drift/exclusions.txt}.
+ * </ul>
  *
  * <p>A recipe has one key, {@code request}, with {@code method}, {@code path} and an optional
  * {@code body} (YAML, sent as JSON). Path and body may use placeholders:
@@ -47,10 +57,14 @@ import org.yaml.snakeyaml.Yaml;
  *       use the data up (delete, cancel, complete). Within one case, every {@code fresh.<seed>} is
  *       the same entity.
  * </ul>
+ *
+ * <p>{@link RequiredPermissionsDriftCoverageIT} fails if a spec operation is in neither list, or if
+ * an entry names an operation the spec no longer has.
  */
 final class RequiredPermissionsDriftRecipes {
 
   static final String OPERATIONS_RESOURCE = "/required-permissions-drift/operations";
+  static final String EXCLUSIONS_RESOURCE = "/required-permissions-drift/exclusions.txt";
   static final String RECIPE_SUFFIX = ".yaml";
 
   /** Spec paths are relative to the server URL, which ends in {@code /v2}. */
@@ -278,6 +292,45 @@ final class RequiredPermissionsDriftRecipes {
     }
     matcher.appendTail(result);
     return result.toString();
+  }
+
+  // ---------------------------------------------------------------- exclusions
+
+  /** operationId → reason. Blank lines and lines starting with {@code #} are ignored. */
+  static Map<String, String> exclusions() {
+    final Map<String, String> exclusions = new LinkedHashMap<>();
+    try (final var in =
+            RequiredPermissionsDriftRecipes.class.getResourceAsStream(EXCLUSIONS_RESOURCE);
+        final var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+      String line;
+      int number = 0;
+      while ((line = reader.readLine()) != null) {
+        number++;
+        line = line.strip();
+        if (line.isEmpty() || line.startsWith("#")) {
+          continue;
+        }
+        final var colon = line.indexOf(':');
+        final var operationId = colon < 0 ? line : line.substring(0, colon).strip();
+        final var reason = colon < 0 ? "" : line.substring(colon + 1).strip();
+        if (reason.isEmpty()) {
+          throw new IllegalStateException(
+              EXCLUSIONS_RESOURCE
+                  + ":"
+                  + number
+                  + ": exclusion of '"
+                  + operationId
+                  + "' has no reason. Write it as 'operationId: why the drift IT can't call it'");
+        }
+        if (exclusions.put(operationId, reason) != null) {
+          throw new IllegalStateException(
+              EXCLUSIONS_RESOURCE + ":" + number + ": '" + operationId + "' is listed twice");
+        }
+      }
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return exclusions;
   }
 
   // ---------------------------------------------------------------- types
