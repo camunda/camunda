@@ -15,6 +15,7 @@ import static org.awaitility.Awaitility.await;
 import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -38,7 +39,8 @@ final class HashiCorpVaultSecretStoreTest {
   void shouldFanOutOneNamePerCallWhenEveryReferenceIsItsOwnEntry() {
     // when
     try (final var store =
-        HashiCorpVaultSecretStore.fromConfig("default", "default", config(null, null))) {
+        HashiCorpVaultSecretStore.fromConfig(
+            "default", "default", config(null, null), new SimpleMeterRegistry())) {
 
       // then
       assertThat(store.namesPerCall()).isEqualTo(1);
@@ -50,7 +52,7 @@ final class HashiCorpVaultSecretStoreTest {
     // when
     try (final var store =
         HashiCorpVaultSecretStore.fromConfig(
-            "default", "default", config("camunda-secrets", null))) {
+            "default", "default", config("camunda-secrets", null), new SimpleMeterRegistry())) {
 
       // then
       assertThat(store.namesPerCall()).isEqualTo(Integer.MAX_VALUE);
@@ -105,7 +107,10 @@ final class HashiCorpVaultSecretStoreTest {
     assertThatThrownBy(
             () ->
                 HashiCorpVaultSecretStore.fromConfig(
-                    "default", "default", config(null, empty.toString())))
+                    "default",
+                    "default",
+                    config(null, empty.toString()),
+                    new SimpleMeterRegistry()))
         // then
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ca-bundle-path");
@@ -180,7 +185,8 @@ final class HashiCorpVaultSecretStoreTest {
     return HashiCorpVaultSecretStore.fromConfig(
         new StoreIdentity(tenant, store),
         TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
-        name -> "the-secret-id");
+        name -> "the-secret-id",
+        new SimpleMeterRegistry());
   }
 
   private static AbstractAppender messageCollector(final List<String> into) {
@@ -201,7 +207,8 @@ final class HashiCorpVaultSecretStoreTest {
             HashiCorpVaultSecretStore.fromConfig(
                 StoreIdentity.DEFAULT,
                 TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
-                name -> "the-secret-id")) {
+                name -> "the-secret-id",
+                new SimpleMeterRegistry())) {
 
       // when / then: never a NullPointerException
       assertThatThrownBy(() -> store.resolve(Set.of("a")))
@@ -227,7 +234,7 @@ final class HashiCorpVaultSecretStoreTest {
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
     return HashiCorpVaultSecretStore.fromConfig(
-        StoreIdentity.DEFAULT, config.build(), name -> token);
+        StoreIdentity.DEFAULT, config.build(), name -> token, new SimpleMeterRegistry());
   }
 
   private static HashiCorpVaultStoreConfig config(

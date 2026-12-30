@@ -16,9 +16,11 @@ import io.micrometer.core.instrument.docs.MeterDocumentation;
  * {@link SecretCacheMetricsDoc cache} in front of it and the engine's {@code
  * camunda.secret.resolution.*} meters behind it.
  *
- * <p>A store that signs in to its backend with a short-lived token (Azure Key Vault today, the
- * HashiCorp Vault store later) registers these once per instance and removes them when it is
- * closed. A store that does not sign in, such as the env or file store, emits none of them.
+ * <p>A store that signs in to its backend with a short-lived token (Azure Key Vault and HashiCorp
+ * Vault) registers these once per instance. The Azure store removes them when it is closed; the
+ * HashiCorp Vault store leaves them in the registry of its physical tenant, which drops them when
+ * the tenant's registry is closed. A store that does not sign in, such as the env or file store,
+ * emits none of them.
  *
  * <p>Like {@link SecretCacheMetricsDoc}, this implements Micrometer's own {@link
  * MeterDocumentation} rather than the repository's {@code ExtendedMeterDocumentation}, to keep
@@ -30,13 +32,15 @@ public enum SecretStoreMetricsDoc implements MeterDocumentation {
   SIGNIN_FAILURES {
     @Override
     public String getDescription() {
-      return "Number of failed attempts of a secret store to obtain a sign-in token from its "
-          + "backend's identity provider, per store. Every failed token request is counted, "
-          + "including a background refresh that fails while the previous token is still valid: "
-          + "that is the warning before resolutions start failing, so alert on any sustained "
-          + "increase rather than waiting for camunda.secret.resolution.outcome to report the "
-          + "store unavailable. The log names the sign-in method and the reason, once when "
-          + "sign-in starts failing and once when it recovers.";
+      return "Number of failed attempts of a secret store to sign in to its backend, per store. "
+          + "Every failed attempt is counted, including a background refresh that fails while "
+          + "the previous token is still valid, and an attempt that fails without calling the "
+          + "backend, such as a retry the store holds back because the credential the backend "
+          + "refused has not changed: that is the warning before resolutions start failing, so "
+          + "alert on any sustained increase rather than waiting for "
+          + "camunda.secret.resolution.outcome to report the store unavailable. The log names "
+          + "the sign-in method and the reason, once when sign-in starts failing and once when it "
+          + "recovers.";
     }
 
     @Override

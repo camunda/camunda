@@ -16,6 +16,7 @@ import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -688,7 +689,7 @@ final class HashiCorpVaultOneByOneResolverTest {
       final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
       try (final var store =
           HashiCorpVaultSecretStore.fromConfig(
-              StoreIdentity.DEFAULT, config.build(), ENVIRONMENT)) {
+              StoreIdentity.DEFAULT, config.build(), ENVIRONMENT, new SimpleMeterRegistry())) {
 
         // when, then: the check that the store is signed in comes before the name check
         assertThatThrownBy(() -> store.resolve(Set.of("name")))
@@ -769,7 +770,8 @@ final class HashiCorpVaultOneByOneResolverTest {
     config.tokenEnv = "TOKEN";
     tweak.accept(config);
     final var store =
-        HashiCorpVaultSecretStore.fromConfig(StoreIdentity.DEFAULT, config.build(), ENVIRONMENT);
+        HashiCorpVaultSecretStore.fromConfig(
+            StoreIdentity.DEFAULT, config.build(), ENVIRONMENT, new SimpleMeterRegistry());
     try {
       await()
           .atMost(PATIENCE)

@@ -108,6 +108,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private final RejectedCredential rejected;
   private final String refusedRetryDelayText;
   private final String store;
+  private final HashiCorpVaultMetrics metrics;
   private final ScheduledThreadPoolExecutor scheduler;
   private final AtomicReference<@Nullable Vault> current = new AtomicReference<>();
   private final Set<CompletableFuture<Vault>> requests = ConcurrentHashMap.newKeySet();
@@ -162,14 +163,16 @@ final class HashiCorpVaultSession implements AutoCloseable {
         maxRetryDelay,
         refusedRetryDelay,
         () -> ThreadLocalRandom.current().nextDouble(),
-        StoreIdentity.DEFAULT);
+        StoreIdentity.DEFAULT,
+        HashiCorpVaultMetrics.unpublished());
   }
 
   HashiCorpVaultSession(
       final HashiCorpVaultStoreConfig config,
       final HashiCorpVaultClients clients,
       final Function<String, @Nullable String> environment,
-      final StoreIdentity identity) {
+      final StoreIdentity identity,
+      final HashiCorpVaultMetrics metrics) {
     this(
         config,
         clients,
@@ -178,7 +181,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
         MAX_RETRY_DELAY,
         REFUSED_RETRY_DELAY,
         () -> ThreadLocalRandom.current().nextDouble(),
-        identity);
+        identity,
+        metrics);
   }
 
   HashiCorpVaultSession(
@@ -197,13 +201,15 @@ final class HashiCorpVaultSession implements AutoCloseable {
         maxRetryDelay,
         refusedRetryDelay,
         jitter,
-        StoreIdentity.DEFAULT);
+        StoreIdentity.DEFAULT,
+        HashiCorpVaultMetrics.unpublished());
   }
 
   /**
    * @param jitter a number in {@code [0, 1)} for each wait that is spread, see {@link #withJitter}:
    *     0.5 gives the wait as it is, which a test needs to know when a task is due
    * @param identity the store and physical tenant, named in the log lines and the thread's name
+   * @param metrics where the session counts what it does
    */
   HashiCorpVaultSession(
       final HashiCorpVaultStoreConfig config,
@@ -213,8 +219,10 @@ final class HashiCorpVaultSession implements AutoCloseable {
       final Duration maxRetryDelay,
       final Duration refusedRetryDelay,
       final DoubleSupplier jitter,
-      final StoreIdentity identity) {
+      final StoreIdentity identity,
+      final HashiCorpVaultMetrics metrics) {
     this.jitter = jitter;
+    this.metrics = metrics;
     store = identity.describe(config.address());
     scheduler = newScheduler(identity);
     rejected = new RejectedCredential(refusedRetryDelay);
@@ -462,9 +470,16 @@ final class HashiCorpVaultSession implements AutoCloseable {
    * never happens. The token is read once, and a client built from that.
    */
   private Vault reloadToken() {
-    final var token = credential("token", config.tokenFile(), config.tokenEnv());
-    if (token.equals(tokenInUse)) {
-      throw new SecretStoreUnavailableException(NOT_ACCEPTED + " and it has not changed");
+    final String token;
+    try {
+      token = credential("token", config.tokenFile(), config.tokenEnv());
+      if (token.equals(tokenInUse)) {
+        throw new SecretStoreUnavailableException(NOT_ACCEPTED + " and it has not changed");
+      }
+    } catch (final SecretStoreUnavailableException e) {
+      // a token that cannot be replaced is a failed sign-in, or a revoked token would never alert
+      metrics.signInFailed();
+      throw e;
     }
     final var client = clients.create(token);
     tokenInUse = token;
@@ -782,6 +797,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
   }
 
   private void failed(final Throwable e) {
+    // before the held-back return below: a retry that never reached Vault is still one that failed
+    metrics.signInFailed();
     // only our own messages are logged: they name a file or variable, never a value, and hold no
     // part of Vault's answer; anything else is reduced to its type
     final var reason = reason(e);

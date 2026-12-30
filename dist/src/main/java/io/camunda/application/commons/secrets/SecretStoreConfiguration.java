@@ -115,7 +115,7 @@ public class SecretStoreConfiguration {
               "HashiCorp Vault",
               Stores::getHashicorpVault,
               InternalConfig::getHashicorpVault,
-              StoreFactory.unmetered(SecretStoreConfiguration::hashicorpVaultStore),
+              SecretStoreConfiguration::hashicorpVaultStore,
               StoreScope::of));
 
   private static final Logger LOG = LoggerFactory.getLogger(SecretStoreConfiguration.class);
@@ -500,7 +500,8 @@ public class SecretStoreConfiguration {
       final String storeId,
       final String tenantId,
       final String property,
-      final HashiCorpVaultStore config) {
+      final HashiCorpVaultStore config,
+      final Supplier<MeterRegistry> meterRegistry) {
     final var address = config.getAddress();
     if (address == null || address.isEmpty()) {
       throw new IllegalStateException(
@@ -554,7 +555,9 @@ public class SecretStoreConfiguration {
           property);
     }
     try {
-      return HashiCorpVaultSecretStore.fromConfig(tenantId, storeId, storeConfig);
+      return HashiCorpVaultSecretStore.fromConfig(
+          // the store tags its meters and logs with this ID, which must match the registered one
+          tenantId, normalizeStoreId(storeId), storeConfig, meterRegistry.get());
     } catch (final IllegalArgumentException invalid) {
       throw misconfiguredHashiCorpVaultStore(storeId, tenantId, property, invalid);
     }

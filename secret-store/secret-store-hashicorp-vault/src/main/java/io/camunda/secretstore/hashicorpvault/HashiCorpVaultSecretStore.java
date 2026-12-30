@@ -9,6 +9,7 @@ package io.camunda.secretstore.hashicorpvault;
 
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretStore;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,12 +60,18 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
   /**
    * Builds a store from configuration, with the resolver its container path setting selects.
    *
+   * @param meterRegistry where the store registers its meters, which the registry tags with the
+   *     physical tenant
    * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
    *     certificate
    */
   public static HashiCorpVaultSecretStore fromConfig(
-      final String physicalTenantId, final String storeId, final HashiCorpVaultStoreConfig config) {
-    return fromConfig(new StoreIdentity(physicalTenantId, storeId), config, System::getenv);
+      final String physicalTenantId,
+      final String storeId,
+      final HashiCorpVaultStoreConfig config,
+      final MeterRegistry meterRegistry) {
+    return fromConfig(
+        new StoreIdentity(physicalTenantId, storeId), config, System::getenv, meterRegistry);
   }
 
   /**
@@ -73,9 +80,11 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
   static HashiCorpVaultSecretStore fromConfig(
       final StoreIdentity identity,
       final HashiCorpVaultStoreConfig config,
-      final Function<String, @Nullable String> environment) {
+      final Function<String, @Nullable String> environment,
+      final MeterRegistry meterRegistry) {
     final var clients = new HashiCorpVaultClients(config, identity);
-    final var session = new HashiCorpVaultSession(config, clients, environment, identity);
+    final var metrics = new HashiCorpVaultMetrics(meterRegistry, identity.storeId());
+    final var session = new HashiCorpVaultSession(config, clients, environment, identity, metrics);
     session.start();
     return new HashiCorpVaultSecretStore(resolverFor(config, clients, session), clients, session);
   }
