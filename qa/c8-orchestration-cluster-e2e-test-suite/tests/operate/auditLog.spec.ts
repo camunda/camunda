@@ -137,9 +137,13 @@ test.describe('Audit Log (Operations Log)', () => {
           .map((entry) => [entry.operationType, entry.entityKey])
           .sort(),
       ).toEqual(
+        // each request by key: its version entry and its request entry
         [
           ['RESUME', v1!.processDefinitionKey],
+          ['RESUME', v1!.processDefinitionKey],
           ['SUSPEND', v1!.processDefinitionKey],
+          ['SUSPEND', v1!.processDefinitionKey],
+          ['SUSPEND', v2!.processDefinitionKey],
           ['SUSPEND', v2!.processDefinitionKey],
         ].sort(),
       );
@@ -152,12 +156,15 @@ test.describe('Audit Log (Operations Log)', () => {
     const suspendRows =
       operateOperationsLogPage.rowsWithOperationType('Suspend');
     const resumeRows = operateOperationsLogPage.rowsWithOperationType('Resume');
-    await expect(suspendRows).toHaveCount(2, {timeout: 30_000});
-    await expect(resumeRows).toHaveCount(1);
+    await expect(suspendRows).toHaveCount(4, {timeout: 30_000});
+    await expect(resumeRows).toHaveCount(2);
     await expect(operateOperationsLogPage.operationsLogTable).toContainText(
       v2!.processDefinitionKey,
     );
-    for (const row of [suspendRows.first(), suspendRows.last(), resumeRows]) {
+    for (const row of [
+      ...(await suspendRows.all()),
+      ...(await resumeRows.all()),
+    ]) {
       await expect(row).toContainText('Resource');
       await expect(row).toContainText('demo');
     }
@@ -170,8 +177,8 @@ test.describe('Audit Log (Operations Log)', () => {
     ]);
     await operateOperationsLogPage.selectVersion('1');
 
-    await expect(suspendRows).toHaveCount(1, {timeout: 30_000});
-    await expect(resumeRows).toHaveCount(1);
+    await expect(suspendRows).toHaveCount(2, {timeout: 30_000});
+    await expect(resumeRows).toHaveCount(2);
     await expect(operateOperationsLogPage.operationsLogTable).toContainText(
       v1!.processDefinitionKey,
     );
