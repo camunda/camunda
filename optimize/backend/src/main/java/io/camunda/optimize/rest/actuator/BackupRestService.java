@@ -185,9 +185,22 @@ public class BackupRestService {
     final String localizedMessage =
         localizationService.getDefaultLocaleMessageForApiErrorCode(errorCode);
 
-    // A wrapped cause can carry raw internal text, so only an exception without a cause sends its
-    // message
-    final String detailedMessage = e.getCause() == null ? e.getMessage() : null;
+    final String detailedMessage = getDetailedMessage(e);
     return new ErrorResponseDto(errorCode, localizedMessage, detailedMessage);
+  }
+
+  private static String getDetailedMessage(final Exception e) {
+    final String message = e.getMessage();
+    if (message == null) {
+      return null;
+    }
+    final Throwable cause = e.getCause();
+    if (cause == null) {
+      return message;
+    }
+    if (message.equals(cause.toString()) || message.equals(cause.getMessage())) {
+      return null;
+    }
+    return message;
   }
 }
