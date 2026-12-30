@@ -2097,7 +2097,9 @@ camunda: # Type: io.camunda.configuration.Camunda
         # physical tenant cannot unset a value it inherits, so tenants can only use another method than the
         # root's when the root sets no credential source (for example with `kubernetes`); otherwise, set the
         # method and its credential source per tenant instead of at the root. A tenant that switches method
-        # also inherits the root's `auth-mount`, so it must override `auth-mount` too.
+        # also inherits the root's `auth-mount`, so it must override `auth-mount` too. The token's policy must
+        # allow `auth/token/lookup-self`, which the `default` policy does: the store uses it to tell a denied
+        # path from a token Vault no longer accepts.
         auth-method: null # Type: io.camunda.configuration.Secrets$HashiCorpVaultStore$AuthMethod, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_AUTHMETHOD
         # Mount path of the auth method. The same rules as {@link #mount}. Not set by default, so the method's
         # conventional path is used: `kubernetes`, `approle` or `token`. A physical tenant inherits the root's
@@ -2154,10 +2156,19 @@ camunda: # Type: io.camunda.configuration.Camunda
         # mount, rotate the `secret_id` instead of waiting for the resend.
         secret-id-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_SECRETIDFILE
         # Token sign-in: the environment variable holding the token. Exactly one of this and {@link
-        # #tokenFile} is required. The token is never renewed: once it expires, reads with it fail.
+        # #tokenFile} is required. The token is never renewed: once it expires, reads with it fail. The
+        # variable cannot change while the process runs, so a token that Vault no longer accepts makes the
+        # store report Vault unavailable: each read still tries the token, until the process is restarted with
+        # a new one. See {@link #tokenFile} for the policy this needs.
         token-env: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENENV
         # Token sign-in: the file holding the token. Exactly one of this and {@link #tokenEnv} is required.
-        # The token is never renewed: once it expires, reads with it fail.
+        # The token is never renewed. When Vault answers a read with 403, the store asks Vault whether it
+        # still accepts the token (`auth/token/lookup-self`): if it does, the 403 is a denial and the file is
+        # not read again; if not, the file is read again, and a token that differs from the one in use is used
+        # from then on. A token that is no longer accepted and has not changed makes the store report Vault
+        # unavailable. Add `auth/token/lookup-self` to the token's policy (the `default` policy has it):
+        # without it, a path the policy denies is reported as unavailable. Every read, and every check, uses
+        # one use of a token that has limited uses.
         token-file: null # Type: String, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_TOKENFILE
     
     # How many sequential backend calls a store whose cost scales with call count (`namesPerCall()` less

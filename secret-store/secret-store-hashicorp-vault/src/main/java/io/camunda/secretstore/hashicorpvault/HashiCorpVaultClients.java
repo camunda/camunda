@@ -224,7 +224,25 @@ final class HashiCorpVaultClients implements AutoCloseable {
     return lease;
   }
 
-  private static String describe(final VaultException e) {
+  /**
+   * Asks Vault, with the token of {@code vault}, for the token's own data. The answer is not kept:
+   * it holds the token.
+   *
+   * @throws VaultException if Vault answers anything but 200 with a token id: the driver reads a
+   *     body it cannot parse as an empty one, which must not count as a token Vault accepts. The
+   *     message is the driver's for an HTTP error and embeds Vault's answer, so a caller must not
+   *     log or wrap it.
+   * @throws SecretStoreUnavailableException past the call timeout, if the caller is interrupted, or
+   *     if the clients are closed
+   */
+  void lookupSelf(final Vault vault) throws VaultException {
+    final var id = bounded("check the token", () -> vault.auth().lookupSelf()).getId();
+    if (id == null || id.isBlank()) {
+      throw new VaultException("the answer holds no token id", 200);
+    }
+  }
+
+  static String describe(final VaultException e) {
     final var status = e.getHttpStatusCode();
     if (status != 0) {
       return "HTTP " + status;
