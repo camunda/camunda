@@ -8,6 +8,7 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultClients.Context;
 import io.camunda.secretstore.hashicorpvault.HashiCorpVaultClients.SignedIn;
 import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import io.camunda.secretstore.hashicorpvault.RejectedCredential.Check;
@@ -313,7 +314,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       }
       throw new SecretStoreUnavailableException(
           "HashiCorp Vault is unavailable: could not check the token with auth/token/lookup-self: "
-              + HashiCorpVaultClients.describe(e));
+              + clients.describe(Context.LOOKUP, e));
     }
   }
 
