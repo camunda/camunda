@@ -306,10 +306,12 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       backgroundRunning = false;
       if (closing || error == null || archived(attempted)) {
         backoff.onSuccess();
+        metrics.setOutage(false);
         discarded = attempted;
         delay = null;
       } else {
         final var failure = backoff.onFailure();
+        metrics.setOutage(true);
         if (failure.outageStarted()) {
           LOG.warn(
               "Failed to upload snapshot {} of partition {}; retrying",
@@ -375,6 +377,7 @@ public final class SnapshotUploader implements PersistedSnapshotListener {
       if (queued != null) {
         pending = null;
         backoff.onSuccess();
+        metrics.setOutage(false);
       }
     }
     release(oldest);
