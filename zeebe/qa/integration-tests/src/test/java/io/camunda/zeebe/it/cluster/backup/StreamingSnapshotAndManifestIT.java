@@ -263,6 +263,9 @@ final class StreamingSnapshotAndManifestIT {
           .allSatisfy(counter -> assertThat(counter.count()).isZero());
       assertThat(registry.find("zeebe.backup.snapshot.uploaded.age.seconds").gauges())
           .anySatisfy(gauge -> assertThat(gauge.value()).isGreaterThanOrEqualTo(0.0));
+      assertThat(registry.find("zeebe.backup.snapshot.upload.outage").gauges())
+          .isNotEmpty()
+          .allSatisfy(gauge -> assertThat(gauge.value()).isZero());
     }
   }
 

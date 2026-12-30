@@ -72,9 +72,12 @@ import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.snapshots.SnapshotMetadata;
 import io.camunda.zeebe.snapshots.SnapshotReservation;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
+import io.camunda.zeebe.util.micrometer.MicrometerUtil;
+import io.camunda.zeebe.util.micrometer.PartitionKeyNames;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
@@ -96,6 +99,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -608,6 +612,106 @@ final class LogUploadPartitionTransitionStepTest {
     // then - only the uploader's meters are removed; the shared store stays open
     assertThat(snapshotUploaderMeters()).isEmpty();
     verify(backupStore, never()).closeAsync();
+  }
+
+  @Test
+  void shouldExposeScopedSnapshotUploadOutageAcrossOutageRecoveryAndLeadershipTerms() {
+    // given - transition registry wrapped with partition tags like MetricsStep creates
+    final var parentRegistry = new SimpleMeterRegistry();
+    final var partitionTags = PartitionKeyNames.tags(context.partitionId());
+    final var term1Registry =
+        (CompositeMeterRegistry) MicrometerUtil.wrap(parentRegistry, partitionTags);
+    context.setPartitionTransitionMeterRegistry(term1Registry);
+
+    final var failPut = new AtomicBoolean(true);
+    final var rawObjectStore = mock(ObjectStore.class);
+    doAnswer(
+            call -> {
+              if (failPut.get()) {
+                throw new UncheckedIOException(new IOException("simulated store outage"));
+              }
+              return null;
+            })
+        .when(rawObjectStore)
+        .put(any(), any());
+    context.setBackupStore(layeringBackupStore(rawObjectStore));
+    context.setPersistedSnapshotStore(registeringSnapshotStore());
+    context.getBrokerCfg().getData().getBackup().setLogUploadInterval(Duration.ofSeconds(1));
+    givenUploadsListTheObjectStore();
+
+    // when - transition to LEADER while store writes fail
+    step.transitionTo(context, 1L, Role.LEADER).join();
+
+    // then - outage gauge starts healthy with partition tags
+    final var term1Outage =
+        parentRegistry.get("zeebe.backup.snapshot.upload.outage").tags(partitionTags).gauge();
+    assertThat(term1Outage.value()).isZero();
+
+    // when - a background snapshot upload fails
+    final var reservation1 = mock(SnapshotReservation.class);
+    when(reservation1.release()).thenReturn(CompletableActorFuture.completed(null));
+    context.getSnapshotUploader().onNewSnapshot(archivableSnapshot("100-1-50-200-0", reservation1));
+
+    // then - outage gauge flips to 1
+    await("background snapshot upload outage becomes active")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(term1Outage.value()).isEqualTo(1.0);
+              assertThat(
+                      parentRegistry
+                          .get("zeebe.backup.snapshot.upload.errors")
+                          .tags(partitionTags)
+                          .counter()
+                          .count())
+                  .isGreaterThanOrEqualTo(1.0);
+            });
+
+    // when - store recovers and retry succeeds
+    failPut.set(false);
+
+    // then - outage gauge recovers to 0 and reservation is released
+    await("background snapshot upload outage recovers")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              assertThat(term1Outage.value()).isZero();
+              verify(reservation1).release();
+            });
+
+    // when - another outage begins and the partition steps down
+    failPut.set(true);
+    final var reservation2 = mock(SnapshotReservation.class);
+    when(reservation2.release()).thenReturn(CompletableActorFuture.completed(null));
+    context.getSnapshotUploader().onNewSnapshot(archivableSnapshot("200-1-60-250-0", reservation2));
+    await("second outage becomes active before step-down")
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(term1Outage.value()).isEqualTo(1.0));
+
+    step.onNewRaftRole(context, Role.FOLLOWER);
+    step.prepareTransition(context, 2L, Role.FOLLOWER).join();
+
+    // then - previous term meters are cleaned up by step-down before closing the wrapped registry
+    assertThat(parentRegistry.find("zeebe.backup.snapshot.upload.outage").gauge()).isNull();
+    MicrometerUtil.close(term1Registry);
+
+    // when - new leader term starts on the same parent registry
+    final var term2Registry =
+        (CompositeMeterRegistry) MicrometerUtil.wrap(parentRegistry, partitionTags);
+    context.setPartitionTransitionMeterRegistry(term2Registry);
+    try {
+      step.transitionTo(context, 2L, Role.LEADER).join();
+
+      // then - new term starts healthy with preserved partition tags
+      final var term2Outage =
+          parentRegistry.get("zeebe.backup.snapshot.upload.outage").tags(partitionTags).gauge();
+      assertThat(term2Outage.value()).isZero();
+      assertThat(term2Outage.getId().getTags()).containsAll(partitionTags);
+    } finally {
+      step.onNewRaftRole(context, Role.FOLLOWER);
+      step.prepareTransition(context, 3L, Role.FOLLOWER).join();
+      MicrometerUtil.close(term2Registry);
+    }
   }
 
   @Test
