@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,13 +27,21 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The store signs in in the background, with its own {@link HashiCorpVaultSession}; until that
  * has worked, {@link #resolve} and {@link #list} throw {@link
- * io.camunda.secretstore.SecretStoreUnavailableException}. Reading Vault is not implemented yet
- * (camunda/camunda#71205): once signed in, {@link #resolve} reports every name as not found and
- * {@link #list} returns no names.
+ * io.camunda.secretstore.SecretStoreUnavailableException}. Once signed in, {@link #resolve} reads
+ * one entry per reference ({@link OneByOneSecretResolver}). Container mode reports every name as
+ * not found until camunda/camunda#71206, and {@link #list} returns no names until
+ * camunda/camunda#71208.
  *
  * <p>This class is thread-safe: it and its resolvers keep no mutable state of their own.
  */
 public final class HashiCorpVaultSecretStore implements SecretStore {
+
+  /**
+   * What a reference may hold to be one entry name: letters, digits, {@code .}, {@code _} and
+   * {@code -}. Names become path segments, so this refuses {@code /}, {@code ?}, {@code #}, {@code
+   * %} and everything else that could change the path.
+   */
+  private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z0-9_.-]+");
 
   private final HashiCorpVaultSecretResolver resolver;
   private final HashiCorpVaultClients clients;
@@ -76,6 +85,11 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
     return config.containerPath() != null
         ? new ContainerSecretResolver()
         : new OneByOneSecretResolver(config, clients, session);
+  }
+
+  /** Whether {@code name} is {@link #NAME_PATTERN} and not {@code .} or {@code ..}. */
+  static boolean isValidName(final String name) {
+    return NAME_PATTERN.matcher(name).matches() && !".".equals(name) && !"..".equals(name);
   }
 
   @Override

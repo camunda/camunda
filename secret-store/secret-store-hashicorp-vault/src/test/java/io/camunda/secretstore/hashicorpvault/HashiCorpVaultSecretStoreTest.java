@@ -48,14 +48,29 @@ final class HashiCorpVaultSecretStoreTest {
   }
 
   @Test
-  void shouldReportEveryNameAsNotFoundUntilResolutionIsImplemented() {
+  void shouldListNoNamesUntilListingIsImplemented() {
     // given
-    try (final var store = signedInStore("token-1")) {
+    try (final var store = signedInStore("token-1", null)) {
 
       // when
       await()
           .untilAsserted(
               () -> assertThatCode(() -> store.resolve(Set.of())).doesNotThrowAnyException());
+
+      // then
+      assertThat(store.list()).isEmpty();
+    }
+  }
+
+  @Test
+  void shouldReportEveryNameAsNotFoundInContainerModeUntilItIsImplemented() {
+    // given
+    try (final var store = signedInStore("token-1", "camunda-secrets")) {
+      await()
+          .untilAsserted(
+              () -> assertThatCode(() -> store.resolve(Set.of())).doesNotThrowAnyException());
+
+      // when
       final var results = store.resolve(Set.of("a", "b"));
 
       // then
@@ -68,7 +83,6 @@ final class HashiCorpVaultSecretStoreTest {
                           Failed.class,
                           failed ->
                               assertThat(failed.code()).isEqualTo(SecretErrorCode.NOT_FOUND)));
-      assertThat(store.list()).isEmpty();
     }
   }
 
@@ -132,8 +146,11 @@ final class HashiCorpVaultSecretStoreTest {
     }
   }
 
-  private static HashiCorpVaultSecretStore signedInStore(final String token) {
+  /** Never calls {@code resolve} for a name in one-by-one mode: that reads {@code address}. */
+  private static HashiCorpVaultSecretStore signedInStore(
+      final String token, final @Nullable String containerPath) {
     final var config = TestConfig.valid();
+    config.containerPath = containerPath;
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
     return HashiCorpVaultSecretStore.fromConfig(config.build(), name -> token);

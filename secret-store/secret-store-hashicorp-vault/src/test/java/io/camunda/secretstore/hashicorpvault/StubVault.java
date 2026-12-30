@@ -59,6 +59,7 @@ final class StubVault implements AutoCloseable {
   private volatile int status = 200;
   private volatile String body = OK_BODY;
   private final Map<String, Answer> routes = new ConcurrentHashMap<>();
+  private final Map<String, Answer> exactRoutes = new ConcurrentHashMap<>();
   private final Map<String, Answer> tokens = new ConcurrentHashMap<>();
   private final Map<String, Duration> pathDelays = new ConcurrentHashMap<>();
   private final Map<String, Answer> lookups = new ConcurrentHashMap<>();
@@ -110,6 +111,17 @@ final class StubVault implements AutoCloseable {
    */
   StubVault answering(final String pathPrefix, final int status, final String body) {
     routes.put(pathPrefix, new Answer(status, body));
+    return this;
+  }
+
+  /**
+   * Answers requests whose path is exactly {@code rawPath} with {@code status} and {@code body}.
+   * Unlike {@link #answering(String, int, String)}, another path that merely starts with it is not
+   * answered, so an entry {@code a} and an entry {@code a.b} can be told apart. Used before the
+   * routes by prefix, after queued, per-token and lookup answers.
+   */
+  StubVault answeringExactly(final String rawPath, final int status, final String body) {
+    exactRoutes.put(rawPath, new Answer(status, body));
     return this;
   }
 
@@ -309,6 +321,10 @@ final class StubVault implements AutoCloseable {
         token == null || rawPath.startsWith("/v1/auth/") ? null : tokens.get(token);
     if (forToken != null) {
       return forToken;
+    }
+    final var exact = exactRoutes.get(rawPath);
+    if (exact != null) {
+      return exact;
     }
     return routes.entrySet().stream()
         .filter(route -> rawPath.startsWith(route.getKey()))
