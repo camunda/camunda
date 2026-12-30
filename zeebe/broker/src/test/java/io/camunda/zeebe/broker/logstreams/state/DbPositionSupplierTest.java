@@ -23,6 +23,7 @@ import io.camunda.zeebe.protocol.ZbColumnFamilies;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,6 +107,46 @@ final class DbPositionSupplierTest {
     // when / then - clearing returns to latestBackupPosition fallback
     uploadProgress.clearAt(500L);
     assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+  }
+
+  @Test
+  void shouldWaitForTheFirstVerifiedRecordAfterFailover(@TempDir final Path dir) {
+    // given - the new leader can resume at index 8 but cannot confirm the old position
+    final var cfg = new BackupCfg();
+    cfg.setContinuous(true);
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+    FileUploadProgress.open(dir).advance(UploadedPosition.of("hist-1", 5, 345L, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var supplier = new DbPositionSupplier(zeebeDb, cfg, progress);
+
+    // when / then - a recordless broadcast leaves compaction at the confirmed checkpoint
+    progress.applyReplicated(
+        UploadedPosition.withoutRecords("hist-1", 7, true), progress.clearedAtPosition());
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+
+    // when / then - the next application entry releases the log through its position
+    progress.applyReplicated(
+        UploadedPosition.of("hist-1", 8, 346L, true), progress.clearedAtPosition());
+    assertThat(supplier.getHighestBackupPosition()).isEqualTo(346L);
+  }
+
+  @Test
+  void shouldHoldCompactionUntilLeaderConfirmsOrReplacesDiskProgress(@TempDir final Path dir) {
+    // given
+    final var cfg = new BackupCfg();
+    cfg.setContinuous(true);
+    checkpointState.setLatestBackupInfo(1L, 120L, 1000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+    final var saved = UploadedPosition.of("hist-1", 5, 345L, true);
+    FileUploadProgress.open(dir).advance(saved);
+
+    // when / then - a leader broadcast can confirm the same cursor or replace it with a lower one
+    for (final var confirmed : List.of(saved, UploadedPosition.of("hist-1", 3, 200L, true))) {
+      final var reopened = FileUploadProgress.open(dir);
+      final var supplier = new DbPositionSupplier(zeebeDb, cfg, reopened);
+      assertThat(supplier.getHighestBackupPosition()).isEqualTo(120L);
+      reopened.applyReplicated(confirmed, reopened.clearedAtPosition());
+      assertThat(supplier.getHighestBackupPosition()).isEqualTo(confirmed.position().orElseThrow());
+    }
   }
 
   @Test

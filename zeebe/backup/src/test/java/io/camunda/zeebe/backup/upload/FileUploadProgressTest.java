@@ -22,6 +22,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.jqwik.api.Arbitraries;
@@ -136,6 +137,20 @@ final class FileUploadProgressTest {
   }
 
   @Test
+  void shouldNotCarryDiskPositionAcrossRecordlessAdvance(@TempDir final Path dir) {
+    // given
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_A, 5, 100, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var recordless = UploadedPosition.withoutRecords(HISTORY_A, 7, true);
+
+    // when
+    progress.advance(recordless);
+
+    // then
+    assertThat(progress.verified()).contains(recordless);
+  }
+
+  @Test
   void shouldIgnoreRegressedExplicitPosition(@TempDir final Path dir) {
     // given
     final var progress = FileUploadProgress.open(dir);
@@ -170,12 +185,12 @@ final class FileUploadProgressTest {
     empty.applyReplicated(UploadedPosition.of(HISTORY_A, 3, 3, true), 7L);
     final boolean advancedIfCleared =
         empty.advanceIfClearedAt(
-            UploadedPosition.of(HISTORY_A, 4, 4, true), UploadProgress.NO_CLEAR_POSITION);
+            UploadedPosition.of(HISTORY_A, 4, 4, true), UploadProgress.NO_CLEAR_POSITION, 0L);
     final boolean resetIfCleared =
         empty.resetIfClearedAt(
-            UploadedPosition.of(HISTORY_A, 5, 5, true), UploadProgress.NO_CLEAR_POSITION);
+            UploadedPosition.of(HISTORY_A, 5, 5, true), UploadProgress.NO_CLEAR_POSITION, 0L);
     final boolean clearedOtherHistory =
-        empty.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, UploadProgress.NO_CLEAR_POSITION);
+        empty.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, UploadProgress.NO_CLEAR_POSITION, 0L);
 
     // then
     assertThat(advanced).isFalse();
@@ -195,19 +210,118 @@ final class FileUploadProgressTest {
     final var forked = UploadedPosition.of(HISTORY_B, 2, 20, false);
 
     // when / then - an outdated expected clear is rejected, the current one accepted
-    assertThat(progress.advanceIfClearedAt(first, 400L)).isFalse();
+    assertThat(progress.advanceIfClearedAt(first, 400L, 0L)).isFalse();
     assertThat(progress.current()).isEmpty();
-    assertThat(progress.advanceIfClearedAt(first, 500L)).isTrue();
+    assertThat(progress.advanceIfClearedAt(first, 500L, 0L)).isTrue();
     assertThat(progress.current()).contains(first);
-    assertThat(progress.resetIfClearedAt(forked, UploadProgress.NO_CLEAR_POSITION)).isFalse();
+    assertThat(progress.resetIfClearedAt(forked, UploadProgress.NO_CLEAR_POSITION, 0L)).isFalse();
     assertThat(progress.current()).contains(first);
-    assertThat(progress.resetIfClearedAt(forked, 500L)).isTrue();
+    assertThat(progress.resetIfClearedAt(forked, 500L, 0L)).isTrue();
     assertThat(progress.current()).contains(forked);
 
     // then
     final var reopened = FileUploadProgress.open(dir);
     assertThat(reopened.current()).contains(forked);
     assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldFenceAllWritesAfterTermEnds(final boolean newGeneration, @TempDir final Path dir) {
+    // given
+    final var live = new AtomicBoolean(true);
+    final var progress = FileUploadProgress.open(dir);
+    progress.beginTerm(live::get);
+    final long generation = progress.generation();
+    final long clear = progress.clearedAtPosition();
+    final var hint = UploadedPosition.of(HISTORY_A, 1, 10, true);
+    progress.advance(hint);
+    assertThat(progress.verified()).contains(hint);
+
+    // when - the term can expire before the next role transition
+    if (newGeneration) {
+      progress.beginTerm(() -> true);
+    } else {
+      live.set(false);
+    }
+
+    // then
+    assertThat(progress.verified()).isEmpty();
+    assertThat(progress.current()).contains(hint);
+    final var next = UploadedPosition.of(HISTORY_A, 2, 20, true);
+    assertThat(progress.advanceIfClearedAt(next, clear, generation)).isFalse();
+    assertThat(progress.resetIfClearedAt(next, clear, generation)).isFalse();
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, clear, generation))
+        .isFalse();
+    assertThat(progress.verified()).isEmpty();
+    assertThat(progress.current()).contains(hint);
+    assertThat(FileUploadProgress.open(dir).current()).contains(hint);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldFenceStalledWriteWithoutWaitingForFsync(
+      final boolean newLeaderIsLocal, @TempDir final Path dir) throws Exception {
+    // given - stall the second write after it passed the generation and clear checks
+    final var forcing = new CountDownLatch(1);
+    final var release = new CountDownLatch(1);
+    final var durability =
+        new FileUploadProgress.Durability() {
+          private int writes;
+
+          @Override
+          public void forceFile(final FileChannel channel) throws IOException {
+            if (++writes == 2) {
+              forcing.countDown();
+              try {
+                assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+              } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+              }
+            }
+            channel.force(true);
+          }
+
+          @Override
+          public void flushDirectory(final Path directory) {}
+        };
+    final var progress = FileUploadProgress.open(dir, durability);
+    final var first = UploadedPosition.of(HISTORY_A, 10, 100, true);
+    final var late = UploadedPosition.of(HISTORY_A, 20, 200, true);
+    progress.advance(first);
+    final long generation = progress.generation();
+    final long clear = progress.clearedAtPosition();
+    try (final var executor = Executors.newFixedThreadPool(2)) {
+      final var writer =
+          executor.submit(() -> progress.advanceIfClearedAt(late, clear, generation));
+      try {
+        assertThat(forcing.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(progress.verified()).contains(first);
+
+        // when - the transition must fence the writer even while it holds the persistence lock
+        executor.submit(() -> progress.beginTerm(() -> true)).get(5, TimeUnit.SECONDS);
+        assertThat(progress.generation()).isEqualTo(generation + 1);
+        assertThat(progress.verified()).isEmpty();
+      } finally {
+        release.countDown();
+      }
+
+      // then - the late completion is only a hint for the new term
+      assertThat(writer.get(5, TimeUnit.SECONDS)).isFalse();
+      assertThat(progress.current()).contains(late);
+      assertThat(progress.verified()).isEmpty();
+    }
+
+    if (newLeaderIsLocal) {
+      final var recordless = UploadedPosition.withoutRecords(HISTORY_A, 21, true);
+      assertThat(progress.advanceIfClearedAt(recordless, clear, progress.generation())).isTrue();
+      assertThat(progress.verified()).contains(recordless);
+    } else {
+      final var lower = UploadedPosition.of(HISTORY_A, 5, 50, true);
+      progress.applyReplicated(lower, clear);
+      assertThat(progress.verified()).contains(lower);
+    }
   }
 
   @Test
@@ -220,9 +334,11 @@ final class FileUploadProgressTest {
 
     // when
     final boolean advanced =
-        progress.advanceIfClearedAt(UploadedPosition.of(HISTORY_A, 2, 20, true), clearBeforeUpload);
+        progress.advanceIfClearedAt(
+            UploadedPosition.of(HISTORY_A, 2, 20, true), clearBeforeUpload, 0L);
     final boolean reset =
-        progress.resetIfClearedAt(UploadedPosition.of(HISTORY_A, 3, 30, true), clearBeforeUpload);
+        progress.resetIfClearedAt(
+            UploadedPosition.of(HISTORY_A, 3, 30, true), clearBeforeUpload, 0L);
 
     // then
     assertThat(advanced).isFalse();
@@ -242,15 +358,15 @@ final class FileUploadProgressTest {
     progress.advance(historyA);
 
     // when / then - progress of the active history or after another clear is kept
-    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_A, 500L)).isFalse();
-    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 400L)).isFalse();
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_A, 500L, 0L)).isFalse();
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 400L, 0L)).isFalse();
     assertThat(progress.current()).contains(historyA);
 
     // when / then - progress of another history is dropped, keeping the clear position
-    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 500L)).isTrue();
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 500L, 0L)).isTrue();
     assertThat(progress.current()).isEmpty();
     assertThat(progress.clearedAtPosition()).isEqualTo(500L);
-    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 500L)).isFalse();
+    assertThat(progress.clearIfMismatchedHistoryAndClearedAt(HISTORY_B, 500L, 0L)).isFalse();
     final var reopened = FileUploadProgress.open(dir);
     assertThat(reopened.current()).isEmpty();
     assertThat(reopened.clearedAtPosition()).isEqualTo(500L);
@@ -661,30 +777,39 @@ final class FileUploadProgressTest {
       FileUploadProgress progress = FileUploadProgress.open(dir);
       Optional<UploadedPosition> expected = Optional.empty();
       long expectedClearedAt = UploadProgress.NO_CLEAR_POSITION;
+      boolean verified = false;
 
       // when / then
       for (final var op : operations) {
         switch (op) {
           case Operation.Advance(final var candidate) -> {
             final boolean changed = progress.advance(candidate);
-            final Optional<UploadedPosition> nextModel = modelAdvance(expected, candidate);
+            final Optional<UploadedPosition> nextModel =
+                modelAdvance(expected, candidate, verified);
             assertThat(changed).isEqualTo(!nextModel.equals(expected));
+            verified |= changed;
             expected = nextModel;
           }
           case Operation.Reset(final var replacement) -> {
             progress.reset(replacement);
             expected = Optional.of(replacement);
+            verified = true;
           }
           case Operation.ClearAt(final long clearPosition) -> {
             progress.clearAt(clearPosition);
             if (clearPosition > expectedClearedAt) {
               expected = Optional.empty();
+              verified = false;
               expectedClearedAt = clearPosition;
             }
           }
-          case Operation.Reopen() -> progress = FileUploadProgress.open(dir);
+          case Operation.Reopen() -> {
+            progress = FileUploadProgress.open(dir);
+            verified = false;
+          }
         }
         assertThat(progress.current()).isEqualTo(expected);
+        assertThat(progress.verified()).isEqualTo(verified ? expected : Optional.empty());
         assertThat(progress.clearedAtPosition()).isEqualTo(expectedClearedAt);
       }
       final var reopened = FileUploadProgress.open(dir);
@@ -697,7 +822,9 @@ final class FileUploadProgressTest {
   }
 
   private static Optional<UploadedPosition> modelAdvance(
-      final Optional<UploadedPosition> current, final UploadedPosition candidate) {
+      final Optional<UploadedPosition> current,
+      final UploadedPosition candidate,
+      final boolean verified) {
     if (current.isEmpty()) {
       return Optional.of(candidate);
     }
@@ -713,7 +840,7 @@ final class FileUploadProgressTest {
       }
       effectivePos = candidate.position();
     } else {
-      effectivePos = cur.position();
+      effectivePos = verified ? cur.position() : OptionalLong.empty();
     }
     return Optional.of(
         new UploadedPosition(

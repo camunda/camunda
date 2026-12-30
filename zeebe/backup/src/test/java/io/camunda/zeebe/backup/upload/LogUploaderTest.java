@@ -24,6 +24,8 @@ import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.common.TracingObjectStore;
+import io.camunda.zeebe.backup.log.BackupLogException;
+import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
@@ -91,6 +93,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class LogUploaderTest {
 
@@ -712,6 +715,306 @@ final class LogUploaderTest {
     assertThat(uploadedIndices(store)).first().isEqualTo(51L);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldNotVerifyRecoveredTailWithoutValidHistory(final boolean missing) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    uploader(store, journal).progress(FileUploadProgress.open(dir)).build().uploadUpTo(5L);
+    final var key = LOG_ID.historyManifestKey(HISTORY_ID);
+    store.delete(key);
+    if (!missing) {
+      store.put(
+          key,
+          HistoryManifest.root(UUID.randomUUID(), LOG_ID.partitionId(), Instant.EPOCH).toJson());
+    }
+    final var progress = FileUploadProgress.open(dir);
+    final var restarted = uploader(store, journal).progress(progress).build();
+
+    // when / then
+    assertThatThrownBy(() -> restarted.uploadUpTo(5L)).isInstanceOf(BackupLogException.class);
+    assertThat(progress.verified()).isEmpty();
+  }
+
+  @Test
+  void shouldReportBacklogWhenCheckpointLookupFails() {
+    // given
+    final var metrics =
+        new LogUploadMetrics(new SimpleMeterRegistry(), () -> Instant.ofEpochMilli(5_000L));
+    final var uploader =
+        uploader(new InMemoryObjectStore(), FakeJournal.withApplications(1, 2))
+            .initialStart(
+                () -> {
+                  throw new IllegalStateException("checkpoint LIST failed");
+                })
+            .metrics(metrics)
+            .build();
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(2L)).hasMessage("checkpoint LIST failed");
+    assertThat(metrics.lagBytes()).isPositive();
+    assertThat(metrics.heldLogBytes()).isPositive();
+    assertThat(metrics.lagSeconds()).isEqualTo(4.0);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {2L, 5L})
+  void shouldSkipPrefixWhenPersistedCursorReachesOrOverlapsTailSegment(final long diskIndex) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
+    writer.uploadUpTo(2L);
+    final var tail = upload(writer, 5L).position();
+    final var segments = segmentKeys(store);
+    FileUploadProgress.open(dir)
+        .advance(UploadedPosition.of(HISTORY_ID.toString(), diskIndex, diskIndex, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var recovering = new HookedStore(store);
+
+    // when
+    uploader(recovering, journal).progress(progress).build().uploadUpTo(5L);
+
+    // then
+    assertThat(recovering.rangeReads).doesNotContain(segments.getFirst());
+    assertThat(recovering.awaited)
+        .containsExactly(List.of(LOG_ID.historyManifestKey(HISTORY_ID), segments.getLast()));
+    assertThat(progress.verified()).contains(tail);
+  }
+
+  @Test
+  void shouldAwaitOnlyTheBridgeAndTailOnFailover() {
+    // given - the previous leader persisted 1, but the store has 1, 2..3 and 4..5
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
+    FileUploadProgress.open(dir).advance(upload(writer, 1L).position());
+    writer.uploadUpTo(3L);
+    final var tail = upload(writer, 5L).position();
+    final var segments = segmentKeys(store);
+    final var progress = FileUploadProgress.open(dir);
+    final var recovering = new HookedStore(store);
+    recovering.onAwait = keys -> assertThat(progress.verified()).isEmpty();
+
+    // when
+    uploader(recovering, journal).progress(progress).build().uploadUpTo(5L);
+
+    // then
+    assertThat(recovering.awaited)
+        .containsExactly(
+            List.of(segments.get(1)),
+            List.of(LOG_ID.historyManifestKey(HISTORY_ID), segments.getLast()));
+    assertThat(progress.verified()).contains(tail);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, 1L})
+  void shouldNotReleaseMissingEntriesForCompactionAfterInterruptedPrefixReplay(
+      final long checkpoint) {
+    // given - replay of a missing 1..2 stopped after persisting index 1
+    final var store = new HookedStore(new InMemoryObjectStore());
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
+    writer.uploadUpTo(2L);
+    writer.uploadUpTo(5L);
+    store.delete(segmentKeys(store).getFirst());
+    final var replay =
+        uploader(store, journal)
+            .progress(FileUploadProgress.open(dir))
+            .checkpoint(checkpoint)
+            .build();
+    final var first = upload(replay, 1L).position();
+    final var progress = FileUploadProgress.open(dir);
+    assertThat(progress.current()).contains(first);
+    final var restarted =
+        uploader(store, journal).progress(progress).checkpoint(checkpoint).build();
+    store.beforeWrite =
+        () -> {
+          throw new IllegalStateException("replay unavailable");
+        };
+
+    // when / then - the tail at 5 cannot authorize compaction past the hole at 2
+    assertThatThrownBy(() -> restarted.uploadUpTo(5L)).hasMessage("replay unavailable");
+    assertThat(progress.verified()).isEmpty();
+    assertThat(progress.current()).contains(first);
+
+    store.beforeWrite = () -> {};
+    restarted.uploadUpTo(5L);
+    assertThat(new BackupLogView(store).segmentsCovering(LOG_ID, HISTORY_ID, 1, 5)).isPresent();
+    assertThat(progress.verified()).get().extracting(UploadedPosition::index).isEqualTo(5L);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0, false", "2, false", "6, true"})
+  void shouldReplayMissingPrefixWhenCursorIsMissingNonContiguousOrAhead(
+      final long diskIndex, final boolean contiguous) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).build();
+    writer.uploadUpTo(2L);
+    writer.uploadUpTo(5L);
+    store.delete(segmentKeys(store).getFirst());
+    if (diskIndex > 0L) {
+      FileUploadProgress.open(dir)
+          .advance(UploadedPosition.of(HISTORY_ID.toString(), diskIndex, diskIndex, contiguous));
+    }
+    final var progress = FileUploadProgress.open(dir);
+
+    // when
+    uploader(store, journal).progress(progress).build().uploadUpTo(5L);
+
+    // then
+    assertThat(new BackupLogView(store).segmentsCovering(LOG_ID, HISTORY_ID, 1, 5)).isPresent();
+  }
+
+  @Test
+  void shouldRejectLateUploadAfterLeadershipChanged() {
+    // given
+    final var store = new HookedStore(new InMemoryObjectStore());
+    final var progress = newProgress();
+    final var uploader =
+        uploader(store, FakeJournal.withApplications(1, 5)).progress(progress).build();
+    store.afterSegmentWrite = () -> progress.beginTerm(() -> true);
+
+    // when / then
+    assertThatThrownBy(() -> uploader.uploadUpTo(5L)).hasMessageContaining("Leadership changed");
+    assertThat(progress.verified()).isEmpty();
+    final var lower = UploadedPosition.of(HISTORY_ID.toString(), 2L, 2L, true);
+    progress.applyReplicated(lower, -1L);
+    assertThat(progress.verified()).contains(lower);
+  }
+
+  @Test
+  void shouldRetryVerificationAfterOutageAndBroadcastEvenWhenCaughtUp() {
+    // given - the cursor survived a restart, but the store is initially unavailable
+    final var store = new HookedStore(new InMemoryObjectStore());
+    final var journal = FakeJournal.withApplications(1, 5);
+    final var writer = uploader(store, journal).progress(FileUploadProgress.open(dir)).build();
+    writer.uploadUpTo(2L);
+    final var uploaded = upload(writer, 5L).position();
+    final var progress = FileUploadProgress.open(dir);
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var restarted =
+        uploader(store, journal).progress(progress).listener(broadcasts::add).build();
+    store.listedIndices.clear();
+    store.beforeList =
+        () -> {
+          throw new IllegalStateException("store unavailable");
+        };
+
+    // when / then - an outage neither discards nor verifies the cursor
+    assertThatThrownBy(() -> restarted.uploadUpTo(5L)).hasMessage("store unavailable");
+    assertThat(progress.current()).contains(uploaded);
+    assertThat(progress.verified()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+
+    // when - the store recovers
+    store.beforeList = () -> {};
+    assertThat(restarted.uploadUpTo(5L)).isEqualTo(new UploadResult.UpToDate(5L));
+    restarted.uploadUpTo(5L);
+
+    // then - one tail lookup, not repeated on the next tick
+    assertThat(store.listedIndices).containsExactly(2L, 5L);
+    assertThat(store.puts).hasValue(3);
+    assertThat(progress.verified()).contains(uploaded);
+    assertThat(broadcasts).containsExactly(uploaded);
+  }
+
+  @Test
+  void shouldUploadFromJournalHeadAfterStoreSwitchEvenIfFirstWriteFails() throws IOException {
+    // given - neither the cursor nor the confirmed checkpoint belongs to the empty store
+    final var journal = FakeJournal.withApplications(3, 10);
+    final var store = new HookedStore(new InMemoryObjectStore());
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_ID.toString(), 9L, 9L, true));
+    store.beforeWrite =
+        () -> {
+          throw new IllegalStateException("write failed");
+        };
+    final var first = uploader(store, journal).progress(FileUploadProgress.open(dir)).build();
+    assertThatThrownBy(() -> first.uploadUpTo(10L)).hasMessage("write failed");
+
+    // when - restart again before the first successful upload
+    store.beforeWrite = () -> {};
+    final var progress = FileUploadProgress.open(dir);
+    final var restarted = uploader(store, journal).progress(progress).build();
+    final var result = upload(restarted, 7L);
+
+    // then - even an upload below the old index replaces the stale progress
+    assertThat(uploadedIndices(store)).containsExactly(3L, 4L, 5L, 6L, 7L);
+    assertThat(result.position().contiguous()).isFalse();
+    assertThat(progress.verified())
+        .contains(UploadedPosition.of(HISTORY_ID.toString(), 7L, 7L, false));
+    assertThat(FileUploadProgress.open(dir).current()).isEqualTo(progress.verified());
+    // The old store's checkpoint cannot close the gap on the next tick either.
+    assertThat(upload(restarted, 10L).position().contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldResumeFromBehindStoreInsteadOfDiskCursor() throws IOException {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 8);
+    uploader(store, journal).build().uploadUpTo(3L);
+    // A gap known only to the previous store must not carry over to this one.
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_ID.toString(), 7L, 7L, false));
+    final var progress = FileUploadProgress.open(dir);
+
+    // when
+    uploader(store, journal).progress(progress).build().uploadUpTo(6L);
+
+    // then
+    assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L);
+    assertThat(progress.verified())
+        .contains(UploadedPosition.of(HISTORY_ID.toString(), 6L, 6L, true));
+  }
+
+  @Test
+  void shouldNotSupersedeRecoveredGapWithCheckpointFromPreviousStore() {
+    // given - the configured store has a gap before index 7, the previous store reached 12
+    final var store = new InMemoryObjectStore();
+    uploadAcrossGapUpTo10(store, newProgress());
+    FileUploadProgress.open(dir)
+        .advance(UploadedPosition.of(HISTORY_ID.toString(), 12L, 12L, true));
+    final var progress = FileUploadProgress.open(dir);
+    final var journal = FakeJournal.withApplications(7, 12);
+    // Checkpoint 8 is not confirmed by the configured store, so it supplies no baseline.
+    final var uploader = uploader(store, journal).progress(progress).build();
+
+    // when - recover the tail without writing another segment
+    uploader.uploadUpTo(10L);
+
+    // then - checkpoint 8 cannot close the gap on recovery or on the next tick
+    assertThat(progress.verified().orElseThrow().contiguous()).isFalse();
+    final var restarted = uploader(store, journal).progress(FileUploadProgress.open(dir)).build();
+    assertThat(upload(restarted, 12L).position().contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldNotBridgeGapInSwitchedStoreWithOldCheckpoint() throws IOException {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 8);
+    uploader(store, journal).build().uploadUpTo(3L);
+    journal.compactBefore(5L);
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_ID.toString(), 7L, 7L, true));
+    final var progress = FileUploadProgress.open(dir);
+
+    final var continuous = uploader(store, journal).progress(progress).build();
+
+    // when / then - the retained checkpoint cannot close the gap, even on a cached retry
+    assertThat(uploadGap(continuous, 8L).expectedNextIndex()).isEqualTo(4L);
+    assertThat(uploadGap(continuous, 8L).expectedNextIndex()).isEqualTo(4L);
+    assertThat(progress.verified()).isEmpty();
+
+    // Allowing gaps starts a new range at the head, not at the old store's checkpoint.
+    final var resumed = uploader(store, journal).progress(progress).allowGaps().build();
+    assertThat(upload(resumed, 7L).position().contiguous()).isFalse();
+    assertThat(upload(resumed, 8L).position().contiguous()).isFalse();
+    assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 5L, 6L, 7L, 8L);
+  }
+
   @Test
   void shouldReturnUpToDateWhenTargetIsBelowUploadedIndex() {
     // given
@@ -856,7 +1159,9 @@ final class LogUploaderTest {
         new ForwardingUploadProgress(fileProgress) {
           @Override
           public boolean advanceIfClearedAt(
-              final UploadedPosition progress, final long expectedClearedAtPosition) {
+              final UploadedPosition progress,
+              final long expectedClearedAtPosition,
+              final long generation) {
             return false;
           }
         };
@@ -977,8 +1282,8 @@ final class LogUploaderTest {
     leader1.uploadUpTo(6L);
     journal.appendApplications(7, 7);
     journal.compactBefore(7L);
-    final var leader2Progress = newProgress();
-    leader2Progress.advance(UploadedPosition.of(HISTORY_ID.toString(), 2L, 2L, true));
+    FileUploadProgress.open(dir).advance(UploadedPosition.of(HISTORY_ID.toString(), 2L, 2L, true));
+    final var leader2Progress = FileUploadProgress.open(dir);
     final var broadcasts = new ArrayList<UploadedPosition>();
     final var leader2 =
         uploader(store, journal).progress(leader2Progress).listener(broadcasts::add).build();
@@ -986,14 +1291,52 @@ final class LogUploaderTest {
     // when
     final var result = upload(leader2, Long.MAX_VALUE);
 
-    // then - recovered the tail at 6 with position 5 looked back for, then uploaded 7 contiguously
+    // then - the cursor proves position 2, not the unverified 3..5 before the recordless tail
     assertThat(result.position())
         .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 7L, 7L, true));
     assertThat(leader2Progress.current()).contains(result.position());
     assertThat(broadcasts)
         .containsExactly(
-            UploadedPosition.of(HISTORY_ID.toString(), 6L, 5L, true), result.position());
+            UploadedPosition.of(HISTORY_ID.toString(), 6L, 2L, true), result.position());
     assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L);
+  }
+
+  @Test
+  void shouldNotTreatAProvenLowerPositionAsTheLastRecordOnTheNextFailover() {
+    // given - the previous leader had compacted through 7 and could only prove position 2
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    journal.appendInitial(6);
+    journal.appendInitial(7);
+    uploader(store, journal).build().uploadUpTo(7L);
+    final var saved = UploadedPosition.of(HISTORY_ID.toString(), 7, 2, true);
+    FileUploadProgress.open(dir).advance(saved);
+    final var progress = FileUploadProgress.open(dir);
+
+    // when - the next leader still retains records 3..5 before the recordless tail
+    final var result = uploader(store, journal).progress(progress).build().uploadUpTo(7L);
+
+    // then
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(7L));
+    assertThat(progress.verified()).contains(saved);
+  }
+
+  @Test
+  void shouldRejectAJournalBehindTheProvenPositionBeforeARecordlessTail() {
+    // given - the stored log reaches position 5 before the recordless tail
+    final var store = new InMemoryObjectStore();
+    final var original = FakeJournal.withApplications(1, 5);
+    original.appendInitial(6);
+    FileUploadProgress.open(dir).advance(upload(uploader(store, original).build(), 6L).position());
+    final var progress = FileUploadProgress.open(dir);
+    final var restored = FakeJournal.withApplications(1, 4);
+    restored.appendInitial(5);
+    restored.appendInitial(6);
+
+    // when / then - the restored journal also ends at index 6, but only reaches position 4
+    assertThatThrownBy(() -> uploader(store, restored).progress(progress).build().uploadUpTo(6L))
+        .hasMessageContaining("holds other records");
+    assertThat(progress.verified()).isEmpty();
   }
 
   @Test
@@ -1006,15 +1349,19 @@ final class LogUploaderTest {
       journal.appendApplications(i, i);
       writer.uploadUpTo(i);
     }
+    journal.appendInitial(11L);
+    writer.uploadUpTo(11L);
     journal.compactBefore(8L);
     final var store = new HookedStore(inMemory);
     final var progress = newProgress();
+    progress.advance(UploadedPosition.of(HISTORY_ID.toString(), 11L, 10L, true));
+    progress.beginTerm(() -> true);
 
     // when
-    final var result = uploader(store, journal).progress(progress).build().uploadUpTo(10L);
+    final var result = uploader(store, journal).progress(progress).build().uploadUpTo(11L);
 
     // then
-    assertThat(result).isEqualTo(new UploadResult.UpToDate(10L));
+    assertThat(result).isEqualTo(new UploadResult.UpToDate(11L));
     assertThat(progress.current().orElseThrow().position()).hasValue(10L);
     assertThat(store.listStartAfters).isNotEmpty().doesNotContainNull();
     assertThat(store.listedIndices).isNotEmpty().allSatisfy(i -> assertThat(i).isGreaterThan(6L));
@@ -1022,11 +1369,35 @@ final class LogUploaderTest {
   }
 
   @Test
-  void shouldAwaitRecoveredStoreTailAndManifestReplicationBeforeRecordingProgress() {
-    // given - 1..3 uploaded by a previous leader
+  void shouldBoundRecoveryReplicationBatches() {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 130);
+    final var writer = uploader(store, journal).build();
+    for (int i = 1; i <= 130; i++) {
+      writer.uploadUpTo(i);
+    }
+    final var recovering = new HookedStore(store);
+
+    // when
+    uploader(recovering, journal).build().uploadUpTo(130L);
+
+    // then
+    assertThat(recovering.awaited)
+        .allSatisfy(batch -> assertThat(batch).hasSizeLessThanOrEqualTo(128));
+    assertThat(recovering.awaited).flatExtracting(batch -> batch).containsAll(segmentKeys(store));
+  }
+
+  @Test
+  void shouldAwaitRecoveredPrefixTailAndManifestReplicationBeforeRecordingProgress() {
+    // given - a previous leader uploaded each entry in a separate segment
     final var inMemory = new InMemoryObjectStore();
     final var journal = FakeJournal.withApplications(1, 3);
-    uploader(inMemory, journal).build().uploadUpTo(3L);
+    final var writer = uploader(inMemory, journal).build();
+    writer.uploadUpTo(1L);
+    writer.uploadUpTo(2L);
+    writer.uploadUpTo(3L);
+    final var segments = segmentKeys(inMemory);
     final var store = new HookedStore(inMemory);
     final var progress = newProgress();
     final var progressWhileAwaiting = new ArrayList<Optional<UploadedPosition>>();
@@ -1039,8 +1410,9 @@ final class LogUploaderTest {
     assertThat(result).isEqualTo(new UploadResult.UpToDate(3L));
     assertThat(store.awaited)
         .containsExactly(
-            List.of(LOG_ID.historyManifestKey(HISTORY_ID), segmentKeys(store).getLast()));
-    assertThat(progressWhileAwaiting).containsExactly(Optional.empty());
+            List.of(segments.get(0), segments.get(1)),
+            List.of(LOG_ID.historyManifestKey(HISTORY_ID), segments.get(2)));
+    assertThat(progressWhileAwaiting).containsExactly(Optional.empty(), Optional.empty());
     assertThat(progress.current()).get().extracting(UploadedPosition::index).isEqualTo(3L);
   }
 
@@ -1100,9 +1472,11 @@ final class LogUploaderTest {
         new ForwardingUploadProgress(fileProgress) {
           @Override
           public boolean advanceIfClearedAt(
-              final UploadedPosition progress, final long expectedClearedAtPosition) {
+              final UploadedPosition progress,
+              final long expectedClearedAtPosition,
+              final long generation) {
             return !ignoreNextAdvance.getAndSet(false)
-                && super.advanceIfClearedAt(progress, expectedClearedAtPosition);
+                && super.advanceIfClearedAt(progress, expectedClearedAtPosition, generation);
           }
         };
     final var broadcasts = new ArrayList<UploadedPosition>();
@@ -1217,34 +1591,132 @@ final class LogUploaderTest {
     assertThat(segmentKeys(store)).isEqualTo(storedSegments);
   }
 
-  @ParameterizedTest(name = "journal from {0}")
-  @CsvSource({
-    // the journal holds the entry with the stored position
-    "1",
-    // compaction removed the entry with the stored position, but not the recordless tail
-    "6",
-    // compaction removed every entry up to the store tail
-    "8"
-  })
-  void shouldAdoptRecordlessStoreTailAfterMatchingRecords(final long journalFirstIndex)
+  @ParameterizedTest
+  @CsvSource({"1, 0, false", "6, 0, false", "8, 0, false", "8, 5, false", "8, 8, true"})
+  void shouldOnlyBroadcastPositionsProvenDuringRecordlessTailRecovery(
+      final long journalFirstIndex, final long diskIndex, final boolean contiguous)
       throws IOException {
-    // given - 1..5 and recordless 6..7 uploaded; a new leader without progress resumes
+    // given - 1..5 and recordless 6..7 uploaded; no usable cursor
     final var store = new InMemoryObjectStore();
     final var journal = FakeJournal.withApplications(1, 5);
     journal.appendInitial(6);
     journal.appendInitial(7);
     uploader(store, journal).build().uploadUpTo(7L);
+    final var segments = segmentKeys(store);
     journal.appendApplication(8, 6, 8_000L);
     journal.compactBefore(journalFirstIndex);
-    final var progress = newProgress();
+    if (diskIndex > 0L) {
+      FileUploadProgress.open(dir)
+          .advance(UploadedPosition.of(HISTORY_ID.toString(), diskIndex, 5L, contiguous));
+    }
+    final var progress = FileUploadProgress.open(dir);
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var recovering = new HookedStore(store);
+    final var leader =
+        uploader(recovering, journal).progress(progress).listener(broadcasts::add).build();
 
     // when
-    final var result = upload(uploader(store, journal).progress(progress).build(), 8L);
+    leader.uploadUpTo(7L);
+
+    // then - only a retained bridge proves position 5
+    final var recovered = progress.verified().orElseThrow();
+    assertThat(recovered.index()).isEqualTo(7L);
+    assertThat(broadcasts).containsExactly(recovered);
+    if (journalFirstIndex == 1L) {
+      assertThat(recovering.awaited).flatExtracting(batch -> batch).containsAll(segments);
+      assertThat(recovered.position()).hasValue(5L);
+    } else {
+      assertThat(recovered.position()).isEmpty();
+      assertThat(recovering.rangeReads).doesNotContain(segments.getFirst());
+      assertThat(recovering.awaited)
+          .containsExactly(List.of(LOG_ID.historyManifestKey(HISTORY_ID), segments.getLast()));
+    }
+
+    // when - the next application supplies a new compaction position
+    final var result = upload(leader, 8L);
 
     // then
-    assertThat(result.position())
-        .isEqualTo(UploadedPosition.of(HISTORY_ID.toString(), 8L, 6L, true));
+    assertThat(result.position().index()).isEqualTo(8L);
+    assertThat(result.position().position()).hasValue(6L);
+    assertThat(broadcasts).containsExactly(recovered, result.position());
     assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
+  }
+
+  @Test
+  void shouldNotBroadcastBridgePositionUntilReplicationSucceeds() {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    journal.appendInitial(6);
+    journal.appendInitial(7);
+    uploader(store, journal).build().uploadUpTo(7L);
+    final var bridge = segmentKeys(store).getFirst();
+    final var recovering = new HookedStore(store);
+    final var broadcasts = new ArrayList<UploadedPosition>();
+    final var progress = newProgress();
+    final var leader =
+        uploader(recovering, journal).progress(progress).listener(broadcasts::add).build();
+    recovering.onAwait =
+        keys -> {
+          if (keys.contains(bridge)) {
+            throw new IllegalStateException("bridge replication failed");
+          }
+        };
+
+    // when / then
+    assertThatThrownBy(() -> leader.uploadUpTo(7L)).hasMessage("bridge replication failed");
+    assertThat(progress.verified()).isEmpty();
+    assertThat(broadcasts).isEmpty();
+
+    // when / then - a retry proves the position even without a new upload
+    recovering.onAwait = keys -> {};
+    leader.uploadUpTo(7L);
+    assertThat(broadcasts).containsExactly(UploadedPosition.of(HISTORY_ID.toString(), 7, 5, true));
+  }
+
+  @Test
+  void shouldRejectApplicationsInPlaceOfARecordlessTailAfterCompaction() {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var original = FakeJournal.withApplications(1, 5);
+    original.appendInitial(6);
+    original.appendInitial(7);
+    uploader(store, original).build().uploadUpTo(7L);
+    final var restored = FakeJournal.withApplications(6, 7);
+    final var progress = newProgress();
+
+    // when / then
+    assertThatThrownBy(() -> uploader(store, restored).progress(progress).build().uploadUpTo(7L))
+        .hasMessageContaining("holds other records");
+    assertThat(progress.verified()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void shouldRetryIncompleteTailReadInsteadOfStartingFromScratch(final boolean missing) {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 5);
+    uploader(store, journal).build().uploadUpTo(5L);
+    final var tail = segmentKeys(store).getLast();
+    final var unavailable =
+        new ForwardingObjectStore(store) {
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            if (key.equals(tail)) {
+              return missing ? Optional.empty() : Optional.of(new byte[length - 1]);
+            }
+            return super.getRange(key, offset, length);
+          }
+        };
+    final var progress = newProgress();
+
+    // when / then
+    assertThatThrownBy(
+            () -> uploader(unavailable, journal).progress(progress).build().uploadUpTo(5L))
+        .hasMessageContaining(tail);
+    assertThat(progress.verified()).isEmpty();
+    assertThat(segmentKeys(store)).containsExactly(tail);
   }
 
   @Test
@@ -1273,7 +1745,7 @@ final class LogUploaderTest {
   }
 
   @Test
-  void shouldLookBackBeyondSixteenRecordlessSegmentsToRecoverLastPosition() {
+  void shouldKeepTheVerifiedBridgePositionAcrossManyRecordlessSegments() {
     // given - one application segment followed by 20 recordless segments
     final var store = new InMemoryObjectStore();
     final var journal = new FakeJournal();
@@ -1296,7 +1768,7 @@ final class LogUploaderTest {
   }
 
   @Test
-  void shouldSkipCorruptOrForeignSegmentsWhenLookingBackForRecoveredPosition() {
+  void shouldIgnoreCorruptOrForeignSegmentsWhenVerifyingTheBridge() {
     // given - App(1) at position 777 and recordless segments 2..4, plus segments with a later
     // position 999 that must not be trusted: one of partition 2 and one with corrupt metadata
     final var store = new InMemoryObjectStore();
@@ -1451,6 +1923,29 @@ final class LogUploaderTest {
         .hasMessageContaining("disk usage will grow")
         .hasMessageContaining("unset log-upload-interval")
         .hasMessageContaining("switch the backup store base path");
+  }
+
+  @Test
+  void shouldLookUpStoreTailAfterSwitchingHistoriesWithACachedGap() {
+    // given - the first history has a gap between its store tail and the journal head
+    final var store = new HookedStore(new InMemoryObjectStore());
+    final var journal = FakeJournal.withApplications(1, 10);
+    final var currentHistory = new AtomicReference<>(randomHistory());
+    final var uploader =
+        uploader(store, journal).history(() -> Optional.of(currentHistory.get())).build();
+    uploader.uploadUpTo(3L);
+    journal.compactBefore(7L);
+    assertThat(uploadGap(uploader, 10L).storeLastIndex()).hasValue(3L);
+    final int listsBeforeSwitch = store.lists.get();
+
+    // when
+    final var newHistory = randomHistory();
+    currentHistory.set(newHistory);
+    final var uploaded = upload(uploader, 10L);
+
+    // then - the new history can upload instead of inheriting the gap
+    assertThat(store.lists.get()).isGreaterThan(listsBeforeSwitch);
+    assertThat(uploaded.position().historyId()).isEqualTo(newHistory.historyId().toString());
   }
 
   @Test
@@ -1885,13 +2380,16 @@ final class LogUploaderTest {
     assertThat(result.position().contiguous()).isFalse();
   }
 
-  @Test
-  void shouldLetNewerCheckpointSupersedeStaleNonContiguousProgressOverMarkerlessStoreTail() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldLetNewerCheckpointSupersedeStaleNonContiguousProgressOverMarkerlessStoreTail(
+      final boolean restart) {
     // given - uploads across a gap up to 10; a later leader with the checkpoint at 8 uploaded
     // 11..12 contiguously, but this replica missed that and still holds non-contiguous progress
     final var store = new InMemoryObjectStore();
-    final var staleProgress = newProgress();
-    uploadAcrossGapUpTo10(store, staleProgress);
+    final var progress = FileUploadProgress.open(dir);
+    uploadAcrossGapUpTo10(store, progress);
+    final var staleProgress = restart ? FileUploadProgress.open(dir) : progress;
     final var journal = FakeJournal.withApplications(1, 14);
     assertThat(upload(gapUploader(store, journal, newProgress(), 8L), 12L).position().contiguous())
         .isTrue();
@@ -1953,6 +2451,9 @@ final class LogUploaderTest {
       }
       writer.finish();
     }
+    store.put(
+        LOG_ID.historyManifestKey(HISTORY_ID),
+        HistoryManifest.root(HISTORY_ID, LOG_ID.partitionId(), Instant.EPOCH).toJson());
     store.put(BackupSegmentKey.random(LOG_ID, HISTORY_ID, 10L).key(), segment.toByteArray());
     final var beforeEndProgress = newProgress();
     final var atEndProgress = newProgress();
@@ -2359,8 +2860,11 @@ final class LogUploaderTest {
     return new ForwardingUploadProgress(delegate) {
       @Override
       public boolean advanceIfClearedAt(
-          final UploadedPosition progress, final long expectedClearedAtPosition) {
-        final boolean accepted = super.advanceIfClearedAt(progress, expectedClearedAtPosition);
+          final UploadedPosition progress,
+          final long expectedClearedAtPosition,
+          final long generation) {
+        final boolean accepted =
+            super.advanceIfClearedAt(progress, expectedClearedAtPosition, generation);
         if (accepted && !interfered.getAndSet(true)) {
           interference.run();
         }
@@ -2654,6 +3158,7 @@ final class LogUploaderTest {
     final AtomicInteger lists = new AtomicInteger();
     final List<@Nullable String> listStartAfters = new ArrayList<>();
     final List<Long> listedIndices = new ArrayList<>();
+    final List<String> rangeReads = new ArrayList<>();
     final List<List<String>> awaited = new ArrayList<>();
     Runnable beforeWrite = () -> {};
     Runnable afterSegmentWrite = () -> {};
@@ -2699,6 +3204,12 @@ final class LogUploaderTest {
     }
 
     @Override
+    public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+      rangeReads.add(key);
+      return super.getRange(key, offset, length);
+    }
+
+    @Override
     public void awaitReplication(final Collection<String> keys) {
       awaited.add(List.copyOf(keys));
       onAwait.accept(keys);
@@ -2731,6 +3242,21 @@ final class LogUploaderTest {
     }
 
     @Override
+    public Optional<UploadedPosition> verified() {
+      return delegate.verified();
+    }
+
+    @Override
+    public void beginTerm(final BooleanSupplier stillCurrent) {
+      delegate.beginTerm(stillCurrent);
+    }
+
+    @Override
+    public long generation() {
+      return delegate.generation();
+    }
+
+    @Override
     public long clearedAtPosition() {
       return delegate.clearedAtPosition();
     }
@@ -2757,21 +3283,25 @@ final class LogUploaderTest {
 
     @Override
     public boolean advanceIfClearedAt(
-        final UploadedPosition progress, final long expectedClearedAtPosition) {
-      return delegate.advanceIfClearedAt(progress, expectedClearedAtPosition);
+        final UploadedPosition progress,
+        final long expectedClearedAtPosition,
+        final long generation) {
+      return delegate.advanceIfClearedAt(progress, expectedClearedAtPosition, generation);
     }
 
     @Override
     public boolean resetIfClearedAt(
-        final UploadedPosition progress, final long expectedClearedAtPosition) {
-      return delegate.resetIfClearedAt(progress, expectedClearedAtPosition);
+        final UploadedPosition progress,
+        final long expectedClearedAtPosition,
+        final long generation) {
+      return delegate.resetIfClearedAt(progress, expectedClearedAtPosition, generation);
     }
 
     @Override
     public boolean clearIfMismatchedHistoryAndClearedAt(
-        final String activeHistoryId, final long expectedClearedAtPosition) {
+        final String activeHistoryId, final long expectedClearedAtPosition, final long generation) {
       return delegate.clearIfMismatchedHistoryAndClearedAt(
-          activeHistoryId, expectedClearedAtPosition);
+          activeHistoryId, expectedClearedAtPosition, generation);
     }
   }
 

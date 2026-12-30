@@ -30,6 +30,9 @@ import io.atomix.raft.storage.serializer.EntryType;
 import io.atomix.raft.storage.serializer.MessageHeaderEncoder;
 import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.backup.api.BackupDescriptor;
+import io.camunda.zeebe.backup.api.BackupStatus;
+import io.camunda.zeebe.backup.api.BackupStatusCode;
 import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStoreLayer;
@@ -89,6 +92,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -104,6 +108,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 final class LogUploadPartitionTransitionStepTest {
@@ -112,6 +119,8 @@ final class LogUploadPartitionTransitionStepTest {
   private static final UnaryOperator<Duration> NO_PERIODIC_UPLOAD_DURING_TEST =
       interval -> Duration.ofHours(1);
 
+  private final DeterministicHistorySupplier historySupplier =
+      new DeterministicHistorySupplier("cluster", "tenant");
   private ActorScheduler scheduler;
   private BackupCompressor compressor;
   private TestPartitionTransitionContext context;
@@ -177,6 +186,112 @@ final class LogUploadPartitionTransitionStepTest {
   }
 
   @Test
+  void shouldCancelPendingCheckpointLookupOnStepDown(@TempDir final Path dbDirectory)
+      throws Exception {
+    try (final var db = TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      // given
+      new DbCheckpointState(db, db.createContext())
+          .setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      final var store = mock(BackupStore.class);
+      final var pending = new CompletableFuture<List<BackupStatus>>();
+      when(store.list(any(), any())).thenReturn(pending.orTimeout(5, TimeUnit.SECONDS));
+      final var latest =
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(db, store, 1, historySupplier);
+
+      // when / then
+      Thread.currentThread().interrupt();
+      try {
+        assertThatThrownBy(latest::getAsLong).hasCauseInstanceOf(InterruptedException.class);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        assertThat(pending.isCancelled()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+  }
+
+  private static List<Arguments> checkpointIdentities() {
+    final var history = Optional.of(DeterministicHistorySupplier.historyId("cluster", "tenant"));
+    final var otherHistory = Optional.of(DeterministicHistorySupplier.historyId("other", "tenant"));
+    final var cluster = Optional.of("cluster");
+    final var tenant = Optional.of("tenant");
+    return List.of(
+        Arguments.of(history, cluster, tenant, 120L),
+        Arguments.of(otherHistory, cluster, tenant, -1L),
+        Arguments.of(history, Optional.of("other"), tenant, -1L),
+        Arguments.of(history, cluster, Optional.of("other"), -1L),
+        Arguments.of(Optional.empty(), Optional.empty(), Optional.empty(), 120L),
+        Arguments.of(Optional.empty(), cluster, Optional.empty(), -1L),
+        Arguments.of(Optional.empty(), Optional.empty(), tenant, -1L));
+  }
+
+  @ParameterizedTest
+  @MethodSource("checkpointIdentities")
+  void shouldAcceptOnlyLegacyOrMatchingStreamingCheckpoints(
+      final Optional<UUID> historyId,
+      final Optional<String> clusterId,
+      final Optional<String> tenantId,
+      final long expectedPosition,
+      @TempDir final Path dbDirectory)
+      throws Exception {
+    try (final var db = TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      // given
+      final var state = new DbCheckpointState(db, db.createContext());
+      final var store = mock(BackupStore.class);
+      final var status = mock(BackupStatus.class);
+      final var descriptor = mock(BackupDescriptor.class);
+      when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+      when(status.descriptor()).thenReturn(Optional.of(descriptor));
+      when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of(status)));
+      final var latest =
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(db, store, 1, historySupplier);
+      when(descriptor.historyId()).thenReturn(historyId);
+      when(descriptor.clusterId()).thenReturn(clusterId);
+      when(descriptor.tenantId()).thenReturn(tenantId);
+      when(descriptor.checkpointPosition()).thenReturn(120L);
+      state.setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+
+      // when / then
+      assertThat(latest.getAsLong()).isEqualTo(expectedPosition);
+    }
+  }
+
+  @Test
+  void shouldRecheckMissingBackupAfterOneMinuteAndKeepConfirmedPosition(
+      @TempDir final Path dbDirectory) throws Exception {
+    try (final var db = TestZeebeDbFactory.defaultFactory().createDb(dbDirectory.toFile())) {
+      // given - the checkpoint is not yet visible in the store
+      new DbCheckpointState(db, db.createContext())
+          .setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
+      final var clock = new MockClock();
+      final var store = mock(BackupStore.class);
+      when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+      final var latest =
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(
+              db, store, 1, historySupplier, clock::monotonicTime);
+      assertThat(latest.getAsLong()).isNegative();
+
+      // when - the backup appears before the cached miss expires
+      final var status = mock(BackupStatus.class);
+      final var descriptor = mock(BackupDescriptor.class);
+      when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+      when(status.descriptor()).thenReturn(Optional.of(descriptor));
+      when(descriptor.checkpointPosition()).thenReturn(120L);
+      when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of(status)));
+      clock.add(Duration.ofSeconds(59));
+
+      // then - ticks reuse the miss until the minute is up, then cache the hit indefinitely
+      assertThat(latest.getAsLong()).isNegative();
+      verify(store, times(1)).list(any(), any());
+      clock.add(Duration.ofSeconds(1));
+      assertThat(latest.getAsLong()).isEqualTo(120L);
+      clock.add(Duration.ofMinutes(2));
+      assertThat(latest.getAsLong()).isEqualTo(120L);
+      verify(store, times(2)).list(any(), any());
+    }
+  }
+
+  @Test
   void shouldReadUpdatedLatestBackupPositionsThroughOneTransactionContext(
       @TempDir final Path dbDirectory) throws Exception {
     // given
@@ -185,18 +300,36 @@ final class LogUploadPartitionTransitionStepTest {
       @SuppressWarnings("unchecked")
       final ZeebeDb<ZbColumnFamilies> countingDb = mock(ZeebeDb.class, delegatesTo(zeebeDb));
       final var checkpointState = new DbCheckpointState(zeebeDb, zeebeDb.createContext());
+      final var store = mock(BackupStore.class);
+      final var status = mock(BackupStatus.class);
+      final var descriptor = mock(BackupDescriptor.class);
+      when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
+      when(status.descriptor()).thenReturn(Optional.of(descriptor));
+      when(descriptor.checkpointPosition()).thenReturn(240L);
+      when(store.list(any(), any())).thenReturn(CompletableFuture.completedFuture(List.of(status)));
       final var latestBackupPosition =
-          new LogUploadPartitionTransitionStep.LatestBackupPosition(countingDb);
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(
+              countingDb, store, 1, historySupplier);
 
       // when / then - every read sees the latest backup
       assertThat(latestBackupPosition.getAsLong()).isEqualTo(CheckpointState.NO_CHECKPOINT);
       checkpointState.setLatestBackupInfo(1L, 120L, 1_000L, CheckpointType.SCHEDULED_BACKUP, 1L);
-      assertThat(latestBackupPosition.getAsLong()).isEqualTo(120L);
+      // The retained checkpoint belongs to the previous store.
+      assertThat(latestBackupPosition.getAsLong()).isNegative();
+      assertThat(latestBackupPosition.getAsLong()).isNegative();
+      final var restarted =
+          new LogUploadPartitionTransitionStep.LatestBackupPosition(
+              zeebeDb, store, 1, historySupplier);
+      assertThat(restarted.getAsLong()).isNegative();
       checkpointState.setLatestBackupInfo(2L, 240L, 2_000L, CheckpointType.SCHEDULED_BACKUP, 2L);
+      when(status.statusCode()).thenReturn(BackupStatusCode.IN_PROGRESS);
+      assertThat(latestBackupPosition.getAsLong()).isNegative();
+      when(status.statusCode()).thenReturn(BackupStatusCode.COMPLETED);
       assertThat(latestBackupPosition.getAsLong()).isEqualTo(240L);
 
       // then - without creating a transaction context, with its native resources, per read
       verify(countingDb, times(1)).createContext();
+      verify(store, times(4)).list(any(), any());
     }
   }
 
@@ -591,7 +724,7 @@ final class LogUploadPartitionTransitionStepTest {
     final var result = uploader.uploadUpTo(52L);
 
     // then - uploads start at the journal head as a new range instead of failing on a gap
-    assertThat(initialStart).isEqualTo(new InitialUploadStart(50L, 49L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(50L, 49L, 100L));
     assertThat(result).isInstanceOf(LogUploader.UploadResult.Uploaded.class);
     assertThat(progress.current().orElseThrow().index()).isEqualTo(52L);
     assertThat(progress.current().orElseThrow().contiguous()).isFalse();
@@ -640,7 +773,7 @@ final class LogUploadPartitionTransitionStepTest {
     final var result = failoverUploader.uploadUpTo(52L);
 
     // then
-    assertThat(result).isEqualTo(new LogUploader.UploadResult.UpToDate(52L));
+    assertThat(result).isEqualTo(new LogUploader.UploadResult.UpToDate(52L, 100L));
   }
 
   @Test
@@ -653,7 +786,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(100L, 12L, () -> new StubJournalReader(records));
 
     // then
-    assertThat(initialStart).isEqualTo(InitialUploadStart.of(11L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(11L, 11L, 100L));
   }
 
   @Test
@@ -666,7 +799,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(1_200L, 50L, () -> new StubJournalReader(records));
 
     // then
-    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 120L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 120L, 1_200L));
   }
 
   @Test
@@ -679,7 +812,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(1_200L, 0L, () -> new StubJournalReader(records));
 
     // then
-    assertThat(initialStart).isEqualTo(new InitialUploadStart(1L, 120L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(1L, 120L, 1_200L));
   }
 
   @Test
@@ -692,7 +825,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(300L, 50L, () -> new StubJournalReader(records));
 
     // then - the pre-head checkpoint index tells the uploader the backup was compacted
-    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 50L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 50L, 300L));
   }
 
   @Test
@@ -705,7 +838,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(300L, 100L, () -> new StubJournalReader(records));
 
     // then - uploads start at the first retained entry instead of skipping 51..100
-    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 50L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(51L, 50L, 300L));
   }
 
   @Test
@@ -718,7 +851,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(300L, 50L, () -> new StubJournalReader(records));
 
     // then
-    assertThat(initialStart).isEqualTo(InitialUploadStart.of(30L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(30L, 30L, 300L));
   }
 
   @Test
@@ -731,7 +864,7 @@ final class LogUploadPartitionTransitionStepTest {
         InitialUploadStartIndex.resolve(1_400L, 50L, () -> new StubJournalReader(records));
 
     // then - no false gap before the head
-    assertThat(initialStart).isEqualTo(new InitialUploadStart(131L, 140L));
+    assertThat(initialStart).isEqualTo(new InitialUploadStart(131L, 140L, 1_400L));
   }
 
   /**
@@ -793,7 +926,7 @@ final class LogUploadPartitionTransitionStepTest {
     assertThatThrownBy(initialStart::get)
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("checkpoint state unavailable");
-    assertThat(initialStart.get()).isEqualTo(InitialUploadStart.of(11L));
+    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(11L, 11L, 100L));
   }
 
   @Test
@@ -816,7 +949,7 @@ final class LogUploadPartitionTransitionStepTest {
     assertThatThrownBy(initialStart::get)
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("snapshot store unavailable");
-    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(51L, 120L));
+    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(51L, 120L, 1_200L));
   }
 
   @Test
@@ -846,8 +979,8 @@ final class LogUploadPartitionTransitionStepTest {
     final var second = initialStart.get();
 
     // then - the second upload tick reuses the first resolution of the same backup position
-    assertThat(first).isEqualTo(InitialUploadStart.of(11L));
-    assertThat(second).isEqualTo(InitialUploadStart.of(11L));
+    assertThat(first).isEqualTo(new InitialUploadStart(11L, 11L, 100L));
+    assertThat(second).isEqualTo(new InitialUploadStart(11L, 11L, 100L));
     assertThat(backupPositionReads).hasValue(2);
     assertThat(snapshotReads).hasValue(1);
     assertThat(openedReaders).hasValue(1);
@@ -862,13 +995,13 @@ final class LogUploadPartitionTransitionStepTest {
     final var initialStart =
         new InitialUploadStartIndex(
             backupPosition::get, () -> 0L, () -> new StubJournalReader(records));
-    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 49L));
+    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 49L, 100L));
 
     // when - a newer backup is confirmed at position 510, retained at index 52
     backupPosition.set(510L);
 
     // then - its retained checkpoint can supersede the gap
-    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 52L));
+    assertThat(initialStart.get()).isEqualTo(new InitialUploadStart(50L, 52L, 510L));
   }
 
   private static PersistedSnapshotStore registeringSnapshotStore() {
