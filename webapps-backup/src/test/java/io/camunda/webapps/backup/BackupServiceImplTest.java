@@ -14,6 +14,7 @@ import io.camunda.search.connect.configuration.ConnectConfiguration;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
 import io.camunda.webapps.backup.BackupException.BackupAlreadyRunningException;
 import io.camunda.webapps.backup.BackupException.IndexNotFoundException;
+import io.camunda.webapps.backup.BackupException.ResourceNotFoundException;
 import io.camunda.webapps.backup.BackupService.SnapshotRequest;
 import io.camunda.webapps.backup.repository.BackupRepositoryProps;
 import io.camunda.webapps.backup.repository.SnapshotNameProvider;
@@ -188,6 +189,56 @@ public class BackupServiceImplTest {
         .hasMessage("Another backup is running at the moment");
   }
 
+  @Test
+  public void shouldReportInProgressWhileSnapshotsAreQueuedAndNoneExists() {
+    // given a backup whose snapshots stay queued, because the executor never runs them
+    backupService = makeBackupService(DEFAULT_BACKUP_PRIORITIES, command -> {});
+    backupService.takeBackup(new TakeBackupRequestDto().setBackupId(1L).setSkipSchemaCheck(true));
+
+    // when
+    final var backupState = backupService.getBackupState(1L);
+
+    // then
+    assertThat(backupState)
+        .isEqualTo(
+            new GetBackupStateResponseDto(1L)
+                .setState(BackupStateDto.IN_PROGRESS)
+                .setDetails(List.of()));
+  }
+
+  @Test
+  public void shouldNotFindAnUnknownBackupWhileAnotherBackupIsQueued() {
+    // given
+    backupService = makeBackupService(DEFAULT_BACKUP_PRIORITIES, command -> {});
+    backupService.takeBackup(new TakeBackupRequestDto().setBackupId(1L).setSkipSchemaCheck(true));
+
+    // when
+    assertThatThrownBy(() -> backupService.getBackupState(2L))
+        // then
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  public void shouldNotFindAnUnknownBackup() {
+    // when
+    assertThatThrownBy(() -> backupService.getBackupState(1L))
+        // then
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  public void shouldNotFindABackupWhoseFirstSnapshotFailed() {
+    // given a snapshot which fails without being created, which clears the queue
+    backupRepository.failSnapshots = true;
+    backupService = makeBackupService(DEFAULT_BACKUP_PRIORITIES, Runnable::run);
+    backupService.takeBackup(new TakeBackupRequestDto().setBackupId(1L).setSkipSchemaCheck(true));
+
+    // when
+    assertThatThrownBy(() -> backupService.getBackupState(1L))
+        // then
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
   private void waitForAllTasks() {
     try {
       // wait for the executor to process all tasks
@@ -206,6 +257,7 @@ public class BackupServiceImplTest {
     Map<Long, List<SnapshotRequest>> snapshotRequests = new HashMap<>();
     Set<String> removedSnasphotNames = new HashSet<>();
     Map<Long, Metadata> metadata = new HashMap<>();
+    boolean failSnapshots;
     private final String repositoryName;
     private final Set<String> missingIndices = new HashSet<>();
 
@@ -245,7 +297,11 @@ public class BackupServiceImplTest {
     public GetBackupStateResponseDto getBackupState(
         final String repositoryName, final Long backupId) {
       validateRepositoryExists(repositoryName);
-      return backups.get(backupId);
+      final var backup = backups.get(backupId);
+      if (backup == null) {
+        throw new ResourceNotFoundException("No backup with id [%s] found.".formatted(backupId));
+      }
+      return backup;
     }
 
     @Override
@@ -289,6 +345,10 @@ public class BackupServiceImplTest {
     public void executeSnapshotting(
         final SnapshotRequest snapshotRequest, final Runnable onSuccess, final Runnable onFailure) {
       validateRepositoryExists(snapshotRequest.repositoryName());
+      if (failSnapshots) {
+        onFailure.run();
+        return;
+      }
       final var id = snapshotNameProvider.extractBackupId(snapshotRequest.snapshotName());
       final var backup = backups.getOrDefault(id, new GetBackupStateResponseDto(id));
       snapshotRequests
