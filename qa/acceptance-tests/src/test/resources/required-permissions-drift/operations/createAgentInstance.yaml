@@ -1,0 +1,20 @@
+request:
+  method: POST
+  path: /v2/agent-instances
+  body:
+    elementInstanceKey: "{fresh.agentJob.elementInstanceKey}"
+    jobKey: "{fresh.agentJob.jobKey}"
+    jobLeaseToken: "{fresh.agentJob.jobLeaseToken}"
+    history:
+      - historyItemId: "{uuid}"
+        loopIteration: 1
+        role: CONFIGURATION
+        content:
+          - contentType: TEXT
+            text: configuration
+        producedAt: "2026-01-01T00:00:00Z"
+        model: gpt-4o
+        provider: openai
+        systemPrompt:
+          - contentType: TEXT
+            text: You are a helpful assistant.

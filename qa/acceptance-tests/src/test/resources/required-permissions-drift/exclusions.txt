@@ -48,20 +48,7 @@ getClusterUpgradeStatus: declares no permission
 getClusterTopology: declares no permission
 
 # --- Pending: no recipe yet (this section must be empty before the drift IT counts as complete) ---
-getAgentDefinition: pending, no recipe yet
-searchAgentDefinitions: pending, no recipe yet
-createAgentInstance: pending, no recipe yet
-getAgentInstance: pending, no recipe yet
-updateAgentInstance: pending, no recipe yet
-searchAgentInstances: pending, no recipe yet
 searchAgentInstanceHistory: pending, no recipe yet
-searchBatchOperationItems: pending, no recipe yet
-searchBatchOperations: pending, no recipe yet
-getBatchOperation: pending, no recipe yet
-cancelBatchOperation: pending, no recipe yet
-resumeBatchOperation: pending, no recipe yet
-suspendBatchOperation: pending, no recipe yet
-getClock: pending, no recipe yet
 pinClock: pending, no recipe yet
 addClock: pending, no recipe yet
 resetClock: pending, no recipe yet
@@ -69,7 +56,6 @@ createDeployment: pending, no recipe yet
 createDocument: pending, no recipe yet
 createDocuments: pending, no recipe yet
 createDocumentLink: pending, no recipe yet
-getExportingStatus: pending, no recipe yet
 pauseExporting: pending, no recipe yet
 resumeExporting: pending, no recipe yet
 evaluateExpression: pending, no recipe yet (declares a dynamic permission)
@@ -97,8 +83,6 @@ searchUserTaskVariables: pending, no recipe yet
 activateProbes: pending, no recipe yet
 answerProbe: pending, no recipe yet
 createProbe: pending, no recipe yet
-getCase: pending, no recipe yet
-searchCases: pending, no recipe yet
 getVariableHistoryItem: pending, no recipe yet
 searchVariableHistory: pending, no recipe yet
 suspendProcessDefinitions: pending, no recipe yet

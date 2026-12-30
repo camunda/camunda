@@ -24,7 +24,8 @@ public final class Seeds {
           ResourceSeeds.seeds(),
           TenantSeeds.seeds(),
           ProcessSeeds.seeds(),
-          ExecutionSeeds.seeds());
+          ExecutionSeeds.seeds(),
+          BatchAgentCaseSeeds.seeds());
 
   private Seeds() {}
 
