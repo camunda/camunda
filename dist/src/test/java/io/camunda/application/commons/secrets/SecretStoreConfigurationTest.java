@@ -482,7 +482,9 @@ class SecretStoreConfigurationTest {
     // when
     final var registries = registries(resolver);
 
-    // then the default tenant reads from it, without calling Vault at startup
+    // then the default tenant reads from it. Its token file is missing, so the startup check ends
+    // at the failed
+    // sign-in and never calls Vault
     assertThat(
             defaultStoreOf(registries, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
                 .is(HashiCorpVaultSecretStore.class))

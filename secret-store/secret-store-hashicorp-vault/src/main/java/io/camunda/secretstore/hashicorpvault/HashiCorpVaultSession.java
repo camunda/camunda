@@ -112,6 +112,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private final ScheduledThreadPoolExecutor scheduler;
   private final AtomicReference<@Nullable Vault> current = new AtomicReference<>();
   private final Set<CompletableFuture<Vault>> requests = ConcurrentHashMap.newKeySet();
+  // how the first attempt to sign in ended, once the session has logged it: true if it worked
+  private final CompletableFuture<Boolean> firstSignIn = new CompletableFuture<>();
 
   // only touched by the scheduler thread, which also renews the token
   private @Nullable ScheduledFuture<?> renewalTask;
@@ -238,6 +240,23 @@ final class HashiCorpVaultSession implements AutoCloseable {
     retryDelay = minRetryDelay;
   }
 
+  /**
+   * Waits for the first attempt to sign in to end, which the session has logged by then.
+   *
+   * @return whether the attempt worked, or {@code null} if it has not ended in time. A token method
+   *     counts as signed in once it has read its token, and a closed session as not signed in
+   */
+  @Nullable Boolean awaitFirstSignIn(final Duration timeout) throws InterruptedException {
+    try {
+      return firstSignIn.get(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
+    } catch (final TimeoutException e) {
+      return null;
+    } catch (final ExecutionException e) {
+      // never completed exceptionally
+      throw new IllegalStateException(e);
+    }
+  }
+
   /** Starts signing in, in the background. */
   void start() {
     scheduler.execute(this::attempt);
@@ -267,6 +286,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   public void close() {
     closed = true;
     metrics.markClosed();
+    firstSignIn.complete(false);
     scheduler.shutdownNow();
     current.set(null);
     // a request still queued was dropped by shutdownNow: its caller must not wait for it
@@ -580,6 +600,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       final var wasRefused = refused;
       refused = e instanceof SignInRefusedException;
       failed(e);
+      firstSignIn.complete(false);
       retryPending = true;
       retryDelay = delayAfterFailure(retryDelay, wasRefused, refused, minRetryDelay, maxRetryDelay);
       scheduleRetry();
@@ -611,6 +632,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
     cancel(retryTask);
     cancel(renewalTask);
     signedIn();
+    firstSignIn.complete(true);
     scheduleRenewal(signedIn, signedIn.lease(), started);
   }
 

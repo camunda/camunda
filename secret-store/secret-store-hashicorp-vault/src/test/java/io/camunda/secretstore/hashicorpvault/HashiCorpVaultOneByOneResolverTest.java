@@ -689,7 +689,11 @@ final class HashiCorpVaultOneByOneResolverTest {
       final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
       try (final var store =
           HashiCorpVaultSecretStore.fromConfig(
-              StoreIdentity.DEFAULT, config.build(), ENVIRONMENT, new SimpleMeterRegistry())) {
+              StoreIdentity.DEFAULT,
+              config.build(),
+              ENVIRONMENT,
+              new SimpleMeterRegistry(),
+              StartupCheck.NONE)) {
 
         // when, then: the check that the store is signed in comes before the name check
         assertThatThrownBy(() -> store.resolve(Set.of("name")))
@@ -771,7 +775,11 @@ final class HashiCorpVaultOneByOneResolverTest {
     tweak.accept(config);
     final var store =
         HashiCorpVaultSecretStore.fromConfig(
-            StoreIdentity.DEFAULT, config.build(), ENVIRONMENT, new SimpleMeterRegistry());
+            StoreIdentity.DEFAULT,
+            config.build(),
+            ENVIRONMENT,
+            new SimpleMeterRegistry(),
+            StartupCheck.NONE);
     try {
       await()
           .atMost(PATIENCE)

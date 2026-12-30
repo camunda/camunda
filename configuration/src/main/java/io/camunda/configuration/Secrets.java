@@ -1272,6 +1272,17 @@ public class Secrets {
    * does). Without it, a path the policy denies is reported as unavailable once a sign-in cannot
    * run, or makes the store sign in again every 30 seconds, and a token revoked meanwhile is not
    * told from a denial. A policy added to the role is picked up at the next sign-in, not on a 403.
+   *
+   * <p>When the store is built it signs in and makes that same call once, and logs whether Vault
+   * accepts its token. The cluster starts whatever the answer, and the check is not repeated. The
+   * store counts its failed sign-ins and renewals, and reports the seconds the token has left, as
+   * {@code camunda.secret.store.signin.failures}, {@code
+   * camunda.secret.store.token.renewal.failures} and {@code camunda.secret.store.token.remaining}.
+   *
+   * <p>Do not use a token limited in its uses ({@code token_num_uses}): the check and every 403 use
+   * it up. A store that signs in with AppRole or Kubernetes passes a 403 on as access denied for
+   * the first 30 seconds of a token, then signs in again; a store that reads its token from a file
+   * or variable reports Vault unavailable until the token is replaced.
    */
   public static class HashiCorpVaultStore {
 
@@ -1433,7 +1444,10 @@ public class Secrets {
      * the store from an IO-bound actor thread shared with every partition's exporter, so a long
      * call there stalls exporting broker-wide (camunda/camunda#62869). A sign-in is such a call
      * too: raise this if Vault is slow to answer one, for example while it verifies a Kubernetes
-     * token. Must be positive. Defaults to 5 seconds.
+     * token. Building the store waits for the first sign-in for this long and two seconds, and then
+     * makes one call to check the token for this long, so a Vault that does not answer delays the
+     * start of the cluster, or of a physical tenant, by up to twice this and two seconds, the store
+     * for the tenant's configuration secrets included. Must be positive. Defaults to 5 seconds.
      */
     private Duration callTimeout = DEFAULT_CALL_TIMEOUT;
 

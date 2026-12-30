@@ -60,6 +60,9 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
   /**
    * Builds a store from configuration, with the resolver its container path setting selects.
    *
+   * <p>Returns once the store has checked that Vault accepts its token, see {@link StartupCheck}:
+   * about twice the call timeout at most, whatever the outcome.
+   *
    * @param meterRegistry where the store registers its meters, which the registry tags with the
    *     physical tenant
    * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
@@ -71,22 +74,46 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
       final HashiCorpVaultStoreConfig config,
       final MeterRegistry meterRegistry) {
     return fromConfig(
-        new StoreIdentity(physicalTenantId, storeId), config, System::getenv, meterRegistry);
+        new StoreIdentity(physicalTenantId, storeId),
+        config,
+        System::getenv,
+        meterRegistry,
+        StartupCheck::probe);
   }
 
   /**
    * @param environment where {@code secretIdEnv} and {@code tokenEnv} are read from
+   * @param startupCheck what is done once the store has started to sign in, before it is returned
    */
   static HashiCorpVaultSecretStore fromConfig(
       final StoreIdentity identity,
       final HashiCorpVaultStoreConfig config,
       final Function<String, @Nullable String> environment,
-      final MeterRegistry meterRegistry) {
-    final var clients = new HashiCorpVaultClients(config, identity);
-    final var metrics = new HashiCorpVaultMetrics(meterRegistry, identity.storeId());
-    final var session = new HashiCorpVaultSession(config, clients, environment, identity, metrics);
-    session.start();
-    return new HashiCorpVaultSecretStore(resolverFor(config, clients, session), clients, session);
+      final MeterRegistry meterRegistry,
+      final StartupCheck startupCheck) {
+    HashiCorpVaultClients clients = null;
+    HashiCorpVaultSession session = null;
+    try {
+      clients = new HashiCorpVaultClients(config, identity);
+      final var metrics = new HashiCorpVaultMetrics(meterRegistry, identity.storeId());
+      session = new HashiCorpVaultSession(config, clients, environment, identity, metrics);
+      session.start();
+      startupCheck.run(session, clients, config, identity);
+      return new HashiCorpVaultSecretStore(resolverFor(config, clients, session), clients, session);
+    } catch (final Throwable e) {
+      // what was built holds threads, and the caller gets no store to close
+      try {
+        if (session != null) {
+          session.close();
+        }
+        if (clients != null) {
+          clients.close();
+        }
+      } catch (final Throwable closing) {
+        e.addSuppressed(closing);
+      }
+      throw e;
+    }
   }
 
   private static HashiCorpVaultSecretResolver resolverFor(
