@@ -22,6 +22,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.search.enums.BatchOperationState;
 import io.camunda.client.api.search.enums.BatchOperationType;
+import io.camunda.client.api.search.response.Variable;
 import io.camunda.qa.util.auth.Authenticated;
 import io.camunda.qa.util.auth.Permissions;
 import io.camunda.qa.util.auth.TestUser;
@@ -212,6 +213,45 @@ class ProcessInstanceAuthorizationIT {
   }
 
   @Test
+  void searchEffectiveVariablesShouldReturnForAuthorizedElementInstance(
+      @Authenticated(ADMIN) final CamundaClient adminClient,
+      @Authenticated(USER1) final CamundaClient camundaClient) {
+    // given - foo is local to taskAIncident, so only that element instance sees it
+    final var elementInstanceKey =
+        getElementInstanceKey(adminClient, PROCESS_ID_1, "taskAIncident");
+    // when
+    final var result =
+        camundaClient
+            .newElementInstanceEffectiveVariableSearchRequest(elementInstanceKey)
+            .send()
+            .join();
+    // then
+    assertThat(result.items()).extracting(Variable::getName).containsExactly("foo");
+  }
+
+  @Test
+  void searchEffectiveVariablesShouldReturnForbiddenForUnauthorizedElementInstance(
+      @Authenticated(ADMIN) final CamundaClient adminClient,
+      @Authenticated(USER1) final CamundaClient camundaClient) {
+    // given
+    final var elementInstanceKey = getAnyElementInstanceKey(adminClient, PROCESS_ID_2);
+    // when
+    final ThrowingCallable executeSearch =
+        () ->
+            camundaClient
+                .newElementInstanceEffectiveVariableSearchRequest(elementInstanceKey)
+                .send()
+                .join();
+    // then
+    final var problemException =
+        assertThatExceptionOfType(ProblemException.class).isThrownBy(executeSearch).actual();
+    assertThat(problemException.code()).isEqualTo(403);
+    assertThat(problemException.details().getDetail())
+        .isEqualTo(
+            "Unauthorized to perform operation 'READ_PROCESS_INSTANCE' on resource 'PROCESS_DEFINITION'");
+  }
+
+  @Test
   public void searchShouldReturnAuthorizedIncidents(
       @Authenticated(USER1) final CamundaClient camundaClient) {
     // when
@@ -376,6 +416,18 @@ class ProcessInstanceAuthorizationIT {
     return camundaClient
         .newElementInstanceSearchRequest()
         .filter(f -> f.processDefinitionId(processId))
+        .send()
+        .join()
+        .items()
+        .getFirst()
+        .getElementInstanceKey();
+  }
+
+  private long getElementInstanceKey(
+      final CamundaClient camundaClient, final String processId, final String elementId) {
+    return camundaClient
+        .newElementInstanceSearchRequest()
+        .filter(f -> f.processDefinitionId(processId).elementId(elementId))
         .send()
         .join()
         .items()
