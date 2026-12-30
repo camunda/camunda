@@ -134,7 +134,13 @@ public final class MarkerIndex implements RecordIndex {
       try {
         final var records = reader.readRecords(entry.data());
         for (RawLogRecord record; (record = records.next()) != null; ) {
-          final var marker = decoder.decode(entry.index(), record);
+          final Marker marker;
+          try {
+            marker = decoder.decode(entry.index(), record);
+          } catch (final BackupLogException unreadable) {
+            // Record boundaries are known. Skip only this record, not framing or consumer failures.
+            continue;
+          }
           if (marker != null) {
             consumer.accept(marker);
           }

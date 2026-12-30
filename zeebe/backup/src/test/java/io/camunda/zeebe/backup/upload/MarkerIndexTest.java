@@ -214,19 +214,9 @@ final class MarkerIndexTest {
 
   @ParameterizedTest(name = "invalid metadata {index}")
   @MethodSource("invalidMetadata")
-  void shouldOmitIndexAndFailScanForInvalidMetadata(final BufferWriter metadata)
+  void shouldOmitIndexAndSkipInvalidMetadataDuringScan(final BufferWriter metadata)
       throws IOException {
-    // given
-    journal.appendRecord(1, 91, 9999, metadata, marker(1, 1));
-
-    // when
-    final var segment = upload(1, 1);
-
-    // then
-    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKER_INDEX);
-    assertThatThrownBy(() -> markers(1, 1))
-        .isInstanceOf(BackupLogException.class)
-        .hasMessage("Invalid marker record at position 91");
+    assertScanSkipsUnreadableRecord(metadata, marker(2, 2));
   }
 
   private static BufferWriter metadata(final int blockLength, final int metadataLength) {
@@ -247,21 +237,25 @@ final class MarkerIndexTest {
 
   @ParameterizedTest(name = "invalid checkpoint {index}")
   @MethodSource("invalidValues")
-  void shouldUploadButNeverPublishPartialEvidenceOrLeakInvalidValues(final BufferWriter invalid)
+  void shouldOmitIndexAndSkipInvalidCheckpointDuringScan(final BufferWriter invalid)
       throws IOException {
+    assertScanSkipsUnreadableRecord(checkpointMetadata(CheckpointIntent.CREATED), invalid);
+  }
+
+  private void assertScanSkipsUnreadableRecord(
+      final BufferWriter metadata, final BufferWriter value) throws IOException {
     // given
     checkpoint(1, CheckpointIntent.CREATED, marker(1, 1));
-    checkpoint(2, CheckpointIntent.CREATED, invalid);
+    journal.appendRecord(2, 92, 9999, metadata, value);
     checkpoint(3, CheckpointIntent.CREATED, marker(3, 3));
+
     // when
     final var segment = upload(1, 3);
+
     // then
     assertThat(segment.metadata().unknown()).doesNotContainKey(MARKER_INDEX);
-    assertThat(markers(3, 3)).containsExactly(new Marker(3, 3, 3, 1234, 3));
-    assertThatThrownBy(() -> markers(1, 3))
-        .isInstanceOf(BackupLogException.class)
-        .hasMessage("Invalid marker record at position 92")
-        .hasNoCause();
+    assertThat(markers(1, 3))
+        .containsExactly(new Marker(1, 1, 1, 1234, 3), new Marker(3, 3, 3, 1234, 3));
   }
 
   @Test
