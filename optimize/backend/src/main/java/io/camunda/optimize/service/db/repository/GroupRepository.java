@@ -46,6 +46,15 @@ public interface GroupRepository {
   boolean insertIfAbsent(GroupDto group);
 
   /**
+   * Creates the group only if none with the same id exists, atomically. Unlike {@link
+   * #insertIfAbsent}, members already stored under this id are kept, so writers that each create
+   * the group and then add its members never delete each other's members.
+   *
+   * @return whether the group was created
+   */
+  boolean createIfAbsent(GroupDto group);
+
+  /**
    * Replaces the fields of an existing group; its members are kept.
    *
    * @return false when the group does not exist, in which case nothing is written

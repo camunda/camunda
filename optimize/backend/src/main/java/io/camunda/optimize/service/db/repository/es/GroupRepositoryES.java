@@ -149,6 +149,11 @@ public class GroupRepositoryES implements GroupRepository {
       return false;
     }
     deleteOrphanedMembers(group.groupId());
+    return createIfAbsent(group);
+  }
+
+  @Override
+  public boolean createIfAbsent(final GroupDto group) {
     try {
       index(group, OpType.Create);
       return true;

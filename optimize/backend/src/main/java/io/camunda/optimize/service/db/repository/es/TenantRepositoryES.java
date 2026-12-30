@@ -138,6 +138,11 @@ public class TenantRepositoryES implements TenantRepository {
       return false;
     }
     deleteOrphanedMembers(tenant.tenantId());
+    return createIfAbsent(tenant);
+  }
+
+  @Override
+  public boolean createIfAbsent(final TenantDto tenant) {
     try {
       index(tenant, OpType.Create);
       return true;

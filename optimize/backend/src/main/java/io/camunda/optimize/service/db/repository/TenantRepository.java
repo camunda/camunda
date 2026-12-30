@@ -44,6 +44,15 @@ public interface TenantRepository {
   boolean insertIfAbsent(TenantDto tenant);
 
   /**
+   * Creates the tenant only if none with the same id exists, atomically. Unlike {@link
+   * #insertIfAbsent}, members already stored under this id are kept, so writers that each create
+   * the tenant and then add its members never delete each other's members.
+   *
+   * @return whether the tenant was created
+   */
+  boolean createIfAbsent(TenantDto tenant);
+
+  /**
    * Replaces the fields of an existing tenant; its members are kept.
    *
    * @return false when the tenant does not exist, in which case nothing is written

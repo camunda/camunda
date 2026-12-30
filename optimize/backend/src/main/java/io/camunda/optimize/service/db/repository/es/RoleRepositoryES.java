@@ -135,6 +135,11 @@ public class RoleRepositoryES implements RoleRepository {
       return false;
     }
     deleteOrphanedMembers(role.roleId());
+    return createIfAbsent(role);
+  }
+
+  @Override
+  public boolean createIfAbsent(final RoleDto role) {
     try {
       index(role, OpType.Create);
       return true;

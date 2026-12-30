@@ -123,6 +123,11 @@ public class GroupRepositoryOS implements GroupRepository {
       return false;
     }
     osClient.deleteByQuery(membersOf(group.groupId()), true, true, GROUP_INDEX_NAME);
+    return createIfAbsent(group);
+  }
+
+  @Override
+  public boolean createIfAbsent(final GroupDto group) {
     try {
       index(group, OpType.Create);
       return true;

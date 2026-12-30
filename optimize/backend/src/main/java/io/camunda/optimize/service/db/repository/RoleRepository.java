@@ -49,6 +49,15 @@ public interface RoleRepository {
   boolean insertIfAbsent(RoleDto role);
 
   /**
+   * Creates the role only if none with the same id exists, atomically. Unlike {@link
+   * #insertIfAbsent}, members already stored under this id are kept, so writers that each create
+   * the role and then add its members never delete each other's members.
+   *
+   * @return whether the role was created
+   */
+  boolean createIfAbsent(RoleDto role);
+
+  /**
    * Replaces the fields of an existing role; its members are kept.
    *
    * @return false when the role does not exist, in which case nothing is written

@@ -38,11 +38,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** In-memory access store repositories, for testing the code that reads and writes the store. */
-final class InMemoryAccessStore {
+public final class InMemoryAccessStore {
 
   private InMemoryAccessStore() {}
 
-  static final class InMemoryRoles implements RoleRepository {
+  public static final class InMemoryRoles implements RoleRepository {
 
     private final Map<String, RoleDto> roles = new HashMap<>();
     private final Map<String, List<RoleMemberDto>> members = new HashMap<>();
@@ -92,6 +92,11 @@ final class InMemoryAccessStore {
       members.remove(role.roleId());
       roles.put(role.roleId(), role);
       return true;
+    }
+
+    @Override
+    public boolean createIfAbsent(final RoleDto role) {
+      return roles.putIfAbsent(role.roleId(), role) == null;
     }
 
     @Override
@@ -169,7 +174,7 @@ final class InMemoryAccessStore {
     }
   }
 
-  static final class InMemoryGroups implements GroupRepository {
+  public static final class InMemoryGroups implements GroupRepository {
 
     private final Map<String, GroupDto> groups = new HashMap<>();
     private final Map<String, List<GroupMemberDto>> members = new HashMap<>();
@@ -210,6 +215,11 @@ final class InMemoryAccessStore {
       members.remove(group.groupId());
       groups.put(group.groupId(), group);
       return true;
+    }
+
+    @Override
+    public boolean createIfAbsent(final GroupDto group) {
+      return groups.putIfAbsent(group.groupId(), group) == null;
     }
 
     @Override
@@ -287,7 +297,7 @@ final class InMemoryAccessStore {
     }
   }
 
-  static final class InMemoryTenants implements TenantRepository {
+  public static final class InMemoryTenants implements TenantRepository {
 
     private final Map<String, TenantDto> tenants = new HashMap<>();
     private final Map<String, List<TenantMemberDto>> members = new HashMap<>();
@@ -333,6 +343,11 @@ final class InMemoryAccessStore {
       members.remove(tenant.tenantId());
       tenants.put(tenant.tenantId(), tenant);
       return true;
+    }
+
+    @Override
+    public boolean createIfAbsent(final TenantDto tenant) {
+      return tenants.putIfAbsent(tenant.tenantId(), tenant) == null;
     }
 
     @Override
@@ -410,7 +425,7 @@ final class InMemoryAccessStore {
     }
   }
 
-  static final class InMemoryMappingRules implements MappingRuleRepository {
+  public static final class InMemoryMappingRules implements MappingRuleRepository {
 
     private final Map<String, MappingRuleDto> mappingRules = new HashMap<>();
 
@@ -469,7 +484,7 @@ final class InMemoryAccessStore {
     }
   }
 
-  static final class InMemoryAuthorizations implements AuthorizationRepository {
+  public static final class InMemoryAuthorizations implements AuthorizationRepository {
 
     private final Map<String, AuthorizationDto> authorizations = new HashMap<>();
 
@@ -478,7 +493,7 @@ final class InMemoryAccessStore {
       return Optional.ofNullable(authorizations.get(id));
     }
 
-    List<AuthorizationDto> getAll() {
+    public List<AuthorizationDto> getAll() {
       return List.copyOf(authorizations.values());
     }
 

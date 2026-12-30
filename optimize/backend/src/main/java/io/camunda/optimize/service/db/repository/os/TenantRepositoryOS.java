@@ -109,6 +109,11 @@ public class TenantRepositoryOS implements TenantRepository {
       return false;
     }
     osClient.deleteByQuery(membersOf(tenant.tenantId()), true, true, TENANT_INDEX_NAME);
+    return createIfAbsent(tenant);
+  }
+
+  @Override
+  public boolean createIfAbsent(final TenantDto tenant) {
     try {
       index(tenant, OpType.Create);
       return true;

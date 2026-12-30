@@ -111,6 +111,11 @@ public class RoleRepositoryOS implements RoleRepository {
       return false;
     }
     osClient.deleteByQuery(membersOf(role.roleId()), true, true, ROLE_INDEX_NAME);
+    return createIfAbsent(role);
+  }
+
+  @Override
+  public boolean createIfAbsent(final RoleDto role) {
     try {
       index(role, OpType.Create);
       return true;
