@@ -153,13 +153,23 @@ public final class TestSearchContainers {
    * the same thing and the Camunda SQL scripts to not support a schema prefix out of the box.
    * Therefore, we just use the default user but run the full create script to simulate the manual
    * user setup.
+   *
+   * <p>The script runs in SQL*Plus, because the JDBC init scripts of Testcontainers cannot handle
+   * the slash that ends a PL/SQL block.
    */
   public static OracleContainer createManualOracleContainer() {
     return new OracleContainer(ORACLE_IMAGE)
         .withDatabaseName(CAMUNDA_DATABASE)
         .withUsername(CAMUNDA_USER)
         .withPassword(CAMUNDA_PASSWORD)
-        .withInitScripts("liquibase/sql/create/oracle/oracle_master.sql")
+        .withClasspathResourceMapping(
+            "liquibase/sql/create/oracle/oracle_master.sql",
+            "/tmp/oracle_master.sql",
+            BindMode.READ_ONLY)
+        .withClasspathResourceMapping(
+            "db-init-scripts/oracle-run-create-script.sh",
+            "/container-entrypoint-initdb.d/oracle-run-create-script.sh",
+            BindMode.READ_ONLY)
         .withStartupTimeout(STARTUP_TIMEOUT);
   }
 

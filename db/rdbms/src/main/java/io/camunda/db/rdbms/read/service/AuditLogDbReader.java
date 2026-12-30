@@ -10,14 +10,17 @@ package io.camunda.db.rdbms.read.service;
 import io.camunda.db.rdbms.read.RdbmsReaderConfig;
 import io.camunda.db.rdbms.read.domain.AuditLogAuthorizationFilter;
 import io.camunda.db.rdbms.read.domain.AuditLogDbQuery;
+import io.camunda.db.rdbms.read.domain.DbQueryPage;
 import io.camunda.db.rdbms.read.mapper.AuditLogEntityMapper;
 import io.camunda.db.rdbms.sql.AuditLogMapper;
+import io.camunda.db.rdbms.sql.AuditLogMapper.SelectOrphanedBatchOperationAuditLogsDto;
 import io.camunda.db.rdbms.sql.columns.AuditLogSearchColumn;
 import io.camunda.search.clients.reader.AuditLogReader;
 import io.camunda.search.entities.AuditLogEntity;
 import io.camunda.search.query.AuditLogQuery;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.core.authz.ResourceAccessChecks;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -81,5 +84,16 @@ public class AuditLogDbReader extends AbstractEntityReader<AuditLogEntity>
 
   public SearchQueryResult<AuditLogEntity> search(final AuditLogQuery query) {
     return search(query, ResourceAccessChecks.disabled());
+  }
+
+  /**
+   * Returns the keys of batch operation entries of this partition that are older than {@code
+   * createdBefore} and whose batch operation no longer exists, oldest first.
+   */
+  public List<String> selectOrphanedBatchOperationAuditLogKeys(
+      final int partitionId, final OffsetDateTime createdBefore, final int limit) {
+    return auditLogMapper.selectOrphanedBatchOperationAuditLogKeys(
+        new SelectOrphanedBatchOperationAuditLogsDto(
+            partitionId, createdBefore, new DbQueryPage(limit, null, null, null, false)));
   }
 }

@@ -33,7 +33,11 @@ public class AuditLogHistoryCleanupIT {
     final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
     final var rdbmsWriter = rdbmsService.createWriter(config);
     final var historyCleanupService =
-        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+        new HistoryCleanupService(
+            config,
+            rdbmsWriter,
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getAuditLogReader());
     final var auditLogReader = rdbmsService.getAuditLogReader();
 
     final OffsetDateTime now = OffsetDateTime.now();
@@ -60,7 +64,11 @@ public class AuditLogHistoryCleanupIT {
     final var config = new RdbmsWriterConfig.Builder().partitionId(0).build();
     final var rdbmsWriter = rdbmsService.createWriter(config);
     final var historyCleanupService =
-        new HistoryCleanupService(config, rdbmsWriter, rdbmsService.getProcessInstanceReader());
+        new HistoryCleanupService(
+            config,
+            rdbmsWriter,
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getAuditLogReader());
     final var auditLogReader = rdbmsService.getAuditLogReader();
 
     final OffsetDateTime now = OffsetDateTime.now();

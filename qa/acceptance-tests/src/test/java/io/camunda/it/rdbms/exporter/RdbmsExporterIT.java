@@ -1805,7 +1805,10 @@ class RdbmsExporterIT {
     final var rdbmsWriters = rdbmsService.createWriter(writerConfig);
     final var historyCleanupService =
         new HistoryCleanupService(
-            writerConfig, rdbmsWriters, rdbmsService.getProcessInstanceReader());
+            writerConfig,
+            rdbmsWriters,
+            rdbmsService.getProcessInstanceReader(),
+            rdbmsService.getAuditLogReader());
     final var historyDeletionService =
         new HistoryDeletionService(
             rdbmsWriters,

@@ -344,4 +344,96 @@
     </modifySql>
   </changeSet>
 
+  <!--
+    Every history cleanup run looks up the old batch operation entries of its partition, among many
+    entries of other types. AUDIT_LOG already holds data, so the index is built online instead of
+    locking the table, where the database supports it.
+
+    An interrupted online build leaves an unfinished index on PostgreSQL and Oracle. No query uses
+    it, but indexExists finds it, so the precondition lets the changeset run again to replace it.
+    Oracle lists it as valid, and only the journal table of the build shows that it is unfinished.
+
+    Another node may still be building the index when its migration lock has expired. On PostgreSQL
+    dropping the index would abort that build, so the changeset skips it. If that build then fails,
+    the invalid index stays and has to be rebuilt by hand. On Oracle the drop fails while the build
+    runs, and the migration is retried.
+  -->
+  <changeSet id="create_audit_log_entity_type_timestamp_index" author="camunda"
+    runInTransaction="false">
+    <preConditions onFail="MARK_RAN">
+      <or>
+        <not>
+          <indexExists indexName="${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP"
+            tableName="${prefix}AUDIT_LOG"/>
+        </not>
+        <and>
+          <dbms type="postgresql"/>
+          <sqlCheck expectedResult="1">
+            SELECT COUNT(*) FROM pg_index i
+            WHERE i.indexrelid = to_regclass('${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP')
+            AND NOT i.indisvalid
+            AND NOT EXISTS (SELECT 1 FROM pg_stat_progress_create_index p
+                            WHERE p.index_relid = i.indexrelid)
+          </sqlCheck>
+        </and>
+        <and>
+          <dbms type="oracle"/>
+          <sqlCheck expectedResult="1">
+            SELECT COUNT(*) FROM USER_OBJECTS i
+            JOIN USER_OBJECTS j ON j.OBJECT_NAME = 'SYS_JOURNAL_' || i.OBJECT_ID
+            WHERE i.OBJECT_TYPE = 'INDEX'
+            AND i.OBJECT_NAME = UPPER('${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP')
+          </sqlCheck>
+        </and>
+      </or>
+    </preConditions>
+    <sql dbms="postgresql">
+      DROP INDEX CONCURRENTLY IF EXISTS ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+    </sql>
+    <sql dbms="postgresql">
+      CREATE INDEX CONCURRENTLY ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+      ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, TIMESTAMP)
+    </sql>
+    <!-- Only Enterprise and Developer (3), Azure SQL Database (5) and Managed Instance (8) build
+         online. Standard and Express reject the option, so they build with a lock. -->
+    <sql dbms="mssql">
+      IF CAST(SERVERPROPERTY('EngineEdition') AS INT) IN (3, 5, 8)
+        EXEC('CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+              ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, TIMESTAMP)
+              WITH (ONLINE = ON)')
+      ELSE
+        EXEC('CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+              ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, TIMESTAMP)')
+    </sql>
+    <!-- Standard Edition 2 rejects ONLINE with ORA-00439, so it builds with a lock. By default a
+         statement that needs the lock fails at once if a transaction is open on the table, so it
+         waits up to a minute. -->
+    <sql dbms="oracle" splitStatements="false">
+      DECLARE
+        online_build_unavailable EXCEPTION;
+        PRAGMA EXCEPTION_INIT(online_build_unavailable, -439);
+        index_missing EXCEPTION;
+        PRAGMA EXCEPTION_INIT(index_missing, -1418);
+      BEGIN
+        EXECUTE IMMEDIATE 'ALTER SESSION SET DDL_LOCK_TIMEOUT = 60';
+        BEGIN
+          EXECUTE IMMEDIATE 'DROP INDEX ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP';
+        EXCEPTION
+          WHEN index_missing THEN NULL;
+        END;
+        EXECUTE IMMEDIATE 'CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+          ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, TIMESTAMP) ONLINE';
+      EXCEPTION
+        WHEN online_build_unavailable THEN
+          EXECUTE IMMEDIATE 'CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+            ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, TIMESTAMP)';
+      END;
+    </sql>
+    <!-- InnoDB builds a secondary index online by default -->
+    <sql dbms="mysql,mariadb,h2">
+      CREATE INDEX ${prefix}IDX_AUDIT_LOG_TYPE_TIMESTAMP
+      ON ${prefix}AUDIT_LOG (PARTITION_ID, ENTITY_TYPE, TIMESTAMP)
+    </sql>
+  </changeSet>
+
 </databaseChangeLog>

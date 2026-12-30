@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 public record BatchOperationDbModel(
     String batchOperationKey,
@@ -30,7 +31,9 @@ public record BatchOperationDbModel(
     Integer operationsTotalCount,
     Integer operationsFailedCount,
     Integer operationsCompletedCount,
-    List<BatchOperationErrorDbModel> errors)
+    List<BatchOperationErrorDbModel> errors,
+    // Only written on insert, never read back.
+    @Nullable OffsetDateTime historyCleanupDate)
     implements Copyable<BatchOperationDbModel> {
 
   public BatchOperationDbModel {
@@ -39,7 +42,7 @@ public record BatchOperationDbModel(
   }
 
   // Matches BatchOperationResultMap's <constructor>, which omits errors -- populated separately
-  // via the sibling <collection> element.
+  // via the sibling <collection> element -- and historyCleanupDate.
   public BatchOperationDbModel(
       final String batchOperationKey,
       final BatchOperationState state,
@@ -62,6 +65,7 @@ public record BatchOperationDbModel(
         operationsTotalCount,
         operationsFailedCount,
         operationsCompletedCount,
+        null,
         null);
   }
 
@@ -84,7 +88,8 @@ public record BatchOperationDbModel(
         .operationsTotalCount(operationsTotalCount)
         .operationsFailedCount(operationsFailedCount)
         .operationsCompletedCount(operationsCompletedCount)
-        .errors(errors);
+        .errors(errors)
+        .historyCleanupDate(historyCleanupDate);
   }
 
   public static class Builder implements ObjectBuilder<BatchOperationDbModel> {
@@ -99,6 +104,7 @@ public record BatchOperationDbModel(
     private Integer operationsFailedCount = 0;
     private Integer operationsCompletedCount = 0;
     private List<BatchOperationErrorDbModel> errors = new ArrayList<>();
+    private @Nullable OffsetDateTime historyCleanupDate;
 
     public Builder() {}
 
@@ -162,6 +168,11 @@ public record BatchOperationDbModel(
       return this;
     }
 
+    public Builder historyCleanupDate(final @Nullable OffsetDateTime historyCleanupDate) {
+      this.historyCleanupDate = historyCleanupDate;
+      return this;
+    }
+
     @Override
     public BatchOperationDbModel build() {
       return new BatchOperationDbModel(
@@ -175,7 +186,8 @@ public record BatchOperationDbModel(
           operationsTotalCount,
           operationsFailedCount,
           operationsCompletedCount,
-          errors);
+          errors,
+          historyCleanupDate);
     }
   }
 

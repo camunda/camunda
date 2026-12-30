@@ -148,43 +148,93 @@ public class LiquibaseScriptGenerator {
       final int errorMessageSize,
       final int treePathSize)
       throws LiquibaseException {
+    final var database = createDatabase(databaseVersion);
+    final var sqlScript = new StringBuilder();
+    for (final var changeSet :
+        loadChangeSets(
+            database, changesetFile, prefix, userCharColumnSize, errorMessageSize, treePathSize)) {
+      appendChangeSet(changeSet, sqlScript, database);
+    }
+    return runInstructions(sqlScript.toString(), database) + sqlScript;
+  }
 
-    final Database database;
+  /** Tells whoever runs the script by hand what its statements need from the SQL client. */
+  private static String runInstructions(final String sqlScript, final Database database) {
+    if (POSTGRESQL.equals(database.getShortName()) && sqlScript.contains(" CONCURRENTLY ")) {
+      return """
+          -- Do not run this script in a single transaction (for example with psql -1).
+          -- PostgreSQL rejects concurrent index builds in a transaction.
+
+          """;
+    }
+    if (ORACLE.equals(database.getShortName()) && sqlScript.contains("\n/\n")) {
+      return """
+          -- Run this script with SQL*Plus, SQLcl or another client that runs a PL/SQL block
+          -- at the line with a slash that follows it.
+
+          """;
+    }
+    return "";
+  }
+
+  /**
+   * Generates the same SQL as {@link #generateSqlScript}, as single statements without terminators.
+   * Use it to run the SQL over JDBC: splitting the script at semicolons would break PL/SQL blocks.
+   * The connection must be in auto-commit mode, because PostgreSQL rejects concurrent index builds
+   * in a transaction.
+   */
+  public static List<String> generateSqlStatements(
+      final DatabaseVersion databaseVersion,
+      final String changesetFile,
+      final String prefix,
+      final int userCharColumnSize,
+      final int errorMessageSize,
+      final int treePathSize)
+      throws LiquibaseException {
+    final var database = createDatabase(databaseVersion);
+    return loadChangeSets(
+            database, changesetFile, prefix, userCharColumnSize, errorMessageSize, treePathSize)
+        .stream()
+        .flatMap(
+            changeSet ->
+                changeSet.getChanges().stream()
+                    .filter(change -> isSupported(change, database))
+                    .flatMap(change -> toStatements(changeSet, change, database).stream()))
+        .toList();
+  }
+
+  private static Database createDatabase(final DatabaseVersion databaseVersion)
+      throws LiquibaseException {
     if (databaseVersion.targetVersion() != null) {
       final var resourceAccessor = new ClassLoaderResourceAccessor();
       final var conn =
           new OfflineConnection(
               "offline:" + databaseVersion.vendor() + "?version=" + databaseVersion.targetVersion(),
               resourceAccessor);
-      database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(conn);
-    } else {
-      database = DatabaseFactory.getInstance().getDatabase(databaseVersion.vendor());
+      return DatabaseFactory.getInstance().findCorrectDatabaseImplementation(conn);
     }
+    return DatabaseFactory.getInstance().getDatabase(databaseVersion.vendor());
+  }
 
+  private static List<ChangeSet> loadChangeSets(
+      final Database database,
+      final String changesetFile,
+      final String prefix,
+      final int userCharColumnSize,
+      final int errorMessageSize,
+      final int treePathSize)
+      throws LiquibaseException {
     final var liquibase = new Liquibase(changesetFile, new ClassLoaderResourceAccessor(), database);
     liquibase.setChangeLogParameter("prefix", prefix);
     liquibase.setChangeLogParameter("userCharColumnSize", userCharColumnSize);
     liquibase.setChangeLogParameter("errorMessageSize", errorMessageSize);
     liquibase.setChangeLogParameter("treePathSize", treePathSize);
 
-    final var changelog = liquibase.getDatabaseChangeLog();
-
-    final var sqlGenerator = SqlGeneratorFactory.getInstance();
-
-    final var sqlScript = new StringBuilder();
-
-    for (final var changeSet : changelog.getChangeSets()) {
-      processChangeSet(changeSet, sqlScript, sqlGenerator, database);
-    }
-
-    return sqlScript.toString();
+    return liquibase.getDatabaseChangeLog().getChangeSets();
   }
 
-  private static void processChangeSet(
-      final ChangeSet changeSet,
-      final StringBuilder sqlScript,
-      final SqlGeneratorFactory sqlGenerator,
-      final Database database) {
+  private static void appendChangeSet(
+      final ChangeSet changeSet, final StringBuilder sqlScript, final Database database) {
     sqlScript.append("-- ");
     sqlScript.append(changeSet.getId());
     sqlScript.append("\n");
@@ -194,25 +244,36 @@ public class LiquibaseScriptGenerator {
         continue;
       }
 
-      final var sql = sqlGenerator.generateSql(change, database);
-
-      for (final var s : sql) {
-        var sqlString = s.toSql();
-
-        // Apply SQL visitors (which handle modifySql directives)
-        for (final var visitor : changeSet.getSqlVisitors()) {
-          if (visitor.getApplicableDbms().contains(database.getShortName())) {
-            sqlString = visitor.modifySql(sqlString, database);
-          }
-        }
-
+      for (final var sqlString : toStatements(changeSet, change, database)) {
         sqlScript.append(sqlString);
-        sqlScript.append(";");
+        sqlScript.append(isPlSqlBlock(sqlString, database) ? "\n/" : ";");
         sqlScript.append("\n");
       }
 
       sqlScript.append("\n");
     }
+  }
+
+  private static List<String> toStatements(
+      final ChangeSet changeSet, final Change change, final Database database) {
+    final var statements = new ArrayList<String>();
+    for (final var sql : SqlGeneratorFactory.getInstance().generateSql(change, database)) {
+      var sqlString = sql.toSql();
+
+      // Apply SQL visitors (which handle modifySql directives)
+      for (final var visitor : changeSet.getSqlVisitors()) {
+        if (visitor.getApplicableDbms().contains(database.getShortName())) {
+          sqlString = visitor.modifySql(sqlString, database);
+        }
+      }
+      statements.add(sqlString);
+    }
+    return statements;
+  }
+
+  /** SQL*Plus runs a PL/SQL block only when a line with a slash follows it. */
+  private static boolean isPlSqlBlock(final String sql, final Database database) {
+    return ORACLE.equals(database.getShortName()) && sql.stripTrailing().endsWith("END;");
   }
 
   private static boolean isSupported(final Change change, final Database database) {
