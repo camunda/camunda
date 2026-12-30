@@ -39,6 +39,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Read-only view of the streaming backup log of a partition stored in an {@link ObjectStore}:
@@ -59,6 +61,7 @@ public final class BackupLogView {
 
   static final int DEFAULT_LIST_PAGE_SIZE = 1_000;
 
+  private static final Logger LOG = LoggerFactory.getLogger(BackupLogView.class);
   private static final long NO_TARGET_POSITION = -1;
   private static final long NO_POSITION = -1;
 
@@ -436,6 +439,51 @@ public final class BackupLogView {
   }
 
   /**
+   * Streams counted, time-stamped markers whose CREATED events fall in the inclusive index range of
+   * this history alone. Like {@link #segmentsCovering}, this checks tail coverage, not restore
+   * eligibility or body integrity. For objects without a complete index, the scan verifies the
+   * segment but skips individual records whose metadata or checkpoint value it cannot decode.
+   * Discard all results if the call fails.
+   */
+  public void streamMarkers(
+      final LogId logId,
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final Consumer<MarkerIndex.Marker> consumer) {
+    Objects.requireNonNull(consumer, "consumer");
+    validateIndexRange(fromIndex, toIndex);
+    try (final var listing = newListing(logId, historyId, fromIndex, toIndex)) {
+      for (long next = fromIndex; ; ) {
+        final var object =
+            switch (listing.select(next)) {
+              case final Selection.Found found -> found.segment();
+              case final Selection.Missing missing ->
+                  throw withIgnoredInvalid(
+                      "Missing marker coverage at index %d in history %s on partition %d"
+                          .formatted(next, historyId, logId.partitionId()),
+                      missing.firstInvalid());
+            };
+        final long end = Math.min(toIndex, object.footer().indices().last());
+        final var markers = MarkerIndex.read(object.segment(), next, end);
+        if (markers.isPresent()) {
+          markers.get().forEach(consumer);
+        } else {
+          LOG.debug(
+              "Scanning segment {} for markers because the marker index is missing or invalid",
+              object.listed().object().key());
+          new LogStream(logId, next, NO_TARGET_POSITION, MarkerIndex.scan(consumer))
+              .streamObject(object, end);
+        }
+        if (end == toIndex) {
+          return;
+        }
+        next = end + 1;
+      }
+    }
+  }
+
+  /**
    * Returns the uploaded objects of {@code historyId} alone that together hold every entry of
    * {@code [fromIndex, toIndex]}, in index order, or empty if no valid object holds one of them;
    * see {@link SegmentListing#select} for which object is chosen. Only object tails are read, so
@@ -463,10 +511,7 @@ public final class BackupLogView {
       final Consumer<UploadedSegment> consumer) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
-    if (fromIndex < 1 || toIndex < fromIndex) {
-      throw new IllegalArgumentException(
-          "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
-    }
+    validateIndexRange(fromIndex, toIndex);
     try (final var listing = newListing(logId, historyId, fromIndex, toIndex)) {
       for (long next = fromIndex; next <= toIndex; ) {
         if (!(listing.select(next) instanceof final Selection.Found found)) {
@@ -522,10 +567,7 @@ public final class BackupLogView {
       final long position) {
     Objects.requireNonNull(logId, "logId");
     Objects.requireNonNull(historyId, "historyId");
-    if (fromIndex < 1 || toIndex < fromIndex) {
-      throw new IllegalArgumentException(
-          "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
-    }
+    validateIndexRange(fromIndex, toIndex);
     final var coverage =
         walkBack(logId, historyId, fromIndex, toIndex, holdsRecordAtOrBefore(position), null, true);
     if (coverage.reachedTarget()) {
@@ -782,6 +824,13 @@ public final class BackupLogView {
         }
         from = nextAvailable.firstIndex();
       }
+    }
+  }
+
+  private static void validateIndexRange(final long fromIndex, final long toIndex) {
+    if (fromIndex < 1 || toIndex < fromIndex) {
+      throw new IllegalArgumentException(
+          "Expected 1 <= fromIndex <= toIndex, but got [%d, %d]".formatted(fromIndex, toIndex));
     }
   }
 

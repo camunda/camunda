@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,38 @@ final class BackupLogViewTest {
   private final InMemoryObjectStore memory = new InMemoryObjectStore();
   private final RecordingStore store = new RecordingStore(memory);
   private final List<Duration> sleeps = new CopyOnWriteArrayList<>();
+
+  @Test
+  void shouldNameInvalidSegmentWhenMarkerCoverageIsMissing() {
+    // given
+    final var key = putCorrupt(H0, 20, FIRST);
+
+    // when / then
+    assertThatThrownBy(() -> view().streamMarkers(LOG_ID, H0, 11, 20, ignored -> {}))
+        .isInstanceOf(BackupLogException.class)
+        .hasMessageContaining("index 11")
+        .hasMessageContaining("history %s on partition %d", H0, LOG_ID.partitionId())
+        .hasCauseInstanceOf(BackupLogException.class)
+        .hasMessageContaining(key);
+  }
+
+  @Test
+  void shouldReleaseOversizedEntryBeforeScanningTheNextForMarkers() {
+    // given
+    final var scanner = MarkerIndex.scan(ignored -> {});
+    final var oversized = entry(1, 1, 1, 0, 4 * 1024 * 1024);
+    final var bytes = oversized.data().byteArray();
+
+    // when
+    scanner.accept(oversized);
+
+    // then - neither the reader nor the metadata decoder may retain the backing array
+    assertThat(scanner)
+        .usingRecursiveAssertion()
+        .ignoringFieldsOfTypes(byte[].class)
+        .allFieldsSatisfy(
+            field -> !(field instanceof DirectBuffer buffer) || buffer.byteArray() != bytes);
+  }
 
   private BackupLogView view() {
     return view(Thread::startVirtualThread);

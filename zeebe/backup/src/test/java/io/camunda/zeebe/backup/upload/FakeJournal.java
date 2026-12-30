@@ -22,6 +22,7 @@ import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.NoSuchElementException;
 import java.util.TreeMap;
@@ -60,7 +61,30 @@ final class FakeJournal {
 
   void appendApplication(
       final long index, final long position, final long timestamp, final int valuePadding) {
-    final byte[] rawRecord = singleRawRecord(position, index, timestamp, valuePadding);
+    final var metadata =
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .valueType(ValueType.VARIABLE)
+            .intent(VariableIntent.CREATED);
+    final String val = "\"" + "x".repeat(Math.max(1, valuePadding)) + "\"";
+    final var value =
+        new VariableRecord()
+            .setName(new UnsafeBuffer("v".getBytes(StandardCharsets.UTF_8)))
+            .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(val)))
+            .setScopeKey(index)
+            .setProcessInstanceKey(index)
+            .setProcessDefinitionKey(index)
+            .setBpmnProcessId(new UnsafeBuffer("proc".getBytes(StandardCharsets.UTF_8)));
+    appendRecord(index, position, timestamp, metadata, value);
+  }
+
+  void appendRecord(
+      final long index,
+      final long position,
+      final long timestamp,
+      final BufferWriter metadata,
+      final BufferWriter value) {
+    final byte[] rawRecord = singleRawRecord(position, index, timestamp, metadata, value);
     final byte[] raftEntry = applicationEntry(position, position, rawRecord);
     entries.put(index, BackupSegmentEntry.create(index, position, raftEntry));
   }
@@ -91,13 +115,12 @@ final class FakeJournal {
   }
 
   private static byte[] singleRawRecord(
-      final long position, final long key, final long timestamp, final int valuePadding) {
+      final long position,
+      final long key,
+      final long timestamp,
+      final BufferWriter metadata,
+      final BufferWriter value) {
     final var buffer = new ExpandableArrayBuffer();
-    final var metadata =
-        new RecordMetadata()
-            .recordType(RecordType.EVENT)
-            .valueType(ValueType.VARIABLE)
-            .intent(VariableIntent.CREATED);
     final int message = DataFrameDescriptor.messageOffset(0);
     LogEntryDescriptor.setVersion(buffer, message);
     LogEntryDescriptor.skipProcessing(buffer, message, false);
@@ -108,15 +131,6 @@ final class FakeJournal {
     LogEntryDescriptor.setTimestamp(buffer, message, timestamp);
     final int metadataLength = metadata.write(buffer, LogEntryDescriptor.metadataOffset(message));
     LogEntryDescriptor.setMetadataLength(buffer, message, metadataLength);
-    final String val = "\"" + "x".repeat(Math.max(1, valuePadding)) + "\"";
-    final var value =
-        new VariableRecord()
-            .setName(new UnsafeBuffer("v".getBytes(StandardCharsets.UTF_8)))
-            .setValue(new UnsafeBuffer(MsgPackConverter.convertToMsgPack(val)))
-            .setScopeKey(key)
-            .setProcessInstanceKey(key)
-            .setProcessDefinitionKey(key)
-            .setBpmnProcessId(new UnsafeBuffer("proc".getBytes(StandardCharsets.UTF_8)));
     final int valueLength =
         value.write(buffer, LogEntryDescriptor.valueOffset(message, metadataLength));
     final int framedLength =

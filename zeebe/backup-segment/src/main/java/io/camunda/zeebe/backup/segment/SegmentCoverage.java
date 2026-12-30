@@ -12,14 +12,16 @@ import io.camunda.zeebe.log.format.RawLogRecord;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Journal index and record position bounds covered by a segment while it is written.
  *
- * <p>Each entry is first checked by {@link #validate(long, DirectBuffer)}, which only records its
- * bounds as pending, and then {@link #commit() committed} once it has been written, so an entry
- * whose write fails never extends the coverage reported in the footer. Validation reuses one {@link
- * RaftEntryReader} and allocates nothing per entry. Instances are not thread-safe.
+ * <p>Each entry is first checked by {@link #validate(long, DirectBuffer,
+ * BackupSegmentWriter.RecordIndex)}, which only records its bounds as pending, and then {@link
+ * #commit() committed} once it has been written, so an entry whose write fails never extends the
+ * coverage reported in the footer. Validation reuses one {@link RaftEntryReader} and allocates
+ * nothing per entry. Instances are not thread-safe.
  */
 final class SegmentCoverage {
 
@@ -54,7 +56,10 @@ final class SegmentCoverage {
    * @throws io.camunda.zeebe.log.format.MalformedLogEntryException if {@code data} is not a valid
    *     Raft entry
    */
-  void validate(final long index, final DirectBuffer data) {
+  void validate(
+      final long index,
+      final DirectBuffer data,
+      final BackupSegmentWriter.@Nullable RecordIndex recordIndex) {
     pendingIndex = -1;
     if (lastIndex >= 0 && index != lastIndex + 1) {
       throw new IllegalArgumentException(
@@ -83,6 +88,9 @@ final class SegmentCoverage {
       }
       maxTs = Math.max(maxTs, record.timestamp());
       previousPos = pos;
+      if (recordIndex != null) {
+        recordIndex.onRecord(index, record);
+      }
     }
     pendingIndex = index;
     pendingHasRecords = hasRecords;

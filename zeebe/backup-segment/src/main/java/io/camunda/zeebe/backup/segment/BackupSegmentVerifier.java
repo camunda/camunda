@@ -46,7 +46,7 @@ public final class BackupSegmentVerifier {
               .formatted(expectedIndex, footer.indices(), entry.index()));
     }
     try {
-      coverage.validate(entry.index(), entry.data());
+      coverage.validate(entry.index(), entry.data(), null);
       verifyApplicationBounds(entry);
     } catch (final IllegalArgumentException | MalformedLogEntryException e) {
       throw new BackupSegmentException.Corrupt(

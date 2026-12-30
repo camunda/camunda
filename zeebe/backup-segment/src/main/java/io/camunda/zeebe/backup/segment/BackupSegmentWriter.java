@@ -8,12 +8,14 @@
 package io.camunda.zeebe.backup.segment;
 
 import io.camunda.zeebe.backup.segment.BackupSegmentMetadata.FrameIndexEntry;
+import io.camunda.zeebe.log.format.RawLogRecord;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
@@ -54,6 +56,7 @@ public final class BackupSegmentWriter implements AutoCloseable {
   private final byte[] encodedIdentity;
   private final UUID historyId;
   private final Options options;
+  private @Nullable RecordIndex recordIndex;
   private State state = new State.Open();
 
   private BackupSegmentWriter(
@@ -72,6 +75,21 @@ public final class BackupSegmentWriter implements AutoCloseable {
   public static BackupSegmentWriter open(
       final OutputStream out, final LogId logId, final UUID historyId, final Options options) {
     return new BackupSegmentWriter(out, logId, historyId, options);
+  }
+
+  /**
+   * Opens a writer with a fresh index built during the existing record validation pass. If an
+   * append fails validation, the writer remains usable but omits the entire index.
+   */
+  public static BackupSegmentWriter open(
+      final OutputStream out,
+      final LogId logId,
+      final UUID historyId,
+      final Options options,
+      final RecordIndex index) {
+    final var writer = open(out, logId, historyId, options);
+    writer.recordIndex = Objects.requireNonNull(index, "index");
+    return writer;
   }
 
   /**
@@ -119,9 +137,12 @@ public final class BackupSegmentWriter implements AutoCloseable {
       final DirectBuffer data,
       final DirectBuffer serializedRecord)
       throws IOException {
-    // Pure validation before touching the output stream
     try {
-      open.coverage.validate(index, data);
+      open.coverage.validate(index, data, recordIndex);
+    } catch (final Throwable t) {
+      // The index may already include a prefix of this rejected entry.
+      recordIndex = null;
+      throw t;
     } finally {
       open.coverage.reset();
     }
@@ -157,13 +178,14 @@ public final class BackupSegmentWriter implements AutoCloseable {
         open.frames.add(frame.finish());
       }
       final long bodyLength = out.bytesWritten();
+      final var indices = open.coverage.indices();
       final var metadataBytes =
-          MetadataCodec.encode(encodedIdentity, open.frames, options.extraMetadata());
+          MetadataCodec.encode(encodedIdentity, open.frames, extraMetadata(indices));
       final var metadataCrc32c = (int) Crc32c.of(metadataBytes);
       final var footer =
           new BackupSegmentFooter(
               historyId,
-              open.coverage.indices(),
+              indices,
               open.coverage.positions(),
               open.coverage.latestRecordTimestamp(),
               bodyLength,
@@ -203,6 +225,23 @@ public final class BackupSegmentWriter implements AutoCloseable {
     }
   }
 
+  private Map<Integer, byte[]> extraMetadata(final IndexRange indices) {
+    if (recordIndex == null) {
+      return options.extraMetadata;
+    }
+    final var index = BackupSegmentMetadata.copyUnknownMetadata(recordIndex.finish(indices));
+    if (options.extraMetadata.isEmpty()) {
+      return index;
+    }
+    final var metadata = new TreeMap<>(options.extraMetadata);
+    for (final var entry : index.entrySet()) {
+      if (metadata.put(entry.getKey(), entry.getValue()) != null) {
+        throw new IllegalArgumentException("Duplicate metadata key " + entry.getKey());
+      }
+    }
+    return metadata;
+  }
+
   private State.Open requireOpen() {
     return switch (state) {
       case State.Open open -> open;
@@ -223,6 +262,15 @@ public final class BackupSegmentWriter implements AutoCloseable {
       open.activeFrame = null;
       frame.abort();
     }
+  }
+
+  /** Single-use collector of optional metadata for one segment. */
+  public interface RecordIndex {
+    /** The record and its buffers are borrowed only for this call. */
+    void onRecord(long index, RawLogRecord record);
+
+    /** Additional metadata, disjoint from the writer options, or empty if incomplete. */
+    Map<Integer, byte[]> finish(IndexRange indices);
   }
 
   /** Immutable configuration for {@link BackupSegmentWriter}. */
