@@ -4,6 +4,20 @@ This page gives the context of the [C8 monorepo](https://github.com/camunda/camu
 
 The full process documentation is on the internal Engineering Operations site: [https://team-eng-ops.int.camunda.com/monorepo-release/](https://team-eng-ops.int.camunda.com/monorepo-release/). It covers ad-hoc patch releases, the implementation, the minor release checklist, the end-of-life teardown, troubleshooting and the FAQ.
 
+## Quick links
+
+| I want to… | Go to |
+|---|---|
+| Ask for a patch release (or decide between a patch and a hotfix image) | [Patch release or hotfix image?](https://team-eng-ops.int.camunda.com/monorepo-release/ad-hoc-patch-releases#patch-release-or-customer-specific-hotfix-docker-image) |
+| Start an ad-hoc patch release train myself | [Manual: start an ad-hoc patch train yourself](https://team-eng-ops.int.camunda.com/release-train/ad-hoc-patch-releases#manual-start-an-ad-hoc-patch-train-yourself) |
+| Release a monorepo patch myself | [Manual: release a monorepo patch yourself](https://team-eng-ops.int.camunda.com/monorepo-release/ad-hoc-patch-releases#manual-release-a-monorepo-patch-yourself-ad-hoc) |
+| Know what to enter in the `camunda-release` start form | [Start form](https://team-eng-ops.int.camunda.com/monorepo-release/ad-hoc-patch-releases#start-form) |
+| Understand a failed Maven Central step | [The Maven Central step failed](https://team-eng-ops.int.camunda.com/monorepo-release/ad-hoc-patch-releases#the-maven-central-step-failed) |
+| Prepare a minor release | [Minor release readiness checklist](https://team-eng-ops.int.camunda.com/monorepo-release/minor-releases#minor-release-readiness-checklist) |
+| Tear down a `stable/<minor>` branch at end of life | [End of life (EOL) teardown](https://team-eng-ops.int.camunda.com/monorepo-release/end-of-life) |
+| Fix a problem during a release | [Troubleshooting](https://team-eng-ops.int.camunda.com/monorepo-release/troubleshooting) |
+| Find who owns the release | [DRIs](https://team-eng-ops.int.camunda.com/monorepo-release#dris) |
+
 ## Scope & Goal
 
 The goal of the C8 monorepo release process is to produce artifacts for patch, alpha and minor version releases of Camunda 8 components like Zeebe and (on 8.6+) most C8 webapps for SaaS and Self-Managed usage in a timely fashion. This includes [the ZPT (zeebe-process-test) project](https://github.com/camunda/zeebe-process-test) for 8.7-8.9.  Optimize is released separately for 8.7.
