@@ -75,7 +75,9 @@ public final class KeycloakTestFixture {
         "camunda.security.authentication.oidc.username-claim",
         "preferred_username",
         "camunda.security.authentication.oidc.client-id-claim",
-        CLIENT_ID_CLAIM);
+        CLIENT_ID_CLAIM,
+        "camunda.security.authentication.oidc.audiences",
+        LOGIN_CLIENT);
   }
 
   /** The Optimize properties for Management Identity mode, which reads {@code camunda.identity}. */

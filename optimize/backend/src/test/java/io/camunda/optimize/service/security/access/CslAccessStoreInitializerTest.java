@@ -29,6 +29,7 @@ import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.api.model.config.initialization.ConfiguredAuthorization;
 import io.camunda.security.api.model.config.initialization.ConfiguredGroup;
 import io.camunda.security.api.model.config.initialization.ConfiguredMappingRule;
@@ -237,6 +238,44 @@ class CslAccessStoreInitializerTest {
 
     // when / then
     assertThatThrownBy(this::start).isInstanceOf(OptimizeConfigurationException.class);
+  }
+
+  @Test
+  void shouldRefuseOidcWithoutAudiences() {
+    // given
+    adminMembers("users", List.of("demo"));
+    oidc(Set.of(), "client_id");
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("oidc.audiences is empty");
+    assertThat(roles.get("admin")).isEmpty();
+  }
+
+  @Test
+  void shouldRefuseOidcWithoutAClientIdClaim() {
+    // given
+    adminMembers("users", List.of("demo"));
+    oidc(Set.of("optimize"), null);
+
+    // when / then
+    assertThatThrownBy(this::start)
+        .isInstanceOf(OptimizeConfigurationException.class)
+        .hasMessageContaining("oidc.client-id-claim is not set");
+  }
+
+  @Test
+  void shouldStartWithOidcAudiencesAndAClientIdClaim() {
+    // given
+    adminMembers("users", List.of("demo"));
+    oidc(Set.of("optimize"), "client_id");
+
+    // when
+    start();
+
+    // then
+    assertThat(roles.get("admin")).isPresent();
   }
 
   @Test
@@ -767,6 +806,14 @@ class CslAccessStoreInitializerTest {
         .getDefaultRoles()
         .computeIfAbsent("admin", ignored -> new LinkedHashMap<>())
         .put(kind, memberIds);
+  }
+
+  private void oidc(final Set<String> audiences, final String clientIdClaim) {
+    properties.getAuthentication().setMethod(AuthenticationMethod.OIDC);
+    properties.getAuthentication().getOidc().setAudiences(audiences);
+    if (clientIdClaim != null) {
+      properties.getAuthentication().getOidc().setClientIdClaim(clientIdClaim);
+    }
   }
 
   private AuthorizationDto grantOn(final String resourceId) {

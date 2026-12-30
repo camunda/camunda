@@ -58,6 +58,16 @@
             "jsonType.label": "String",
             "access.token.claim": "true"
           }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "optimize",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
         }
       ]
     },
@@ -79,6 +89,16 @@
             "claim.value": "m2m-admin",
             "jsonType.label": "String",
             "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "optimize",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
           }
         }
       ]

@@ -62,7 +62,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
 
   public static final String OPTIMIZE_COMPONENT = "optimize";
   public static final String OPTIMIZE_ADMIN_COMPONENT = "optimize-admin";
-  static final String ADMIN_ROLE_ID = "admin";
+  public static final String ADMIN_ROLE_ID = "admin";
 
   private static final Logger LOG = LoggerFactory.getLogger(CslAccessStoreInitializer.class);
 
@@ -93,9 +93,18 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
 
   @Override
   public void afterSingletonsInstantiated() {
+    requireOidcSettings();
     validate(securityProperties.getInitialization());
     applyInitializationConfig(securityProperties.getInitialization());
     verifyAdminExists();
+  }
+
+  private void requireOidcSettings() {
+    final List<String> missing = StoreOidcSettings.missing(securityProperties);
+    if (!missing.isEmpty()) {
+      throw new OptimizeConfigurationException(
+          "Optimize's access store cannot decide access safely: " + String.join(" ", missing));
+    }
   }
 
   /**
@@ -357,7 +366,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
    * a later revoke would only partly remove. The id is a UUID, so it is safe in a path whatever
    * characters the owner id has, as the id of a group from a groups claim can.
    */
-  static AuthorizationDto initializedAuthorization(
+  public static AuthorizationDto initializedAuthorization(
       final AuthorizationOwnerType ownerType,
       final String ownerId,
       final AuthorizationResourceType resourceType,

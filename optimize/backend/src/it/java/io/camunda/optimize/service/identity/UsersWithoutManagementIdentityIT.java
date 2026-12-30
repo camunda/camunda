@@ -64,6 +64,9 @@ public class UsersWithoutManagementIdentityIT extends AbstractIT {
     properties.put(CslAccessStoreCondition.MANAGEMENT_IDENTITY_ENABLED, "false");
     // without Management Identity, Optimize refuses to start until someone can grant access
     properties.put("camunda.security.initialization.defaultRoles.admin.users[0]", ada);
+    // and until it can tell Optimize's tokens and client tokens apart
+    properties.put("camunda.security.authentication.oidc.audiences", "optimize");
+    properties.put("camunda.security.authentication.oidc.client-id-claim", "client_id");
     startAndUseNewOptimizeInstance(properties, CCSM_PROFILE);
   }
 
