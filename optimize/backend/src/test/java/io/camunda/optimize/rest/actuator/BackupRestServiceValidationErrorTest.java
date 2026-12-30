@@ -105,6 +105,36 @@ class BackupRestServiceValidationErrorTest {
     assertThat(response.getBody().getDetailedMessage()).isEqualTo("Backup is locked");
   }
 
+  @Test
+  void shouldKeepExplicitMessageWhenServerErrorHasCause() {
+    // given
+    final OptimizeRuntimeException exception =
+        new OptimizeRuntimeException(
+            "No repository with name [missing-repo] could be found.",
+            new IllegalStateException("internal database detail"));
+
+    // when
+    final var response = underTest.handleServerException(exception);
+
+    // then
+    assertThat(response.getBody().getDetailedMessage())
+        .isEqualTo("No repository with name [missing-repo] could be found.");
+  }
+
+  @Test
+  void shouldNotExposeMessageWhenServerErrorRepeatsCauseMessage() {
+    // given
+    final IllegalStateException cause = new IllegalStateException("internal database detail");
+    final OptimizeRuntimeException exception =
+        new OptimizeRuntimeException(cause.getMessage(), cause);
+
+    // when
+    final var response = underTest.handleServerException(exception);
+
+    // then
+    assertThat(response.getBody().getDetailedMessage()).isNull();
+  }
+
   private static MethodArgumentNotValidException validationFailure(
       final BeanPropertyBindingResult bindingResult) {
     try {
