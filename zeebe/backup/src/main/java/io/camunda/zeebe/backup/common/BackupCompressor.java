@@ -116,12 +116,24 @@ public final class BackupCompressor implements AutoCloseable {
    */
   public <T extends @Nullable Object> T withRawFrameBuffer(final IOOperation<T> operation)
       throws IOException {
+    return withRawFrameBuffers(1, operation);
+  }
+
+  /**
+   * Like {@link #withRawFrameBuffer}, but reserves space for {@code count} raw frames at once. Use
+   * this instead of nesting calls, which can deadlock.
+   */
+  public <T extends @Nullable Object> T withRawFrameBuffers(
+      final int count, final IOOperation<T> operation) throws IOException {
+    if (count < 1 || count > 2L * budget.maxConcurrency()) {
+      throw new IllegalArgumentException("Invalid raw frame reservation: " + count);
+    }
     final var permits = budget.rawFramePermits();
-    acquirePermit(permits);
+    acquirePermits(permits, count);
     try {
       return operation.run();
     } finally {
-      permits.release();
+      permits.release(count);
     }
   }
 
@@ -135,7 +147,7 @@ public final class BackupCompressor implements AutoCloseable {
    */
   public <T extends @Nullable Object> T compress(final IOOperation<T> operation)
       throws IOException {
-    acquirePermit(budget.compressionPermits());
+    acquirePermits(budget.compressionPermits(), 1);
     final var task = new Task<>(operation);
     try {
       executor.execute(task);
@@ -179,7 +191,7 @@ public final class BackupCompressor implements AutoCloseable {
     awaitWorkersExited();
   }
 
-  private void acquirePermit(final Semaphore permits) throws IOException {
+  private void acquirePermits(final Semaphore permits, final int count) throws IOException {
     final var current = Thread.currentThread();
     synchronized (budgetWaiters) {
       if (closed) {
@@ -188,7 +200,7 @@ public final class BackupCompressor implements AutoCloseable {
       budgetWaiters.add(current);
     }
     try {
-      permits.acquire();
+      permits.acquire(count);
     } catch (final InterruptedException e) {
       if (closed) {
         throw closedException();
@@ -203,7 +215,7 @@ public final class BackupCompressor implements AutoCloseable {
     if (closed) {
       // close() may have interrupted us after the permit was granted; that interrupt was ours
       Thread.interrupted();
-      permits.release();
+      permits.release(count);
       throw closedException();
     }
   }

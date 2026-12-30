@@ -20,8 +20,9 @@ public final class BackupSegmentMetadataKeys {
   public static final int NON_CONTIGUOUS = 0x7001;
 
   /**
-   * Complete index of counted, timestamped {@code CHECKPOINT.CREATED} marker events in the segment.
-   * An empty index means no such events; an absent index requires scanning the segment body.
+   * Index of counted, timestamped {@code CHECKPOINT.CREATED} marker events in the segment: total
+   * count and up to 256 representative entries. When all markers are present (including zero),
+   * readers answer from metadata alone; otherwise they scan the segment body.
    */
   public static final int MARKER_INDEX = 0x7002;
 
