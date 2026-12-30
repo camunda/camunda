@@ -266,6 +266,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   @Override
   public void close() {
     closed = true;
+    metrics.markClosed();
     scheduler.shutdownNow();
     current.set(null);
     // a request still queued was dropped by shutdownNow: its caller must not wait for it
@@ -595,6 +596,9 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private void publish(final SignedIn signedIn, final long started) {
     refused = false;
     retryDelay = minRetryDelay;
+    // before the client is visible: whoever sees the store signed in reads this token's lease. A
+    // token that does not expire replaces the lease of an older one
+    metrics.tokenLeased(started, signedIn.lease());
     current.set(signedIn.vault());
     if (closed) {
       // close() may have run between the check above and the set, and would not clear it again
@@ -688,6 +692,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       return;
     }
     LOG.debug("{} renewed its token for {} seconds", store, lease);
+    metrics.tokenLeased(started, lease);
     scheduleRenewal(new SignedIn(vault, lease, true), fullLease, started);
   }
 

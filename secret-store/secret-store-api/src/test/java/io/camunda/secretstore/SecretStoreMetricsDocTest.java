@@ -49,6 +49,20 @@ final class SecretStoreMetricsDocTest {
   }
 
   @Test
+  void shouldDocumentTokenRemainingAsAGaugeOfSecondsTaggedByStoreAndStoreType() {
+    // given
+    final var meter = SecretStoreMetricsDoc.TOKEN_REMAINING;
+
+    // when/then: the unit is what a scrape appends to the name, so changing it renames the series
+    assertThat(meter.getName()).isEqualTo("camunda.secret.store.token.remaining");
+    assertThat(meter.getType()).isEqualTo(Type.GAUGE);
+    assertThat(meter.getBaseUnit()).isEqualTo("seconds");
+    assertThat(meter.getKeyNames())
+        .containsExactly(SecretStoreKeyNames.STORE, SecretStoreKeyNames.STORE_TYPE);
+    assertThat(meter.getDescription()).isNotBlank();
+  }
+
+  @Test
   void shouldUseTheSameStoreTagKeyAsTheCacheMeters() {
     // when/then — a dashboard joins a store's sign-in failures with its cache meters on this key
     assertThat(SecretStoreKeyNames.STORE.asString())

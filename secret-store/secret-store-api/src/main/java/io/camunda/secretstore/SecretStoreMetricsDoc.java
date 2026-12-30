@@ -84,6 +84,38 @@ public enum SecretStoreMetricsDoc implements MeterDocumentation {
     public KeyName[] getKeyNames() {
       return new KeyName[] {SecretStoreKeyNames.STORE, SecretStoreKeyNames.STORE_TYPE};
     }
+  },
+  /** Seconds the token a secret store signed in with is still valid, HashiCorp Vault only */
+  TOKEN_REMAINING {
+    @Override
+    public String getDescription() {
+      return "Seconds until the token a secret store signed in with expires, per store, as of the "
+          + "last time Vault said how long it lives. The store renews the token after two thirds "
+          + "of that time, so a value that keeps falling towards 0 means renewals and sign-ins "
+          + "are failing. Not a number (NaN) while the store has no token yet, for a token it "
+          + "was given and never renews or one that does not expire, and after it is closed. "
+          + "Only the HashiCorp Vault store emits it.";
+    }
+
+    @Override
+    public String getName() {
+      return "camunda.secret.store.token.remaining";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.GAUGE;
+    }
+
+    @Override
+    public String getBaseUnit() {
+      return "seconds";
+    }
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return new KeyName[] {SecretStoreKeyNames.STORE, SecretStoreKeyNames.STORE_TYPE};
+    }
   };
 
   /** Returns the description (also known as {@code help} in some systems) for the given meter. */

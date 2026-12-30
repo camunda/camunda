@@ -207,6 +207,76 @@ final class HashiCorpVaultSessionMetricsTest {
     }
   }
 
+  @Test
+  void shouldFollowTheLeaseOfEachTokenTheStoreHolds() throws Exception {
+    // given: a token with a lease of 2 seconds, which Vault's renewal then extends to an hour
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      vault
+          .answering(LOGIN, 200, auth("t1", 2, true))
+          .answering(RENEW, 200, auth("t1", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when
+      try (final var running = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
+
+        // then: the gauge follows the renewal, not only the sign-in
+        await().atMost(PATIENCE).until(() -> tokenRemaining(registry) > 1000);
+        assertThat(tokenRemaining(registry)).isLessThanOrEqualTo(3600);
+      }
+    }
+  }
+
+  @Test
+  void shouldForgetTheLeaseOfAnEarlierTokenWhenTheNextOneDoesNotExpire() throws Exception {
+    // given: a token that Vault then refuses to renew, and replaces by one that never expires
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      vault.answering(LOGIN, 200, auth("t1", 1, true)).answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var running = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
+        awaitSignedIn(running);
+        final var first = running.session().client();
+
+        // when
+        vault
+            .answering(LOGIN, 200, auth("t2", 0, false))
+            .answering(RENEW, 403, "{\"errors\":[\"permission denied\"]}");
+        await().atMost(PATIENCE).until(() -> running.session().client() != first);
+
+        // then: not the 0 that the first token's lease ran down to. The session now sets the gauge
+        // before it shows the client, but this test only catches the opposite order now and then:
+        // it reads between the two, which takes a scheduler thread that is slow to get on
+        assertThat(tokenRemaining(registry)).isNaN();
+      }
+    }
+  }
+
+  @Test
+  void shouldReportNoRemainingLifetimeOnceClosed() throws Exception {
+    // given
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      vault.answering(LOGIN, 200, auth("t1", 3600, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var running = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
+        awaitSignedIn(running);
+        assertThat(tokenRemaining(registry)).isGreaterThan(3000);
+
+        // when: closed here, and again when the try ends, as a failed assertion would leave it
+        running.close();
+
+        // then
+        assertThat(tokenRemaining(registry)).isNaN();
+      }
+    }
+  }
+
+  private static double tokenRemaining(final MeterRegistry registry) {
+    final var gauge = registry.find("camunda.secret.store.token.remaining").gauge();
+    return gauge == null ? Double.NEGATIVE_INFINITY : gauge.value();
+  }
+
   private static String auth(final String token, final int lease, final boolean renewable) {
     return "{\"auth\":{\"client_token\":\""
         + token
