@@ -27,6 +27,7 @@ import io.camunda.exporter.handlers.auditlog.AuditLogCleanupHandler;
 import io.camunda.exporter.handlers.auditlog.AuditLogHandler;
 import io.camunda.exporter.handlers.batchoperation.AbstractHistoryDeletionOperationStatusHandler;
 import io.camunda.exporter.handlers.batchoperation.BatchOperationChunkItemsExportHandler;
+import io.camunda.exporter.handlers.waitstate.WaitStateHandler;
 import io.camunda.exporter.store.BatchRequest;
 import io.camunda.zeebe.protocol.record.value.StorageOrdinalRelated;
 import java.util.List;
@@ -40,6 +41,9 @@ public class ExportHandlerArchTest {
       ArchRuleDefinition.classes()
           .that()
           .areAssignableTo(ExportHandler.class)
+          .and()
+          // picks one of several operations per entity, all of them on the index passed to flush
+          .areNotAssignableTo(WaitStateHandler.class)
           .should(
               new ArchCondition<>("only write to a single index") {
                 @Override

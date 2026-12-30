@@ -7,6 +7,7 @@
  */
 package io.camunda.webapps.schema.entities.waitstate;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.camunda.webapps.schema.entities.AbstractExporterEntity;
 import io.camunda.webapps.schema.entities.SinceVersion;
 import java.time.OffsetDateTime;
@@ -46,6 +47,9 @@ public class WaitStateEntity extends AbstractExporterEntity<WaitStateEntity> {
 
   @SinceVersion(value = "8.11.0", requireDefault = false)
   private OffsetDateTime startDate;
+
+  /** What the exporter has to write for this entity on the next flush. Not persisted. */
+  @JsonIgnore private PendingChange pendingChange;
 
   public Long getRootProcessInstanceKey() {
     return rootProcessInstanceKey;
@@ -144,5 +148,20 @@ public class WaitStateEntity extends AbstractExporterEntity<WaitStateEntity> {
   public WaitStateEntity setStartDate(final OffsetDateTime startDate) {
     this.startDate = startDate;
     return this;
+  }
+
+  public PendingChange getPendingChange() {
+    return pendingChange;
+  }
+
+  public WaitStateEntity setPendingChange(final PendingChange pendingChange) {
+    this.pendingChange = pendingChange;
+    return this;
+  }
+
+  public enum PendingChange {
+    CREATE,
+    UPDATE,
+    DELETE
   }
 }

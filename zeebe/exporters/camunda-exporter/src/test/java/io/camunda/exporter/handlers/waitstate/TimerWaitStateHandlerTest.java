@@ -10,6 +10,7 @@ package io.camunda.exporter.handlers.waitstate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.webapps.schema.entities.waitstate.WaitStateEntity.PendingChange;
 import io.camunda.zeebe.exporter.common.waitstate.WaitStateEntry.WaitStateType;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.TimerBasedWaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
@@ -22,11 +23,12 @@ import io.camunda.zeebe.protocol.record.value.ImmutableTimerRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.protocol.record.value.TimerRecordValue;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * End-to-end integration test for the timer wait-state handler triple produced by {@link
+ * End-to-end integration test for the timer wait-state handler produced by {@link
  * WaitStateHandlerBuilder} with {@link TimerBasedWaitStateTransformer}.
  *
  * <p>Validates: {@code TIMER.CREATED} writes the entry, {@code MIGRATED} upserts it, and {@code
@@ -41,68 +43,44 @@ class TimerWaitStateHandlerTest {
   private final ProtocolFactory factory = new ProtocolFactory();
   private final ObjectMapper objectMapper = new ObjectMapper();
 
-  private WaitStateAddHandler<TimerRecordValue> addHandler;
-  private WaitStateUpdateHandler<TimerRecordValue> updateHandler;
-  private WaitStateRemoveHandler<TimerRecordValue> removeHandler;
+  private WaitStateHandler<TimerRecordValue> handler;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    final var handlers =
-        WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
-            .addTransformer(new TimerBasedWaitStateTransformer())
-            .build();
-
-    addHandler =
-        (WaitStateAddHandler<TimerRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateAddHandler)
-                .findFirst()
-                .orElseThrow();
-    updateHandler =
-        (WaitStateUpdateHandler<TimerRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateUpdateHandler)
-                .findFirst()
-                .orElseThrow();
-    removeHandler =
-        (WaitStateRemoveHandler<TimerRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateRemoveHandler)
-                .findFirst()
-                .orElseThrow();
+    handler =
+        (WaitStateHandler<TimerRecordValue>)
+            WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
+                .addTransformer(new TimerBasedWaitStateTransformer())
+                .build()
+                .iterator()
+                .next();
   }
 
   @Test
-  void shouldBuilderProduceExactlyThreeHandlers() {
+  void shouldBuilderProduceExactlyOneHandler() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
             .addTransformer(new TimerBasedWaitStateTransformer())
             .build();
 
-    // then — one add + one update + one remove
-    assertThat(handlers).hasSize(3);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateAddHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateUpdateHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateRemoveHandler).count())
-        .isEqualTo(1);
+    // then
+    assertThat(handlers).singleElement().isInstanceOf(WaitStateHandler.class);
   }
 
   @Test
-  void shouldAddHandlerAcceptCreatedForProcessInstanceIntermediateCatchEvent() {
+  void shouldCreateOnCreatedForProcessInstanceIntermediateCatchEvent() {
     // given — valid: processInstanceKey set, elementType is INTERMEDIATE_CATCH_EVENT
     final var created =
         timerRecord(TimerIntent.CREATED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isTrue();
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldAllHandlersRejectTimerStartEvents() {
+  void shouldRejectTimerStartEvents() {
     // given — processInstanceKey == -1 means a timer start event subscription (no process instance)
     final var created =
         timerRecord(TimerIntent.CREATED, -1L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -110,25 +88,23 @@ class TimerWaitStateHandlerTest {
         timerRecord(TimerIntent.TRIGGERED, -1L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isFalse();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(triggered)).isFalse();
+    assertThat(pendingChangeOf(created)).isNull();
+    assertThat(pendingChangeOf(triggered)).isNull();
   }
 
   @Test
-  void shouldAllHandlersRejectBoundaryTimerEvents() {
+  void shouldRejectBoundaryTimerEvents() {
     // given — boundary events interrupt the host element; they are not standalone wait states
     final var created = timerRecord(TimerIntent.CREATED, 200L, BpmnElementType.BOUNDARY_EVENT);
     final var triggered = timerRecord(TimerIntent.TRIGGERED, 200L, BpmnElementType.BOUNDARY_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(created)).isFalse();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
-    assertThat(removeHandler.handlesRecord(triggered)).isFalse();
+    assertThat(pendingChangeOf(created)).isNull();
+    assertThat(pendingChangeOf(triggered)).isNull();
   }
 
   @Test
-  void shouldUpdateHandlerAcceptMigratedAndRejectCreated() {
+  void shouldUpdateOnMigratedAndCreateOnCreated() {
     // given
     final var migrated =
         timerRecord(TimerIntent.MIGRATED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -136,14 +112,12 @@ class TimerWaitStateHandlerTest {
         timerRecord(TimerIntent.CREATED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(updateHandler.handlesRecord(migrated)).isTrue();
-    assertThat(addHandler.handlesRecord(migrated)).isFalse();
-    assertThat(removeHandler.handlesRecord(migrated)).isFalse();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
+    assertThat(pendingChangeOf(migrated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldRemoveHandlerAcceptTriggeredAndCanceled() {
+  void shouldDeleteOnTriggeredAndCanceled() {
     // given
     final var triggered =
         timerRecord(TimerIntent.TRIGGERED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -151,10 +125,8 @@ class TimerWaitStateHandlerTest {
         timerRecord(TimerIntent.CANCELED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(removeHandler.handlesRecord(triggered)).isTrue();
-    assertThat(removeHandler.handlesRecord(canceled)).isTrue();
-    assertThat(addHandler.handlesRecord(triggered)).isFalse();
-    assertThat(updateHandler.handlesRecord(triggered)).isFalse();
+    assertThat(pendingChangeOf(triggered)).isEqualTo(PendingChange.DELETE);
+    assertThat(pendingChangeOf(canceled)).isEqualTo(PendingChange.DELETE);
   }
 
   @Test
@@ -182,10 +154,10 @@ class TimerWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(TimerIntent.CREATED)
                         .withValue(value)));
-    final var entity = addHandler.createNewEntity(String.valueOf(RECORD_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(RECORD_KEY));
 
     // when
-    addHandler.updateEntity(timerRecord, entity);
+    handler.updateEntity(timerRecord, entity);
 
     // then
     assertThat(entity.getElementId()).isEqualTo("timer-catch");
@@ -201,7 +173,7 @@ class TimerWaitStateHandlerTest {
   }
 
   @Test
-  void shouldBothHandlersUseTheSameDocumentId() {
+  void shouldUseTheSameDocumentIdForCreateAndRemoval() {
     // given
     final var created =
         timerRecord(TimerIntent.CREATED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -209,11 +181,11 @@ class TimerWaitStateHandlerTest {
         timerRecord(TimerIntent.TRIGGERED, 200L, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when
-    final var addIds = addHandler.generateIds(created);
-    final var removeIds = removeHandler.generateIds(triggered);
+    final var createIds = handler.generateIds(created);
+    final var removeIds = handler.generateIds(triggered);
 
     // then — same stable document id (record key) used for write and delete
-    assertThat(addIds).containsExactly(String.valueOf(RECORD_KEY));
+    assertThat(createIds).containsExactly(String.valueOf(RECORD_KEY));
     assertThat(removeIds).containsExactly(String.valueOf(RECORD_KEY));
   }
 
@@ -237,6 +209,15 @@ class TimerWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(intent)
                         .withValue(value));
+  }
+
+  private @Nullable PendingChange pendingChangeOf(final Record<TimerRecordValue> record) {
+    if (!handler.handlesRecord(record)) {
+      return null;
+    }
+    final var entity = handler.createNewEntity(String.valueOf(record.getKey()));
+    handler.updateEntity(record, entity);
+    return entity.getPendingChange();
   }
 
   @SuppressWarnings("unchecked")

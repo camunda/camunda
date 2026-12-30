@@ -10,6 +10,7 @@ package io.camunda.exporter.handlers.waitstate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.webapps.schema.entities.waitstate.WaitStateEntity.PendingChange;
 import io.camunda.zeebe.exporter.common.waitstate.WaitStateEntry.WaitStateType;
 import io.camunda.zeebe.exporter.common.waitstate.transformers.SignalBasedWaitStateTransformer;
 import io.camunda.zeebe.protocol.record.Record;
@@ -22,12 +23,13 @@ import io.camunda.zeebe.protocol.record.value.ImmutableSignalSubscriptionRecordV
 import io.camunda.zeebe.protocol.record.value.SignalSubscriptionRecordValue;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import io.camunda.zeebe.test.broker.protocol.ProtocolFactory;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * End-to-end integration test for the signal-subscription wait-state handler triple produced by
- * {@link WaitStateHandlerBuilder} with {@link SignalBasedWaitStateTransformer}.
+ * End-to-end integration test for the signal-subscription wait-state handler produced by {@link
+ * WaitStateHandlerBuilder} with {@link SignalBasedWaitStateTransformer}.
  *
  * <p>Validates: {@code SIGNAL_SUBSCRIPTION.CREATED} writes the entry, {@code MIGRATED} upserts it,
  * and {@code DELETED} removes it. Only {@link BpmnElementType#INTERMEDIATE_CATCH_EVENT}
@@ -41,58 +43,34 @@ class SignalWaitStateHandlerTest {
   private final ProtocolFactory factory = new ProtocolFactory();
   private final ObjectMapper objectMapper = new ObjectMapper();
 
-  private WaitStateAddHandler<SignalSubscriptionRecordValue> addHandler;
-  private WaitStateUpdateHandler<SignalSubscriptionRecordValue> updateHandler;
-  private WaitStateRemoveHandler<SignalSubscriptionRecordValue> removeHandler;
+  private WaitStateHandler<SignalSubscriptionRecordValue> handler;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    final var handlers =
-        WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
-            .addTransformer(new SignalBasedWaitStateTransformer())
-            .build();
-
-    addHandler =
-        (WaitStateAddHandler<SignalSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateAddHandler)
-                .findFirst()
-                .orElseThrow();
-    updateHandler =
-        (WaitStateUpdateHandler<SignalSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateUpdateHandler)
-                .findFirst()
-                .orElseThrow();
-    removeHandler =
-        (WaitStateRemoveHandler<SignalSubscriptionRecordValue>)
-            handlers.stream()
-                .filter(h -> h instanceof WaitStateRemoveHandler)
-                .findFirst()
-                .orElseThrow();
+    handler =
+        (WaitStateHandler<SignalSubscriptionRecordValue>)
+            WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
+                .addTransformer(new SignalBasedWaitStateTransformer())
+                .build()
+                .iterator()
+                .next();
   }
 
   @Test
-  void shouldBuilderProduceExactlyThreeHandlers() {
+  void shouldBuilderProduceExactlyOneHandler() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
             .addTransformer(new SignalBasedWaitStateTransformer())
             .build();
 
-    // then — one add + one update + one remove
-    assertThat(handlers).hasSize(3);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateAddHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateUpdateHandler).count())
-        .isEqualTo(1);
-    assertThat(handlers.stream().filter(h -> h instanceof WaitStateRemoveHandler).count())
-        .isEqualTo(1);
+    // then
+    assertThat(handlers).singleElement().isInstanceOf(WaitStateHandler.class);
   }
 
   @Test
-  void shouldAddHandlerAcceptCreatedForIntermediateCatchEventOnly() {
+  void shouldCreateOnCreatedForIntermediateCatchEventOnly() {
     // given
     final var catchEventCreated =
         record(SignalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -102,13 +80,13 @@ class SignalWaitStateHandlerTest {
         record(SignalSubscriptionIntent.CREATED, BpmnElementType.BOUNDARY_EVENT);
 
     // when / then
-    assertThat(addHandler.handlesRecord(catchEventCreated)).isTrue();
-    assertThat(addHandler.handlesRecord(startEventCreated)).isFalse();
-    assertThat(addHandler.handlesRecord(boundaryEventCreated)).isFalse();
+    assertThat(pendingChangeOf(catchEventCreated)).isEqualTo(PendingChange.CREATE);
+    assertThat(pendingChangeOf(startEventCreated)).isNull();
+    assertThat(pendingChangeOf(boundaryEventCreated)).isNull();
   }
 
   @Test
-  void shouldAllHandlersRejectStartAndBoundaryEventSubscriptions() {
+  void shouldRejectStartAndBoundaryEventSubscriptions() {
     // given — start events have no process instance context; boundary events are interrupts
     final var startDeleted = record(SignalSubscriptionIntent.DELETED, BpmnElementType.START_EVENT);
     final var boundaryDeleted =
@@ -117,13 +95,13 @@ class SignalWaitStateHandlerTest {
         record(SignalSubscriptionIntent.MIGRATED, BpmnElementType.START_EVENT);
 
     // when / then
-    assertThat(removeHandler.handlesRecord(startDeleted)).isFalse();
-    assertThat(removeHandler.handlesRecord(boundaryDeleted)).isFalse();
-    assertThat(updateHandler.handlesRecord(startMigrated)).isFalse();
+    assertThat(pendingChangeOf(startDeleted)).isNull();
+    assertThat(pendingChangeOf(boundaryDeleted)).isNull();
+    assertThat(pendingChangeOf(startMigrated)).isNull();
   }
 
   @Test
-  void shouldUpdateHandlerAcceptMigratedAndRejectCreated() {
+  void shouldUpdateOnMigratedAndCreateOnCreated() {
     // given
     final var migrated =
         record(SignalSubscriptionIntent.MIGRATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -131,14 +109,12 @@ class SignalWaitStateHandlerTest {
         record(SignalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(updateHandler.handlesRecord(migrated)).isTrue();
-    assertThat(addHandler.handlesRecord(migrated)).isFalse();
-    assertThat(removeHandler.handlesRecord(migrated)).isFalse();
-    assertThat(updateHandler.handlesRecord(created)).isFalse();
+    assertThat(pendingChangeOf(migrated)).isEqualTo(PendingChange.UPDATE);
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
-  void shouldRemoveHandlerAcceptDeletedOnly() {
+  void shouldDeleteOnDeletedOnly() {
     // given — signal subscriptions have only one removal intent (no "correlation" concept)
     final var deleted =
         record(SignalSubscriptionIntent.DELETED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -146,10 +122,8 @@ class SignalWaitStateHandlerTest {
         record(SignalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when / then
-    assertThat(removeHandler.handlesRecord(deleted)).isTrue();
-    assertThat(addHandler.handlesRecord(deleted)).isFalse();
-    assertThat(updateHandler.handlesRecord(deleted)).isFalse();
-    assertThat(removeHandler.handlesRecord(created)).isFalse();
+    assertThat(pendingChangeOf(deleted)).isEqualTo(PendingChange.DELETE);
+    assertThat(pendingChangeOf(created)).isEqualTo(PendingChange.CREATE);
   }
 
   @Test
@@ -176,10 +150,10 @@ class SignalWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(SignalSubscriptionIntent.CREATED)
                         .withValue(value)));
-    final var entity = addHandler.createNewEntity(String.valueOf(RECORD_KEY));
+    final var entity = handler.createNewEntity(String.valueOf(RECORD_KEY));
 
     // when
-    addHandler.updateEntity(signalRecord, entity);
+    handler.updateEntity(signalRecord, entity);
 
     // then
     assertThat(entity.getElementId()).isEqualTo("signal-catch");
@@ -194,7 +168,7 @@ class SignalWaitStateHandlerTest {
   }
 
   @Test
-  void shouldBothHandlersUseTheSameDocumentId() {
+  void shouldUseTheSameDocumentIdForCreateAndRemoval() {
     // given
     final var created =
         record(SignalSubscriptionIntent.CREATED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
@@ -202,11 +176,11 @@ class SignalWaitStateHandlerTest {
         record(SignalSubscriptionIntent.DELETED, BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
     // when
-    final var addIds = addHandler.generateIds(created);
-    final var removeIds = removeHandler.generateIds(deleted);
+    final var createIds = handler.generateIds(created);
+    final var removeIds = handler.generateIds(deleted);
 
     // then — same stable document id (record key) used for write and delete
-    assertThat(addIds).containsExactly(String.valueOf(RECORD_KEY));
+    assertThat(createIds).containsExactly(String.valueOf(RECORD_KEY));
     assertThat(removeIds).containsExactly(String.valueOf(RECORD_KEY));
   }
 
@@ -230,6 +204,16 @@ class SignalWaitStateHandlerTest {
                         .withRecordType(RecordType.EVENT)
                         .withIntent(intent)
                         .withValue(value));
+  }
+
+  private @Nullable PendingChange pendingChangeOf(
+      final Record<SignalSubscriptionRecordValue> record) {
+    if (!handler.handlesRecord(record)) {
+      return null;
+    }
+    final var entity = handler.createNewEntity(String.valueOf(record.getKey()));
+    handler.updateEntity(record, entity);
+    return entity.getPendingChange();
   }
 
   @SuppressWarnings("unchecked")

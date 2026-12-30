@@ -19,22 +19,19 @@ class WaitStateHandlerBuilderTest {
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
-  void shouldProduceAddUpdateAndRemoveHandlerForEachTransformer() {
+  void shouldProduceOneHandlerForEachTransformer() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
             .addTransformer(new JobBasedWaitStateTransformer())
             .build();
 
-    // then — one add + one update + one remove
-    assertThat(handlers).hasSize(3);
-    assertThat(handlers).hasAtLeastOneElementOfType(WaitStateAddHandler.class);
-    assertThat(handlers).hasAtLeastOneElementOfType(WaitStateUpdateHandler.class);
-    assertThat(handlers).hasAtLeastOneElementOfType(WaitStateRemoveHandler.class);
+    // then
+    assertThat(handlers).singleElement().isInstanceOf(WaitStateHandler.class);
   }
 
   @Test
-  void shouldProduceSixHandlersForTwoTransformers() {
+  void shouldProduceTwoHandlersForTwoTransformers() {
     // when
     final var handlers =
         WaitStateHandlerBuilder.of(INDEX_NAME, objectMapper)
@@ -42,8 +39,8 @@ class WaitStateHandlerBuilderTest {
             .addTransformer(new JobBasedWaitStateTransformer())
             .build();
 
-    // then — two transformers → six handlers
-    assertThat(handlers).hasSize(6);
+    // then
+    assertThat(handlers).hasSize(2);
   }
 
   @Test
