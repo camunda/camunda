@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
  *     as the empty string
  * @param containerPath opt-in: when set, every reference is a field of this one entry, under {@code
  *     pathPrefix}, instead of its own entry; {@code null} keeps one entry per reference
- * @param field the field read from each entry when every reference is its own entry
+ * @param field the field read from each entry when every reference is its own entry; not used with
+ *     a {@code containerPath}
  * @param authMethod how the store signs in
  * @param authMount the mount path of the auth method; token sign-in makes no call, so it is not
  *     used for it

@@ -29,8 +29,8 @@ import org.jspecify.annotations.Nullable;
  * <p>The store signs in in the background, with its own {@link HashiCorpVaultSession}; until that
  * has worked, {@link #resolve} and {@link #list} throw {@link
  * io.camunda.secretstore.SecretStoreUnavailableException}. Once signed in, {@link #resolve} reads
- * one entry per reference ({@link OneByOneSecretResolver}). Container mode reports every name as
- * not found until camunda/camunda#71206, and {@link #list} returns no names until
+ * one entry per reference ({@link OneByOneSecretResolver}) or, in container mode, one entry per
+ * call ({@link ContainerSecretResolver}). {@link #list} returns no names until
  * camunda/camunda#71208.
  *
  * <p>This class is thread-safe: it and its resolvers keep no mutable state of their own.
@@ -121,7 +121,7 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
       final HashiCorpVaultClients clients,
       final HashiCorpVaultSession session) {
     return config.containerPath() != null
-        ? new ContainerSecretResolver()
+        ? new ContainerSecretResolver(config, clients, session)
         : new OneByOneSecretResolver(config, clients, session);
   }
 

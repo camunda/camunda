@@ -379,8 +379,9 @@ final class HashiCorpVaultClients implements AutoCloseable {
    * percent-encoded so that it reaches Vault as written.
    *
    * <p>Empty, {@code .} and {@code ..} segments are not refused: Vault resolves {@code ..}, and the
-   * driver drops empty segments for KV version 2, so a caller must refuse such paths: the resolver
-   * refuses names that are not one plain segment.
+   * driver drops empty segments for KV version 2, so a caller must refuse such paths: one-by-one
+   * mode refuses names that are not one plain segment, and container mode uses a path that the
+   * settings rules have checked.
    *
    * @param pathInMount the path of the entry inside the mount, segments separated by {@code /}
    */
