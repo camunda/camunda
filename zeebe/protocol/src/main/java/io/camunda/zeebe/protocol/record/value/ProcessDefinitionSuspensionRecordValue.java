@@ -25,10 +25,17 @@ import org.immutables.value.Value;
 @ImmutableProtocol(builder = ImmutableProcessDefinitionSuspensionRecordValue.Builder.class)
 public interface ProcessDefinitionSuspensionRecordValue extends RecordValue, TenantOwned {
 
-  /** The key of the process definition, or -1 if it is addressed by its BPMN process ID. */
+  /**
+   * The key of the process definition. A command addressed by BPMN process ID has none; for one
+   * version, the engine sets it from that version on the events and on rejections once the caller
+   * is authorized. It stays -1 when all versions are addressed.
+   */
   long getProcessDefinitionKey();
 
-  /** The BPMN process ID of the process definition, or empty if it is addressed by its key. */
+  /**
+   * The BPMN process ID of the process definition. A command addressed by key has none; the engine
+   * sets it from the definition on the events and on rejections once the caller is authorized.
+   */
   String getBpmnProcessId();
 
   /** The version of the process definition, or -1 for all versions. */
