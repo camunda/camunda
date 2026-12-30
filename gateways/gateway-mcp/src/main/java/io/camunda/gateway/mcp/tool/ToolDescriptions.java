@@ -38,6 +38,7 @@ public final class ToolDescriptions {
       "The assigned key of the process definition, which acts as a unique identifier for this process definition.";
 
   public static final String USER_TASK_KEY_DESCRIPTION = "The user task key.";
+  public static final String ELEMENT_INSTANCE_KEY_DESCRIPTION = "The element instance key.";
   public static final String VARIABLE_KEY_DESCRIPTION = "The variable key.";
 
   /* Variable descriptions */
@@ -74,6 +75,10 @@ public final class ToolDescriptions {
   public static final String USER_TASK_KEY_POSITIVE_MESSAGE =
       "User task key " + POSITIVE_NUMBER_MESSAGE;
   public static final String USER_TASK_KEY_NOT_NULL_MESSAGE = "User task key " + NOT_NULL_MESSAGE;
+  public static final String ELEMENT_INSTANCE_KEY_POSITIVE_MESSAGE =
+      "Element instance key " + POSITIVE_NUMBER_MESSAGE;
+  public static final String ELEMENT_INSTANCE_KEY_NOT_NULL_MESSAGE =
+      "Element instance key " + NOT_NULL_MESSAGE;
 
   private ToolDescriptions() {
     // Utility class

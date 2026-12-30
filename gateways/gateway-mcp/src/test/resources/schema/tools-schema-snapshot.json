@@ -353,6 +353,89 @@
       }
     },
     {
+      "name": "searchElementInstanceVariables",
+      "title": "searchElementInstanceVariables",
+      "description": "Search the variables visible from an element instance: those of its own scope and of every enclosing scope (sub-processes, the process instance). Returns deduplicated variables where the innermost scope wins. The variable value is returned in serialized JSON format. Note: Results are eventually consistent and may not immediately reflect recent changes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "elementInstanceKey": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The element instance key."
+          },
+          "filter": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the variable."
+              }
+            },
+            "description": "Filter search by the given fields"
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "value",
+                    "name",
+                    "tenantId",
+                    "variableKey",
+                    "scopeKey",
+                    "processInstanceKey"
+                  ],
+                  "description": "The field to sort by."
+                },
+                "order": {
+                  "type": "string",
+                  "enum": [
+                    "ASC",
+                    "DESC"
+                  ]
+                }
+              },
+              "required": [
+                "field"
+              ]
+            },
+            "description": "Sort criteria"
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The index of items to start searching from."
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The maximum number of items to return in one request."
+              }
+            },
+            "description": "Pagination criteria"
+          },
+          "truncateValues": {
+            "type": "boolean",
+            "description": "When true (default), long variable values in the response are truncated. When false, full variable values are returned."
+          }
+        },
+        "required": [
+          "elementInstanceKey"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "getIncident",
       "title": "getIncident",
       "description": "Get incident by key. Note: Results are eventually consistent and may not immediately reflect recent changes.",
