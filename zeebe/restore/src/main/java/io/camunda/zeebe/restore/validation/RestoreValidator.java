@@ -48,12 +48,14 @@ import java.time.format.DateTimeParseException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
@@ -298,7 +300,8 @@ public final class RestoreValidator
       final var restorableBackups =
           RestorePointResolver.resolve(
               metadataByPartition, instantFrom, instantTo, null, uploadedLogTails);
-      verifyRequiredBackups(restorableBackups, restoredPartitionCount, deadline);
+      verifyRequiredBackups(
+          restorableBackups, metadataByPartition, restoredPartitionCount, deadline);
       return restorableBackups;
     }
     final var exportedPositions =
@@ -317,14 +320,14 @@ public final class RestoreValidator
                         exportedPositions,
                         uploadedLogTails(
                             metadataByPartition, instantFrom, exportedPositions, deadline)));
-    verifyRequiredBackups(restorableBackups, exportedPositions.size(), deadline);
+    verifyRequiredBackups(
+        restorableBackups, metadataByPartition, exportedPositions.size(), deadline);
     return restorableBackups;
   }
 
   /**
    * Like {@link #resolveFromBackupsAlone}, but without exported positions, so the partitions to
-   * restore are those of the first backup partition 1 resolves to, like in {@link
-   * #timeRangePartitionCount}.
+   * restore are those {@link #restoredPartitionCount} reads from partition 1.
    */
   private Optional<RestorableBackups> findFromBackupsAlone(
       final List<BackupMetadata> firstPartition,
@@ -335,14 +338,8 @@ public final class RestoreValidator
     if (firstPartitionRestore.isEmpty()) {
       return Optional.empty();
     }
-    final var store =
-        requireNonNull(backupStore, "Backup store must be configured to load backups");
-    final var firstBackup =
-        requireNonNull(
-                firstPartitionRestore.get().partitions().get(1), "Partition 1 must be resolved")
-            .backupIds()
-            .first();
-    final var restoredPartitionCount = backupPartitionCount(store, firstBackup, deadline);
+    final var restoredPartitionCount =
+        restoredPartitionCount(firstPartition, firstPartitionRestore.get(), deadline);
     final var metadataByPartition =
         Stream.concat(
                 firstPartition.stream(),
@@ -350,7 +347,8 @@ public final class RestoreValidator
             .toList();
     final var restorableBackups = resolveFromBackupsAlone(metadataByPartition, from, to, null);
     restorableBackups.ifPresent(
-        backups -> verifyRequiredBackups(backups, restoredPartitionCount, deadline));
+        backups ->
+            verifyRequiredBackups(backups, metadataByPartition, restoredPartitionCount, deadline));
     return restorableBackups;
   }
 
@@ -448,32 +446,47 @@ public final class RestoreValidator
                     .anyMatch(recorded -> recorded.checkpointId() == checkpoint.checkpointId()));
   }
 
-  /**
-   * The partition count of the first backup partition 1 resolves to; every backup holds partition
-   * 1. If a partition's last backup was taken with another partition count, after a scale up,
-   * {@link #verifyRequiredBackups} rejects it.
-   */
   private int timeRangePartitionCount(
       final List<BackupMetadata> firstPartitionMetadata,
       final Map<Integer, UploadedLogTail> firstPartitionTails,
       final Instant from,
       final @Nullable Instant to,
       final Instant deadline) {
+    final var firstPartitionRestore =
+        RestorePointResolver.resolve(firstPartitionMetadata, from, to, null, firstPartitionTails);
+    return restoredPartitionCount(firstPartitionMetadata, firstPartitionRestore, deadline);
+  }
+
+  /**
+   * The number of partitions to restore a time range into without secondary storage, read from
+   * partition 1, which every checkpoint holds: the partition count the marker partition 1 resolves
+   * to was taken with. When that checkpoint is a backup, or a marker without a recorded count, it
+   * falls back to the partition count of the first backup partition 1 restores from. If another
+   * partition disagrees, {@link #verifyRequiredBackups} rejects the restore.
+   */
+  private int restoredPartitionCount(
+      final List<BackupMetadata> firstPartitionMetadata,
+      final RestorableBackups firstPartitionRestore,
+      final Instant deadline) {
+    final long checkpointId = firstPartitionRestore.globalCheckpointId();
+    final var recorded = recordedPartitionCount(firstPartitionMetadata, 1, checkpointId);
+    if (recorded.isPresent()) {
+      return requireGroupHolds("checkpoint " + checkpointId, recorded.getAsInt());
+    }
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
-    final var firstPartition =
-        RestorePointResolver.resolve(firstPartitionMetadata, from, to, null, firstPartitionTails)
-            .partitions()
-            .get(1);
     final var firstBackup =
-        requireNonNull(firstPartition, "Partition 1 must be resolved").backupIds().first();
+        requireNonNull(firstPartitionRestore.partitions().get(1), "Partition 1 must be resolved")
+            .backupIds()
+            .first();
     return backupPartitionCount(store, firstBackup, deadline);
   }
 
+  /** Verifies the backups of a restore whose checkpoint records no partition count. */
   @VisibleForTesting
   void verifyRequiredBackups(
       final RestorableBackups restorableBackups, final int expectedPartitionCount) {
-    verifyRequiredBackups(restorableBackups, expectedPartitionCount, newDeadline());
+    verifyRequiredBackups(restorableBackups, List.of(), expectedPartitionCount, newDeadline());
   }
 
   /**
@@ -481,22 +494,44 @@ public final class RestoreValidator
    * partition, and the completed descriptors of each backup agree on its partition count, which the
    * group must hold. A partition restores from an earlier backup's snapshot and continues with the
    * logs of the later ones, so a backup missing on one partition fails the restore as surely as a
-   * missing last one, but only after it wiped the partitions. Only each partition's last backup has
-   * to record the expected partition count, as the restored partitions are those of the last
-   * backups: an earlier backup of a partition's chain may have been taken before a scale up, with
-   * fewer partitions. Each backup is listed once for all partitions reading it, in ID order.
+   * missing last one, but only after it wiped the partitions. Each backup is listed once for all
+   * partitions reading it, in ID order.
+   *
+   * <p>Every partition's log is cut at the checkpoint, so the partitions at the checkpoint have to
+   * be the expected ones. A marker records them: the backup holding the log up to it is taken after
+   * the marker, possibly after a scale up, so its descriptor does not tell. When the checkpoint is
+   * that backup, or a marker that recorded no count, being created while scaling or before the
+   * count was recorded, the partition's last backup has to record the expected partition count, as
+   * the restored partitions are then those of the last backups. An earlier backup of a partition's
+   * chain may have been taken before a scale up, with fewer partitions.
+   *
+   * @param metadataByPartition the backup metadata of the restored partitions, which hold the
+   *     partition count each recorded for the checkpoint
    */
   private void verifyRequiredBackups(
       final RestorableBackups restorableBackups,
+      final List<BackupMetadata> metadataByPartition,
       final int expectedPartitionCount,
       final Instant deadline) {
     final var store =
         requireNonNull(backupStore, "Backup store must be configured to load backups");
     final var partitionsByBackup = new TreeMap<Long, SortedSet<Integer>>();
-    final var lastBackups =
-        restorableBackups.partitions().values().stream()
-            .map(restore -> restore.backupIds().last())
-            .collect(Collectors.toSet());
+    final long checkpointId = restorableBackups.globalCheckpointId();
+    final var lastBackups = new HashSet<Long>();
+    new TreeMap<>(restorableBackups.partitions())
+        .forEach(
+            (partitionId, restore) -> {
+              final var recorded =
+                  recordedPartitionCount(metadataByPartition, partitionId, checkpointId);
+              if (recorded.isEmpty()) {
+                lastBackups.add(restore.backupIds().last());
+              } else if (recorded.getAsInt() != expectedPartitionCount) {
+                throw new InvalidState(
+                    Reason.BACKUPS_INCONSISTENT,
+                    "Cannot restore: checkpoint %d was taken with %d partitions, but %d partitions are expected"
+                        .formatted(checkpointId, recorded.getAsInt(), expectedPartitionCount));
+              }
+            });
     restorableBackups
         .partitions()
         .forEach(
@@ -515,6 +550,8 @@ public final class RestoreValidator
           if (lastBackups.contains(backupId)) {
             verifyPartitionCountsAgree(backupId, backupPartitionCount, expectedPartitionCount);
           }
+          verifyNoMorePartitionsBeforeCheckpoint(
+              backupId, statuses, restorableBackups, expectedPartitionCount);
           final var completedPartitions =
               statuses.stream()
                   .filter(status -> status.statusCode() == BackupStatusCode.COMPLETED)
@@ -533,9 +570,53 @@ public final class RestoreValidator
   }
 
   /**
+   * A backup a partition restores from that was taken before the restored checkpoint may have fewer
+   * partitions than expected, as it was taken before a scale up, but never more: its snapshot has
+   * no partition to be restored into. The standalone restore rejects such a chain only after it
+   * wiped the partitions, so it is rejected here, before. A backup taken after the checkpoint only
+   * provides the log up to it, which the partitions it was taken with do not change.
+   */
+  private static void verifyNoMorePartitionsBeforeCheckpoint(
+      final long backupId,
+      final Collection<BackupStatus> statuses,
+      final RestorableBackups restorableBackups,
+      final int expectedPartitionCount) {
+    for (final var status : statuses) {
+      final var restore = restorableBackups.partitions().get(status.id().partitionId());
+      if (status.statusCode() != BackupStatusCode.COMPLETED
+          || restore == null
+          || restore.checkpointPosition().isEmpty()) {
+        continue;
+      }
+      final var descriptor = status.descriptor().orElseThrow();
+      if (descriptor.checkpointPosition() < restore.checkpointPosition().getAsLong()
+          && descriptor.numberOfPartitions() > expectedPartitionCount) {
+        throw new InvalidState(
+            Reason.BACKUPS_INCONSISTENT,
+            "Cannot restore: backup %d, taken before the restored checkpoint, was taken with %d partitions, but %d partitions are expected"
+                .formatted(backupId, descriptor.numberOfPartitions(), expectedPartitionCount));
+      }
+    }
+  }
+
+  /** The partition count the given partition recorded for the checkpoint, if any. */
+  private static OptionalInt recordedPartitionCount(
+      final List<BackupMetadata> metadataByPartition,
+      final int partitionId,
+      final long checkpointId) {
+    return metadataByPartition.stream()
+        .filter(metadata -> metadata.partitionId() == partitionId)
+        .flatMap(metadata -> metadata.checkpoints().stream())
+        .filter(checkpoint -> checkpoint.checkpointId() == checkpointId)
+        .findAny()
+        .map(CheckpointEntry::numberOfPartitions)
+        .orElse(OptionalInt.empty());
+  }
+
+  /**
    * The partitions to restore are those of the last backup, which have to be the expected ones:
-   * those the RDBMS holds exported positions for, or without a secondary storage those of the first
-   * backup partition 1 restores from.
+   * those the RDBMS holds exported positions for, or without a secondary storage those {@link
+   * #restoredPartitionCount} read from partition 1.
    */
   private static void verifyPartitionCountsAgree(
       final long backupId, final int backupPartitionCount, final int expectedPartitionCount) {
@@ -589,13 +670,20 @@ public final class RestoreValidator
     if (counted == null) {
       throw new BackupNotFound("No completed backup found with backup id %d".formatted(backupId));
     }
-    final int backupPartitionCount = numberOfPartitions(backupId, counted);
-    if (backupPartitionCount > partitionCount) {
+    return requireGroupHolds("backup " + backupId, numberOfPartitions(backupId, counted));
+  }
+
+  /**
+   * The given partition count of what is restored, rejected if the group holds fewer partitions: no
+   * broker holds the partitions above the group's to restore them into.
+   */
+  private int requireGroupHolds(final String restored, final int restoredPartitionCount) {
+    if (restoredPartitionCount > partitionCount) {
       throw new InvalidArgument(
-          "Cannot restore backup %d: it has %d partitions, but the partition group only has %d"
-              .formatted(backupId, backupPartitionCount, partitionCount));
+          "Cannot restore %s: it has %d partitions, but the partition group only has %d"
+              .formatted(restored, restoredPartitionCount, partitionCount));
     }
-    return backupPartitionCount;
+    return restoredPartitionCount;
   }
 
   private static int numberOfPartitions(final long backupId, final BackupStatus completed) {
