@@ -17,6 +17,9 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.HitsMetadata;
 import co.elastic.clients.elasticsearch.core.search.ResponseBody;
+import co.elastic.clients.json.JsonData;
+import co.elastic.clients.json.JsonpUtils;
+import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.query.PageResultDto;
@@ -33,8 +36,21 @@ public final class ElasticsearchReaderUtil {
 
   private static final Logger LOG =
       org.slf4j.LoggerFactory.getLogger(ElasticsearchReaderUtil.class);
+  private static final JacksonJsonpMapper SOURCE_JSONP_MAPPER = new JacksonJsonpMapper();
 
   private ElasticsearchReaderUtil() {}
+
+  /**
+   * Returns the hit source as a JSON string. Since sources may be parsed by the Jackson provider,
+   * they can be a {@code JacksonJsonBuffer}, which in elasticsearch-java 8.16 has no JSON {@code
+   * toString()}.
+   */
+  public static String sourceAsJson(final Object source) {
+    if (source instanceof final JsonData jsonData) {
+      return JsonpUtils.toJsonString(jsonData, SOURCE_JSONP_MAPPER);
+    }
+    return source.toString();
+  }
 
   public static <T> List<T> retrieveAllScrollResults(
       final SearchResponse<T> initialScrollResponse,
@@ -82,7 +98,7 @@ public final class ElasticsearchReaderUtil {
         h -> {
           if (agg) {
             try {
-              return objectMapper.readValue(h.source().toString(), itemClass);
+              return objectMapper.readValue(sourceAsJson(h.source()), itemClass);
             } catch (final JsonProcessingException e) {
               throw new RuntimeException(e);
             }
@@ -242,7 +258,7 @@ public final class ElasticsearchReaderUtil {
           } else {
             if (agg) {
               try {
-                return objectMapper.readValue(h.source().toString(), itemClass);
+                return objectMapper.readValue(sourceAsJson(h.source()), itemClass);
               } catch (final JsonProcessingException e) {
                 throw new RuntimeException(e);
               }

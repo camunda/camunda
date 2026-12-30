@@ -7,6 +7,7 @@
  */
 package io.camunda.optimize.service.db.es.reader;
 
+import static io.camunda.optimize.service.util.mapper.ObjectMapperFactory.OPTIMIZE_MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch._types.ExpandWildcard;
@@ -15,6 +16,10 @@ import co.elastic.clients.elasticsearch._types.SearchType;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
+import co.elastic.clients.elasticsearch.core.SearchResponse;
+import co.elastic.clients.json.jackson.JacksonJsonpMapper;
+import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
+import java.io.StringReader;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -114,5 +119,28 @@ class ElasticsearchReaderUtilTest {
     assertThat(modified.index()).isEqualTo(original.index());
     assertThat(modified.query()).isEqualTo(original.query());
     assertThat(modified.sort()).isEqualTo(original.sort());
+  }
+
+  @Test
+  void shouldMapHitSourceParsedByJacksonProvider() {
+    // given a response parsed like OptimizeElasticsearchClient#search, whose hit sources are
+    // Jackson-backed JsonData without a JSON toString() in elasticsearch-java 8.16
+    final var mapper = new JacksonJsonpMapper(OPTIMIZE_MAPPER);
+    final var body =
+        "{\"took\":1,\"timed_out\":false,\"_shards\":{\"total\":1,\"successful\":1,"
+            + "\"skipped\":0,\"failed\":0},\"hits\":{\"total\":{\"value\":1,"
+            + "\"relation\":\"eq\"},\"max_score\":1.0,\"hits\":[{\"_index\":\"i\","
+            + "\"_id\":\"1\",\"_score\":1.0,\"_source\":{\"processInstanceId\":\"pi-1\"}}]}}";
+    final SearchResponse<Object> response =
+        SearchResponse.of(
+            s -> s.withJson(mapper.jsonProvider().createParser(new StringReader(body)), mapper));
+
+    // when
+    final List<ProcessInstanceDto> mapped =
+        ElasticsearchReaderUtil.mapHits(
+            response.hits(), ProcessInstanceDto.class, OPTIMIZE_MAPPER, true);
+
+    // then
+    assertThat(mapped).extracting(ProcessInstanceDto::getProcessInstanceId).containsExactly("pi-1");
   }
 }

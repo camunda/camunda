@@ -232,7 +232,8 @@ public class ProcessViewRawDataInterpreterES extends AbstractProcessViewRawDataI
               processInstance = (ProcessInstanceDto) hit.source();
             } else {
               processInstance =
-                  objectMapper.readValue(hit.source().toString(), ProcessInstanceDto.class);
+                  objectMapper.readValue(
+                      ElasticsearchReaderUtil.sourceAsJson(hit.source()), ProcessInstanceDto.class);
             }
             processInstanceIdsToFlowNodeIdsAndDurations.put(
                 processInstance.getProcessInstanceId(),
