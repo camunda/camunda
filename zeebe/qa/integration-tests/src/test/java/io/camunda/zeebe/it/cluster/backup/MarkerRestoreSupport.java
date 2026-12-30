@@ -7,36 +7,53 @@
  */
 package io.camunda.zeebe.it.cluster.backup;
 
+import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import feign.FeignException;
+import io.atomix.raft.storage.log.entry.InitialEntry;
+import io.atomix.raft.storage.log.entry.SerializedApplicationEntry;
+import io.atomix.raft.storage.serializer.RaftEntrySBESerializer;
 import io.camunda.client.CamundaClient;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.data.primarystorage.PrimaryStorageBackup.BackupStoreType;
 import io.camunda.management.backups.PartitionCheckpointState;
 import io.camunda.management.backups.StateCode;
 import io.camunda.zeebe.backup.api.BackupStore;
+import io.camunda.zeebe.backup.api.ForwardingObjectStore;
+import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.log.BackupLogView;
+import io.camunda.zeebe.backup.log.MarkerIndex;
 import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
+import io.camunda.zeebe.broker.Broker;
+import io.camunda.zeebe.logstreams.impl.log.LoggedEventImpl;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.protocol.Protocol;
+import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
+import io.camunda.zeebe.protocol.record.RecordType;
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
 import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.cluster.TestRestoreApp;
 import io.camunda.zeebe.qa.util.cluster.TestStandaloneBroker;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,9 +61,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
+import org.agrona.DirectBuffer;
 
 /**
  * Restores a time range up to a marker checkpoint taken after the last backup, which only the log
@@ -222,6 +242,275 @@ final class MarkerRestoreSupport {
   }
 
   /**
+   * Waits for {@link BackupLogView#streamMarkers} to surface {@code markerId} on every partition
+   * using the segment marker index (forbidding body-scan fallback), compares each partition's
+   * segment marker against that partition's independently published v1 {@link BackupMetadata}, and
+   * verifies that the {@code CREATED} event in the uploaded segment lies strictly after the {@code
+   * CREATE} command position.
+   *
+   * <p>Kept separate from {@link #awaitUploadedMarkerAfter} so callers restoring right after the
+   * {@code CREATE} command position is uploaded are not forced to wait for the later {@code
+   * CREATED} event upload.
+   */
+  static Map<Integer, BackupSegmentEntry> awaitAndAssertSegmentMarkerParity(
+      final TestStandaloneBroker broker,
+      final BackupStore store,
+      final int partitionCount,
+      final long markerId) {
+    final var commandEntriesByPartition = new HashMap<Integer, BackupSegmentEntry>();
+    for (int partitionId = 1; partitionId <= partitionCount; partitionId++) {
+      commandEntriesByPartition.put(
+          partitionId,
+          awaitAndAssertPartitionSegmentMarker(
+              broker, store, partitionCount, partitionId, markerId));
+    }
+    return Map.copyOf(commandEntriesByPartition);
+  }
+
+  private static BackupSegmentEntry awaitAndAssertPartitionSegmentMarker(
+      final TestStandaloneBroker broker,
+      final BackupStore store,
+      final int partitionCount,
+      final int partitionId,
+      final long markerId) {
+    final var metadata = storedMetadata(store, partitionId);
+    final var metadataEntry =
+        metadata.checkpoints().stream()
+            .filter(checkpoint -> checkpoint.checkpointId() == markerId)
+            .filter(checkpoint -> checkpoint.checkpointType() == CheckpointType.MARKER)
+            .findFirst()
+            .orElseThrow();
+    assertThat(metadataEntry.numberOfPartitions())
+        .describedAs(
+            "partition count in v1 metadata for marker %d on partition %d", markerId, partitionId)
+        .isPresent()
+        .hasValue(partitionCount);
+
+    final long commandIndexHint = committedCommandIndex(broker, partitionId, metadataEntry);
+    final String clusterId = metadata.clusterId().orElseThrow();
+    final String tenantId = metadata.tenantId().orElseThrow();
+    final var logId = new LogId(clusterId, tenantId, partitionId);
+    final var historyId = DeterministicHistorySupplier.historyId(clusterId, tenantId);
+    final var objectStore = store.objectStore();
+    final var rawLogView = new BackupLogView(objectStore);
+    final var noBodyScanLogView = new BackupLogView(new NoBodyReadObjectStore(objectStore));
+
+    final var segmentMarker =
+        await(
+                "segment marker %d is indexed and uploaded on partition %d"
+                    .formatted(markerId, partitionId))
+            .atMost(Duration.ofSeconds(30))
+            .pollInterval(Duration.ofMillis(200))
+            .until(
+                () ->
+                    findIndexedSegmentMarker(
+                        rawLogView,
+                        noBodyScanLogView,
+                        logId,
+                        historyId,
+                        commandIndexHint,
+                        metadataEntry.checkpointPosition(),
+                        markerId),
+                Optional::isPresent)
+            .orElseThrow();
+
+    assertThat(segmentMarker.checkpointId())
+        .describedAs("segment marker id on partition %d", partitionId)
+        .isEqualTo(metadataEntry.checkpointId());
+    assertThat(segmentMarker.checkpointPosition())
+        .describedAs("segment marker command position on partition %d", partitionId)
+        .isEqualTo(metadataEntry.checkpointPosition());
+    assertThat(Instant.ofEpochMilli(segmentMarker.checkpointTimestamp()))
+        .describedAs("segment marker creation timestamp on partition %d", partitionId)
+        .isEqualTo(metadataEntry.checkpointTimestamp());
+    assertThat(segmentMarker.numberOfPartitions())
+        .describedAs("segment marker partition count on partition %d", partitionId)
+        .isEqualTo(metadataEntry.numberOfPartitions().orElseThrow())
+        .isEqualTo(partitionCount);
+
+    return assertCommandPrecedesCreatedEvent(
+        rawLogView, logId, historyId, partitionId, commandIndexHint, segmentMarker);
+  }
+
+  private static long committedCommandIndex(
+      final TestStandaloneBroker broker,
+      final int partitionId,
+      final CheckpointEntry metadataEntry) {
+    final var raftPartition =
+        broker
+            .bean(Broker.class)
+            .getBrokerContext()
+            .getPartitionManagers()
+            .get(DEFAULT_PHYSICAL_TENANT_ID)
+            .getRaftPartition(partitionId);
+    assertThat(raftPartition).isNotNull();
+    try (final var reader = raftPartition.getServer().openReader()) {
+      final long index = reader.seekToAsqn(metadataEntry.checkpointPosition());
+      assertThat(index)
+          .describedAs(
+              "committed command index for marker %d on partition %d",
+              metadataEntry.checkpointId(), partitionId)
+          .isPositive();
+      return index;
+    }
+  }
+
+  private static Optional<MarkerIndex.Marker> findIndexedSegmentMarker(
+      final BackupLogView rawLogView,
+      final BackupLogView noBodyScanLogView,
+      final LogId logId,
+      final UUID historyId,
+      final long commandIndexHint,
+      final long commandPosition,
+      final long markerId) {
+    final var latestSegment =
+        rawLogView.latestSegmentWithRecords(logId, historyId, commandIndexHint);
+    if (latestSegment.isEmpty()) {
+      return Optional.empty();
+    }
+    final var positions = latestSegment.get().footer().positions();
+    if (positions.isEmpty() || positions.get().last() < commandPosition) {
+      return Optional.empty();
+    }
+    final long toIndex = latestSegment.get().footer().indices().last();
+    final var markers = new ArrayList<MarkerIndex.Marker>();
+    noBodyScanLogView.streamMarkers(logId, historyId, commandIndexHint, toIndex, markers::add);
+    final var matching =
+        markers.stream().filter(marker -> marker.checkpointId() == markerId).toList();
+    if (matching.isEmpty()) {
+      return Optional.empty();
+    }
+    assertThat(matching).describedAs("unique marker %d on %s", markerId, logId).hasSize(1);
+    return Optional.of(matching.getFirst());
+  }
+
+  private static BackupSegmentEntry assertCommandPrecedesCreatedEvent(
+      final BackupLogView logView,
+      final LogId logId,
+      final UUID historyId,
+      final int partitionId,
+      final long commandIndexHint,
+      final MarkerIndex.Marker segmentMarker) {
+    final var serializer = new RaftEntrySBESerializer();
+    final var loggedEvent = new LoggedEventImpl();
+    final var recordMetadata = new RecordMetadata();
+    final var checkpointRecord = new CheckpointRecord();
+    final var commandEntry = new AtomicReference<BackupSegmentEntry>();
+    final var createdEventPosition = new AtomicLong(-1L);
+
+    logView.streamIndexRange(
+        logId,
+        historyId,
+        commandIndexHint,
+        segmentMarker.eventIndex(),
+        entry -> {
+          final var raftEntry = serializer.readRaftLogEntry(entry.data());
+          if (!raftEntry.isApplicationEntry()) {
+            return;
+          }
+          final DirectBuffer data =
+              ((SerializedApplicationEntry) raftEntry.getApplicationEntry()).data();
+          for (int offset = 0; offset < data.capacity(); ) {
+            loggedEvent.wrap(data, offset);
+            offset += loggedEvent.getLength();
+            loggedEvent.readMetadata(recordMetadata);
+            if (recordMetadata.getValueType() != ValueType.CHECKPOINT) {
+              continue;
+            }
+            loggedEvent.readValue(checkpointRecord);
+            if (loggedEvent.getPosition() == segmentMarker.checkpointPosition()) {
+              assertThat(recordMetadata.getRecordType()).isEqualTo(RecordType.COMMAND);
+              assertThat(recordMetadata.getIntent()).isEqualTo(CheckpointIntent.CREATE);
+              assertThat(checkpointRecord.getCheckpointId())
+                  .isEqualTo(segmentMarker.checkpointId());
+              assertThat(checkpointRecord.getCheckpointType()).isEqualTo(CheckpointType.MARKER);
+              assertThat(offset)
+                  .describedAs(
+                      "CREATE command for marker %d ends entry %d on partition %d",
+                      segmentMarker.checkpointId(), entry.index(), partitionId)
+                  .isEqualTo(data.capacity());
+              commandEntry.set(entry.copy());
+            } else if (entry.index() == segmentMarker.eventIndex()
+                && recordMetadata.getRecordType() == RecordType.EVENT
+                && recordMetadata.getIntent() == CheckpointIntent.CREATED
+                && checkpointRecord.getCheckpointId() == segmentMarker.checkpointId()) {
+              createdEventPosition.set(loggedEvent.getPosition());
+            }
+          }
+        });
+
+    assertThat(commandEntry.get())
+        .describedAs(
+            "CREATE command for marker %d at position %d on partition %d",
+            segmentMarker.checkpointId(), segmentMarker.checkpointPosition(), partitionId)
+        .isNotNull();
+    assertThat(createdEventPosition.get())
+        .describedAs(
+            "CREATED event for marker %d at index %d on partition %d",
+            segmentMarker.checkpointId(), segmentMarker.eventIndex(), partitionId)
+        .isGreaterThan(segmentMarker.checkpointPosition());
+    assertThat(segmentMarker.eventIndex())
+        .describedAs("CREATED event index vs CREATE command index on partition %d", partitionId)
+        .isGreaterThan(commandEntry.get().index());
+    return commandEntry.get();
+  }
+
+  /**
+   * Verifies on the restarted broker (after {@link #assertOnlyInstancesRestored} proved all
+   * partitions are active and processing) that each partition's restored journal ended at the
+   * intended {@code CHECKPOINT.CREATE} entry rather than its later {@code CHECKPOINT.CREATED}
+   * event: the entry at {@code commandEntry.index()} matches the uploaded {@code CREATE} entry's
+   * Raft term and application payload, and {@code commandEntry.index() + 1} is Raft's leader {@link
+   * InitialEntry} rather than the original {@code CREATED} event.
+   */
+  static void assertRestoredJournalsEndedAtMarkerCommand(
+      final TestStandaloneBroker broker,
+      final Map<Integer, BackupSegmentEntry> commandEntriesByPartition) {
+    final var serializer = new RaftEntrySBESerializer();
+    final var partitionManager =
+        broker
+            .bean(Broker.class)
+            .getBrokerContext()
+            .getPartitionManagers()
+            .get(DEFAULT_PHYSICAL_TENANT_ID);
+    assertThat(partitionManager).isNotNull();
+    for (final var entry : commandEntriesByPartition.entrySet()) {
+      final int partitionId = entry.getKey();
+      final var expected = entry.getValue();
+      final var expectedRaftEntry = serializer.readRaftLogEntry(expected.data());
+      final var expectedData =
+          ((SerializedApplicationEntry) expectedRaftEntry.getApplicationEntry()).data();
+      final var raftPartition = partitionManager.getRaftPartition(partitionId);
+      assertThat(raftPartition).isNotNull();
+
+      try (final var reader = raftPartition.getServer().openReader()) {
+        assertThat(reader.seek(expected.index())).isEqualTo(expected.index());
+        assertThat(reader.hasNext()).isTrue();
+        final var commandEntry = reader.next();
+        assertThat(commandEntry.index()).isEqualTo(expected.index());
+        assertThat(commandEntry.term()).isEqualTo(expectedRaftEntry.term());
+        assertThat(commandEntry.isApplicationEntry()).isTrue();
+        assertThat(((SerializedApplicationEntry) commandEntry.getApplicationEntry()).data())
+            .describedAs(
+                "restored command payload at index %d on partition %d",
+                expected.index(), partitionId)
+            .isEqualByComparingTo(expectedData);
+
+        assertThat(reader.hasNext())
+            .describedAs("leader startup entry after restored command on partition %d", partitionId)
+            .isTrue();
+        final var nextEntry = reader.next();
+        assertThat(nextEntry.index()).isEqualTo(expected.index() + 1);
+        assertThat(nextEntry.entry())
+            .describedAs(
+                "entry %d after restored command on partition %d must be Raft leader InitialEntry, not restored CREATED event",
+                nextEntry.index(), partitionId)
+            .isInstanceOf(InitialEntry.class);
+      }
+    }
+  }
+
+  /**
    * Restores the time range with the standalone restore app into the broker's emptied working
    * directory, without telling it the cluster id, then starts the broker again.
    */
@@ -331,5 +620,27 @@ final class MarkerRestoreSupport {
               assertThat(activatedTags).containsAll(instanceTags);
             });
     return activatedTags;
+  }
+
+  private static final class NoBodyReadObjectStore extends ForwardingObjectStore {
+
+    private NoBodyReadObjectStore(final ObjectStore delegate) {
+      super(delegate);
+    }
+
+    @Override
+    public Optional<byte[]> get(final String key) {
+      throw new AssertionError("Unexpected full object read of " + key);
+    }
+
+    @Override
+    public Optional<InputStream> openStream(final String key) {
+      throw new AssertionError("Unexpected body stream read of " + key);
+    }
+
+    @Override
+    public Optional<InputStream> openRange(final String key, final long offset, final long length) {
+      throw new AssertionError("Body scan fallback must not run for indexed segment " + key);
+    }
   }
 }
