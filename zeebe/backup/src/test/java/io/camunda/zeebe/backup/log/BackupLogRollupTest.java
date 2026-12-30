@@ -29,7 +29,6 @@ import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryCursor;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
-import io.camunda.zeebe.backup.segment.BackupSegmentException.Corrupt;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
@@ -37,11 +36,14 @@ import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
 import io.camunda.zeebe.backup.segment.IndexRange;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.apache.logging.log4j.Level;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +61,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 final class BackupLogRollupTest {
   private static final Instant CUTOFF = Instant.EPOCH.plusSeconds(1);
+  private static final Limits DEFAULT_LIMITS = new Limits(100, 1 << 20, 1 << 20, 1 << 20);
   @TempDir Path scratch;
 
   private final UUID history = UUID.randomUUID();
@@ -346,26 +350,23 @@ final class BackupLogRollupTest {
   }
 
   @Test
-  void shouldFailWhenExceedingLimits() throws IOException {
+  void shouldEnforceLimits() throws IOException {
     // given
     final var entry = TestBackupLog.entry(1, 0, 1, 7, 8);
     final var bytes = segment(history, List.of(entry));
-    store.put(key(1), bytes);
-    store.put(key(1), bytes);
-    final long staged = 2 * BackupSegmentFooter.decode(bytes).bodyLength();
+    for (int copy = 0; copy < 3; copy++) {
+      store.put(key(1), bytes);
+    }
+    final long staged = 3 * BackupSegmentFooter.decode(bytes).bodyLength();
     final long decoded =
-        3L * (BackupSegmentWriter.ENTRY_HEADER_LENGTH + entry.serializedRecord().capacity());
+        5L * (BackupSegmentWriter.ENTRY_HEADER_LENGTH + entry.serializedRecord().capacity());
 
     // when / then
-    assertThatThrownBy(() -> rollUp(new Limits(1, 1, staged, decoded)))
+    assertThatThrownBy(() -> rollUp(new Limits(2, 1_000, staged, decoded)))
         .hasMessageContaining("Too many objects");
-    assertThatThrownBy(() -> rollUp(new Limits(2, 1, staged - 1, decoded)))
-        .hasMessageContaining("compressed scratch");
-    assertThatThrownBy(() -> rollUp(new Limits(2, 1, staged, decoded - 1)))
-        .hasMessageContaining("decoded byte limit");
-    assertThat(store.size()).isEqualTo(2);
-    assertThat(scratch).isEmptyDirectory();
-    assertThat(rollUp(new Limits(2, 1, staged, decoded))).isOne();
+    assertThat(rollUp(new Limits(3, 1, staged, decoded))).isOne();
+    store.delete(rollupKey());
+    assertSkipped(new Limits(6, 1_000, staged - 1, decoded), "compressed bytes");
   }
 
   @Test
@@ -387,10 +388,9 @@ final class BackupLogRollupTest {
             + 2L * (BackupSegmentWriter.ENTRY_HEADER_LENGTH + nested.serializedRecord().capacity());
 
     // when / then
-    assertThatThrownBy(() -> rollUp(new Limits(3, 1, 100_000, expected - 1)))
-        .hasMessageContaining("decoded byte limit");
-    assertThat(store.size()).isEqualTo(3);
     assertThat(rollUp(new Limits(3, 1, 100_000, expected))).isOne();
+    store.delete(rollupKey());
+    assertSkipped(new Limits(6, 1_000, 100_000, expected - 1), "limit of decoded bytes");
   }
 
   @Test
@@ -433,30 +433,24 @@ final class BackupLogRollupTest {
   }
 
   @Test
-  void shouldRejectConflictingEntries() {
+  void shouldSkipConflictingEntries() throws IOException {
     // given
     put(store, history, entries(1, 1, 5, 1));
     put(store, history, entries(2, 2, 1, 1));
     put(store, history, entries(3, 3, 2, 2));
 
     // when / then
-    assertThatThrownBy(() -> rollUp(store))
-        .isInstanceOf(Corrupt.class)
-        .hasMessageContaining("index 3");
-    assertThat(store.size()).isEqualTo(3);
+    assertSkipped(DEFAULT_LIMITS, "at index 3");
   }
 
   @Test
-  void shouldRejectConflictWithSegmentWithoutRecords() {
+  void shouldSkipConflictWithSegmentWithoutRecords() throws IOException {
     // given - only the last entry overlaps
     put(store, history, entries(1, 1, 2, 1));
     put(store, history, List.of(TestBackupLog.entry(2, -1, 0, 0, 0)));
 
     // when / then
-    assertThatThrownBy(() -> rollUp(store))
-        .isInstanceOf(Corrupt.class)
-        .hasMessageContaining("index 2");
-    assertThat(store.size()).isEqualTo(2);
+    assertSkipped(DEFAULT_LIMITS, "at index 2");
   }
 
   @Test
@@ -511,21 +505,18 @@ final class BackupLogRollupTest {
   }
 
   @Test
-  void shouldVerifyDuplicateSegments() {
+  void shouldVerifyDuplicateSegments() throws IOException {
     // given
     put(store, history, entries(1, 1, 4, 1));
     final var duplicate = segment(history, entries(2, 2, 2, 1));
     store.put(key(3), TestBackupLog.withFooterTimestamp(duplicate, 77));
 
     // when / then
-    assertThatThrownBy(() -> rollUp(store))
-        .isInstanceOf(Corrupt.class)
-        .hasMessageContaining("timestamp");
-    assertThat(store.size()).isEqualTo(2);
+    assertSkipped(DEFAULT_LIMITS, "timestamp");
   }
 
   @Test
-  void shouldRejectCorruptSegment() {
+  void shouldSkipCorruptSegment() throws IOException {
     // given
     put(store, history, entries(1, 1, 2, 1));
     final var bytes = segment(history, entries(3, 3, 2, 1));
@@ -533,38 +524,66 @@ final class BackupLogRollupTest {
     store.put(key(4), bytes);
 
     // when / then
-    assertThatThrownBy(() -> rollUp(store)).isInstanceOf(Corrupt.class);
-    assertThat(store.size()).isEqualTo(2);
+    assertSkipped(DEFAULT_LIMITS, "Corrupt");
   }
 
   @Test
-  void shouldRejectSegmentOfOtherTenant() {
+  void shouldIgnoreInvalidSegmentAndSkipRollupWithSameEnd() throws IOException {
     // given
-    put(store, history, entries(1, 1, 2, 1));
+    put(store, history, entries(1, 1, 1, 1));
+    put(store, history, entries(2, 2, 1, 1));
+    final var other = new LogId("cluster", "other", 1);
     store.put(
-        key(3),
-        segment(
-            new LogId("cluster", "other", 1),
-            history,
-            entries(3, 3, 1, 1),
-            BackupSegmentWriter.Options.DEFAULT));
+        key(2), segment(other, history, entries(2, 2, 1, 1), BackupSegmentWriter.Options.DEFAULT));
 
     // when / then
-    assertThatThrownBy(() -> rollUp(store))
-        .isInstanceOf(BackupLogException.class)
-        .hasMessageContaining("Metadata belongs");
+    assertSkipped(DEFAULT_LIMITS, "Metadata belongs");
+  }
+
+  @Test
+  void shouldFailOnStoreDiskAndShutdownErrors() throws IOException {
+    // given
+    put(store, history, entries(1, 1, 1, 1));
+    put(store, history, entries(2, 2, 1, 1));
+    final var unavailable =
+        new ForwardingObjectStore(store) {
+          @Override
+          public Optional<byte[]> getRange(final String key, final long offset, final int length) {
+            throw new IllegalStateException("access denied");
+          }
+        };
+    final var file = Files.createTempFile("rollup-", ".file");
+
+    // when / then
+    assertThatThrownBy(() -> rollUp(unavailable))
+        .isInstanceOfSatisfying(
+            BackupLogException.class, e -> assertThat(e.isStoreFailure()).isTrue());
+    try {
+      final var noDisk = new BackupLogRollup(store, compressor, file);
+      assertThatThrownBy(() -> noDisk.rollUp(LOG_ID, stretch, CUTOFF))
+          .isInstanceOf(FileAlreadyExistsException.class);
+    } finally {
+      Files.delete(file);
+    }
+    try {
+      Thread.currentThread().interrupt();
+      assertThatThrownBy(() -> rollUp(store)).isInstanceOf(IOException.class);
+    } finally {
+      assertThat(Thread.interrupted()).isTrue();
+    }
+    compressor.close();
+    assertThatThrownBy(() -> rollUp(store)).hasMessageContaining("closed");
     assertThat(store.size()).isEqualTo(2);
   }
 
   @Test
-  void shouldRejectMissingPositions() {
+  void shouldSkipMissingPositions() throws IOException {
     // given
     put(store, history, entries(1, 1, 2, 1));
     put(store, history, entries(3, 4, 2, 1));
 
     // when / then
-    assertThatThrownBy(() -> rollUp(store)).isInstanceOf(IllegalArgumentException.class);
-    assertThat(store.size()).isEqualTo(2);
+    assertSkipped(DEFAULT_LIMITS, "does not follow the previous segment");
   }
 
   @Test
@@ -605,6 +624,39 @@ final class BackupLogRollupTest {
         .allSatisfy(s -> assertThat(s.footer().indices()).isEqualTo(new IndexRange(1, 4)));
   }
 
+  /**
+   * Asserts that the stored segments are skipped, but that a rollup after them is still written.
+   */
+  private void assertSkipped(final Limits limits, final String reason) throws IOException {
+    final var before = store.list("", null, 100);
+    put(store, history, entries(101, 101, 1, 1));
+    put(store, history, entries(102, 102, 1, 1));
+
+    try (final var logs = LogCapturer.capturing(BackupLogRollup.class, Level.WARN)) {
+      assertThat(rollUp(limits)).isOne();
+      assertThat(logs.messagesAt(Level.WARN)).hasSize(1);
+      assertThat(logs.containsInMessagesOrThrowables(reason)).isTrue();
+    }
+
+    assertThat(rollups())
+        .extracting(s -> s.footer().indices())
+        .containsExactly(new IndexRange(101, 102));
+    assertThat(store.list("", null, 100)).containsAll(before).hasSize(before.size() + 3);
+    assertThat(scratch).isEmptyDirectory();
+    // retrying neither repeats the finished rollup nor writes the skipped one
+    assertThat(rollUp(limits)).isZero();
+  }
+
+  private String rollupKey() throws IOException {
+    for (final var object : store.list(LOG_ID.segmentsPrefix(history), null, 100)) {
+      final var bytes = store.get(object.key()).orElseThrow();
+      if (BackupSegmentFooter.decode(bytes).level().equals(BackupSegmentLevel.ROLLUP)) {
+        return object.key();
+      }
+    }
+    throw new AssertionError("Expected a rollup");
+  }
+
   private ObjectStore withRecentCopy(final String recent) {
     return new ForwardingObjectStore(store) {
       @Override
@@ -641,8 +693,8 @@ final class BackupLogRollupTest {
               object.size(),
               (offset, length) ->
                   store.getRange(object.key(), offset, Math.toIntExact(length)).orElseThrow());
-      opened.verifyIdentity(key.get(), LOG_ID);
       if (opened.footer().level().equals(BackupSegmentLevel.ROLLUP)) {
+        opened.verifyIdentity(key.get(), LOG_ID);
         rollups.add(opened);
       }
     }

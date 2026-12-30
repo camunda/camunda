@@ -8,6 +8,7 @@
 package io.camunda.zeebe.backup.log;
 
 import io.camunda.zeebe.backup.log.BackupLogRollup.Input;
+import io.camunda.zeebe.backup.log.BackupLogRollup.RunTooLargeException;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryCursor;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
@@ -80,7 +81,14 @@ final class RollupEntries implements AutoCloseable {
       }
       recordlessTail = entry.asqn() < 0;
       bytes += BackupSegmentWriter.ENTRY_HEADER_LENGTH + entry.serializedRecord().capacity();
-      writer.append(entry);
+      try {
+        writer.append(entry);
+      } catch (final IllegalArgumentException e) {
+        throw new Corrupt(
+            "Entry %d in %s does not follow the previous segment"
+                .formatted(entry.index(), current.key()),
+            e);
+      }
     }
     return null;
   }
@@ -160,7 +168,7 @@ final class RollupEntries implements AutoCloseable {
   private void charge(final long bytes) throws IOException {
     remainingBytes -= bytes;
     if (remainingBytes < 0) {
-      throw new IOException("Rollup exceeds decoded byte limit");
+      throw new RunTooLargeException("Exceeded the limit of decoded bytes");
     }
   }
 

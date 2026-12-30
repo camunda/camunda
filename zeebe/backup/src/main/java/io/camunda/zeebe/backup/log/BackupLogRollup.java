@@ -10,6 +10,7 @@ package io.camunda.zeebe.backup.log;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor;
 import io.camunda.zeebe.backup.log.SegmentProber.Probe;
+import io.camunda.zeebe.backup.segment.BackupSegmentException;
 import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
@@ -28,21 +29,25 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Merges the many small log segments uploaded by brokers (L0) into fewer, larger rollup segments
  * (L1), so that reading a backup needs fewer objects.
  *
  * <p>A rollup holds the same entries as the consecutive segments it was built from, each stored
- * once. All inputs are verified, and if two of them disagree about an entry, the rollup fails
- * instead of picking one.
+ * once. All inputs are verified. Segments that are corrupt, disagree about an entry or are too
+ * large to merge are logged and left as they are, without affecting other rollups.
  *
- * <p>The inputs are never deleted, so a failed rollup can simply be retried. At worst this leaves a
- * redundant rollup behind.
+ * <p>The inputs are never deleted, so rolling up can simply be retried after a failure. At worst
+ * this leaves a redundant rollup behind.
  *
  * <p>All methods block on I/O and must not run on actor threads.
  */
 public final class BackupLogRollup {
+  private static final Logger LOG = LoggerFactory.getLogger(BackupLogRollup.class);
+
   private final Limits limits;
   private final ObjectStore store;
   private final BackupCompressor compressor;
@@ -51,6 +56,8 @@ public final class BackupLogRollup {
   private final SegmentProber prober;
 
   /**
+   * @param compressor also limits how much is merged at once. If uploads share its budget, they may
+   *     have to wait until a rollup is completely merged.
    * @param scratchDirectory holds temporary files while a rollup is built. They are deleted
    *     afterwards, but a crash can leave some behind.
    */
@@ -75,11 +82,17 @@ public final class BackupLogRollup {
   /**
    * Rolls up the broker segments of one part of the log.
    *
-   * @param stretch the part of the log to roll up. It belongs to a single history, so rollups never
-   *     mix entries from before and after a fork.
+   * <p>Split a long log into fixed windows, for example one per day, and only pass windows that are
+   * finished. Passing a window again after it has grown writes another rollup for the same entries.
+   * A segment that starts before the window is not rolled up.
+   *
+   * @param stretch the window to roll up, with at most 65,536 segments. It belongs to a single
+   *     history, so rollups never mix entries from before and after a fork.
    * @param cutoff only segments uploaded before this time are rolled up. Choose it so that brokers
-   *     no longer upload to this part of the log.
-   * @return the number of rollups written
+   *     no longer upload to this window.
+   * @return the number of rollups written, not counting skipped ones
+   * @throws BackupLogException if the window has too many segments or the store fails
+   * @throws IOException if reading, writing or merging fails for a reason other than the segments
    */
   public int rollUp(final LogId logId, final Stretch stretch, final Instant cutoff)
       throws IOException {
@@ -96,8 +109,19 @@ public final class BackupLogRollup {
       final var run = inputs.subList(start, end);
       final long last = run.stream().mapToLong(Input::last).max().orElseThrow();
       if (run.size() > 1 && inventory.canPublish(run.getFirst().first(), last)) {
-        publish(logId, run, inventory.gap(last));
-        published++;
+        try {
+          publish(logId, run, inventory.gap(last));
+          published++;
+        } catch (final BackupSegmentException | RunTooLargeException e) {
+          LOG.warn(
+              "Skipping rollup of {} segments with entries {} to {} of {} in history {}",
+              run.size(),
+              run.getFirst().first(),
+              last,
+              logId,
+              stretch.historyId(),
+              e);
+        }
       }
       start = end;
     }
@@ -128,7 +152,10 @@ public final class BackupLogRollup {
           continue;
         }
         switch (prober.probe(listed, logId)) {
-          case final Probe.Invalid invalid -> throw invalid.error();
+          case final Probe.Invalid invalid -> {
+            LOG.warn("Ignoring invalid segment {}", listed.object().key(), invalid.error());
+            inventory.defer(last);
+          }
           case final Probe.Valid valid when valid.firstIndex() > stretch.afterIndex() ->
               inventory.add(valid);
           case Probe.Valid ignored -> inventory.defer(last);
@@ -154,9 +181,6 @@ public final class BackupLogRollup {
           && (next.first() - last > 1 || bytes >= limits.targetBytes())) {
         break;
       }
-      if (next.footer().bodyLength() > limits.stagedBytes() - bytes) {
-        throw new BackupLogException("Rollup exceeds compressed scratch limit at " + next.key());
-      }
       bytes += next.footer().bodyLength();
       if (next.footer().positions().isPresent() || (afterRecords == end && next.first() <= last)) {
         afterRecords = end + 1;
@@ -181,6 +205,12 @@ public final class BackupLogRollup {
 
   private void publish(final LogId logId, final List<Input> run, final OptionalLong gap)
       throws IOException {
+    final long bytes = run.stream().mapToLong(input -> input.footer().bodyLength()).sum();
+    if (bytes > limits.stagedBytes()) {
+      throw new RunTooLargeException(
+          "Expected at most %d compressed bytes, but got %d"
+              .formatted(limits.stagedBytes(), bytes));
+    }
     Files.createDirectories(scratchDirectory);
     final var bodies = Files.createTempFile(scratchDirectory, "rollup-", ".bodies");
     try {
@@ -242,7 +272,8 @@ public final class BackupLogRollup {
   }
 
   /**
-   * Bounds the resources used by a rollup. Exceeding any limit but {@code targetBytes} fails it.
+   * Bounds the resources used. Too many objects fail the whole pass, while a rollup exceeding
+   * {@code stagedBytes} or {@code decodedBytes} is skipped.
    *
    * @param objects segments in the stretch
    * @param targetBytes compressed size after which a rollup is large enough
@@ -250,6 +281,13 @@ public final class BackupLogRollup {
    * @param decodedBytes uncompressed data read to build one rollup
    */
   record Limits(int objects, long targetBytes, long stagedBytes, long decodedBytes) {}
+
+  /** The segments of one rollup exceed a limit. */
+  static final class RunTooLargeException extends IOException {
+    RunTooLargeException(final String message) {
+      super(message);
+    }
+  }
 
   /** The segments to roll up, and what is known about other segments ending at the same index. */
   private static final class Inventory {
