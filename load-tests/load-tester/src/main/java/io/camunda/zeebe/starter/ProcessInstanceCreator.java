@@ -132,10 +132,11 @@ public class ProcessInstanceCreator implements AutoCloseable {
           }
 
           final var startTime = System.nanoTime();
+          final var requestBusinessKey = businessKey.incrementAndGet();
           final CompletionStage<?> requestFuture;
           try {
             final var vars = new HashMap<>(baseVariables);
-            vars.put(starterCfg.getBusinessKey(), businessKey.incrementAndGet());
+            vars.put(starterCfg.getBusinessKey(), requestBusinessKey);
 
             if (starterCfg.isStartViaMessage()) {
               requestFuture = startInstanceByMessagePublishing(vars);
@@ -168,7 +169,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
                 if (error != null && !ErrorType.isBackpressure(error)) {
                   failureLogger.warn(
                       "Error on creating new process instance with business key {}",
-                      businessKey.get(),
+                      requestBusinessKey,
                       error);
                 }
               });
