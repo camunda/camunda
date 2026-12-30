@@ -47,43 +47,74 @@ getClusterStatus: declares no permission
 getClusterUpgradeStatus: declares no permission
 getClusterTopology: declares no permission
 
-# --- Pending: no recipe yet (this section must be empty before the drift IT counts as complete) ---
-searchAgentInstanceHistory: pending, no recipe yet
-pinClock: pending, no recipe yet
-addClock: pending, no recipe yet
-resetClock: pending, no recipe yet
-createDeployment: pending, no recipe yet
-createDocument: pending, no recipe yet
-createDocuments: pending, no recipe yet
-createDocumentLink: pending, no recipe yet
-pauseExporting: pending, no recipe yet
-resumeExporting: pending, no recipe yet
-evaluateExpression: pending, no recipe yet (declares a dynamic permission)
-getProcessInstanceStatisticsByDefinition: pending, no recipe yet
-getProcessInstanceStatisticsByError: pending, no recipe yet
-activateJobs: pending, no recipe yet
-getGlobalJobStatistics: pending, no recipe yet
-getJobTypeStatistics: pending, no recipe yet
-getJobWorkerStatistics: pending, no recipe yet
-getJobTimeSeriesStatistics: pending, no recipe yet
-correlateMessage: pending, no recipe yet (declares a dynamic permission)
-getProcessInstanceSequenceFlows: pending, no recipe yet
-getProcessInstanceWaitStateStatistics: pending, no recipe yet
-deleteResource: pending, no recipe yet (declares a dynamic permission)
-resolveSecrets: pending, no recipe yet
-listSecrets: pending, no recipe yet
-createAdminUser: pending, no recipe yet (declares a dynamic permission)
-broadcastSignal: pending, no recipe yet (declares a dynamic permission)
-getUsageMetrics: pending, no recipe yet
-changeClusterMode: pending, no recipe yet
-restore: pending, no recipe yet
-getRestoreStatus: pending, no recipe yet
-searchUserTaskEffectiveVariables: pending, no recipe yet
-searchUserTaskVariables: pending, no recipe yet
-activateProbes: pending, no recipe yet
-answerProbe: pending, no recipe yet
-createProbe: pending, no recipe yet
-getVariableHistoryItem: pending, no recipe yet
-searchVariableHistory: pending, no recipe yet
-suspendProcessDefinitions: pending, no recipe yet
-resumeProcessDefinitions: pending, no recipe yet
+# --- Pending: no recipe yet (these sections must be empty before the drift IT counts as complete) ---
+# Each group below says why the operation isn't covered yet and what would unblock it.
+
+# --- Pending: the spec and the server disagree on enforcement ---
+# The recipe ran, and the server's answer didn't match the declared enforcement. Each needs a fix
+# in the spec or in the server, not in this test, and the recipe comes back with the fix.
+getProcessInstanceSequenceFlows: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+getProcessInstanceStatisticsByError: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+getProcessInstanceStatisticsByDefinition: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+searchAgentInstanceHistory: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+getProcessInstanceWaitStateStatistics: pending, spec says filter, but a caller without the permission gets 403
+searchUserTaskVariables: pending, the spec declares a different permission than the server checks
+searchUserTaskEffectiveVariables: pending, the spec declares a different permission than the server checks
+
+# --- Pending: the request is multipart ---
+# Recipes can only send JSON bodies. Needs multipart support in the recipe format.
+createDeployment: pending, takes a multipart upload
+createDocument: pending, takes a multipart upload
+createDocuments: pending, takes a multipart upload
+
+# --- Pending: the response isn't a list ---
+# Filter cases first wait until the admin sees items in the response list. These answer with a
+# single object (or a differently named list), so that wait can never pass. Needs a way for a
+# recipe to say how to tell that the admin sees data.
+activateJobs: pending, the response holds the jobs under "jobs", not "items"
+getGlobalJobStatistics: pending, the response is one statistics object, not a list
+getUsageMetrics: pending, the response is one counter object, not a list
+
+# --- Pending: the test cluster lacks a store or a feature ---
+# The request passes the permission check, but the test cluster can't serve it. Needs the matching
+# store or feature in the IT's cluster configuration.
+resolveSecrets: pending, the test cluster has no secret store
+listSecrets: pending, the test cluster has no secret store
+createDocumentLink: pending, the in-memory document store refuses links (403 after the permission check); only cloud stores support them
+searchVariableHistory: pending, variable history is off in the test cluster
+getVariableHistoryItem: pending, variable history is off in the test cluster
+
+# --- Pending: timing ---
+# The job metrics show up some time after the job runs, and the filter case gives up first. They
+# passed once. Needs the jobType seed to wait until the metric is visible.
+getJobTypeStatistics: pending, the job metric isn't visible yet when the case runs
+getJobWorkerStatistics: pending, the job metric isn't visible yet when the case runs
+getJobTimeSeriesStatistics: pending, the job metric isn't visible yet when the case runs
+
+# --- Pending: needs state the test can't create alone ---
+getRestoreStatus: pending, returns 404 unless a restore is running
+activateProbes: pending, needs a probe, and only createProbe (dynamic permission) makes one
+answerProbe: pending, needs a probe, and only createProbe (dynamic permission) makes one
+
+# --- Pending: changes the whole cluster ---
+# These change state every other test shares (the engine clock, the cluster mode, exporting, a
+# restore). Run with the other cases, they would break them. Needs its own IT class with its own
+# cluster, run apart, or an exclusion on purpose.
+pinClock: pending, pins the engine clock for every test on the cluster
+addClock: pending, moves the engine clock for every test on the cluster
+resetClock: pending, resets the engine clock for every test on the cluster
+changeClusterMode: pending, changes the mode of the whole cluster
+restore: pending, restores the whole cluster from a backup
+pauseExporting: pending, stops exporting, so searches in every other test stop seeing new data
+resumeExporting: pending, only meaningful after pauseExporting
+
+# --- Pending: declares a dynamic permission ---
+# The permission depends on the request (which resource, which event). Needs one recipe per variant.
+evaluateExpression: pending, declares a dynamic permission
+correlateMessage: pending, declares a dynamic permission
+deleteResource: pending, declares a dynamic permission
+createAdminUser: pending, declares a dynamic permission
+broadcastSignal: pending, declares a dynamic permission
+createProbe: pending, declares a dynamic permission
+suspendProcessDefinitions: pending, declares a dynamic permission
+resumeProcessDefinitions: pending, declares a dynamic permission
