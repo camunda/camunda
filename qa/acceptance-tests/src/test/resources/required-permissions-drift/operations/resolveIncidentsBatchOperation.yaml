@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/process-instances/incident-resolution
+  body:
+    filter:
+      processDefinitionId: "drift-no-match-{uuid}"

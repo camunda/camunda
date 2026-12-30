@@ -19,7 +19,8 @@ import java.util.Map;
 public final class Seeds {
 
   public static final Map<String, Seed> ALL =
-      merge(IdentitySeeds.seeds(), ResourceSeeds.seeds(), TenantSeeds.seeds());
+      merge(
+          IdentitySeeds.seeds(), ResourceSeeds.seeds(), TenantSeeds.seeds(), ProcessSeeds.seeds());
 
   private Seeds() {}
 

@@ -1,0 +1,3 @@
+request:
+  method: POST
+  path: /v2/process-instances/{fresh.incidentProcessInstance.key}/incident-resolution

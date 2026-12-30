@@ -661,11 +661,17 @@ class RequiredPermissionsDriftIT {
   /**
    * ByteBuddy advice; public because it is inlined into the security library's class. Records the
    * checks made for {@link #caller} only, while a case has started it.
+   *
+   * <p>A batch operation's items are searched for in the background, as its creator, and that can
+   * happen before the request that created it returns. Those checks aren't the request's, so they
+   * are left out.
    */
   public static final class CheckRecorder {
     /** Stands for "some permission on this resource type", see {@code collectPermissionTypes}. */
     public static final String ANY_PERMISSION = ":*";
 
+    public static final String BATCH_ITEM_SEARCH_PACKAGE =
+        "io.camunda.zeebe.engine.processing.batchoperation.itemprovider.";
     public static final List<String> CHECKS = new ArrayList<>();
     public static volatile String caller;
 
@@ -703,7 +709,7 @@ class RequiredPermissionsDriftIT {
         if ("collectPermissionTypes".equals(method) && resourceType != null) {
           found.add(resourceType + ANY_PERMISSION);
         }
-        if (forCaller) {
+        if (forCaller && !inBatchItemSearch()) {
           synchronized (CHECKS) {
             CHECKS.addAll(found);
           }
@@ -711,6 +717,16 @@ class RequiredPermissionsDriftIT {
       } catch (final ReflectiveOperationException ignored) {
         // unreadable argument, skip
       }
+    }
+
+    public static boolean inBatchItemSearch() {
+      // No lambdas in here or in the advice: they can't be called from the class it is inlined in.
+      for (final var frame : new Throwable().getStackTrace()) {
+        if (frame.getClassName().startsWith(BATCH_ITEM_SEARCH_PACKAGE)) {
+          return true;
+        }
+      }
+      return false;
     }
 
     static void start(final String username) {

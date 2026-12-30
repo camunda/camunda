@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/process-definitions/statistics/message-subscriptions
+  body:
+    filter:
+      processDefinitionId: "{messageProcessInstance.processDefinitionId}"
