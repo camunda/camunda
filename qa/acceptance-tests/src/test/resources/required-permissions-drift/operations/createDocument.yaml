@@ -1,0 +1,11 @@
+request:
+  method: POST
+  path: /v2/documents
+  multipart:
+    - name: file
+      filename: drift-{uuid}.txt
+      content: drift document
+    - name: metadata
+      content:
+        fileName: drift-document.txt
+        contentType: text/plain

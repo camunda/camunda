@@ -61,12 +61,6 @@ getProcessInstanceWaitStateStatistics: pending, spec says filter, but a caller w
 searchUserTaskVariables: pending, the spec declares a different permission than the server checks
 searchUserTaskEffectiveVariables: pending, the spec declares a different permission than the server checks
 
-# --- Pending: the request is multipart ---
-# Recipes can only send JSON bodies. Needs multipart support in the recipe format.
-createDeployment: pending, takes a multipart upload
-createDocument: pending, takes a multipart upload
-createDocuments: pending, takes a multipart upload
-
 # --- Pending: the response isn't a list ---
 # Filter cases first wait until the admin sees items in the response list. These answer with a
 # single object (or a differently named list), so that wait can never pass. Needs a way for a
