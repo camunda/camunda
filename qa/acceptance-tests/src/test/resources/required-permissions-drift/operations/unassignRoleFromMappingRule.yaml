@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/roles/{fresh.roleMappingRule.roleId}/mapping-rules/{fresh.roleMappingRule.mappingRuleId}

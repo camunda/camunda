@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/users/{fresh.user.username}

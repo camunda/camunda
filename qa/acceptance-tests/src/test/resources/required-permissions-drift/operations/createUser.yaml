@@ -1,0 +1,7 @@
+request:
+  method: POST
+  path: /v2/users
+  body:
+    username: "drift-user-{uuid}"
+    password: "password"
+    name: "drift"

@@ -1,0 +1,8 @@
+request:
+  method: POST
+  path: /v2/mapping-rules
+  body:
+    mappingRuleId: "drift-mapping-rule-{uuid}"
+    name: "drift"
+    claimName: "drift-claim"
+    claimValue: "{uuid}"

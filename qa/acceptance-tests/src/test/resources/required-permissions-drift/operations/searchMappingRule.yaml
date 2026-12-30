@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/mapping-rules/search
+  body:
+    filter:
+      mappingRuleId: "{mappingRule.id}"

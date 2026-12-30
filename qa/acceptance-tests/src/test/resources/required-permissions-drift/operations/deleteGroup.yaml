@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/groups/{fresh.group.id}
