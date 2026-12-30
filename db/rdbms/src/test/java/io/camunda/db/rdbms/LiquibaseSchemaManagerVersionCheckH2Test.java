@@ -109,6 +109,19 @@ class LiquibaseSchemaManagerVersionCheckH2Test {
     assertThat(countChangelogRows()).isEqualTo(changelogRowsBefore);
   }
 
+  // ---- Rollback: a schema already upgraded by a newer major ----
+
+  @Test
+  void shouldRejectSchemaOfNewerMajor() throws Exception {
+    // given
+    runLiquibaseWithVersion("9.0.0");
+
+    // when / then
+    assertThatThrownBy(buildSchemaManager("8.11.0")::initialize)
+        .isInstanceOf(RdbmsSchemaVersionIncompatibleException.class);
+    assertThat(readSchemaVersion()).isEqualTo("9.0.0");
+  }
+
   // ---- Acceptance criterion 4: Fresh DB ----
 
   @Test
