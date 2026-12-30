@@ -55,8 +55,6 @@ getAgentInstance: pending, no recipe yet
 updateAgentInstance: pending, no recipe yet
 searchAgentInstances: pending, no recipe yet
 searchAgentInstanceHistory: pending, no recipe yet
-searchAuditLogs: pending, no recipe yet
-getAuditLog: pending, no recipe yet
 searchBatchOperationItems: pending, no recipe yet
 searchBatchOperations: pending, no recipe yet
 getBatchOperation: pending, no recipe yet
@@ -67,28 +65,14 @@ getClock: pending, no recipe yet
 pinClock: pending, no recipe yet
 addClock: pending, no recipe yet
 resetClock: pending, no recipe yet
-evaluateDecision: pending, no recipe yet
-searchDecisionDefinitions: pending, no recipe yet
-getDecisionDefinition: pending, no recipe yet
-getDecisionDefinitionXML: pending, no recipe yet
-searchDecisionInstances: pending, no recipe yet
-getDecisionInstance: pending, no recipe yet
-deleteDecisionInstance: pending, no recipe yet
-deleteDecisionInstancesBatchOperation: pending, no recipe yet
-searchDecisionRequirements: pending, no recipe yet
-getDecisionRequirements: pending, no recipe yet
-getDecisionRequirementsXML: pending, no recipe yet
 createDeployment: pending, no recipe yet
 createDocument: pending, no recipe yet
 createDocuments: pending, no recipe yet
-getDocument: pending, no recipe yet
-deleteDocument: pending, no recipe yet
 createDocumentLink: pending, no recipe yet
 getExportingStatus: pending, no recipe yet
 pauseExporting: pending, no recipe yet
 resumeExporting: pending, no recipe yet
 evaluateExpression: pending, no recipe yet (declares a dynamic permission)
-getFormByKey: pending, no recipe yet
 getProcessInstanceStatisticsByDefinition: pending, no recipe yet
 getProcessInstanceStatisticsByError: pending, no recipe yet
 activateJobs: pending, no recipe yet
@@ -99,10 +83,6 @@ getJobTimeSeriesStatistics: pending, no recipe yet
 correlateMessage: pending, no recipe yet (declares a dynamic permission)
 getProcessInstanceSequenceFlows: pending, no recipe yet
 getProcessInstanceWaitStateStatistics: pending, no recipe yet
-searchResources: pending, no recipe yet
-getResource: pending, no recipe yet
-getResourceContent: pending, no recipe yet
-getResourceContentBinary: pending, no recipe yet
 deleteResource: pending, no recipe yet (declares a dynamic permission)
 resolveSecrets: pending, no recipe yet
 listSecrets: pending, no recipe yet
@@ -112,16 +92,8 @@ getUsageMetrics: pending, no recipe yet
 changeClusterMode: pending, no recipe yet
 restore: pending, no recipe yet
 getRestoreStatus: pending, no recipe yet
-searchUserTasks: pending, no recipe yet
-updateUserTask: pending, no recipe yet
-unassignUserTask: pending, no recipe yet
-assignUserTask: pending, no recipe yet
-searchUserTaskAuditLogs: pending, no recipe yet
-completeUserTask: pending, no recipe yet
 searchUserTaskEffectiveVariables: pending, no recipe yet
 searchUserTaskVariables: pending, no recipe yet
-getUserTaskForm: pending, no recipe yet
-lookupUserTask: pending, no recipe yet
 activateProbes: pending, no recipe yet
 answerProbe: pending, no recipe yet
 createProbe: pending, no recipe yet

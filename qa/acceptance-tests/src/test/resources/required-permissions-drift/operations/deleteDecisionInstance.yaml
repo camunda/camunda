@@ -1,0 +1,3 @@
+request:
+  method: POST
+  path: /v2/decision-instances/{fresh.decisionInstance.evaluationKey}/deletion

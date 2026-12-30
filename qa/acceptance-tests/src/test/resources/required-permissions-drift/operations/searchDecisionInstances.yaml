@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/decision-instances/search
+  body:
+    filter:
+      decisionEvaluationInstanceKey: "{decisionInstance.key}"

@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/resources/search
+  body:
+    filter:
+      resourceKey: "{resource.key}"
