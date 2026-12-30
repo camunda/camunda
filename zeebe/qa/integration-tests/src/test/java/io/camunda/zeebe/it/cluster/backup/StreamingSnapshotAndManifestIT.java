@@ -411,6 +411,79 @@ final class StreamingSnapshotAndManifestIT {
   }
 
   @Test
+  void shouldRestoreFirstContinuousOnDemandBackupAfterPriorCompaction() throws Exception {
+    // given - both replicas compacted their journals before continuous backups were enabled
+    final List<String> before;
+    final List<String> after;
+    final long backupId;
+    try (final var cluster =
+        replicatedCluster(
+            cfg -> {
+              configureOnDemandUploads(cfg, false);
+              cfg.getData().getExport().setDistributionInterval(Duration.ofMillis(100));
+            })) {
+      // keep the data across the restart
+      for (final var node : cluster.brokers().values()) {
+        node.withWorkingDirectory(Files.createTempDirectory(tempDir, "broker"));
+      }
+      cluster.start().awaitCompleteTopology();
+      try (final var client = cluster.newClientBuilder().build()) {
+        MarkerRestoreSupport.deployProcess(client);
+        before = MarkerRestoreSupport.createInstances(client, 1);
+        fillSegments(client);
+      }
+      for (final var node : cluster.brokers().values()) {
+        await("compact the journal")
+            .atMost(Duration.ofSeconds(30))
+            .untilAsserted(
+                () -> {
+                  PartitionsActuator.of(node).takeSnapshot();
+                  assertThat(journalHead(node)).isGreaterThan(1L);
+                });
+      }
+      cluster.shutdown();
+      cluster
+          .brokers()
+          .values()
+          .forEach(
+              node ->
+                  node.withUnifiedConfig(
+                      cfg -> cfg.getData().getPrimaryStorage().getBackup().setContinuous(true)));
+      cluster.start().awaitCompleteTopology();
+      final var leader = follower(cluster, cluster.leaderForPartition(PARTITION_ID));
+      promoteWithOnDemandUploads(cluster, leader);
+      assertThat(journalHead(leader)).isGreaterThan(1L);
+      final var previousSnapshot =
+          PartitionsActuator.of(leader).query().get(PARTITION_ID).snapshotId();
+
+      // when
+      backupId = MarkerRestoreSupport.takeAndAwaitBackup(BackupActuator.of(leader));
+      try (final var client = cluster.newClientBuilder().build()) {
+        after = MarkerRestoreSupport.createInstances(client, 1);
+      }
+
+      // then - exporter progress is known although the index did not advance
+      final var snapshotId =
+          streamingBackup(leader, backupId).descriptor().orElseThrow().snapshotId().orElseThrow();
+      final var manifest =
+          new SnapshotArchive(fsStore.objectStore())
+              .getManifest(new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID), snapshotId)
+              .orElseThrow();
+      assertThat(manifest.index()).isPositive().isEqualTo(snapshotIndex(previousSnapshot));
+      assertThat(manifest.minExportedPosition()).isPositive().isLessThan(Long.MAX_VALUE);
+    }
+
+    // then - the restored exporter finds the records it resumes from
+    broker
+        .withSecondaryStorageType(SecondaryStorageType.none)
+        .withRecordingExporter(true)
+        .start()
+        .awaitCompleteTopology();
+    MarkerRestoreSupport.restoreBackupWithRestoreApp(broker, backupDir, 1, backupId);
+    MarkerRestoreSupport.assertOnlyInstancesRestored(broker, before, after);
+  }
+
+  @Test
   void shouldRestoreEachOnDemandBackupAfterCompactionBetweenCheckpoints() throws Exception {
     // given - enable only the test partition's gate, before it installs its leader services
     final List<String> before;
