@@ -57,6 +57,33 @@ public enum SecretStoreMetricsDoc implements MeterDocumentation {
     public KeyName[] getKeyNames() {
       return new KeyName[] {SecretStoreKeyNames.STORE, SecretStoreKeyNames.STORE_TYPE};
     }
+  },
+  /** Failed renewals of the token a secret store signed in with, HashiCorp Vault only */
+  TOKEN_RENEWAL_FAILURES {
+    @Override
+    public String getDescription() {
+      return "Number of failed attempts of a secret store to renew the token it signed in with, "
+          + "per store. A failed renewal makes the store sign in again, which succeeds without "
+          + "the operator noticing: this counter is the only sign that Vault expires or revokes "
+          + "tokens earlier than the store expects. A sign-in that fails after it is counted on "
+          + "camunda.secret.store.signin.failures as well. Only the HashiCorp Vault store emits "
+          + "it; the Azure Key Vault store does not renew a token of its own.";
+    }
+
+    @Override
+    public String getName() {
+      return "camunda.secret.store.token.renewal.failures";
+    }
+
+    @Override
+    public Type getType() {
+      return Type.COUNTER;
+    }
+
+    @Override
+    public KeyName[] getKeyNames() {
+      return new KeyName[] {SecretStoreKeyNames.STORE, SecretStoreKeyNames.STORE_TYPE};
+    }
   };
 
   /** Returns the description (also known as {@code help} in some systems) for the given meter. */

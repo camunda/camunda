@@ -22,12 +22,20 @@ final class HashiCorpVaultMetrics {
   static final String STORE_TYPE = "hashicorp-vault";
 
   private final Counter signInFailures;
+  private final Counter renewalFailures;
 
   HashiCorpVaultMetrics(final MeterRegistry registry, final String storeId) {
     final var meter = SecretStoreMetricsDoc.SIGNIN_FAILURES;
     signInFailures =
         Counter.builder(meter.getName())
             .description(meter.getDescription())
+            .tag(SecretStoreKeyNames.STORE.asString(), storeId)
+            .tag(SecretStoreKeyNames.STORE_TYPE.asString(), STORE_TYPE)
+            .register(registry);
+    final var renewal = SecretStoreMetricsDoc.TOKEN_RENEWAL_FAILURES;
+    renewalFailures =
+        Counter.builder(renewal.getName())
+            .description(renewal.getDescription())
             .tag(SecretStoreKeyNames.STORE.asString(), storeId)
             .tag(SecretStoreKeyNames.STORE_TYPE.asString(), STORE_TYPE)
             .register(registry);
@@ -41,5 +49,10 @@ final class HashiCorpVaultMetrics {
   /** One attempt to sign in failed, also one that was held back without asking Vault. */
   void signInFailed() {
     signInFailures.increment();
+  }
+
+  /** The renewal of the token failed, or answered without a TTL, so the store signs in again. */
+  void renewalFailed() {
+    renewalFailures.increment();
   }
 }

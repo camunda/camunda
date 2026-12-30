@@ -36,6 +36,19 @@ final class SecretStoreMetricsDocTest {
   }
 
   @Test
+  void shouldDocumentTokenRenewalFailuresAsACounterTaggedByStoreAndStoreType() {
+    // given
+    final var meter = SecretStoreMetricsDoc.TOKEN_RENEWAL_FAILURES;
+
+    // when/then
+    assertThat(meter.getName()).isEqualTo("camunda.secret.store.token.renewal.failures");
+    assertThat(meter.getType()).isEqualTo(Type.COUNTER);
+    assertThat(meter.getKeyNames())
+        .containsExactly(SecretStoreKeyNames.STORE, SecretStoreKeyNames.STORE_TYPE);
+    assertThat(meter.getDescription()).isNotBlank();
+  }
+
+  @Test
   void shouldUseTheSameStoreTagKeyAsTheCacheMeters() {
     // when/then — a dashboard joins a store's sign-in failures with its cache meters on this key
     assertThat(SecretStoreKeyNames.STORE.asString())

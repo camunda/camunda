@@ -677,6 +677,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       // a sign-in that is backing off owns the next attempt: signing in here would skip its wait
       final var next = retryPending ? "A sign-in is already backing off" : "Signing in again";
       LOG.warn("{} failed to renew its token: {}. {}", store, reason(e), next);
+      metrics.renewalFailed();
       renewalFailed = true;
       if (!retryPending) {
         attempt();

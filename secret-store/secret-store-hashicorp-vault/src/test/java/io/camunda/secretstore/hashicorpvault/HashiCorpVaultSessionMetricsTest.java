@@ -26,7 +26,9 @@ import org.junit.jupiter.api.io.TempDir;
 final class HashiCorpVaultSessionMetricsTest {
 
   private static final String LOGIN = "/v1/auth/approle/login";
+  private static final String RENEW = "/v1/auth/token/renew-self";
   private static final String SIGNIN_FAILURES = "camunda.secret.store.signin.failures";
+  private static final String RENEWAL_FAILURES = "camunda.secret.store.token.renewal.failures";
   private static final Duration MIN_DELAY = Duration.ofMillis(10);
   private static final Duration MAX_DELAY = Duration.ofMillis(40);
   private static final Duration PATIENCE = Duration.ofSeconds(10);
@@ -137,6 +139,92 @@ final class HashiCorpVaultSessionMetricsTest {
   }
 
   @Test
+  void shouldCountARefusedRenewalAndNoSignInThatWorkedAfterIt() throws Exception {
+    // given: a token that is renewed once, then Vault starts refusing renewals and signs in again
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      vault.answering(LOGIN, 200, auth("t1", 1, true)).answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var running = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
+        awaitSignedIn(running);
+        final var first = running.session().client();
+
+        // when
+        vault
+            .answering(LOGIN, 200, auth("t2", 3600, true))
+            .answering(RENEW, 403, "{\"errors\":[\"permission denied\"]}");
+        await().atMost(PATIENCE).until(() -> running.session().client() != first);
+
+        // then: the renewal is counted once, and the sign-in that replaced the token is not a
+        // failed sign-in
+        assertThat(renewalFailures(registry)).isEqualTo(1.0);
+        assertThat(signInFailures(registry)).isZero();
+      }
+    }
+  }
+
+  @Test
+  void shouldCountARenewalThatAnswersWithoutATtl() throws Exception {
+    // given: the answer reads as a TTL of 0, which the store treats as a failed renewal
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      vault.answering(LOGIN, 200, auth("t1", 1, true)).answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+      try (final var running = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
+        awaitSignedIn(running);
+        final var first = running.session().client();
+
+        // when
+        vault.answering(LOGIN, 200, auth("t2", 3600, true)).answering(RENEW, 200, "{}");
+        await().atMost(PATIENCE).until(() -> running.session().client() != first);
+
+        // then
+        assertThat(renewalFailures(registry)).isEqualTo(1.0);
+      }
+    }
+  }
+
+  @Test
+  void shouldCountNoRenewalFailureWhileRenewalsWork() throws Exception {
+    // given: a token Vault keeps renewing
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      vault.answering(LOGIN, 200, auth("t1", 1, true)).answering(RENEW, 200, auth("t1", 1, true));
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
+
+      // when: it has been renewed twice
+      try (final var ignored = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
+        await()
+            .atMost(PATIENCE)
+            .until(
+                () ->
+                    vault.requests().stream().filter(r -> r.rawPath().equals(RENEW)).count() >= 2);
+
+        // then: the counter exists, so a rate() over it has a series to start from
+        assertThat(renewalFailures(registry)).isZero();
+        assertThat(signInFailures(registry)).isZero();
+      }
+    }
+  }
+
+  private static String auth(final String token, final int lease, final boolean renewable) {
+    return "{\"auth\":{\"client_token\":\""
+        + token
+        + "\",\"lease_duration\":"
+        + lease
+        + ",\"renewable\":"
+        + renewable
+        + "}}";
+  }
+
+  private static void awaitSignedIn(final Running running) {
+    await()
+        .atMost(PATIENCE)
+        .ignoreException(SecretStoreUnavailableException.class)
+        .untilAsserted(running.session()::client);
+  }
+
+  @Test
   void shouldCountATokenThatCannotBeReplacedAfterA403() throws Exception {
     // given: a token from a file that Vault revoked, which the file still holds
     final var registry = new SimpleMeterRegistry();
@@ -148,10 +236,7 @@ final class HashiCorpVaultSessionMetricsTest {
       final var config = TestConfig.at(vault.address("http"));
       config.tokenFile = tokenFile.toString();
       try (final var running = started(config, Map.of(), registry, MIN_DELAY)) {
-        await()
-            .atMost(PATIENCE)
-            .ignoreException(SecretStoreUnavailableException.class)
-            .untilAsserted(running.session()::client);
+        awaitSignedIn(running);
         assertThat(signInFailures(registry)).isZero();
 
         // when: a read is refused, and the token is the same when read again
@@ -177,10 +262,7 @@ final class HashiCorpVaultSessionMetricsTest {
       final var config = TestConfig.at(vault.address("http"));
       config.tokenFile = tokenFile.toString();
       try (final var running = started(config, Map.of(), registry, MIN_DELAY)) {
-        await()
-            .atMost(PATIENCE)
-            .ignoreException(SecretStoreUnavailableException.class)
-            .untilAsserted(running.session()::client);
+        awaitSignedIn(running);
         Files.delete(tokenFile);
 
         // when
@@ -206,10 +288,7 @@ final class HashiCorpVaultSessionMetricsTest {
       final var config = TestConfig.at(vault.address("http"));
       config.tokenFile = tokenFile.toString();
       try (final var running = started(config, Map.of(), registry, MIN_DELAY)) {
-        await()
-            .atMost(PATIENCE)
-            .ignoreException(SecretStoreUnavailableException.class)
-            .untilAsserted(running.session()::client);
+        awaitSignedIn(running);
         Files.writeString(tokenFile, "new");
 
         // when
@@ -223,6 +302,11 @@ final class HashiCorpVaultSessionMetricsTest {
 
   private static HashiCorpVaultSession.VaultRead read() {
     return vault -> vault.logical().read("secret/a");
+  }
+
+  private static double renewalFailures(final MeterRegistry registry) {
+    final Counter counter = registry.find(RENEWAL_FAILURES).counter();
+    return counter == null ? -1 : counter.count();
   }
 
   private static double signInFailures(final MeterRegistry registry) {
