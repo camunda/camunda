@@ -59,6 +59,8 @@ final class MarkerIndexTest {
   private static final LogId LOG = new LogId("cluster", "tenant", 1);
   private static final UUID HISTORY = UUID.randomUUID();
   private static final int HEADER = MessageHeaderEncoder.ENCODED_LENGTH;
+  private static final int INDEX_HEADER_BYTES = 20;
+  private static final int ROW_BYTES = 36;
   private static final int INTENT_END =
       RecordMetadataEncoder.intentEncodingOffset() + RecordMetadataEncoder.intentEncodingLength();
   @TempDir Path dir;
@@ -173,6 +175,85 @@ final class MarkerIndexTest {
     // when / then
     assertThat(markers(1, 1)).containsExactly(new Marker(1, 1, 1, 1234, 3));
     assertThat(store.bodyReads).isOne();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0, 0", "2, 4", "2, 1"})
+  void shouldScanBodyForOutOfBoundsOrDecreasingEventIndex(final int row, final long eventIndex)
+      throws IOException {
+    // given
+    final var index = uploadThreeMarkers();
+    index.putLong(INDEX_HEADER_BYTES + row * ROW_BYTES, eventIndex);
+
+    // when / then
+    assertSliceFromBody(index.array());
+  }
+
+  @Test
+  void shouldScanBodyBeforeEmittingMarkersWhenAnUnrequestedRowIsInvalid() throws IOException {
+    // given - only the partition count of the third marker is invalid
+    final var index = uploadThreeMarkers();
+    index.putInt(index.limit() - Integer.BYTES, 0);
+
+    // when / then
+    assertSliceFromBody(index.array());
+  }
+
+  @Test
+  void shouldScanBodyForTruncatedIndexHeader() throws IOException {
+    // given
+    final var index = uploadThreeMarkers();
+
+    // when / then
+    assertSliceFromBody(Arrays.copyOf(index.array(), INDEX_HEADER_BYTES - 1));
+  }
+
+  @Test
+  void shouldScanBodyForNegativeRowCount() throws IOException {
+    // given
+    final var index = uploadThreeMarkers();
+    index.putInt(INDEX_HEADER_BYTES - Integer.BYTES, -1);
+
+    // when / then
+    assertSliceFromBody(index.array());
+  }
+
+  @Test
+  void shouldScanBodyForTooManyRowsEvenWhenThePayloadMatchesTheCount() throws IOException {
+    // given - repeat the last row since multiple markers can share a Raft index
+    final var index = uploadThreeMarkers();
+    final var count = 257;
+    final var oversized =
+        ByteBuffer.allocate(INDEX_HEADER_BYTES + count * ROW_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+    oversized.put(index.array()).putInt(INDEX_HEADER_BYTES - Integer.BYTES, count);
+    while (oversized.hasRemaining()) {
+      oversized.put(index.array(), index.limit() - ROW_BYTES, ROW_BYTES);
+    }
+
+    // when / then
+    assertSliceFromBody(oversized.array());
+  }
+
+  private ByteBuffer uploadThreeMarkers() throws IOException {
+    checkpoint(1, CheckpointIntent.CREATED, marker(1, 1));
+    checkpoint(2, CheckpointIntent.CREATED, marker(2, 2));
+    checkpoint(3, CheckpointIntent.CREATED, marker(3, 3));
+    final var index = upload(1, 3).metadata().unknown().get(MARKER_INDEX);
+    assertFirstTwoMarkers();
+    assertThat(store.bodyReads).isZero();
+    store.deletePrefix(LOG.segmentsPrefix(HISTORY));
+    return ByteBuffer.wrap(index).order(ByteOrder.LITTLE_ENDIAN);
+  }
+
+  private void assertSliceFromBody(final byte[] index) throws IOException {
+    write(1, 3, Map.of(MARKER_INDEX, index));
+    assertFirstTwoMarkers();
+    assertThat(store.bodyReads).isOne();
+  }
+
+  private void assertFirstTwoMarkers() {
+    assertThat(markers(1, 2))
+        .containsExactly(new Marker(1, 1, 1, 1234, 3), new Marker(2, 2, 2, 1234, 3));
   }
 
   @Test
