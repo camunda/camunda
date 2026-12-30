@@ -8,9 +8,11 @@
 package io.camunda.zeebe.gateway.rest;
 
 import io.camunda.service.exception.ServiceException;
+import io.camunda.service.exception.ServiceException.Status;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -47,16 +49,16 @@ public class ServiceErrorLoggingAdvice implements ResponseBodyAdvice<Object> {
 
   // Clients cancel long-polling requests as part of normal operation, and an overloaded cluster can
   // reject thousands of requests per second.
-  private static final Set<String> IGNORED_ERROR_CODES =
-      Set.of("CANCELLED", ServiceException.Status.RESOURCE_EXHAUSTED.name());
+  private static final Set<Status> IGNORED_ERROR_CODES =
+      EnumSet.of(Status.CANCELLED, Status.RESOURCE_EXHAUSTED);
 
   private static final Duration LOG_INTERVAL = Duration.ofSeconds(10);
 
   // One throttle per error code, so that a flood of timeouts does not hide other failures
   private final Map<String, Logger> loggersByErrorCode =
-      Arrays.stream(ServiceException.Status.values())
+      Arrays.stream(Status.values())
+          .filter(status -> !IGNORED_ERROR_CODES.contains(status))
           .map(Enum::name)
-          .filter(code -> !IGNORED_ERROR_CODES.contains(code))
           .collect(
               Collectors.toUnmodifiableMap(
                   Function.identity(),

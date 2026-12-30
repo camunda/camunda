@@ -13,7 +13,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
-import io.camunda.gateway.mapping.http.GatewayErrorMapper;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.service.UserTaskServices;
 import io.camunda.service.exception.ServiceException;
@@ -34,7 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -147,15 +145,14 @@ class ServiceErrorLoggingAdviceTest extends RestControllerTest {
   @Test
   void shouldNotLogCancelledRequest() {
     // given
-    final var problem =
-        GatewayErrorMapper.createProblemDetail(
-            HttpStatus.INTERNAL_SERVER_ERROR, "cancelled", "CANCELLED");
+    when(userTaskServices.completeUserTask(anyLong(), any(), anyString(), any()))
+        .thenReturn(failLater(new ServiceException("cancelled", Status.CANCELLED)));
 
     // when
-    new ServiceErrorLoggingAdvice().beforeBodyWrite(problem, null, null, null, null, null);
+    completeUserTask(500);
 
     // then
-    assertThat(recorder.getAppendedEvents()).isEmpty();
+    assertThat(recorder.getAppendedEvents()).noneMatch(ServiceErrorLoggingAdviceTest::isWarning);
   }
 
   private void completeUserTask(final int expectedStatus) {
