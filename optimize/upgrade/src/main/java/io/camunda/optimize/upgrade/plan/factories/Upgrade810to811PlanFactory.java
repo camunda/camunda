@@ -15,9 +15,11 @@ import io.camunda.optimize.service.db.es.schema.index.GroupIndexES;
 import io.camunda.optimize.service.db.es.schema.index.MappingRuleIndexES;
 import io.camunda.optimize.service.db.es.schema.index.RoleIndexES;
 import io.camunda.optimize.service.db.es.schema.index.TenantIndexES;
+import io.camunda.optimize.service.security.migration.MiAccessMigration;
 import io.camunda.optimize.upgrade.plan.UpgradeExecutionDependencies;
 import io.camunda.optimize.upgrade.plan.UpgradePlan;
 import io.camunda.optimize.upgrade.plan.UpgradePlanBuilder;
+import io.camunda.optimize.upgrade.steps.document.MiAccessMigrationStep;
 import io.camunda.optimize.upgrade.steps.schema.CreateIndexStep;
 import io.camunda.optimize.upgrade.steps.schema.DeleteIndexIfExistsStep;
 
@@ -36,6 +38,13 @@ public class Upgrade810to811PlanFactory implements UpgradePlanFactory {
         .addUpgradeStep(new CreateIndexStep(new AuthorizationIndexES()))
         .addUpgradeStep(new DeleteIndexIfExistsStep(DatabaseConstants.TENANT_INDEX_NAME, 3))
         .addUpgradeStep(new CreateIndexStep(new TenantIndexES()))
+        .addUpgradeStep(
+            new MiAccessMigrationStep(
+                () ->
+                    MiAccessMigration.forUpgrade(
+                        dependencies.databaseClient(),
+                        dependencies.configurationService(),
+                        dependencies.objectMapper())))
         .build();
   }
 }
