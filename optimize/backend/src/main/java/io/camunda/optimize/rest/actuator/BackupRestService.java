@@ -189,7 +189,7 @@ public class BackupRestService {
     return new ErrorResponseDto(errorCode, localizedMessage, detailedMessage);
   }
 
-  private static String getDetailedMessage(final Exception e) {
+  private static String getDetailedMessage(final Throwable e) {
     final String message = e.getMessage();
     if (message == null) {
       return null;
