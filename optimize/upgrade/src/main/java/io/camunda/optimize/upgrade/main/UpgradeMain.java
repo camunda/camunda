@@ -12,6 +12,7 @@ import static io.camunda.optimize.service.util.configuration.ConfigurationServic
 import static io.camunda.optimize.upgrade.util.UpgradeUtil.createUpgradeDependencies;
 
 import io.camunda.optimize.service.metadata.Version;
+import io.camunda.optimize.service.security.migration.MiAccessMigration;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationServiceBuilder;
 import io.camunda.optimize.service.util.configuration.DatabaseType;
@@ -39,9 +40,14 @@ public class UpgradeMain {
   private static final Set<String> ANSWER_OPTIONS_NO =
       Collections.unmodifiableSet(new HashSet<>(Arrays.asList("n", "no")));
   private static final Logger LOG = org.slf4j.LoggerFactory.getLogger(UpgradeMain.class);
+  private static final String MI_MIGRATION_DRY_RUN = "--mi-migration-dry-run";
 
   public static void main(final String... args) {
     new LoggingConfigurationReader().defineLog4jLoggingConfiguration();
+
+    if (Arrays.asList(args).contains(MI_MIGRATION_DRY_RUN)) {
+      System.exit(miMigrationDryRun());
+    }
 
     try {
       final DatabaseType databaseType =
@@ -108,6 +114,24 @@ public class UpgradeMain {
     } catch (final Exception e) {
       LOG.error(e.getMessage(), e);
       System.exit(1);
+    }
+  }
+
+  /**
+   * Reads Management Identity and logs what the 8.11 upgrade would migrate, without a database and
+   * without upgrading, so it can run as a one-off job before the upgrade.
+   *
+   * @return 0 when the upgrade would migrate, 2 when the plan has blockers, 1 on an error
+   */
+  private static int miMigrationDryRun() {
+    try {
+      return MiAccessMigration.forDryRun(ConfigurationServiceBuilder.createDefaultConfiguration())
+              .dryRun()
+          ? 0
+          : 2;
+    } catch (final Exception e) {
+      LOG.error(e.getMessage(), e);
+      return 1;
     }
   }
 
