@@ -7,7 +7,9 @@
  */
 package io.camunda.it.auth.requiredpermissions.seeds;
 
+import io.camunda.client.CamundaClient;
 import java.util.Map;
+import java.util.UUID;
 
 /** Seeds for the identity recipes. */
 final class IdentitySeeds {
@@ -15,6 +17,15 @@ final class IdentitySeeds {
   private IdentitySeeds() {}
 
   static Map<String, Seed> seeds() {
-    return Map.of("admin", ctx -> Map.of("username", ctx.adminUsername()));
+    return Map.of(
+        "admin", ctx -> Map.of("username", ctx.adminUsername()),
+        "role", ctx -> Map.of("id", createRole(ctx.admin())));
+  }
+
+  /** A role with no members. */
+  static String createRole(final CamundaClient admin) {
+    final var roleId = "drift-role-" + UUID.randomUUID();
+    admin.newCreateRoleCommand().roleId(roleId).name(roleId).send().join();
+    return roleId;
   }
 }

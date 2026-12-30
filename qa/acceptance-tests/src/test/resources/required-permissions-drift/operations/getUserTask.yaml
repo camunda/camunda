@@ -1,0 +1,3 @@
+request:
+  method: GET
+  path: /v2/user-tasks/{userTask.key}
