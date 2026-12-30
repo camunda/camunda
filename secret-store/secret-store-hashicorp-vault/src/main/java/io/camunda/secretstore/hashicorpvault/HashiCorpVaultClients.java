@@ -82,9 +82,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
   private final HttpClient httpClient;
   private final String address;
   private final int readTimeoutSeconds;
-  private final ExecutorService callExecutor =
-      Executors.newCachedThreadPool(
-          Thread.ofPlatform().daemon().name("secret-store-hashicorp-vault-call-", 0).factory());
+  private final ExecutorService callExecutor;
   private final CallTimeout callTimeout;
 
   /**
@@ -92,7 +90,22 @@ final class HashiCorpVaultClients implements AutoCloseable {
    *     certificate
    */
   HashiCorpVaultClients(final HashiCorpVaultStoreConfig config) {
+    this(config, StoreIdentity.DEFAULT);
+  }
+
+  /**
+   * @param identity the store and physical tenant, named in the call threads' names
+   * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
+   *     certificate
+   */
+  HashiCorpVaultClients(final HashiCorpVaultStoreConfig config, final StoreIdentity identity) {
     this.config = config;
+    callExecutor =
+        Executors.newCachedThreadPool(
+            Thread.ofPlatform()
+                .daemon()
+                .name("secret-store-hashicorp-vault-call-" + identity.threadSuffix() + "-", 0)
+                .factory());
     final var configuredAddress = config.address();
     address =
         configuredAddress.endsWith("/")

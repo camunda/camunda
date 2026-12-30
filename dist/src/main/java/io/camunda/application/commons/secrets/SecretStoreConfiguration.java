@@ -554,7 +554,7 @@ public class SecretStoreConfiguration {
           property);
     }
     try {
-      return HashiCorpVaultSecretStore.fromConfig(storeConfig);
+      return HashiCorpVaultSecretStore.fromConfig(tenantId, storeId, storeConfig);
     } catch (final IllegalArgumentException invalid) {
       throw misconfiguredHashiCorpVaultStore(storeId, tenantId, property, invalid);
     }

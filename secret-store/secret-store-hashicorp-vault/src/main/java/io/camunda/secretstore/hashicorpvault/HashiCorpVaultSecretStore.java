@@ -62,18 +62,20 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
    * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
    *     certificate
    */
-  public static HashiCorpVaultSecretStore fromConfig(final HashiCorpVaultStoreConfig config) {
-    return fromConfig(config, System::getenv);
+  public static HashiCorpVaultSecretStore fromConfig(
+      final String physicalTenantId, final String storeId, final HashiCorpVaultStoreConfig config) {
+    return fromConfig(new StoreIdentity(physicalTenantId, storeId), config, System::getenv);
   }
 
   /**
    * @param environment where {@code secretIdEnv} and {@code tokenEnv} are read from
    */
   static HashiCorpVaultSecretStore fromConfig(
+      final StoreIdentity identity,
       final HashiCorpVaultStoreConfig config,
       final Function<String, @Nullable String> environment) {
-    final var clients = new HashiCorpVaultClients(config);
-    final var session = new HashiCorpVaultSession(config, clients, environment);
+    final var clients = new HashiCorpVaultClients(config, identity);
+    final var session = new HashiCorpVaultSession(config, clients, environment, identity);
     session.start();
     return new HashiCorpVaultSecretStore(resolverFor(config, clients, session), clients, session);
   }

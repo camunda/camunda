@@ -510,7 +510,8 @@ class SecretStoreConfigurationTest {
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
       // when
       registries(resolver).close();
-      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()), times(2));
+      vaultStores.verify(
+          () -> HashiCorpVaultSecretStore.fromConfig(any(), any(), built.capture()), times(2));
     }
 
     // then the default tenant's store gets every setting, with the store module's defaults for
@@ -561,7 +562,7 @@ class SecretStoreConfigurationTest {
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
       // when
       registries(resolverFor(properties)).close();
-      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()));
+      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(any(), any(), built.capture()));
     }
 
     // then
@@ -773,7 +774,8 @@ class SecretStoreConfigurationTest {
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
       // when
       registries(resolverFor(properties)).close();
-      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()), times(2));
+      vaultStores.verify(
+          () -> HashiCorpVaultSecretStore.fromConfig(any(), any(), built.capture()), times(2));
     }
 
     // then
@@ -854,7 +856,7 @@ class SecretStoreConfigurationTest {
     final var built = new ArrayList<HashiCorpVaultSecretStore>();
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class)) {
       vaultStores
-          .when(() -> HashiCorpVaultSecretStore.fromConfig(any()))
+          .when(() -> HashiCorpVaultSecretStore.fromConfig(any(), any(), any()))
           .thenAnswer(
               invocation -> {
                 final var store = vaultStore();

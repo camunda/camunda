@@ -18,7 +18,14 @@ import io.camunda.secretstore.SecretStoreUnavailableException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,7 +37,8 @@ final class HashiCorpVaultSecretStoreTest {
   @Test
   void shouldFanOutOneNamePerCallWhenEveryReferenceIsItsOwnEntry() {
     // when
-    try (final var store = HashiCorpVaultSecretStore.fromConfig(config(null, null))) {
+    try (final var store =
+        HashiCorpVaultSecretStore.fromConfig("default", "default", config(null, null))) {
 
       // then
       assertThat(store.namesPerCall()).isEqualTo(1);
@@ -40,7 +48,9 @@ final class HashiCorpVaultSecretStoreTest {
   @Test
   void shouldCoverEveryNameInOneCallInContainerMode() {
     // when
-    try (final var store = HashiCorpVaultSecretStore.fromConfig(config("camunda-secrets", null))) {
+    try (final var store =
+        HashiCorpVaultSecretStore.fromConfig(
+            "default", "default", config("camunda-secrets", null))) {
 
       // then
       assertThat(store.namesPerCall()).isEqualTo(Integer.MAX_VALUE);
@@ -92,7 +102,10 @@ final class HashiCorpVaultSecretStoreTest {
     final var empty = Files.writeString(tempDir.resolve("empty.pem"), "");
 
     // when
-    assertThatThrownBy(() -> HashiCorpVaultSecretStore.fromConfig(config(null, empty.toString())))
+    assertThatThrownBy(
+            () ->
+                HashiCorpVaultSecretStore.fromConfig(
+                    "default", "default", config(null, empty.toString())))
         // then
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ca-bundle-path");
@@ -122,11 +135,71 @@ final class HashiCorpVaultSecretStoreTest {
   }
 
   @Test
+  void shouldNameTheStoreAndPhysicalTenantInLogLinesAndThreads() throws Exception {
+    // given: two stores of different tenants on one Vault address, which refuses their sign-in
+    final var logged = new CopyOnWriteArrayList<String>();
+    final var sessionLog = (Logger) LogManager.getLogger(HashiCorpVaultSession.class);
+    final var appender = messageCollector(logged);
+    appender.start();
+    sessionLog.addAppender(appender);
+    final var levelBefore = sessionLog.getLevel();
+    sessionLog.setLevel(Level.WARN);
+    try (final var vault = StubVault.http().answering(503, "{\"errors\":[\"sealed\"]}");
+        final var ignored1 = fromConfigAt(vault, "tenant-a", "store-one");
+        final var ignored2 = fromConfigAt(vault, "tenant-b", "store-two")) {
+
+      // when
+      await().atMost(Duration.ofSeconds(10)).until(() -> logged.size() >= 2);
+
+      // then: a line says which store of which tenant failed, not only the shared address
+      final var address = "for '" + vault.address("http") + "'";
+      assertThat(logged)
+          .anySatisfy(
+              line ->
+                  assertThat(line)
+                      .contains("store 'store-one' of physical tenant 'tenant-a' " + address))
+          .anySatisfy(
+              line ->
+                  assertThat(line)
+                      .contains("store 'store-two' of physical tenant 'tenant-b' " + address));
+      // and so does a thread dump, for the thread that signs in
+      assertThat(Thread.getAllStackTraces().keySet())
+          .extracting(Thread::getName)
+          .contains(
+              "secret-store-hashicorp-vault-session-tenant-a-store-one",
+              "secret-store-hashicorp-vault-session-tenant-b-store-two");
+    } finally {
+      sessionLog.setLevel(levelBefore);
+      sessionLog.removeAppender(appender);
+      appender.stop();
+    }
+  }
+
+  private static HashiCorpVaultSecretStore fromConfigAt(
+      final StubVault vault, final String tenant, final String store) {
+    return HashiCorpVaultSecretStore.fromConfig(
+        new StoreIdentity(tenant, store),
+        TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
+        name -> "the-secret-id");
+  }
+
+  private static AbstractAppender messageCollector(final List<String> into) {
+    return new AbstractAppender(
+        "test", null, null, true, org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY) {
+      @Override
+      public void append(final LogEvent event) {
+        into.add(event.getMessage().getFormattedMessage());
+      }
+    };
+  }
+
+  @Test
   void shouldReportUnavailableUntilSignedIn() throws Exception {
     // given: Vault is sealed, so signing in keeps failing
     try (final var vault = StubVault.http().answering(503, "{\"errors\":[\"sealed\"]}");
         final var store =
             HashiCorpVaultSecretStore.fromConfig(
+                StoreIdentity.DEFAULT,
                 TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
                 name -> "the-secret-id")) {
 
@@ -153,7 +226,8 @@ final class HashiCorpVaultSecretStoreTest {
     config.containerPath = containerPath;
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
-    return HashiCorpVaultSecretStore.fromConfig(config.build(), name -> token);
+    return HashiCorpVaultSecretStore.fromConfig(
+        StoreIdentity.DEFAULT, config.build(), name -> token);
   }
 
   private static HashiCorpVaultStoreConfig config(

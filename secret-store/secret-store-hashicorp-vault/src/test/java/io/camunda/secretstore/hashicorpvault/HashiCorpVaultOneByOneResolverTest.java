@@ -686,7 +686,9 @@ final class HashiCorpVaultOneByOneResolverTest {
     // given: a Vault that refuses the sign-in
     try (final var vault = StubVault.http().answering(503, "{}")) {
       final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET");
-      try (final var store = HashiCorpVaultSecretStore.fromConfig(config.build(), ENVIRONMENT)) {
+      try (final var store =
+          HashiCorpVaultSecretStore.fromConfig(
+              StoreIdentity.DEFAULT, config.build(), ENVIRONMENT)) {
 
         // when, then: the check that the store is signed in comes before the name check
         assertThatThrownBy(() -> store.resolve(Set.of("name")))
@@ -766,7 +768,8 @@ final class HashiCorpVaultOneByOneResolverTest {
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
     tweak.accept(config);
-    final var store = HashiCorpVaultSecretStore.fromConfig(config.build(), ENVIRONMENT);
+    final var store =
+        HashiCorpVaultSecretStore.fromConfig(StoreIdentity.DEFAULT, config.build(), ENVIRONMENT);
     try {
       await()
           .atMost(PATIENCE)

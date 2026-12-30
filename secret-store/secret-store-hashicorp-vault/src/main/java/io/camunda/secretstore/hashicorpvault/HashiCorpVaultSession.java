@@ -107,7 +107,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
   private final DoubleSupplier jitter;
   private final RejectedCredential rejected;
   private final String refusedRetryDelayText;
-  private final ScheduledThreadPoolExecutor scheduler = newScheduler();
+  private final String store;
+  private final ScheduledThreadPoolExecutor scheduler;
   private final AtomicReference<@Nullable Vault> current = new AtomicReference<>();
   private final Set<CompletableFuture<Vault>> requests = ConcurrentHashMap.newKeySet();
 
@@ -160,13 +161,26 @@ final class HashiCorpVaultSession implements AutoCloseable {
         minRetryDelay,
         maxRetryDelay,
         refusedRetryDelay,
-        () -> ThreadLocalRandom.current().nextDouble());
+        () -> ThreadLocalRandom.current().nextDouble(),
+        StoreIdentity.DEFAULT);
   }
 
-  /**
-   * @param jitter a number in {@code [0, 1)} for each wait that is spread, see {@link #withJitter}:
-   *     0.5 gives the wait as it is, which a test needs to know when a task is due
-   */
+  HashiCorpVaultSession(
+      final HashiCorpVaultStoreConfig config,
+      final HashiCorpVaultClients clients,
+      final Function<String, @Nullable String> environment,
+      final StoreIdentity identity) {
+    this(
+        config,
+        clients,
+        environment,
+        MIN_RETRY_DELAY,
+        MAX_RETRY_DELAY,
+        REFUSED_RETRY_DELAY,
+        () -> ThreadLocalRandom.current().nextDouble(),
+        identity);
+  }
+
   HashiCorpVaultSession(
       final HashiCorpVaultStoreConfig config,
       final HashiCorpVaultClients clients,
@@ -175,7 +189,34 @@ final class HashiCorpVaultSession implements AutoCloseable {
       final Duration maxRetryDelay,
       final Duration refusedRetryDelay,
       final DoubleSupplier jitter) {
+    this(
+        config,
+        clients,
+        environment,
+        minRetryDelay,
+        maxRetryDelay,
+        refusedRetryDelay,
+        jitter,
+        StoreIdentity.DEFAULT);
+  }
+
+  /**
+   * @param jitter a number in {@code [0, 1)} for each wait that is spread, see {@link #withJitter}:
+   *     0.5 gives the wait as it is, which a test needs to know when a task is due
+   * @param identity the store and physical tenant, named in the log lines and the thread's name
+   */
+  HashiCorpVaultSession(
+      final HashiCorpVaultStoreConfig config,
+      final HashiCorpVaultClients clients,
+      final Function<String, @Nullable String> environment,
+      final Duration minRetryDelay,
+      final Duration maxRetryDelay,
+      final Duration refusedRetryDelay,
+      final DoubleSupplier jitter,
+      final StoreIdentity identity) {
     this.jitter = jitter;
+    store = identity.describe(config.address());
+    scheduler = newScheduler(identity);
     rejected = new RejectedCredential(refusedRetryDelay);
     refusedRetryDelayText =
         refusedRetryDelay.toMinutes() > 0
@@ -440,11 +481,14 @@ final class HashiCorpVaultSession implements AutoCloseable {
    * the token before it, which would otherwise stay queued until its original time, an hour or more
    * away.
    */
-  static ScheduledThreadPoolExecutor newScheduler() {
+  static ScheduledThreadPoolExecutor newScheduler(final StoreIdentity identity) {
     final var executor =
         new ScheduledThreadPoolExecutor(
             1,
-            Thread.ofPlatform().daemon().name("secret-store-hashicorp-vault-session-").factory());
+            Thread.ofPlatform()
+                .daemon()
+                .name("secret-store-hashicorp-vault-session-" + identity.threadSuffix())
+                .factory());
     executor.setRemoveOnCancelPolicy(true);
     return executor;
   }
@@ -572,10 +616,10 @@ final class HashiCorpVaultSession implements AutoCloseable {
       if (!cutShortLogged) {
         cutShortLogged = true;
         LOG.info(
-            "HashiCorp Vault store for '{}': a renewal of its token answered a shorter TTL than the"
+            "{}: a renewal of its token answered a shorter TTL than the"
                 + " sign-in, so its maximum lifetime is near or its role's TTL was lowered: it signs in"
                 + " again after about two thirds of the remaining {} seconds",
-            config.address(),
+            store,
             signedIn.lease());
       }
       renewalTask = schedule(this::signInDue, wait);
@@ -588,9 +632,9 @@ final class HashiCorpVaultSession implements AutoCloseable {
     if (!notRenewableLogged) {
       notRenewableLogged = true;
       LOG.info(
-          "HashiCorp Vault store for '{}' got a token that is not renewable: it signs in again"
+          "{} got a token that is not renewable: it signs in again"
               + " after about two thirds of its {} seconds",
-          config.address(),
+          store,
           signedIn.lease());
     }
     renewalTask = schedule(this::signInDue, wait);
@@ -617,11 +661,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       }
       // a sign-in that is backing off owns the next attempt: signing in here would skip its wait
       final var next = retryPending ? "A sign-in is already backing off" : "Signing in again";
-      LOG.warn(
-          "HashiCorp Vault store for '{}' failed to renew its token: {}. {}",
-          config.address(),
-          reason(e),
-          next);
+      LOG.warn("{} failed to renew its token: {}. {}", store, reason(e), next);
       renewalFailed = true;
       if (!retryPending) {
         attempt();
@@ -631,8 +671,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
       }
       return;
     }
-    LOG.debug(
-        "HashiCorp Vault store for '{}' renewed its token for {} seconds", config.address(), lease);
+    LOG.debug("{} renewed its token for {} seconds", store, lease);
     scheduleRenewal(new SignedIn(vault, lease, true), fullLease, started);
   }
 
@@ -669,18 +708,9 @@ final class HashiCorpVaultSession implements AutoCloseable {
     final var after = recovered ? ", after failing to" : "";
     if (method == AuthMethod.TOKEN) {
       // a token is used as it is: it is not checked until the store first reads with it
-      LOG.atLevel(level)
-          .log(
-              "HashiCorp Vault store for '{}' is using the token it read{}",
-              config.address(),
-              after);
+      LOG.atLevel(level).log("{} is using the token it read{}", store, after);
     } else {
-      LOG.atLevel(level)
-          .log(
-              "HashiCorp Vault store for '{}' signed in with {}{}",
-              config.address(),
-              method,
-              after);
+      LOG.atLevel(level).log("{} signed in with {}{}", store, method, after);
     }
   }
 
@@ -757,22 +787,14 @@ final class HashiCorpVaultSession implements AutoCloseable {
     final var reason = reason(e);
     if (e instanceof SignInRefusedException refusal && refusal.heldBack()) {
       // nothing new for the operator: Vault was not asked, and its last refusal was logged
-      LOG.debug(
-          "HashiCorp Vault store for '{}' did not try to sign in with {}: {}",
-          config.address(),
-          config.authMethod(),
-          reason);
+      LOG.debug("{} did not try to sign in with {}: {}", store, config.authMethod(), reason);
       return;
     }
     // a refusal that follows an outage is news the operator must act on: log it too, once
     final var newRefusal = refused && !refusalLogged;
     refusalLogged = refused;
     if (failing && !newRefusal) {
-      LOG.debug(
-          "HashiCorp Vault store for '{}' failed to sign in with {} again: {}",
-          config.address(),
-          config.authMethod(),
-          reason);
+      LOG.debug("{} failed to sign in with {} again: {}", store, config.authMethod(), reason);
     } else {
       failing = true;
       final var retrying =
@@ -788,9 +810,8 @@ final class HashiCorpVaultSession implements AutoCloseable {
                       + ")")
               : "Retrying, backing off to about " + maxRetryDelay.toSeconds() + " seconds";
       LOG.warn(
-          "HashiCorp Vault store for '{}' failed to sign in with {}: {}. {}; further failures are"
-              + " logged at DEBUG",
-          config.address(),
+          "{} failed to sign in with {}: {}. {}; further failures are" + " logged at DEBUG",
+          store,
           config.authMethod(),
           reason,
           retrying);
