@@ -290,16 +290,27 @@ public final class StreamingBackupCoordinator {
     }
     if (!tail.coversFrom(standaloneStartIndex)) {
       throw new SnapshotNotFoundException(
-          "Uploaded log for checkpoint position %d does not cover required indices %d through %d"
-              .formatted(checkpointPosition, standaloneStartIndex, requiredIndex));
+          missingLogCoverageMessage(
+              logId,
+              historyId,
+              backupId,
+              checkpointPosition,
+              snapshot,
+              standaloneStartIndex,
+              requiredIndex));
     }
 
     if (reserved != null
         && reserved.getMetadata().minExportedPosition() == 0L
         && tail.earliestCoveredPosition().orElse(-1L) != 1L) {
+      final var earliest = tail.earliestCoveredPosition();
       throw new IllegalStateException(
-          "Snapshot %s has unknown exporter progress and the uploaded log does not cover record position 1"
-              .formatted(reserved.getId()));
+          "Snapshot %s for backup %s has unknown exporter progress and requires record position 1, but uploaded segments from index %d start at record position %s (earlier log history is not backfilled once uploads exist)"
+              .formatted(
+                  reserved.getId(),
+                  backupId,
+                  tail.coveredStart(),
+                  earliest.isPresent() ? earliest.getAsLong() : "<none>"));
     }
 
     final ContiguityAndSegments resolved =
@@ -359,6 +370,46 @@ public final class StreamingBackupCoordinator {
         backup,
         firstLogPosition,
         resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS);
+  }
+
+  private String missingLogCoverageMessage(
+      final LogId logId,
+      final UUID historyId,
+      final BackupIdentifier backupId,
+      final long checkpointPosition,
+      final @Nullable SnapshotManifest snapshot,
+      final long standaloneStartIndex,
+      final long requiredIndex) {
+    final var coveredSuffix =
+        backupLogView.segmentsCoveringBackTo(logId, historyId, requiredIndex, 0L);
+    final var storeCoverage =
+        coveredSuffix.isEmpty()
+            ? "nothing uploaded covers required end index %d".formatted(requiredIndex)
+            : "uploaded suffix covers indices %d through %d"
+                .formatted(coveredSuffix.getFirst().footer().indices().first(), requiredIndex);
+    if (snapshot == null) {
+      return ("Uploaded log for backup %s (checkpoint position %d) does not cover required indices %d through %d without a snapshot (%s; earlier log history is not backfilled once uploads exist)")
+          .formatted(
+              backupId, checkpointPosition, standaloneStartIndex, requiredIndex, storeCoverage);
+    }
+    if (snapshot.minExportedPosition() == 0L && snapshot.processedPosition() != 0L) {
+      return ("Uploaded log for backup %s (checkpoint position %d) does not cover required indices %d through %d: snapshot %s has unknown exporter progress and requires full log history from index 1 (%s; earlier log history is not backfilled once uploads exist)")
+          .formatted(
+              backupId,
+              checkpointPosition,
+              standaloneStartIndex,
+              requiredIndex,
+              snapshot.snapshotId(),
+              storeCoverage);
+    }
+    return ("Uploaded log for backup %s (checkpoint position %d) does not cover required indices %d through %d needed by snapshot %s (%s; earlier log history is not backfilled once uploads exist)")
+        .formatted(
+            backupId,
+            checkpointPosition,
+            standaloneStartIndex,
+            requiredIndex,
+            snapshot.snapshotId(),
+            storeCoverage);
   }
 
   private static long replayStart(final PersistedSnapshot snapshot) {
@@ -564,11 +615,11 @@ public final class StreamingBackupCoordinator {
     if (snapshot != null && !tail.coversExporters(snapshot)) {
       if (snapshot.minExportedPosition() == 0L) {
         throw new IllegalStateException(
-            "Snapshot %s for backup %s requires continuous exporter coverage from index 1, but uploaded segments start at index %d"
+            "Snapshot %s for backup %s requires continuous exporter coverage from index 1, but uploaded segments start at index %d (earlier log history is not backfilled once uploads exist)"
                 .formatted(snapshot.snapshotId(), backupId, tail.coveredStart()));
       }
       throw new IllegalStateException(
-          "Uploaded segments for backup %s start at position %s, past snapshot %s minimum exported position %d + 1; restoring this backup would fail exporter recovery"
+          "Uploaded segments for backup %s start at position %s, past snapshot %s minimum exported position %d + 1; restoring this backup would fail exporter recovery (earlier log history is not backfilled once uploads exist)"
               .formatted(
                   backupId,
                   earliestUploaded.isPresent() ? earliestUploaded.getAsLong() : "<none>",

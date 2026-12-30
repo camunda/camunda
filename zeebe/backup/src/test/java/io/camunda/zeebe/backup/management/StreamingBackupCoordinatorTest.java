@@ -330,6 +330,54 @@ final class StreamingBackupCoordinatorTest {
     }
 
     @Test
+    void shouldRequireOnlyUnexportedRecordsWhenAFirstBackupReusesACompactedIndex() {
+      // given - nothing before index 21 is left, and the exporter resumes at position 41
+      final var snapshot = local("20-1-60-40-50", 20, 60, 40, 50);
+      final var descriptor = reserve(7L, snapshot, 80L);
+      available(snapshot);
+      final var backupId = new BackupIdentifierImpl(0, PARTITION_ID, 7L);
+      final var incomplete = segment(21, 110, 42);
+
+      // when / then - the record at position 41 is missing
+      assertThatThrownBy(() -> coordinator(110).prepare(backupId, descriptor).join())
+          .cause()
+          .hasMessageContaining("minimum exported position 40 + 1")
+          .hasMessageContaining("not backfilled");
+
+      // when
+      memory.delete(incomplete);
+      segment(21, 110, 41);
+      final var prepared = coordinator(110).prepare(backupId, descriptor).join();
+
+      // then
+      assertThat(replayStarts).containsExactly(21L, 21L);
+      assertThat(prepared.firstLogPosition()).isEqualTo(41L);
+      assertThat(prepared.contiguousWithBackupPosition())
+          .isEqualTo(CheckpointRecord.NOT_CONTIGUOUS);
+    }
+
+    @Test
+    void shouldExplainMissingHistoryWhenUploadsStartPastRequiredIndex() {
+      // given - existing uploads only cover 50..110, while unknown exporter progress needs index 1
+      final var snapshot = local("20-1-40-0-0", 20, 40, 0, 0);
+      final var descriptor = reserve(7L, snapshot, 80L);
+      available(snapshot);
+      segment(50, 110, 50);
+
+      // when / then
+      assertThatThrownBy(
+              () ->
+                  coordinator(110)
+                      .prepare(new BackupIdentifierImpl(0, PARTITION_ID, 7L), descriptor)
+                      .join())
+          .cause()
+          .hasMessageContaining("20-1-40-0-0")
+          .hasMessageContaining("required indices 1 through 110")
+          .hasMessageContaining("uploaded suffix covers indices 50 through 110")
+          .hasMessageContaining("not backfilled");
+    }
+
+    @Test
     void shouldPinTheReplacementBeforeFlushingWhenThePreviousLeaderReservedTheSnapshot() {
       // given
       final var pin = mock(SnapshotReservation.class);
