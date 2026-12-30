@@ -9,6 +9,8 @@ package io.camunda.zeebe.backup.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.common.BackupCompressor.IOOperation;
@@ -27,6 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -117,29 +120,37 @@ final class BackupCompressorTest {
   }
 
   @Test
-  void shouldNotLeakRawFrameBuffersWhenClosedWhileReservingThem() throws Exception {
-    // given
-    final var budget = BackupCompressionBudget.withConcurrency(1);
+  void shouldReturnRawFrameBuffersWhenClosedRightAfterReservingThem() {
+    // given - a compressor that is closed as soon as all buffers are reserved
+    final var budget = spy(BackupCompressionBudget.withConcurrency(2));
+    final var compressor = compressor(budget, null, 1);
+    final var reserved = new AtomicInteger();
+    final var buffers =
+        new Semaphore(4) {
+          @Override
+          public void acquire(final int permits) throws InterruptedException {
+            super.acquire(permits);
+            reserved.set(permits);
+            compressor.close();
+          }
+        };
+    doReturn(buffers).when(budget).rawFramePermits();
+    final var started = new AtomicBoolean();
 
-    // when - closing races with the reservation
-    for (int i = 0; i < 5_000; i++) {
-      final var compressor = compressor(budget, null, 1);
-      final var caller =
-          Thread.ofVirtual()
-              .start(
-                  () -> {
-                    try {
-                      compressor.withRawFrameBuffers(2, () -> null);
-                    } catch (final IOException ignored) {
-                      // closed first
-                    }
-                  });
-      compressor.close();
-      caller.join();
-    }
-
-    // then
-    assertThat(budget.rawFramePermits().availablePermits()).isEqualTo(2);
+    // when / then
+    assertThatThrownBy(
+            () ->
+                compressor.withRawFrameBuffers(
+                    4,
+                    () -> {
+                      started.set(true);
+                      return null;
+                    }))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("closed");
+    assertThat(reserved).hasValue(4);
+    assertThat(started).isFalse();
+    assertThat(buffers.availablePermits()).isEqualTo(4);
   }
 
   @Test
