@@ -666,9 +666,9 @@ Logs show what an agent did, so keep them where you can. They are a leak risk on
 * Is the repository public, and who can download its artifacts, step summaries and run logs?
 * What can the agent read: only public data (public PR and issue text), or also restricted data (Vault secrets, internal Slack, private repositories, customer data, environment variables)?
 * Does the job hold secrets the agent could print (environment, files, git config)? If so, remove them first.
-* Who needs the logs, and for how long? Could they go somewhere private, or on a short retention?
+* Who needs the logs, and for how long? Could they go somewhere private?
 
-Publish agent logs only when the agent can read public data and nothing else. Otherwise remove the restricted access from the job first. If the agent still needs it, keep its logs private, or on a short retention where the tool can't keep them private.
+Publish agent logs only when the agent can read public data and nothing else. Otherwise remove the restricted access from the job first. If the agent still needs it, keep its logs in private storage. If the tool can't keep them private, don't publish them, or don't give the agent the restricted access. A short retention is only an extra control: anyone can copy a public log before it expires.
 
 **Ownership**
 

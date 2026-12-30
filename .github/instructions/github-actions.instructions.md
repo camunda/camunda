@@ -39,7 +39,7 @@ applyTo: ".github/workflows/**,.github/actions/**"
   - puts `${{ }}` event or input text into `run:`, prompts or agent settings;
   - takes prompts, scripts or setup actions from the PR instead of the base branch;
   - is a gh-aw workflow without `threat-detection: continue-on-error: false`, or uses
-    `REQUEST_CHANGES` without a reason in the workflow.
+    `REQUEST_CHANGES` when blocking the merge is not the workflow's stated purpose.
 
 ## Checks
 
