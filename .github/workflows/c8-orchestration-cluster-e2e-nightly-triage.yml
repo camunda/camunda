@@ -6,7 +6,7 @@
 #              PR already exists for the same base branch. A second schedule checks the
 #              scheduled history of each nightly and posts when one stays red or stops running.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Nightly Triage
 

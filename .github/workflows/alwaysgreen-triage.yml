@@ -1,7 +1,7 @@
 # description: Hands a failed AlwaysGreen run to the central triage in
 #              camunda/c8-cross-component-e2e-tests.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: AlwaysGreen Triage
 

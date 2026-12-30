@@ -1,7 +1,7 @@
 # description: Runs ONE unit (JUnit) case of a Maven module, on demand. The
 #              verify step of coverage-plan test generation.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Unit - Scoped Run
 
@@ -56,7 +56,7 @@ defaults:
 
 env:
   TEST_PRODUCT: Camunda
-  TEST_OWNER: "@camunda/test-automation-team"
+  TEST_OWNER: "@camunda/qa-automation-platform"
 
 jobs:
   scoped-run:

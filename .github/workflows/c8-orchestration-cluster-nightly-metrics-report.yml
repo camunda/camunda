@@ -2,7 +2,7 @@
 #              nightly workflow run outcomes, grouped by API and E2E test
 #              categories with versions in ascending order. Posted to Slack.
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster Nightly Metrics Report
 

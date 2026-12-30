@@ -41,7 +41,7 @@ file="${!#}"
 case "${file}" in
   */tests/operate/*) owner="@camunda/operate-admin-pod" ;;
   */tests/tasklist/*) owner="@camunda/employee-engagement-tasklist" ;;
-  qa/c8-orchestration-cluster-e2e-test-suite/*) owner="@camunda/test-automation-team" ;;
+  qa/c8-orchestration-cluster-e2e-test-suite/*) owner="@camunda/qa-automation-platform" ;;
   zeebe/*) owner="@camunda/core-features" ;;
   db/*) owner="@camunda/data-layer" ;;
   *) owner="" ;;
@@ -136,22 +136,22 @@ XML
 @test "attributes to the area when the other failing specs belong to the job's TEST_OWNER" {
   playwright_report "tests/operate/processes.spec.ts=failed" "tests/common-flows/login.spec.ts=failed"
 
-  TEST_OWNER="@camunda/test-automation-team" run --separate-stderr resolve
+  TEST_OWNER="@camunda/qa-automation-platform" run --separate-stderr resolve
 
   [ "$status" -eq 0 ]
   [ "$output" = "@camunda/operate-admin-pod" ]
-  [[ "$stderr" == *"owned by TEST_OWNER (@camunda/test-automation-team) do not compete"* ]]
+  [[ "$stderr" == *"owned by TEST_OWNER (@camunda/qa-automation-platform) do not compete"* ]]
 }
 
 @test "falls back when two areas fail besides the TEST_OWNER's specs" {
   playwright_report "tests/operate/processes.spec.ts=failed" "tests/tasklist/task-panel.spec.ts=failed" \
     "tests/common-flows/login.spec.ts=failed"
 
-  TEST_OWNER="@camunda/test-automation-team" run --separate-stderr resolve
+  TEST_OWNER="@camunda/qa-automation-platform" run --separate-stderr resolve
 
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"Candidates: @camunda/employee-engagement-tasklist @camunda/operate-admin-pod @camunda/test-automation-team."* ]]
+  [[ "$stderr" == *"Candidates: @camunda/employee-engagement-tasklist @camunda/operate-admin-pod @camunda/qa-automation-platform."* ]]
 }
 
 @test "keeps the strict rule for Java tests owned by the job's TEST_OWNER" {
@@ -171,5 +171,5 @@ XML
 
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"Candidates: @camunda/operate-admin-pod @camunda/test-automation-team."* ]]
+  [[ "$stderr" == *"Candidates: @camunda/operate-admin-pod @camunda/qa-automation-platform."* ]]
 }

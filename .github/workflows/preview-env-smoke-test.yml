@@ -411,7 +411,7 @@ jobs:
           # this job (Teleport, token, npm, Playwright install) is infra, so on
           # any other failing step user_description stays empty and attribution
           # falls back to the eng-ops TEST_OWNER default.
-          user_description: ${{ steps.run-smoke.outcome == 'failure' && '@camunda/test-automation-team' || '' }}
+          user_description: ${{ steps.run-smoke.outcome == 'failure' && '@camunda/qa-automation-platform' || '' }}
           secret_vault_address: ${{ secrets.VAULT_ADDR }}
           secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
           secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}

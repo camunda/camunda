@@ -3,7 +3,7 @@
 #              generation.
 # test location: /webapp/client/apps/orchestration-cluster-webapp
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Component - Scoped Run
 
@@ -69,7 +69,7 @@ defaults:
 
 env:
   TEST_PRODUCT: Orchestration Cluster Webapp
-  TEST_OWNER: "@camunda/test-automation-team"
+  TEST_OWNER: "@camunda/qa-automation-platform"
   CLIENT_DIR: webapp/client
   APP_DIR: webapp/client/apps/orchestration-cluster-webapp
 

@@ -3,7 +3,7 @@
 #              generation.
 # test location: /qa/c8-orchestration-cluster-e2e-test-suite
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: C8 Orchestration Cluster - Scoped E2E Run
 

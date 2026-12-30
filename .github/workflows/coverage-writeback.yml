@@ -2,7 +2,7 @@
 #              their tests exist, and opens the correction as a PR.
 # test location: /qa/coverage
 # type: CI
-# owner: @camunda/test-automation-team
+# owner: @camunda/qa-automation-platform
 ---
 name: Coverage plan write-back
 
