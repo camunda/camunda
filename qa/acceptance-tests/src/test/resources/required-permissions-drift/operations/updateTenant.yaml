@@ -1,0 +1,5 @@
+request:
+  method: PUT
+  path: /v2/tenants/{tenant.id}
+  body:
+    name: drift-updated

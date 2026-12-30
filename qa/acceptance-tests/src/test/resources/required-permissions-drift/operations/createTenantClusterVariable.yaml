@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/cluster-variables/tenants/{tenant.id}
+  body:
+    name: "drift-{uuid}"
+    value: drift

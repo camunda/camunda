@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/tenants/{fresh.tenantRole.tenantId}/roles/{fresh.tenantRole.roleId}

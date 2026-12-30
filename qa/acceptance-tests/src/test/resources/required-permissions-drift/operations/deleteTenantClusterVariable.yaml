@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/cluster-variables/tenants/{fresh.tenantVariable.tenantId}/{fresh.tenantVariable.name}

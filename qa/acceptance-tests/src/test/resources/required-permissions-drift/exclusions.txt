@@ -57,11 +57,6 @@ searchAgentInstances: pending, no recipe yet
 searchAgentInstanceHistory: pending, no recipe yet
 searchAuditLogs: pending, no recipe yet
 getAuditLog: pending, no recipe yet
-createAuthorization: pending, no recipe yet
-searchAuthorizations: pending, no recipe yet
-updateAuthorization: pending, no recipe yet
-getAuthorization: pending, no recipe yet
-deleteAuthorization: pending, no recipe yet
 searchBatchOperationItems: pending, no recipe yet
 searchBatchOperations: pending, no recipe yet
 getBatchOperation: pending, no recipe yet
@@ -72,15 +67,6 @@ getClock: pending, no recipe yet
 pinClock: pending, no recipe yet
 addClock: pending, no recipe yet
 resetClock: pending, no recipe yet
-createGlobalClusterVariable: pending, no recipe yet
-getGlobalClusterVariable: pending, no recipe yet
-updateGlobalClusterVariable: pending, no recipe yet
-deleteGlobalClusterVariable: pending, no recipe yet
-searchClusterVariables: pending, no recipe yet
-createTenantClusterVariable: pending, no recipe yet
-getTenantClusterVariable: pending, no recipe yet
-updateTenantClusterVariable: pending, no recipe yet
-deleteTenantClusterVariable: pending, no recipe yet
 evaluateConditionals: pending, no recipe yet
 searchCorrelatedMessageSubscriptions: pending, no recipe yet
 evaluateDecision: pending, no recipe yet
@@ -178,26 +164,6 @@ listSecrets: pending, no recipe yet
 createAdminUser: pending, no recipe yet (declares a dynamic permission)
 broadcastSignal: pending, no recipe yet (declares a dynamic permission)
 getUsageMetrics: pending, no recipe yet
-createTenant: pending, no recipe yet
-searchTenants: pending, no recipe yet
-getTenant: pending, no recipe yet
-updateTenant: pending, no recipe yet
-deleteTenant: pending, no recipe yet
-searchClientsForTenant: pending, no recipe yet
-assignClientToTenant: pending, no recipe yet
-unassignClientFromTenant: pending, no recipe yet
-searchGroupIdsForTenant: pending, no recipe yet
-assignGroupToTenant: pending, no recipe yet
-unassignGroupFromTenant: pending, no recipe yet
-searchMappingRulesForTenant: pending, no recipe yet
-assignMappingRuleToTenant: pending, no recipe yet
-unassignMappingRuleFromTenant: pending, no recipe yet
-searchRolesForTenant: pending, no recipe yet
-assignRoleToTenant: pending, no recipe yet
-unassignRoleFromTenant: pending, no recipe yet
-searchUsersForTenant: pending, no recipe yet
-assignUserToTenant: pending, no recipe yet
-unassignUserFromTenant: pending, no recipe yet
 changeClusterMode: pending, no recipe yet
 restore: pending, no recipe yet
 getRestoreStatus: pending, no recipe yet

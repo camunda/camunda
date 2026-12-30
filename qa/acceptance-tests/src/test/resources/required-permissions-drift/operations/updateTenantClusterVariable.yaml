@@ -1,0 +1,5 @@
+request:
+  method: PUT
+  path: /v2/cluster-variables/tenants/{tenantVariable.tenantId}/{tenantVariable.name}
+  body:
+    value: updated
