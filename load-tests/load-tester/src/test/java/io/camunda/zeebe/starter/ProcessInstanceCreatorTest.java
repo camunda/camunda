@@ -87,6 +87,29 @@ class ProcessInstanceCreatorTest {
   }
 
   @Test
+  void shouldLogBusinessKeyOfFailedRequest() {
+    // given — the second request fails once a later one has been sent
+    final var pending = new HttpCamundaFuture<ProcessInstanceEvent>();
+    final var failing = new HttpCamundaFuture<ProcessInstanceEvent>();
+    final var registry = new SimpleMeterRegistry();
+    try (final var logs = LogRecorder.of(ProcessInstanceCreator.class);
+        final var creator = newCreator(starterProperties(), registry, pending, failing, pending)) {
+      creator.start();
+      await().until(() -> submissions(registry, "submitted") >= 3);
+
+      // when
+      failing.completeExceptionally(new ConnectException("Connection refused"));
+
+      // then
+      assertThat(logs.events())
+          .singleElement()
+          .satisfies(
+              event ->
+                  assertThat(event.getMessage().getFormattedMessage()).endsWith("business key 2"));
+    }
+  }
+
+  @Test
   void shouldWarnAboutStartFailingAfterStartsWereSkipped() {
     // given — no response yet, so requests pile up to the limit and further starts are skipped,
     // which is logged at debug level
@@ -96,10 +119,10 @@ class ProcessInstanceCreatorTest {
     starterProperties.setWorkloadModel(WorkloadModel.CLOSED);
     final var registry = new SimpleMeterRegistry();
     try (final var logs = LogRecorder.withDebugEnabled(ProcessInstanceCreator.class);
-        final var creator = newCreator(starterProperties, response, registry)) {
+        final var creator = newCreator(starterProperties, registry, response)) {
       creator.start();
       // A skip is counted before it is logged, so only the second one shows that a line was logged.
-      await().until(() -> skippedStarts(registry) >= 2);
+      await().until(() -> submissions(registry, "skipped") >= 2);
 
       // when
       response.completeExceptionally(new ConnectException("Connection refused"));
@@ -136,7 +159,7 @@ class ProcessInstanceCreatorTest {
       final Throwable failure, final SimpleMeterRegistry registry) {
     final var response = new HttpCamundaFuture<ProcessInstanceEvent>();
     response.completeExceptionally(failure);
-    return newCreator(starterProperties(), response, registry);
+    return newCreator(starterProperties(), registry, response);
   }
 
   private static StarterProperties starterProperties() {
@@ -146,11 +169,14 @@ class ProcessInstanceCreatorTest {
     return starterProperties;
   }
 
+  /** The start requests get the responses in order, and the last one from then on. */
+  @SafeVarargs
   @SuppressWarnings("unchecked")
   private static ProcessInstanceCreator newCreator(
       final StarterProperties starterProperties,
+      final SimpleMeterRegistry registry,
       final HttpCamundaFuture<ProcessInstanceEvent> response,
-      final SimpleMeterRegistry registry) {
+      final HttpCamundaFuture<ProcessInstanceEvent>... nextResponses) {
     final var client = mock(CamundaClient.class, RETURNS_DEEP_STUBS);
     when(client
             .newCreateInstanceCommand()
@@ -158,7 +184,7 @@ class ProcessInstanceCreatorTest {
             .latestVersion()
             .variables(any(Map.class))
             .send())
-        .thenReturn(response);
+        .thenReturn(response, nextResponses);
     final var payloadReader = mock(PayloadReader.class);
     when(payloadReader.readPayload(any())).thenReturn("{}");
     final var properties = new LoadTesterProperties();
@@ -167,10 +193,10 @@ class ProcessInstanceCreatorTest {
         client, properties, registry, payloadReader, mock(StarterLivenessIndicator.class));
   }
 
-  private static double skippedStarts(final SimpleMeterRegistry registry) {
+  private static double submissions(final SimpleMeterRegistry registry, final String outcome) {
     return registry
         .get(StarterMetricsDoc.PROCESS_INSTANCES_SUBMISSIONS.getName())
-        .tag("outcome", "skipped")
+        .tag("outcome", outcome)
         .counter()
         .count();
   }
