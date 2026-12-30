@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
@@ -33,9 +34,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.http.server.ServletServerHttpRequest;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.servlet.HandlerMapping;
 
 // a fresh advice per test, so that the throttle of one test does not hide the logs of another
 @DirtiesContext(classMode = ClassMode.BEFORE_EACH_TEST_METHOD)
@@ -153,6 +162,35 @@ class ServiceErrorLoggingAdviceTest extends RestControllerTest {
 
     // then
     assertThat(recorder.getAppendedEvents()).noneMatch(ServiceErrorLoggingAdviceTest::isWarning);
+  }
+
+  @Test
+  void shouldLogServerErrorWithoutErrorCode() {
+    // given a non-standard status, for which the title has no default
+    final var problem = ProblemDetail.forStatus(599);
+    final var request = new MockHttpServletRequest("POST", "/v2/user-tasks/" + USER_TASK_KEY);
+    request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, ROUTE);
+
+    // when
+    new ServiceErrorLoggingAdvice()
+        .beforeBodyWrite(
+            problem,
+            mock(MethodParameter.class),
+            MediaType.APPLICATION_PROBLEM_JSON,
+            StringHttpMessageConverter.class,
+            new ServletServerHttpRequest(request),
+            mock(ServerHttpResponse.class));
+
+    // then
+    assertThat(recorder.getAppendedEvents())
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+              assertThat(event.getMessage().getFormattedMessage())
+                  .contains("POST", ROUTE, "599")
+                  .doesNotContain(USER_TASK_KEY);
+            });
   }
 
   private void completeUserTask(final int expectedStatus) {

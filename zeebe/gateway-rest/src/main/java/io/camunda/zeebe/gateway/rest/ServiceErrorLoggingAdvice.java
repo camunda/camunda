@@ -90,7 +90,16 @@ public class ServiceErrorLoggingAdvice implements ResponseBodyAdvice<Object> {
       final HttpStatusCode status,
       final @Nullable String errorCode,
       final ServerHttpRequest request) {
-    if (!status.is5xxServerError() || errorCode == null) {
+    if (!status.is5xxServerError()) {
+      return;
+    }
+    if (errorCode == null) {
+      // every gateway error path sets a title, so a missing one is a programming error
+      Loggers.REST_LOGGER.error(
+          "Expected REST response to {} {} with status {} to have an error code, but it had none",
+          request.getMethod(),
+          routeOf(request),
+          status.value());
       return;
     }
     final var logger = loggersByErrorCode.get(errorCode);
