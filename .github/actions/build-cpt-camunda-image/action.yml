@@ -36,12 +36,12 @@ runs:
           if [[ -z "${label}" ]]; then
             tag="${major}.${minor}.${patch}"
           elif [[ "${patch}" == "0" ]]; then
-            tag="SNAPSHOT"
+            tag="8.6-SNAPSHOT"
           else
             tag="${major}.${minor}.$((patch - 1))"
           fi
         else
-          tag="SNAPSHOT"
+          tag="8.6-SNAPSHOT"
         fi
         echo "Project version ${project_version} -> CPT image camunda/camunda:${tag}"
         echo "tag=${tag}" >> "$GITHUB_OUTPUT"
