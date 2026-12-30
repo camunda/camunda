@@ -1,0 +1,7 @@
+request:
+  method: POST
+  path: /v2/messages/publication
+  body:
+    name: drift-message-{uuid}
+    correlationKey: "{uuid}"
+    timeToLive: 0

@@ -8,6 +8,7 @@
 package io.camunda.it.auth.requiredpermissions.seeds;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.enums.UserTaskState;
 import io.camunda.it.util.TestHelper;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.util.Map;
@@ -44,6 +45,9 @@ final class ResourceSeeds {
         .variables(Map.of("driftVariable", 1))
         .send()
         .join();
-    return TestHelper.waitForUserTask(admin, f -> f.bpmnProcessId(processId)).getUserTaskKey();
+    // CREATED, not just searchable: a global task listener keeps the task in CREATING for a while.
+    return TestHelper.waitForUserTask(
+            admin, f -> f.bpmnProcessId(processId).state(UserTaskState.CREATED))
+        .getUserTaskKey();
   }
 }

@@ -1,0 +1,8 @@
+request:
+  method: POST
+  path: /v2/global-task-listeners
+  body:
+    id: drift-listener-{uuid}
+    type: "{listenerType.type}"
+    eventTypes:
+      - ALL

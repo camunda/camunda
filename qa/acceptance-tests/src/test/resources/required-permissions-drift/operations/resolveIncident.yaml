@@ -1,0 +1,3 @@
+request:
+  method: POST
+  path: /v2/incidents/{fresh.incident.key}/resolution

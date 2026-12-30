@@ -1,0 +1,8 @@
+request:
+  method: POST
+  path: /v2/jobs/batch-update
+  body:
+    filter:
+      type: "{jobType.type}"
+    changeset:
+      retries: 3

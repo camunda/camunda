@@ -1,0 +1,6 @@
+request:
+  method: PUT
+  path: /v2/element-instances/{element.key}/variables
+  body:
+    variables:
+      driftVariable: "{uuid}"

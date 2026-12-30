@@ -1,0 +1,7 @@
+request:
+  method: PUT
+  path: /v2/global-task-listeners/{globalListener.id}
+  body:
+    type: "{globalListener.type}"
+    eventTypes:
+      - CREATING

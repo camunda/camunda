@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/element-instances/ad-hoc-activities/{fresh.adHoc.key}/activation
+  body:
+    elements:
+      - elementId: listUsers

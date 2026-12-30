@@ -151,7 +151,14 @@ class RequiredPermissionsDriftIT {
           @Override
           @SuppressWarnings("unchecked")
           public <T> T seed(final String name, final Supplier<T> creator) {
-            return (T) SEEDS.computeIfAbsent(name, n -> creator.get());
+            // Not computeIfAbsent: a seed may ask for another seed while it is created.
+            final var existing = SEEDS.get(name);
+            if (existing != null) {
+              return (T) existing;
+            }
+            final T created = creator.get();
+            final var raced = SEEDS.putIfAbsent(name, created);
+            return raced != null ? (T) raced : created;
           }
         };
     // Seeded data is exported within milliseconds, and the seeds wait for it many times: with the

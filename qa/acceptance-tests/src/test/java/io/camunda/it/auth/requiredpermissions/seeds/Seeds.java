@@ -20,7 +20,11 @@ public final class Seeds {
 
   public static final Map<String, Seed> ALL =
       merge(
-          IdentitySeeds.seeds(), ResourceSeeds.seeds(), TenantSeeds.seeds(), ProcessSeeds.seeds());
+          IdentitySeeds.seeds(),
+          ResourceSeeds.seeds(),
+          TenantSeeds.seeds(),
+          ProcessSeeds.seeds(),
+          ExecutionSeeds.seeds());
 
   private Seeds() {}
 
