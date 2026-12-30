@@ -561,7 +561,7 @@ developers using the `deploy-preview` label on their PRs.
 > `monorepo-ci-medic` for something no one can fix.
 >
 > **So:** don't turn on a version's job (or move the smoke tests to a new version) until that minor is
-> released and its tests exist — see the [minor-release checklist](release/release-monorepo.md). If the
+> released and its tests exist — see the [minor-release checklist](https://team-eng-ops.int.camunda.com/monorepo-release/minor-releases#minor-release-readiness-checklist). If the
 > Monday run fails only on a version that isn't released yet, that's expected. Skip that job instead of
 > treating it as a real infra failure.
 
