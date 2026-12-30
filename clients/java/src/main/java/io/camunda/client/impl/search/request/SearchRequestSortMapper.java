@@ -445,6 +445,20 @@ public class SearchRequestSortMapper {
         .collect(Collectors.toList());
   }
 
+  public static List<VariableSearchQuerySortRequest>
+      toElementInstanceVariableSearchQuerySortRequest(final List<SearchRequestSort> requests) {
+    // VariableSort#variableKey() records "key", which the API does not accept; the other
+    // variable searches still send it, see https://github.com/camunda/camunda/issues/74804
+    return toVariableSearchQuerySortRequest(
+        requests.stream()
+            .map(
+                r ->
+                    "key".equals(r.getField())
+                        ? new SearchRequestSort().field("variableKey").order(r.getOrder())
+                        : r)
+            .collect(Collectors.toList()));
+  }
+
   public static List<ClusterVariableSearchQuerySortRequest> toClusterVariableSearchQuerySortRequest(
       final List<SearchRequestSort> requests) {
     return requests.stream()
