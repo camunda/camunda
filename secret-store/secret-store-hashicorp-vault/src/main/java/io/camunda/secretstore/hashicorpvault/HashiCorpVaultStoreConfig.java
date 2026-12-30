@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * @param mount the mount path of the KV secrets engine, for example {@code secret} or {@code
  *     kv/team-a}
  * @param pathPrefix the path inside the mount under which every entry lives, for example {@code
- *     camunda/}; {@code null} for the root of the mount
+ *     camunda/}; {@code null} for the root of the mount, which {@link #pathPrefixOrEmpty()} reports
+ *     as the empty string
  * @param containerPath opt-in: when set, every reference is a field of this one entry, under {@code
  *     pathPrefix}, instead of its own entry; {@code null} keeps one entry per reference
  * @param field the field read from each entry when every reference is its own entry
@@ -112,6 +113,11 @@ public record HashiCorpVaultStoreConfig(
         authMethod, role, secretIdFile, secretIdEnv, jwtPath, tokenFile, tokenEnv);
     HashiCorpVaultSettingsRules.optionalNotBlank("ca-bundle-path", caBundlePath);
     HashiCorpVaultSettingsRules.callTimeout(callTimeout);
+  }
+
+  /** The path prefix, the empty string for the root of the mount. */
+  public String pathPrefixOrEmpty() {
+    return pathPrefix == null ? "" : pathPrefix;
   }
 
   /** How the store signs in to HashiCorp Vault. */
