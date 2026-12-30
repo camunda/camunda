@@ -801,3 +801,30 @@ externalVariable:
 multitenancy:
   # Currently only available in C8SM. Determines whether multi tenancy is enabled in Optimize.
   enabled: ${CAMUNDA_OPTIMIZE_MULTITENANCY_ENABLED:false}
+
+miMigration:
+  # One-off migration of the access in Management Identity into Optimize's access store. It runs as
+  # a step of the 8.10 to 8.11 upgrade and reads Management Identity through its REST API with a
+  # client that only has the read permission on the Identity API.
+  # Skips the migration, for example when the 8.10 installation never used Management Identity.
+  # SaaS (the cloud profile) never used Management Identity, so it always skips.
+  skip: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_SKIP:false}
+  # The base URL of Management Identity, e.g. http://identity:8080. Required unless skip is set.
+  baseUrl: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_BASE_URL:}
+  # The token endpoint of the identity provider that issues the token of the migration client.
+  tokenUrl: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_TOKEN_URL:}
+  clientId: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_CLIENT_ID:}
+  clientSecret: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_CLIENT_SECRET:}
+  # Sent as the audience of the token request when set; the audience of the Identity API.
+  identityAudience: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_IDENTITY_AUDIENCE:}
+  # Sent as the scope of the token request when set; some identity providers (e.g. Entra) need it.
+  scope: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_SCOPE:}
+  # The audience of Optimize's API in Management Identity: only write:* on it grants access.
+  optimizeAudience: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_OPTIMIZE_AUDIENCE:optimize-api}
+  pageSize: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_PAGE_SIZE:100}
+  # Comma separated Management Identity roles whose holders become admins of Optimize.
+  adminRoles: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_ADMIN_ROLES:}
+  # How long to wait for Management Identity to answer, e.g. 5m or 30s.
+  waitTimeout: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_WAIT_TIMEOUT:5m}
+  # Reads and plans the migration, logs the plan and fails the upgrade on purpose without writing.
+  dryRun: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_DRY_RUN:false}

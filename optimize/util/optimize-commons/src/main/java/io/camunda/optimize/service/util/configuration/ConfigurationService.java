@@ -18,6 +18,7 @@ import static io.camunda.optimize.service.util.configuration.ConfigurationServic
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.IDENTITY_SYNC_CONFIGURATION;
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.IMPORT_USER_TASK_IDENTITY_META_DATA;
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.M2M_CLIENT_CONFIGURATION;
+import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.MI_MIGRATION_CONFIGURATION;
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.ONBOARDING_CONFIGURATION;
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.OPENSEARCH_DATABASE_PROPERTY;
 import static io.camunda.optimize.service.util.configuration.ConfigurationServiceConstants.OPTIMIZE_API_CONFIGURATION;
@@ -151,6 +152,7 @@ public class ConfigurationService {
   private UserTaskIdentityCacheConfiguration userTaskIdentityCacheConfiguration;
   private UserIdentityCacheConfiguration userIdentityCacheConfiguration;
   private TelemetryConfiguration telemetryConfiguration;
+  private MiMigrationConfiguration miMigrationConfiguration;
   private ExternalVariableConfiguration externalVariableConfiguration;
   private GlobalCacheConfiguration caches;
   private AnalyticsConfiguration analytics;
@@ -1164,6 +1166,18 @@ public class ConfigurationService {
 
   public void setTelemetryConfiguration(final TelemetryConfiguration telemetryConfiguration) {
     this.telemetryConfiguration = telemetryConfiguration;
+  }
+
+  public MiMigrationConfiguration getMiMigrationConfiguration() {
+    if (miMigrationConfiguration == null) {
+      miMigrationConfiguration =
+          configJsonContext.read(MI_MIGRATION_CONFIGURATION, MiMigrationConfiguration.class);
+    }
+    return miMigrationConfiguration;
+  }
+
+  public void setMiMigrationConfiguration(final MiMigrationConfiguration miMigrationConfiguration) {
+    this.miMigrationConfiguration = miMigrationConfiguration;
   }
 
   public ExternalVariableConfiguration getExternalVariableConfiguration() {
