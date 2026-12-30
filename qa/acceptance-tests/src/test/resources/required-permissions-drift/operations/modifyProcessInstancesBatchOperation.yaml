@@ -1,0 +1,9 @@
+request:
+  method: POST
+  path: /v2/process-instances/modification
+  body:
+    filter:
+      processDefinitionId: "drift-no-match-{uuid}"
+    moveInstructions:
+      - sourceElementId: task
+        targetElementId: task

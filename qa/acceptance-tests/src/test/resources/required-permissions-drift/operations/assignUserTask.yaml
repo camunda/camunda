@@ -1,0 +1,5 @@
+request:
+  method: POST
+  path: /v2/user-tasks/{fresh.userTask.key}/assignment
+  body:
+    assignee: "{admin.username}"

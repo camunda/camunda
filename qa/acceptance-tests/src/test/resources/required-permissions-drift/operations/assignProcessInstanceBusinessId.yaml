@@ -1,0 +1,5 @@
+request:
+  method: POST
+  path: /v2/process-instances/{fresh.processInstance.key}/business-id-assignment
+  body:
+    businessId: "drift-{uuid}"

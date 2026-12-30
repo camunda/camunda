@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/cases/search
+  body:
+    filter:
+      caseKey: "{case.key}"

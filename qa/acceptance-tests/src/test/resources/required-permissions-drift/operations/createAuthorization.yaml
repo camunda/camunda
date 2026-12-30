@@ -1,0 +1,9 @@
+request:
+  method: POST
+  path: /v2/authorizations
+  body:
+    ownerId: "{user.username}"
+    ownerType: USER
+    resourceId: "drift-{uuid}"
+    resourceType: PROCESS_DEFINITION
+    permissionTypes: [READ_PROCESS_DEFINITION]

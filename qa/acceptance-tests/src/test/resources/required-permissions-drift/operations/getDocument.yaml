@@ -1,0 +1,3 @@
+request:
+  method: GET
+  path: /v2/documents/{document.id}?contentHash={document.hash}

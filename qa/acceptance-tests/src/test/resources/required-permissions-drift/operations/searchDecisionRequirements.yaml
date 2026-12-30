@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/decision-requirements/search
+  body:
+    filter:
+      decisionRequirementsKey: "{decision.requirementsKey}"

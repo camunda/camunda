@@ -47,216 +47,74 @@ getClusterStatus: declares no permission
 getClusterUpgradeStatus: declares no permission
 getClusterTopology: declares no permission
 
-# --- Pending: no recipe yet (this section must be empty before the drift IT counts as complete) ---
-getAgentDefinition: pending, no recipe yet
-searchAgentDefinitions: pending, no recipe yet
-createAgentInstance: pending, no recipe yet
-getAgentInstance: pending, no recipe yet
-updateAgentInstance: pending, no recipe yet
-searchAgentInstances: pending, no recipe yet
-searchAgentInstanceHistory: pending, no recipe yet
-searchAuditLogs: pending, no recipe yet
-getAuditLog: pending, no recipe yet
-createAuthorization: pending, no recipe yet
-searchAuthorizations: pending, no recipe yet
-updateAuthorization: pending, no recipe yet
-getAuthorization: pending, no recipe yet
-deleteAuthorization: pending, no recipe yet
-searchBatchOperationItems: pending, no recipe yet
-searchBatchOperations: pending, no recipe yet
-getBatchOperation: pending, no recipe yet
-cancelBatchOperation: pending, no recipe yet
-resumeBatchOperation: pending, no recipe yet
-suspendBatchOperation: pending, no recipe yet
-getClock: pending, no recipe yet
-pinClock: pending, no recipe yet
-addClock: pending, no recipe yet
-resetClock: pending, no recipe yet
-createGlobalClusterVariable: pending, no recipe yet
-getGlobalClusterVariable: pending, no recipe yet
-updateGlobalClusterVariable: pending, no recipe yet
-deleteGlobalClusterVariable: pending, no recipe yet
-searchClusterVariables: pending, no recipe yet
-createTenantClusterVariable: pending, no recipe yet
-getTenantClusterVariable: pending, no recipe yet
-updateTenantClusterVariable: pending, no recipe yet
-deleteTenantClusterVariable: pending, no recipe yet
-evaluateConditionals: pending, no recipe yet
-searchCorrelatedMessageSubscriptions: pending, no recipe yet
-evaluateDecision: pending, no recipe yet
-searchDecisionDefinitions: pending, no recipe yet
-getDecisionDefinition: pending, no recipe yet
-getDecisionDefinitionXML: pending, no recipe yet
-searchDecisionInstances: pending, no recipe yet
-getDecisionInstance: pending, no recipe yet
-deleteDecisionInstance: pending, no recipe yet
-deleteDecisionInstancesBatchOperation: pending, no recipe yet
-searchDecisionRequirements: pending, no recipe yet
-getDecisionRequirements: pending, no recipe yet
-getDecisionRequirementsXML: pending, no recipe yet
-createDeployment: pending, no recipe yet
-createDocument: pending, no recipe yet
-createDocuments: pending, no recipe yet
-getDocument: pending, no recipe yet
-deleteDocument: pending, no recipe yet
-createDocumentLink: pending, no recipe yet
-activateAdHocSubProcessActivities: pending, no recipe yet
-searchElementInstanceWaitStates: pending, no recipe yet
-searchElementInstances: pending, no recipe yet
-getElementInstance: pending, no recipe yet
-searchElementInstanceIncidents: pending, no recipe yet
-createElementInstanceVariables: pending, no recipe yet
-getExportingStatus: pending, no recipe yet
-pauseExporting: pending, no recipe yet
-resumeExporting: pending, no recipe yet
-evaluateExpression: pending, no recipe yet (declares a dynamic permission)
-getFormByKey: pending, no recipe yet
-createGlobalTaskListener: pending, no recipe yet
-getGlobalTaskListener: pending, no recipe yet
-updateGlobalTaskListener: pending, no recipe yet
-deleteGlobalTaskListener: pending, no recipe yet
-searchGlobalTaskListeners: pending, no recipe yet
-createGroup: pending, no recipe yet
-searchGroups: pending, no recipe yet
-getGroup: pending, no recipe yet
-updateGroup: pending, no recipe yet
-deleteGroup: pending, no recipe yet
-searchClientsForGroup: pending, no recipe yet
-assignClientToGroup: pending, no recipe yet
-unassignClientFromGroup: pending, no recipe yet
-searchMappingRulesForGroup: pending, no recipe yet
-assignMappingRuleToGroup: pending, no recipe yet
-unassignMappingRuleFromGroup: pending, no recipe yet
-searchRolesForGroup: pending, no recipe yet
-searchUsersForGroup: pending, no recipe yet
-assignUserToGroup: pending, no recipe yet
-unassignUserFromGroup: pending, no recipe yet
-searchIncidents: pending, no recipe yet
-getIncident: pending, no recipe yet
-resolveIncident: pending, no recipe yet
-getProcessInstanceStatisticsByDefinition: pending, no recipe yet
-getProcessInstanceStatisticsByError: pending, no recipe yet
-activateJobs: pending, no recipe yet
-searchJobs: pending, no recipe yet
-updateJob: pending, no recipe yet
-completeJob: pending, no recipe yet
-throwJobError: pending, no recipe yet
-failJob: pending, no recipe yet
-updateJobsBatchOperation: pending, no recipe yet
-getGlobalJobStatistics: pending, no recipe yet
-getJobTypeStatistics: pending, no recipe yet
-getJobWorkerStatistics: pending, no recipe yet
-getJobTimeSeriesStatistics: pending, no recipe yet
-getJobErrorStatistics: pending, no recipe yet
-createMappingRule: pending, no recipe yet
-searchMappingRule: pending, no recipe yet
-updateMappingRule: pending, no recipe yet
-deleteMappingRule: pending, no recipe yet
-getMappingRule: pending, no recipe yet
-searchMessageSubscriptions: pending, no recipe yet
-correlateMessage: pending, no recipe yet (declares a dynamic permission)
-publishMessage: pending, no recipe yet
-searchProcessDefinitions: pending, no recipe yet
-getProcessDefinitionMessageSubscriptionStatistics: pending, no recipe yet
-getProcessDefinitionInstanceStatistics: pending, no recipe yet
-getProcessDefinition: pending, no recipe yet
-getStartProcessForm: pending, no recipe yet
-getProcessDefinitionStatistics: pending, no recipe yet
-searchProcessDefinitionVariableNames: pending, no recipe yet
-getProcessDefinitionXML: pending, no recipe yet
-getProcessDefinitionInstanceVersionStatistics: pending, no recipe yet
-createProcessInstance: pending, no recipe yet
-cancelProcessInstancesBatchOperation: pending, no recipe yet
-deleteProcessInstancesBatchOperation: pending, no recipe yet
-resolveIncidentsBatchOperation: pending, no recipe yet
-migrateProcessInstancesBatchOperation: pending, no recipe yet
-modifyProcessInstancesBatchOperation: pending, no recipe yet
-resumeProcessInstancesBatchOperation: pending, no recipe yet
-searchProcessInstances: pending, no recipe yet
-suspendProcessInstancesBatchOperation: pending, no recipe yet
-getProcessInstance: pending, no recipe yet
-assignProcessInstanceBusinessId: pending, no recipe yet
-getProcessInstanceCallHierarchy: pending, no recipe yet
-cancelProcessInstance: pending, no recipe yet
-deleteProcessInstance: pending, no recipe yet
-resolveProcessInstanceIncidents: pending, no recipe yet
-searchProcessInstanceIncidents: pending, no recipe yet
-migrateProcessInstance: pending, no recipe yet
-modifyProcessInstance: pending, no recipe yet
-resumeProcessInstance: pending, no recipe yet
-getProcessInstanceSequenceFlows: pending, no recipe yet
-getProcessInstanceStatistics: pending, no recipe yet
-getProcessInstanceWaitStateStatistics: pending, no recipe yet
-suspendProcessInstance: pending, no recipe yet
-searchResources: pending, no recipe yet
-getResource: pending, no recipe yet
-getResourceContent: pending, no recipe yet
-getResourceContentBinary: pending, no recipe yet
-deleteResource: pending, no recipe yet (declares a dynamic permission)
-searchRoles: pending, no recipe yet
-getRole: pending, no recipe yet
-updateRole: pending, no recipe yet
-searchClientsForRole: pending, no recipe yet
-assignRoleToClient: pending, no recipe yet
-unassignRoleFromClient: pending, no recipe yet
-searchGroupsForRole: pending, no recipe yet
-assignRoleToGroup: pending, no recipe yet
-unassignRoleFromGroup: pending, no recipe yet
-searchMappingRulesForRole: pending, no recipe yet
-assignRoleToMappingRule: pending, no recipe yet
-unassignRoleFromMappingRule: pending, no recipe yet
-searchUsersForRole: pending, no recipe yet
-assignRoleToUser: pending, no recipe yet
-unassignRoleFromUser: pending, no recipe yet
-resolveSecrets: pending, no recipe yet
-listSecrets: pending, no recipe yet
-createAdminUser: pending, no recipe yet (declares a dynamic permission)
-broadcastSignal: pending, no recipe yet (declares a dynamic permission)
-getUsageMetrics: pending, no recipe yet
-createTenant: pending, no recipe yet
-searchTenants: pending, no recipe yet
-getTenant: pending, no recipe yet
-updateTenant: pending, no recipe yet
-deleteTenant: pending, no recipe yet
-searchClientsForTenant: pending, no recipe yet
-assignClientToTenant: pending, no recipe yet
-unassignClientFromTenant: pending, no recipe yet
-searchGroupIdsForTenant: pending, no recipe yet
-assignGroupToTenant: pending, no recipe yet
-unassignGroupFromTenant: pending, no recipe yet
-searchMappingRulesForTenant: pending, no recipe yet
-assignMappingRuleToTenant: pending, no recipe yet
-unassignMappingRuleFromTenant: pending, no recipe yet
-searchRolesForTenant: pending, no recipe yet
-assignRoleToTenant: pending, no recipe yet
-unassignRoleFromTenant: pending, no recipe yet
-searchUsersForTenant: pending, no recipe yet
-assignUserToTenant: pending, no recipe yet
-unassignUserFromTenant: pending, no recipe yet
-changeClusterMode: pending, no recipe yet
-restore: pending, no recipe yet
-getRestoreStatus: pending, no recipe yet
-createUser: pending, no recipe yet
-updateUser: pending, no recipe yet
-deleteUser: pending, no recipe yet
-searchUserTasks: pending, no recipe yet
-updateUserTask: pending, no recipe yet
-unassignUserTask: pending, no recipe yet
-assignUserTask: pending, no recipe yet
-searchUserTaskAuditLogs: pending, no recipe yet
-completeUserTask: pending, no recipe yet
-searchUserTaskEffectiveVariables: pending, no recipe yet
-searchUserTaskVariables: pending, no recipe yet
-getUserTaskForm: pending, no recipe yet
-lookupUserTask: pending, no recipe yet
-searchVariables: pending, no recipe yet
-getVariable: pending, no recipe yet
-activateProbes: pending, no recipe yet
-answerProbe: pending, no recipe yet
-createProbe: pending, no recipe yet
-getCase: pending, no recipe yet
-searchCases: pending, no recipe yet
-getVariableHistoryItem: pending, no recipe yet
-searchVariableHistory: pending, no recipe yet
-suspendProcessDefinitions: pending, no recipe yet
-resumeProcessDefinitions: pending, no recipe yet
+# --- Pending: no recipe yet (these sections must be empty before the drift IT counts as complete) ---
+# Each group below says why the operation isn't covered yet and what would unblock it.
+
+# --- Pending: the spec and the server disagree on enforcement ---
+# The recipe ran, and the server's answer didn't match the declared enforcement. Each needs a fix
+# in the spec or in the server, not in this test, and the recipe comes back with the fix.
+getProcessInstanceSequenceFlows: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+getProcessInstanceStatisticsByError: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+getProcessInstanceStatisticsByDefinition: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+searchAgentInstanceHistory: pending, spec says reject, but a caller without the permission gets 200 with an empty list
+getProcessInstanceWaitStateStatistics: pending, spec says filter, but a caller without the permission gets 403
+searchUserTaskVariables: pending, the spec declares a different permission than the server checks
+searchUserTaskEffectiveVariables: pending, the spec declares a different permission than the server checks
+
+# --- Pending: the request is multipart ---
+# Recipes can only send JSON bodies. Needs multipart support in the recipe format.
+createDeployment: pending, takes a multipart upload
+createDocument: pending, takes a multipart upload
+createDocuments: pending, takes a multipart upload
+
+# --- Pending: the response isn't a list ---
+# Filter cases first wait until the admin sees items in the response list. These answer with a
+# single object (or a differently named list), so that wait can never pass. Needs a way for a
+# recipe to say how to tell that the admin sees data.
+activateJobs: pending, the response holds the jobs under "jobs", not "items"
+getGlobalJobStatistics: pending, the response is one statistics object, not a list
+getUsageMetrics: pending, the response is one counter object, not a list
+
+# --- Pending: the test cluster lacks a store or a feature ---
+# The request passes the permission check, but the test cluster can't serve it. Needs the matching
+# store or feature in the IT's cluster configuration.
+resolveSecrets: pending, the test cluster has no secret store
+listSecrets: pending, the test cluster has no secret store
+createDocumentLink: pending, the in-memory document store refuses links (403 after the permission check); only cloud stores support them
+searchVariableHistory: pending, variable history is off in the test cluster
+getVariableHistoryItem: pending, variable history is off in the test cluster
+
+# --- Pending: timing ---
+# The job metrics show up some time after the job runs, and the filter case gives up first. They
+# passed once. Needs the jobType seed to wait until the metric is visible.
+getJobTypeStatistics: pending, the job metric isn't visible yet when the case runs
+getJobWorkerStatistics: pending, the job metric isn't visible yet when the case runs
+getJobTimeSeriesStatistics: pending, the job metric isn't visible yet when the case runs
+
+# --- Pending: needs state the test can't create alone ---
+getRestoreStatus: pending, returns 404 unless a restore is running
+activateProbes: pending, needs a probe, and only createProbe (dynamic permission) makes one
+answerProbe: pending, needs a probe, and only createProbe (dynamic permission) makes one
+
+# --- Pending: changes the whole cluster ---
+# These change state every other test shares (the engine clock, the cluster mode, exporting, a
+# restore). Run with the other cases, they would break them. Needs its own IT class with its own
+# cluster, run apart, or an exclusion on purpose.
+pinClock: pending, pins the engine clock for every test on the cluster
+addClock: pending, moves the engine clock for every test on the cluster
+resetClock: pending, resets the engine clock for every test on the cluster
+changeClusterMode: pending, changes the mode of the whole cluster
+restore: pending, restores the whole cluster from a backup
+pauseExporting: pending, stops exporting, so searches in every other test stop seeing new data
+resumeExporting: pending, only meaningful after pauseExporting
+
+# --- Pending: declares a dynamic permission ---
+# The permission depends on the request (which resource, which event). Needs one recipe per variant.
+evaluateExpression: pending, declares a dynamic permission
+correlateMessage: pending, declares a dynamic permission
+deleteResource: pending, declares a dynamic permission
+createAdminUser: pending, declares a dynamic permission
+broadcastSignal: pending, declares a dynamic permission
+createProbe: pending, declares a dynamic permission
+suspendProcessDefinitions: pending, declares a dynamic permission
+resumeProcessDefinitions: pending, declares a dynamic permission

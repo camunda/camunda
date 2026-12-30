@@ -1,0 +1,4 @@
+request:
+  method: POST
+  path: /v2/process-instances/{fresh.suspendedProcessInstance.key}/resumption
+  body: {}

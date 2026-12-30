@@ -1,0 +1,8 @@
+request:
+  method: POST
+  path: /v2/jobs/statistics/errors
+  body:
+    filter:
+      from: "2020-01-01T00:00:00Z"
+      to: "2099-12-31T00:00:00Z"
+      jobType: "{jobType.type}"

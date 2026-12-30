@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/groups/search
+  body:
+    filter:
+      groupId: "{group.id}"

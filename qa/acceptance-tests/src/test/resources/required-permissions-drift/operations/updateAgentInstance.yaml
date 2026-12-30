@@ -1,0 +1,8 @@
+request:
+  method: PATCH
+  path: /v2/agent-instances/{fresh.agentInstance.key}
+  body:
+    elementInstanceKey: "{fresh.agentInstance.elementInstanceKey}"
+    jobKey: "{fresh.agentInstance.jobKey}"
+    jobLeaseToken: "{fresh.agentInstance.jobLeaseToken}"
+    status: THINKING

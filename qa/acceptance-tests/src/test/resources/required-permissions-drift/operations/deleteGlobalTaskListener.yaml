@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/global-task-listeners/{fresh.globalListener.id}

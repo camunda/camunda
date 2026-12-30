@@ -1,0 +1,3 @@
+request:
+  method: PUT
+  path: /v2/tenants/{fresh.tenant.id}/mapping-rules/{fresh.mappingRule.id}

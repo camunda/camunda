@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/decision-instances/deletion
+  body:
+    filter:
+      decisionDefinitionId: "{fresh.decision.id}"

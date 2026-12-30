@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/decision-definitions/evaluation
+  body:
+    decisionDefinitionId: "{decision.id}"
+    variables: {}

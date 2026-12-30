@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/agent-definitions/search
+  body:
+    filter:
+      agentDefinitionKey: "{agentDefinition.key}"

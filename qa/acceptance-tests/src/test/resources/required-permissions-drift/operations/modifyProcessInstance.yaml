@@ -1,0 +1,9 @@
+request:
+  method: POST
+  path: /v2/process-instances/{fresh.processInstance.key}/modification
+  body:
+    moveInstructions:
+      - sourceElementInstruction:
+          sourceType: byId
+          sourceElementId: task
+        targetElementId: task

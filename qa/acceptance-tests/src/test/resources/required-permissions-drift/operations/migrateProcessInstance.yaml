@@ -1,0 +1,8 @@
+request:
+  method: POST
+  path: /v2/process-instances/{fresh.migratable.key}/migration
+  body:
+    targetProcessDefinitionKey: "{fresh.migratable.targetProcessDefinitionKey}"
+    mappingInstructions:
+      - sourceElementId: task
+        targetElementId: task

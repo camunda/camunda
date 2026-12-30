@@ -1,0 +1,7 @@
+request:
+  method: POST
+  path: /v2/conditionals/evaluation
+  body:
+    processDefinitionKey: "{conditionalProcess.key}"
+    variables:
+      drift: 1

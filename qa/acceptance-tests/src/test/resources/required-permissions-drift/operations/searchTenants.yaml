@@ -1,0 +1,5 @@
+request:
+  method: POST
+  path: /v2/tenants/search
+  body:
+    {}

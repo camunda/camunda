@@ -1,0 +1,7 @@
+request:
+  method: PUT
+  path: /v2/mapping-rules/{mappingRule.id}
+  body:
+    name: "drift-{uuid}"
+    claimName: "drift-claim"
+    claimValue: "{uuid}"

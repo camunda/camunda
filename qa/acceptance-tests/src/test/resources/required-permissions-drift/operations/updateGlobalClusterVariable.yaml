@@ -1,0 +1,5 @@
+request:
+  method: PUT
+  path: /v2/cluster-variables/global/{globalVariable.name}
+  body:
+    value: updated

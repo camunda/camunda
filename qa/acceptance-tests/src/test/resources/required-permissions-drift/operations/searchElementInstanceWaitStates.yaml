@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/element-instances/wait-states/search
+  body:
+    filter:
+      processInstanceKey: "{element.processInstanceKey}"

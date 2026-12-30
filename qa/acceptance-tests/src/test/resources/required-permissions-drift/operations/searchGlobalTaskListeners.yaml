@@ -1,0 +1,7 @@
+request:
+  method: POST
+  path: /v2/global-task-listeners/search
+  body:
+    filter:
+      id:
+        $eq: "{globalListener.id}"

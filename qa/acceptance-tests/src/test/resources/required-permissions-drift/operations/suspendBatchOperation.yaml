@@ -1,0 +1,3 @@
+request:
+  method: POST
+  path: /v2/batch-operations/{fresh.batch.key}/suspension

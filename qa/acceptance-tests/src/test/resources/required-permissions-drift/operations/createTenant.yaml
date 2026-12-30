@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/tenants
+  body:
+    tenantId: "{fresh.newTenantId.id}"
+    name: drift

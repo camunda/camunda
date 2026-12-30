@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/message-subscriptions/search
+  body:
+    filter:
+      processInstanceKey: "{messageSubscription.processInstanceKey}"

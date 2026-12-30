@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/jobs/{fresh.job.key}/failure
+  body:
+    retries: 0
+    errorMessage: drift

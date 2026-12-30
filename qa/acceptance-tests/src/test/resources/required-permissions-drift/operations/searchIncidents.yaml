@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/incidents/search
+  body:
+    filter:
+      processInstanceKey: "{incident.processInstanceKey}"

@@ -1,0 +1,11 @@
+request:
+  method: POST
+  path: /v2/process-instances/migration
+  body:
+    filter:
+      processDefinitionId: "drift-no-match-{uuid}"
+    migrationPlan:
+      targetProcessDefinitionKey: "{processDefinition.key}"
+      mappingInstructions:
+        - sourceElementId: task
+          targetElementId: task

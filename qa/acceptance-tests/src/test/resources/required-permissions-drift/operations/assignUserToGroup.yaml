@@ -1,0 +1,3 @@
+request:
+  method: PUT
+  path: /v2/groups/{fresh.group.id}/users/{fresh.user.username}

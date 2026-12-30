@@ -1,0 +1,6 @@
+request:
+  method: PATCH
+  path: /v2/jobs/{fresh.inactiveJob.key}
+  body:
+    changeset:
+      retries: 3

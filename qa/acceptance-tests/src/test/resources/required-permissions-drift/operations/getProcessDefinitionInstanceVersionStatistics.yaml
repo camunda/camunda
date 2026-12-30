@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/process-definitions/statistics/process-instances-by-version
+  body:
+    filter:
+      processDefinitionId: "{processInstance.processDefinitionId}"

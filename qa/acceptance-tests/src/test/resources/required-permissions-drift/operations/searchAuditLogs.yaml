@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/audit-logs/search
+  body:
+    filter:
+      auditLogKey: "{auditLog.key}"

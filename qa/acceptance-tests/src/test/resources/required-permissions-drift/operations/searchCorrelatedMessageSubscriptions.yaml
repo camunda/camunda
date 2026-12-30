@@ -1,0 +1,7 @@
+request:
+  method: POST
+  path: /v2/correlated-message-subscriptions/search
+  body:
+    filter:
+      messageName:
+        $eq: "{correlatedMessage.name}"

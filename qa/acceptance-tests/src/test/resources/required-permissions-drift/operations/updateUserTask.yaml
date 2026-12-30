@@ -1,0 +1,6 @@
+request:
+  method: PATCH
+  path: /v2/user-tasks/{fresh.userTask.key}
+  body:
+    changeset:
+      priority: 60
