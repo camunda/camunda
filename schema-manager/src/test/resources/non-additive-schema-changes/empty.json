@@ -1,0 +1,15 @@
+{
+  "aliases": {},
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {}
+  },
+  "settings": {
+    "index": {
+      "analysis": {
+        "analyzer": {},
+        "tokenizer": {}
+      }
+    }
+  }
+}
