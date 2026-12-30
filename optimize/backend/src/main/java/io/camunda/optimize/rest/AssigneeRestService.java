@@ -63,10 +63,8 @@ public class AssigneeRestService {
 
   @PostMapping(ASSIGNEE_DEFINITION_SEARCH_SUB_PATH)
   public IdentitySearchResultResponseDto searchAssignees(
-      @Valid @RequestBody final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto,
-      final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    return assigneeCandidateGroupService.searchForAssigneesAsUser(userId, requestDto);
+      @Valid @RequestBody final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto) {
+    return assigneeCandidateGroupService.searchForAssigneesAsUser(requestDto);
   }
 
   @PostMapping(ASSIGNEE_REPORTS_SEARCH_SUB_PATH)

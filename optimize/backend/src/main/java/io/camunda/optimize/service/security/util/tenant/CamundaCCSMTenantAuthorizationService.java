@@ -8,11 +8,9 @@
 package io.camunda.optimize.service.security.util.tenant;
 
 import static io.camunda.optimize.service.util.importing.ZeebeConstants.ZEEBE_DEFAULT_TENANT;
-import static java.util.stream.Collectors.toMap;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.optimize.service.security.access.StoreTenantResolver;
@@ -20,11 +18,9 @@ import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Conditional;
@@ -65,38 +61,13 @@ public class CamundaCCSMTenantAuthorizationService implements DataSourceTenantAu
   }
 
   @Override
-  public boolean isAuthorizedToSeeAllTenants(
-      final String identityId, final IdentityType identityType, final List<String> tenantIds) {
-    // In CCSM, we can only retrieve tenant auths for the current user using the user's token, so we
-    // have no use for the other
-    // params
+  public boolean isAuthorizedToSeeAllTenants(final List<String> tenantIds) {
     return isCurrentUserAuthorizedToSeeAllTenants(tenantIds);
   }
 
   @Override
-  public boolean isAuthorizedToSeeTenant(
-      final String identityId, final IdentityType identityType, final String tenantId) {
-    // In CCSM, we can only retrieve tenant auths for the current user using the user's token, so we
-    // have no use for the other
-    // params
+  public boolean isAuthorizedToSeeTenant(final String tenantId) {
     return isCurrentUserAuthorizedToSeeTenant(tenantId);
-  }
-
-  @Override
-  public boolean isAuthorizedToSeeTenant(
-      final String identityId,
-      final IdentityType identityType,
-      final String tenantId,
-      final String dataSourceName) {
-    // In CCSM, we can only retrieve tenant auths for the current user using the user's token, so we
-    // have no use for the other
-    // params. Datasource is always zeebe in CCSM
-    return isCurrentUserAuthorizedToSeeTenant(tenantId);
-  }
-
-  public Map<String, TenantDto> getCurrentUserTenantAuthorizations() {
-    return getCurrentUserAuthorizedTenants().stream()
-        .collect(toMap(TenantDto::getId, Function.identity()));
   }
 
   public List<TenantDto> getCurrentUserAuthorizedTenants() {

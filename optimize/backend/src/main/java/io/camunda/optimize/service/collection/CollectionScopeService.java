@@ -36,6 +36,7 @@ import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeCollectionConflictException;
 import io.camunda.optimize.service.report.ReportService;
 import io.camunda.optimize.service.security.AuthorizedCollectionService;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import io.camunda.optimize.service.tenant.TenantService;
 import java.util.AbstractMap;
@@ -72,6 +73,7 @@ public class CollectionScopeService {
   private final AuthorizedCollectionService authorizedCollectionService;
   private final CollectionWriter collectionWriter;
   private final ReportService reportService;
+  private final ReportAuthorizationService reportAuthorizationService;
 
   public CollectionScopeService(
       final TenantService tenantService,
@@ -80,7 +82,8 @@ public class CollectionScopeService {
       final ReportReader reportReader,
       final AuthorizedCollectionService authorizedCollectionService,
       final CollectionWriter collectionWriter,
-      final ReportService reportService) {
+      final ReportService reportService,
+      final ReportAuthorizationService reportAuthorizationService) {
     this.tenantService = tenantService;
     this.definitionService = definitionService;
     this.definitionAuthorizationService = definitionAuthorizationService;
@@ -88,6 +91,7 @@ public class CollectionScopeService {
     this.authorizedCollectionService = authorizedCollectionService;
     this.collectionWriter = collectionWriter;
     this.reportService = reportService;
+    this.reportAuthorizationService = reportAuthorizationService;
   }
 
   public List<CollectionScopeEntryResponseDto> getCollectionScope(
@@ -142,8 +146,7 @@ public class CollectionScopeService {
     return definitionService.getFullyImportedDefinitions(
         definitionType,
         keysAndTenants.keySet(),
-        keysAndTenants.values().stream().flatMap(List::stream).collect(Collectors.toList()),
-        userId);
+        keysAndTenants.values().stream().flatMap(List::stream).collect(Collectors.toList()));
   }
 
   public List<DefinitionVersionResponseDto> getCollectionDefinitionVersionsByKeyAndType(
@@ -209,7 +212,12 @@ public class CollectionScopeService {
   }
 
   public void addScopeEntriesToCollectionAsAService(
-      final String collectionId, final List<CollectionScopeEntryDto> scopeUpdates) {
+      final String apiClientId,
+      final String collectionId,
+      final List<CollectionScopeEntryDto> scopeUpdates) {
+    if (reportAuthorizationService.scopesApiClientsToTenants()) {
+      verifyUserIsAuthorizedToAccessScopesOrFail(apiClientId, scopeUpdates);
+    }
     collectionWriter.addScopeEntriesToCollection(API_IMPORT_OWNER_NAME, collectionId, scopeUpdates);
   }
 
@@ -219,10 +227,7 @@ public class CollectionScopeService {
         scopeEntry -> {
           final boolean isAuthorized =
               definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                  userId,
-                  scopeEntry.getDefinitionType(),
-                  scopeEntry.getDefinitionKey(),
-                  scopeEntry.getTenants());
+                  scopeEntry.getDefinitionKey(), scopeEntry.getTenants());
           if (!isAuthorized) {
             final String message =
                 String.format(SCOPE_NOT_AUTHORIZED_MESSAGE, userId, scopeEntry.getId());
@@ -321,7 +326,7 @@ public class CollectionScopeService {
             .getDefinitionDto();
     final CollectionScopeEntryDto currentScope =
         getScopeOfCollection(scopeEntryId, collectionDefinition);
-    replaceMaskedTenantsInUpdateWithRealOnes(userId, scopeUpdate, currentScope);
+    replaceMaskedTenantsInUpdateWithRealOnes(scopeUpdate, currentScope);
     final Set<String> tenantsThatWillBeRemoved = retrieveRemovedTenants(scopeUpdate, currentScope);
 
     updateScopeInCollection(scopeEntryId, scopeUpdate, collectionDefinition);
@@ -438,12 +443,10 @@ public class CollectionScopeService {
   }
 
   private void replaceMaskedTenantsInUpdateWithRealOnes(
-      final String userId,
-      final CollectionScopeEntryUpdateDto scopeUpdate,
-      final CollectionScopeEntryDto currentScope) {
+      final CollectionScopeEntryUpdateDto scopeUpdate, final CollectionScopeEntryDto currentScope) {
     final List<String> unauthorizedTenantsOfCurrentScope =
         currentScope.getTenants().stream()
-            .filter(tenantId -> !tenantService.isAuthorizedToSeeTenant(userId, tenantId))
+            .filter(tenantId -> !tenantService.isAuthorizedToSeeTenant(tenantId))
             .toList();
     final List<String> allTenantsWithMaskedTenantsBeingResolved =
         Stream.concat(

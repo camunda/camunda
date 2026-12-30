@@ -11,7 +11,7 @@ import static java.util.stream.Collectors.toSet;
 
 import io.camunda.optimize.service.exceptions.OptimizeAlertEmailValidationException;
 import io.camunda.optimize.service.identity.CCSMIdentityService;
-import io.camunda.optimize.service.util.configuration.condition.CCSMCondition;
+import io.camunda.optimize.service.security.access.CslManagementIdentityCondition;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -22,7 +22,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
-@Conditional(CCSMCondition.class)
+@Conditional(CslManagementIdentityCondition.class)
 @Component
 public class CCSMAlertRecipientValidator implements AlertRecipientValidator {
 

@@ -10,7 +10,6 @@ package io.camunda.optimize.service;
 import static java.util.stream.Collectors.toMap;
 
 import com.google.common.collect.Sets;
-import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.GroupDto;
 import io.camunda.optimize.dto.optimize.IdentityDto;
 import io.camunda.optimize.dto.optimize.IdentityType;
@@ -79,10 +78,7 @@ public class AssigneeCandidateGroupService {
   }
 
   public IdentitySearchResultResponseDto searchForAssigneesAsUser(
-      final String userId, final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
+      final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto) {
     if (requestDto == null) {
       throw new OptimizeRuntimeException("requestDto is null");
     }
@@ -91,14 +87,11 @@ public class AssigneeCandidateGroupService {
         requestDto.getLimit(),
         requestDto.getTerms().orElse(""),
         validateAccessAndCreateDefinitionTenantMap(
-            userId, requestDto.getProcessDefinitionKey(), requestDto.getTenantIds()));
+            requestDto.getProcessDefinitionKey(), requestDto.getTenantIds()));
   }
 
   public IdentitySearchResultResponseDto searchForAssigneesAsUser(
       final String userId, final AssigneeCandidateGroupReportSearchRequestDto requestDto) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
     if (requestDto == null) {
       throw new OptimizeRuntimeException("requestDto is null");
     }
@@ -119,10 +112,7 @@ public class AssigneeCandidateGroupService {
   }
 
   public IdentitySearchResultResponseDto searchForCandidateGroupsAsUser(
-      final String userId, final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
+      final AssigneeCandidateGroupDefinitionSearchRequestDto requestDto) {
     if (requestDto == null) {
       throw new OptimizeRuntimeException("requestDto is null");
     }
@@ -131,14 +121,11 @@ public class AssigneeCandidateGroupService {
         requestDto.getLimit(),
         requestDto.getTerms().orElse(""),
         validateAccessAndCreateDefinitionTenantMap(
-            userId, requestDto.getProcessDefinitionKey(), requestDto.getTenantIds()));
+            requestDto.getProcessDefinitionKey(), requestDto.getTenantIds()));
   }
 
   public IdentitySearchResultResponseDto searchForCandidateGroupsAsUser(
       final String userId, final AssigneeCandidateGroupReportSearchRequestDto requestDto) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
     if (requestDto == null) {
       throw new OptimizeRuntimeException("requestDto is null");
     }
@@ -193,9 +180,6 @@ public class AssigneeCandidateGroupService {
 
   private Map<String, Set<String>> retrieveAuthorizedDefinitionTenantMap(
       final String userId, final List<String> reportIds) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
     if (reportIds == null) {
       throw new OptimizeRuntimeException("reportIds is null");
     }
@@ -230,10 +214,7 @@ public class AssigneeCandidateGroupService {
   }
 
   private Map<String, Set<String>> validateAccessAndCreateDefinitionTenantMap(
-      final String userId, final String definitionKey, final List<String> tenantIds) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
+      final String definitionKey, final List<String> tenantIds) {
     if (definitionKey == null) {
       throw new OptimizeRuntimeException("definitionKey is null");
     }
@@ -241,20 +222,16 @@ public class AssigneeCandidateGroupService {
       throw new OptimizeRuntimeException("tenantIds is null");
     }
 
-    validateDefinitionAccess(userId, definitionKey, tenantIds);
+    validateDefinitionAccess(definitionKey, tenantIds);
     final Map<String, Set<String>> definitionKeyToTenantsMap = new HashMap<>();
     definitionKeyToTenantsMap.put(definitionKey, Sets.newHashSet(tenantIds));
     return definitionKeyToTenantsMap;
   }
 
   private void validateDefinitionAccess(
-      final String userId, final String processDefinitionKey, final List<String> tenantIds) {
-    if (userId == null) {
-      throw new OptimizeRuntimeException("userId is null");
-    }
-
+      final String processDefinitionKey, final List<String> tenantIds) {
     if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(
-        userId, DefinitionType.PROCESS, processDefinitionKey, tenantIds)) {
+        processDefinitionKey, tenantIds)) {
       throw new ForbiddenException(
           "Current user is not authorized to access data of the provided definition or tenants");
     }

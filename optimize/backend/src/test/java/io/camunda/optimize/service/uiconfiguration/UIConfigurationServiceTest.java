@@ -25,6 +25,7 @@ import io.camunda.optimize.service.SettingsService;
 import io.camunda.optimize.service.UIConfigurationService;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.optimize.service.metadata.OptimizeVersionService;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.tenant.TenantService;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.DatabaseType;
@@ -68,6 +69,7 @@ public class UIConfigurationServiceTest {
   @Mock private Optional<CloudSaasMetaInfoService> metaInfoService = Optional.empty();
   @Mock private Identity identity;
   @Mock private Users identityUsers;
+  @Mock private AccessStoreMode accessStoreMode;
 
   private static Stream<Arguments> optimizeProfiles() {
     return Stream.of(Arguments.of(CLOUD_PROFILE), Arguments.of(CCSM_PROFILE));
@@ -225,6 +227,21 @@ public class UIConfigurationServiceTest {
 
     // then
     assertThat(configurationResponse.isCslEnabled()).isFalse();
+  }
+
+  @Test
+  public void shouldOfferUserEntryWhenTheAccessStoreReplacesManagementIdentity() {
+    // given no Management Identity user search
+    initializeMocks();
+    when(environment.getActiveProfiles()).thenReturn(new String[] {CCSM_PROFILE});
+    when(identityUsers.isAvailable()).thenReturn(false);
+    when(accessStoreMode.isEnabled()).thenReturn(true);
+
+    // when
+    final UIConfigurationResponseDto configurationResponse = underTest.getUIConfiguration();
+
+    // then
+    assertThat(configurationResponse.isUserSearchAvailable()).isTrue();
   }
 
   private void initializeMocks() {

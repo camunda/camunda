@@ -19,6 +19,7 @@ import io.camunda.optimize.service.exceptions.OptimizeImportDescriptionNotValidE
 import io.camunda.optimize.service.exceptions.OptimizeImportForbiddenException;
 import io.camunda.optimize.service.exceptions.OptimizeImportIncorrectIndexVersionException;
 import io.camunda.optimize.service.exceptions.OptimizeImportNameNotValidException;
+import io.camunda.optimize.service.exceptions.OptimizeProcessOwnerNotAnEmailException;
 import io.camunda.optimize.service.exceptions.OptimizeUserOrGroupIdNotFoundException;
 import io.camunda.optimize.service.exceptions.conflict.OptimizeConflictException;
 import org.slf4j.Logger;
@@ -129,6 +130,20 @@ public class OptimizeExceptionMapper {
     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
         .body(new AlertEmailValidationResponseDto(optimizeAlertEmailValidationException));
+  }
+
+  @ExceptionHandler(OptimizeProcessOwnerNotAnEmailException.class)
+  public ResponseEntity<ErrorResponseDto> handleProcessOwnerNotAnEmailException(
+      final OptimizeProcessOwnerNotAnEmailException exception) {
+    LOG.info("Mapping OptimizeProcessOwnerNotAnEmailException");
+    final String errorCode = exception.getErrorCode();
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+        .body(
+            new ErrorResponseDto(
+                errorCode,
+                localizationService.getDefaultLocaleMessageForApiErrorCode(errorCode),
+                exception.getMessage()));
   }
 
   @ExceptionHandler(OptimizeImportForbiddenException.class)

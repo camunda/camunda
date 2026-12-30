@@ -18,6 +18,7 @@ import io.camunda.optimize.license.LicenseType;
 import io.camunda.optimize.rest.cloud.CloudSaasMetaInfoService;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
 import io.camunda.optimize.service.metadata.OptimizeVersionService;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.tenant.TenantService;
 import io.camunda.optimize.service.util.ValidationHelper;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
@@ -43,6 +44,7 @@ public class UIConfigurationService {
   // optional as it is only available conditionally, see implementations of the interface
   private final Optional<CloudSaasMetaInfoService> cloudSaasMetaInfoService;
   private final Identity identity;
+  private final AccessStoreMode accessStoreMode;
 
   public UIConfigurationService(
       final ConfigurationService configurationService,
@@ -52,7 +54,8 @@ public class UIConfigurationService {
       final CamundaLicenseService camundaLicenseService,
       final Environment environment,
       final Optional<CloudSaasMetaInfoService> cloudSaasMetaInfoService,
-      final Identity identity) {
+      final Identity identity,
+      final AccessStoreMode accessStoreMode) {
     this.configurationService = configurationService;
     this.versionService = versionService;
     this.tenantService = tenantService;
@@ -61,6 +64,7 @@ public class UIConfigurationService {
     this.environment = environment;
     this.cloudSaasMetaInfoService = cloudSaasMetaInfoService;
     this.identity = identity;
+    this.accessStoreMode = accessStoreMode;
   }
 
   public UIConfigurationResponseDto getUIConfiguration() {
@@ -153,6 +157,9 @@ public class UIConfigurationService {
   }
 
   private boolean isUserSearchAvailable(final OptimizeProfile optimizeProfile) {
-    return !CCSM.equals(optimizeProfile) || identity.users().isAvailable();
+    // with Optimize's own access store, users are entered by hand instead of searched
+    return !CCSM.equals(optimizeProfile)
+        || accessStoreMode.isEnabled()
+        || identity.users().isAvailable();
   }
 }

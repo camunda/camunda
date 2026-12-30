@@ -21,6 +21,7 @@ import io.camunda.optimize.service.dashboard.DashboardService;
 import io.camunda.optimize.service.entities.report.ReportExportService;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
 import io.camunda.optimize.service.security.AuthorizedCollectionService;
+import io.camunda.optimize.service.security.ReportAuthorizationService;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -34,14 +35,17 @@ public class DashboardExportService {
   private final DashboardService dashboardService;
   private final ReportExportService reportExportService;
   private final AuthorizedCollectionService collectionService;
+  private final ReportAuthorizationService reportAuthorizationService;
 
   public DashboardExportService(
       final DashboardService dashboardService,
       final ReportExportService reportExportService,
-      final AuthorizedCollectionService collectionService) {
+      final AuthorizedCollectionService collectionService,
+      final ReportAuthorizationService reportAuthorizationService) {
     this.dashboardService = dashboardService;
     this.reportExportService = reportExportService;
     this.collectionService = collectionService;
+    this.reportAuthorizationService = reportAuthorizationService;
   }
 
   public List<OptimizeEntityExportDto> getCompleteDashboardExport(final Set<String> dashboardIds) {
@@ -50,6 +54,7 @@ public class DashboardExportService {
         retrieveDashboardDefinitionsOrFailIfMissing(dashboardIds);
     final List<ReportDefinitionDto<?>> reports =
         retrieveRelevantReportDefinitionsOrFailIfMissing(dashboards);
+    reportAuthorizationService.validateApiClientAuthorizedToReportsOrFail(reports);
 
     final List<OptimizeEntityExportDto> exportDtos =
         reports.stream()

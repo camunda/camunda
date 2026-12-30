@@ -8,8 +8,6 @@
 package io.camunda.optimize.service.security.util.definition;
 
 import io.camunda.optimize.dto.optimize.DefinitionOptimizeResponseDto;
-import io.camunda.optimize.dto.optimize.DefinitionType;
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.SimpleDefinitionDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.util.tenant.CamundaCCSMTenantAuthorizationService;
@@ -36,14 +34,9 @@ public class CamundaCCSMDefinitionAuthorizationService
 
   @Override
   public boolean isAuthorizedToAccessDefinition(
-      final String identityId,
-      final IdentityType identityType,
-      final String definitionKey,
-      final DefinitionType definitionType,
-      final List<String> tenantIds) {
+      final String definitionKey, final List<String> tenantIds) {
     return StringUtils.isBlank(definitionKey)
-        || tenantAuthorizationService.isAuthorizedToSeeAllTenants(
-            identityId, identityType, tenantIds);
+        || tenantAuthorizationService.isAuthorizedToSeeAllTenants(tenantIds);
   }
 
   @Override
@@ -58,14 +51,13 @@ public class CamundaCCSMDefinitionAuthorizationService
 
   @Override
   public boolean isAuthorizedToAccessDefinition(
-      final String userId, final String tenantId, final SimpleDefinitionDto definition) {
-    return tenantAuthorizationService.isAuthorizedToSeeTenant(userId, IdentityType.USER, tenantId);
+      final String tenantId, final SimpleDefinitionDto definition) {
+    return tenantAuthorizationService.isAuthorizedToSeeTenant(tenantId);
   }
 
   @Override
   public <T extends DefinitionOptimizeResponseDto> boolean isAuthorizedToAccessDefinition(
-      final String userId, final T definition) {
-    return tenantAuthorizationService.isAuthorizedToSeeTenant(
-        userId, IdentityType.USER, definition.getTenantId());
+      final T definition) {
+    return tenantAuthorizationService.isAuthorizedToSeeTenant(definition.getTenantId());
   }
 }

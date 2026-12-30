@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service;
 
-import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.query.analysis.BranchAnalysisRequestDto;
 import io.camunda.optimize.dto.optimize.query.analysis.BranchAnalysisResponseDto;
 import io.camunda.optimize.rest.exceptions.ForbiddenException;
@@ -31,13 +30,10 @@ public class BranchAnalysisService {
   }
 
   public BranchAnalysisResponseDto branchAnalysis(
-      final String userId, final BranchAnalysisRequestDto request, final ZoneId timezone) {
+      final BranchAnalysisRequestDto request, final ZoneId timezone) {
     ValidationHelper.validate(request);
     if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(
-        userId,
-        DefinitionType.PROCESS,
-        request.getProcessDefinitionKey(),
-        request.getTenantIds())) {
+        request.getProcessDefinitionKey(), request.getTenantIds())) {
       throw new ForbiddenException(
           "Current user is not authorized to access data of the provided process definition and tenant combination");
     }

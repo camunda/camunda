@@ -25,7 +25,10 @@ import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.reader.ProcessOverviewReader;
 import io.camunda.optimize.service.db.writer.ProcessOverviewWriter;
 import io.camunda.optimize.service.digest.DigestService;
+import io.camunda.optimize.service.exceptions.OptimizeProcessOwnerNotAnEmailException;
 import io.camunda.optimize.service.identity.AbstractIdentityService;
+import io.camunda.optimize.service.identity.EnteredIdentityService;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
 import java.util.Collections;
 import java.util.Comparator;
@@ -53,6 +56,7 @@ public class ProcessOverviewService {
   private final AbstractIdentityService identityService;
   private final KpiService kpiService;
   private final DigestService digestService;
+  private final AccessStoreMode accessStoreMode;
 
   public ProcessOverviewService(
       final DefinitionService definitionService,
@@ -61,7 +65,8 @@ public class ProcessOverviewService {
       final ProcessOverviewReader processOverviewReader,
       final AbstractIdentityService identityService,
       final KpiService kpiService,
-      final DigestService digestService) {
+      final DigestService digestService,
+      final AccessStoreMode accessStoreMode) {
     this.definitionService = definitionService;
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.processOverviewWriter = processOverviewWriter;
@@ -69,16 +74,16 @@ public class ProcessOverviewService {
     this.identityService = identityService;
     this.kpiService = kpiService;
     this.digestService = digestService;
+    this.accessStoreMode = accessStoreMode;
   }
 
-  public List<ProcessOverviewResponseDto> getAllProcessOverviews(
-      final String userId, final String locale) {
+  public List<ProcessOverviewResponseDto> getAllProcessOverviews(final String locale) {
     final Map<String, String> procDefKeysAndName =
         definitionService.getAllDefinitionsWithTenants(PROCESS).stream()
             .filter(
                 def ->
                     definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                        userId, PROCESS, def.getKey(), def.getTenantIds()))
+                        def.getKey(), def.getTenantIds()))
             .peek(
                 def ->
                     definitionService
@@ -135,7 +140,7 @@ public class ProcessOverviewService {
 
   public void updateProcess(
       final String userId, final String processDefKey, final ProcessUpdateDto processUpdateDto) {
-    validateProcessDefinitionAuthorization(userId, processDefKey);
+    validateProcessDefinitionAuthorization(processDefKey);
     final String ownerIdToSave = getValidatedOwnerId(userId, processUpdateDto.getOwnerId());
     processUpdateDto.setOwnerId(ownerIdToSave);
     if (processUpdateDto.getProcessDigest().isEnabled() && processUpdateDto.getOwnerId() == null) {
@@ -153,7 +158,7 @@ public class ProcessOverviewService {
     }
     if (definitionHasBeenImported(processDefinitionKey)) {
       LOG.info("Updating owner of process " + processDefinitionKey + " to " + ownerIdToSave);
-      validateProcessDefinitionAuthorization(userId, processDefinitionKey);
+      validateProcessDefinitionAuthorization(processDefinitionKey);
       processOverviewWriter.updateProcessOwnerIfNotSet(processDefinitionKey, ownerIdToSave);
     } else {
       // If this happens, it means that Optimize did not import the process definition yet. So we
@@ -171,6 +176,12 @@ public class ProcessOverviewService {
   }
 
   private String getValidatedOwnerId(final String userId, final String ownerId) {
+    // without Management Identity the owner is only reachable through the address entered
+    if (ownerId != null
+        && accessStoreMode.isEnabled()
+        && !EnteredIdentityService.isEmailAddress(ownerId)) {
+      throw new OptimizeProcessOwnerNotAnEmailException(ownerId);
+    }
     return Optional.ofNullable(ownerId)
         .map(
             owner -> {
@@ -235,14 +246,13 @@ public class ProcessOverviewService {
     return Optional.empty();
   }
 
-  private void validateProcessDefinitionAuthorization(
-      final String userId, final String processDefKey) {
+  private void validateProcessDefinitionAuthorization(final String processDefKey) {
     definitionService
         .getProcessDefinitionWithTenants(processDefKey)
         .ifPresentOrElse(
             definition -> {
               if (!definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                  userId, PROCESS, definition.getKey(), definition.getTenantIds())) {
+                  definition.getKey(), definition.getTenantIds())) {
                 throw new ForbiddenException(
                     "User is not authorized to access the process definition with key "
                         + processDefKey);

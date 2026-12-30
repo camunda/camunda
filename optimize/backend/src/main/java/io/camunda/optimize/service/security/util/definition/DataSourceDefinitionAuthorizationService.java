@@ -8,8 +8,6 @@
 package io.camunda.optimize.service.security.util.definition;
 
 import io.camunda.optimize.dto.optimize.DefinitionOptimizeResponseDto;
-import io.camunda.optimize.dto.optimize.DefinitionType;
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.SimpleDefinitionDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import java.util.List;
@@ -17,28 +15,14 @@ import java.util.Map;
 
 public interface DataSourceDefinitionAuthorizationService {
 
-  default boolean isAuthorizedToAccessDefinition(
-      final String userId,
-      final DefinitionType definitionType,
-      final String definitionKey,
-      final List<String> tenantIds) {
-    return isAuthorizedToAccessDefinition(
-        userId, IdentityType.USER, definitionKey, definitionType, tenantIds);
-  }
-
-  boolean isAuthorizedToAccessDefinition(
-      final String identityId,
-      final IdentityType identityType,
-      final String definitionKey,
-      final DefinitionType definitionType,
-      final List<String> tenantIds);
+  boolean isAuthorizedToAccessDefinition(final String definitionKey, final List<String> tenantIds);
 
   List<TenantDto> resolveAuthorizedTenantsForProcess(
       final Map<String, TenantDto> authorizedTenantsById, final List<String> tenantIds);
 
   boolean isAuthorizedToAccessDefinition(
-      final String userId, final String tenantId, final SimpleDefinitionDto definition);
+      final String tenantId, final SimpleDefinitionDto definition);
 
   <T extends DefinitionOptimizeResponseDto> boolean isAuthorizedToAccessDefinition(
-      final String userId, final T definition);
+      final T definition);
 }

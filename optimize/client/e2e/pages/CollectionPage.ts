@@ -101,8 +101,11 @@ export class CollectionPage {
       ),
       search.pressSequentially(username),
     ]);
-    // The first option only echoes the typed text; the search result carries the user id.
-    await this.page.getByRole('option', {name: new RegExp(`^${username}.*USER:`)}).click();
+    // The first option echoes the typed text as USER:<typed>, so both options match; the search result comes after it.
+    await this.page
+      .getByRole('option', {name: new RegExp(`^${username}.*USER:`)})
+      .last()
+      .click();
     await expect(search).toHaveAccessibleName(/Total items selected: 1/);
     await setCheckbox(dialog.getByRole('radio', {name: new RegExp(`^${role}`)}), true);
     await dialog.getByRole('button', {name: 'Add', exact: true}).click();

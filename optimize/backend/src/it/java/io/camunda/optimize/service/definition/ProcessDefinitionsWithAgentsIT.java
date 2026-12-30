@@ -113,7 +113,7 @@ class ProcessDefinitionsWithAgentsIT extends AbstractBrokerlessZeebeCCSMIT {
     final DefinitionService definitionService =
         embeddedOptimizeExtension.getBean(DefinitionService.class);
     return definitionService.filterProcessDefinitionsWithAgents(
-        definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS, userId));
+        definitionService.getFullyImportedDefinitions(DefinitionType.PROCESS));
   }
 
   private void persistProcessDefinition(final String key, final String tenantId) {

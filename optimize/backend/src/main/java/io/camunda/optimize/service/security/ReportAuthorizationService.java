@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service.security;
 
-import io.camunda.optimize.dto.optimize.DefinitionType;
 import io.camunda.optimize.dto.optimize.RoleType;
 import io.camunda.optimize.dto.optimize.query.report.ReportDefinitionDto;
 import io.camunda.optimize.dto.optimize.query.report.combined.CombinedReportDataDto;
@@ -16,30 +15,33 @@ import io.camunda.optimize.dto.optimize.query.report.single.decision.DecisionRep
 import io.camunda.optimize.dto.optimize.query.report.single.decision.SingleDecisionReportDefinitionRequestDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.ProcessReportDataDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.SingleProcessReportDefinitionRequestDto;
+import io.camunda.optimize.rest.exceptions.ForbiddenException;
 import io.camunda.optimize.service.db.reader.ReportReader;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
-import io.camunda.optimize.service.identity.AbstractIdentityService;
+import io.camunda.optimize.service.security.access.AccessStoreMode;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ReportAuthorizationService {
 
-  private final AbstractIdentityService identityService;
   private final DataSourceDefinitionAuthorizationService definitionAuthorizationService;
   private final AuthorizedCollectionService collectionAuthorizationService;
   private final ReportReader reportReader;
+  // API clients are scoped to their tenants only when Optimize's own store decides access.
+  private final AccessStoreMode accessStoreMode;
 
   public ReportAuthorizationService(
-      final AbstractIdentityService identityService,
       final DataSourceDefinitionAuthorizationService definitionAuthorizationService,
       final AuthorizedCollectionService collectionAuthorizationService,
-      final ReportReader reportReader) {
-    this.identityService = identityService;
+      final ReportReader reportReader,
+      final AccessStoreMode accessStoreMode) {
     this.definitionAuthorizationService = definitionAuthorizationService;
     this.collectionAuthorizationService = collectionAuthorizationService;
     this.reportReader = reportReader;
+    this.accessStoreMode = accessStoreMode;
   }
 
   public boolean isAuthorizedToReport(final String userId, final ReportDefinitionDto<?> report) {
@@ -49,7 +51,7 @@ public class ReportAuthorizationService {
   public Optional<RoleType> getAuthorizedRole(
       final String userId, final ReportDefinitionDto<?> report) {
     final Optional<RoleType> authorizedRole = getAuthorizedReportRole(userId, report);
-    return authorizedRole.filter(role -> isAuthorizedToAccessReportDefinition(userId, report));
+    return authorizedRole.filter(role -> isAuthorizedToAccessReportDefinition(report));
   }
 
   private Optional<RoleType> getAuthorizedReportRole(
@@ -63,8 +65,7 @@ public class ReportAuthorizationService {
     } else if (report.getData() instanceof ProcessReportDataDto
         && ((ProcessReportDataDto) report.getData()).isInstantPreviewReport()) {
       role =
-          isAuthorizedToAccessProcessReportDefinition(
-                  userId, (ProcessReportDataDto) report.getData())
+          isAuthorizedToAccessProcessReportDefinition((ProcessReportDataDto) report.getData())
               ? RoleType.VIEWER
               : null;
     } else if (Optional.ofNullable(report.getOwner())
@@ -75,25 +76,45 @@ public class ReportAuthorizationService {
     return Optional.ofNullable(role);
   }
 
-  public boolean isAuthorizedToAccessReportDefinition(
-      final String userId, final ReportDefinitionDto<?> report) {
+  public boolean scopesApiClientsToTenants() {
+    return accessStoreMode.isEnabled();
+  }
+
+  public boolean isApiClientAuthorizedToAccessReportDefinition(
+      final ReportDefinitionDto<?> report) {
+    return !scopesApiClientsToTenants() || isAuthorizedToAccessReportDefinition(report);
+  }
+
+  public void validateApiClientAuthorizedToReportsOrFail(
+      final List<? extends ReportDefinitionDto<?>> reports) {
+    final List<String> notAuthorizedReportIds =
+        reports.stream()
+            .filter(report -> !isApiClientAuthorizedToAccessReportDefinition(report))
+            .map(ReportDefinitionDto::getId)
+            .toList();
+    if (!notAuthorizedReportIds.isEmpty()) {
+      throw new ForbiddenException(
+          String.format(
+              "Not authorized to the tenants of reports with IDs %s.", notAuthorizedReportIds));
+    }
+  }
+
+  public boolean isAuthorizedToAccessReportDefinition(final ReportDefinitionDto<?> report) {
     final boolean authorizedToAccessDefinition;
     if (report instanceof SingleProcessReportDefinitionRequestDto) {
       final ProcessReportDataDto reportData =
           ((SingleProcessReportDefinitionRequestDto) report).getData();
-      authorizedToAccessDefinition =
-          isAuthorizedToAccessProcessReportDefinition(userId, reportData);
+      authorizedToAccessDefinition = isAuthorizedToAccessProcessReportDefinition(reportData);
     } else if (report instanceof SingleDecisionReportDefinitionRequestDto) {
       final DecisionReportDataDto reportData =
           ((SingleDecisionReportDefinitionRequestDto) report).getData();
-      authorizedToAccessDefinition =
-          isAuthorizedToAccessDecisionReportDefinition(userId, reportData);
+      authorizedToAccessDefinition = isAuthorizedToAccessDecisionReportDefinition(reportData);
     } else if (report instanceof CombinedReportDefinitionRequestDto) {
       final CombinedReportDataDto reportData =
           ((CombinedReportDefinitionRequestDto) report).getData();
       authorizedToAccessDefinition =
           reportReader.getAllSingleProcessReportsForIdsOmitXml(reportData.getReportIds()).stream()
-              .allMatch(r -> isAuthorizedToAccessProcessReportDefinition(userId, r.getData()));
+              .allMatch(r -> isAuthorizedToAccessProcessReportDefinition(r.getData()));
     } else {
       throw new OptimizeRuntimeException(
           "Unsupported report type: " + report.getClass().getSimpleName());
@@ -102,26 +123,17 @@ public class ReportAuthorizationService {
   }
 
   private boolean isAuthorizedToAccessDecisionReportDefinition(
-      final String userId, final DecisionReportDataDto reportData) {
-    if (userId == null) {
-      throw new IllegalArgumentException("userId cannot be null");
-    }
+      final DecisionReportDataDto reportData) {
     if (reportData == null) {
       throw new IllegalArgumentException("reportData cannot be null");
     }
 
     return definitionAuthorizationService.isAuthorizedToAccessDefinition(
-        userId,
-        DefinitionType.DECISION,
-        reportData.getDecisionDefinitionKey(),
-        reportData.getTenantIds());
+        reportData.getDecisionDefinitionKey(), reportData.getTenantIds());
   }
 
   private boolean isAuthorizedToAccessProcessReportDefinition(
-      final String userId, final ProcessReportDataDto reportData) {
-    if (userId == null) {
-      throw new IllegalArgumentException("userId cannot be null");
-    }
+      final ProcessReportDataDto reportData) {
     if (reportData == null) {
       throw new IllegalArgumentException("reportData cannot be null");
     }
@@ -130,9 +142,6 @@ public class ReportAuthorizationService {
         .allMatch(
             definition ->
                 definitionAuthorizationService.isAuthorizedToAccessDefinition(
-                    userId,
-                    DefinitionType.PROCESS,
-                    definition.getKey(),
-                    definition.getTenantIds()));
+                    definition.getKey(), definition.getTenantIds()));
   }
 }

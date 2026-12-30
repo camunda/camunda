@@ -47,7 +47,7 @@ class BusinessValueTargetServiceIT extends AbstractBrokerlessZeebeCCSMIT {
 
     // when
     final BusinessValueTargetResponseDto response =
-        targetService.readTarget(USER, DEFAULT_TENANT, processKey);
+        targetService.readTarget(DEFAULT_TENANT, processKey);
 
     // then — the empty-state contract: all target fields null, path echo populated
     assertThat(response.tenantId()).isEqualTo(DEFAULT_TENANT);
@@ -80,7 +80,7 @@ class BusinessValueTargetServiceIT extends AbstractBrokerlessZeebeCCSMIT {
     final String forbiddenTenant = "unauthorized-" + System.nanoTime();
 
     // when + then
-    assertThatThrownBy(() -> targetService.readTarget(USER, forbiddenTenant, "any-process"))
+    assertThatThrownBy(() -> targetService.readTarget(forbiddenTenant, "any-process"))
         .isInstanceOf(ForbiddenException.class);
   }
 

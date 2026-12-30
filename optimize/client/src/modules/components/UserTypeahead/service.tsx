@@ -38,14 +38,12 @@ export async function searchIdentities(
 }
 
 export async function getUser(id: string): Promise<Identity> {
-  const response = await get(`api/identity/${id}`);
+  const response = await get(`api/identity/${encodeURIComponent(id)}`);
   return await response.json();
 }
 
 export function getUserId(id: string | null): string {
-  if (id?.startsWith('USER:')) {
-    return id;
-  }
+  // always prefixed, so getSelectedIdentity can strip exactly one prefix from an id that starts with USER:
   return `USER:${id}`;
 }
 
@@ -89,8 +87,16 @@ export function getItems(
 
   items.unshift(...selectedUsers);
 
-  if (!optionsOnly && textValue && !identities.some((item) => item.id === textValue)) {
-    items.unshift({id: textValue, label: textValue});
+  // only the users picked in this modal: an existing collection member must still be findable
+  const alreadyAdded = users.some((user) => user.id === getUserId(textValue));
+  if (
+    !optionsOnly &&
+    textValue &&
+    !alreadyAdded &&
+    !identities.some((item) => item.id === textValue)
+  ) {
+    // same shape as the user it becomes once added: Carbon compares items deeply to mark them selected
+    items.unshift({id: getUserId(textValue), label: textValue, subText: null});
   }
 
   return items;
@@ -121,7 +127,7 @@ function formatTypeaheadOption({name, email, id}: Identity): {
   subText: string | null;
 } {
   let subText: string | null = null;
-  if (name && email) {
+  if (name && email && name !== email) {
     subText = email;
   }
 
@@ -145,7 +151,7 @@ export function getSelectedIdentity(
     if (selectedIdentity) {
       return selectedIdentity;
     } else if (id) {
-      return {id};
+      return {id: id.startsWith('USER:') ? id.slice('USER:'.length) : id};
     }
   }
 }

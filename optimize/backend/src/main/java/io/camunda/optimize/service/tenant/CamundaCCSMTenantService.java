@@ -7,7 +7,6 @@
  */
 package io.camunda.optimize.service.tenant;
 
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.security.util.tenant.CamundaCCSMTenantAuthorizationService;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
@@ -31,9 +30,8 @@ public class CamundaCCSMTenantService implements TenantService {
   }
 
   @Override
-  public boolean isAuthorizedToSeeTenant(final String userId, final String tenantId) {
-    // In CCSM, we can only retrieve tenant auths for the current user using the user's token
-    return tenantAuthorizationService.isAuthorizedToSeeTenant(userId, IdentityType.USER, tenantId);
+  public boolean isAuthorizedToSeeTenant(final String tenantId) {
+    return tenantAuthorizationService.isAuthorizedToSeeTenant(tenantId);
   }
 
   @Override
@@ -42,7 +40,7 @@ public class CamundaCCSMTenantService implements TenantService {
   }
 
   @Override
-  public List<TenantDto> getTenantsForUser(final String userId) {
+  public List<TenantDto> getTenantsForUser() {
     // In CCSM, we can only retrieve tenant auths for the current user using the user's token
     return getTenantsForCurrentUser();
   }

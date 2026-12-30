@@ -67,10 +67,8 @@ public class ProcessVariableRestService {
 
   @PostMapping("/values")
   public List<String> getVariableValues(
-      @RequestBody final ProcessVariableValueRequestDto variableValueRequestDto,
-      final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
-    return processVariableService.getVariableValues(userId, variableValueRequestDto);
+      @RequestBody final ProcessVariableValueRequestDto variableValueRequestDto) {
+    return processVariableService.getVariableValues(variableValueRequestDto);
   }
 
   @PostMapping("/values/reports")

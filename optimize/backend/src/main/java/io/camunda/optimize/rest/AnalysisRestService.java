@@ -65,9 +65,8 @@ public class AnalysisRestService {
   public BranchAnalysisResponseDto getBranchAnalysis(
       @RequestBody final BranchAnalysisRequestDto branchAnalysisDto,
       final HttpServletRequest request) {
-    final String userId = sessionService.getRequestUserOrFailNotAuthorized(request);
     final ZoneId timezone = extractTimezone(request);
-    return branchAnalysisService.branchAnalysis(userId, branchAnalysisDto, timezone);
+    return branchAnalysisService.branchAnalysis(branchAnalysisDto, timezone);
   }
 
   @PostMapping("/flowNodeOutliers")

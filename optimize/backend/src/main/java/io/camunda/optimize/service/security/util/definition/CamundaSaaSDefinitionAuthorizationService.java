@@ -10,8 +10,6 @@ package io.camunda.optimize.service.security.util.definition;
 import static io.camunda.optimize.service.util.importing.ZeebeConstants.ZEEBE_DEFAULT_TENANT;
 
 import io.camunda.optimize.dto.optimize.DefinitionOptimizeResponseDto;
-import io.camunda.optimize.dto.optimize.DefinitionType;
-import io.camunda.optimize.dto.optimize.IdentityType;
 import io.camunda.optimize.dto.optimize.SimpleDefinitionDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.service.util.configuration.condition.CCSaaSCondition;
@@ -30,11 +28,7 @@ public class CamundaSaaSDefinitionAuthorizationService
 
   @Override
   public boolean isAuthorizedToAccessDefinition(
-      final String identityId,
-      final IdentityType identityType,
-      final String definitionKey,
-      final DefinitionType definitionType,
-      final List<String> tenantIds) {
+      final String definitionKey, final List<String> tenantIds) {
     return true;
   }
 
@@ -46,13 +40,13 @@ public class CamundaSaaSDefinitionAuthorizationService
 
   @Override
   public boolean isAuthorizedToAccessDefinition(
-      final String userId, final String tenantId, final SimpleDefinitionDto definition) {
+      final String tenantId, final SimpleDefinitionDto definition) {
     return true;
   }
 
   @Override
   public <T extends DefinitionOptimizeResponseDto> boolean isAuthorizedToAccessDefinition(
-      final String userId, final T definition) {
+      final T definition) {
     return true;
   }
 }

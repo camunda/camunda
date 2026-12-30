@@ -179,7 +179,8 @@ public class PublicApiRestService {
     validateCollectionIdNotNull(collectionId);
     final Set<OptimizeEntityExportDto> exportDtos =
         entityImportService.readExportDtoOrFailIfInvalid(exportedDtoJson);
-    return entityImportService.importEntities(collectionId, exportDtos);
+    return entityImportService.importEntities(
+        resolveRequestingClientId(), collectionId, exportDtos);
   }
 
   @DeleteMapping(REPORT_BY_ID_PATH)
@@ -281,6 +282,7 @@ public class PublicApiRestService {
   public void addScopeEntriesToCollection(
       final @PathVariable("id") String collectionId,
       final @RequestBody List<CollectionScopeEntryDto> scopeEntries) {
-    collectionScopeService.addScopeEntriesToCollectionAsAService(collectionId, scopeEntries);
+    collectionScopeService.addScopeEntriesToCollectionAsAService(
+        resolveRequestingClientId(), collectionId, scopeEntries);
   }
 }
