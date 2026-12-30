@@ -438,6 +438,8 @@ Weekly load tests run against the state of the **main** branch via the [Camunda 
 
 The weekly tests cover endurance testing with the [realistic workload](../docs/testing/reliability-testing.md#realistic-load). There are different variants covering different storage backends, such as Elasticsearch, OpenSearch, and PostgreSQL.
 
+A physical tenants variant (`-physical-tenants-realistic`) runs the realistic workload on 10 tenants (the default tenant plus pt1..pt9), each with its own starter and worker, on Elasticsearch. It has no saturating tenant, the [overload runs](../.github/workflows/camunda-physical-tenants-load-test.yml) are dispatched by hand.
+
 **Goal:** Validating the long-term reliability of the current main, detecting newly introduced instabilities, memory leaks, and performance degradation.
 
 **Validation:** The tailored [Camunda Performance Dashboard](https://dashboard.benchmark.camunda.cloud/d/camunda-performance-dashboard/camunda-performance) can be used to observe and validate the performance of the different load tests. In addition alerts have been configured to notify the team of any performance regressions or anomalies.
