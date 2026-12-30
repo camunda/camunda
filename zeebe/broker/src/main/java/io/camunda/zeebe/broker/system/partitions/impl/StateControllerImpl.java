@@ -63,8 +63,6 @@ public class StateControllerImpl implements StateController {
     this.entrySupplier = requireNonNull(entrySupplier);
     this.positionSupplierFactory = requireNonNull(positionSupplierFactory);
     this.concurrencyControl = requireNonNull(concurrencyControl);
-
-    concurrencyControl.execute(this::scheduleDbMetricsExport);
   }
 
   @Override
@@ -90,17 +88,10 @@ public class StateControllerImpl implements StateController {
     return future;
   }
 
-  private void scheduleDbMetricsExport() {
-    metricsExportTimer =
-        concurrencyControl.schedule(DB_METRICS_EXPORT_INTERVAL, this::exportDbMetrics);
-  }
-
   private void exportDbMetrics() {
     if (isDbOpened()) {
       db.exportMetrics();
     }
-
-    scheduleDbMetricsExport();
   }
 
   private void closeDbInternal(final ActorFuture<Void> future) {
@@ -249,6 +240,8 @@ public class StateControllerImpl implements StateController {
       if (db == null) {
         db = zeebeDbFactory.createDb(runtimeDirectory.toFile());
         positionSupplier = positionSupplierFactory.apply(db);
+        metricsExportTimer =
+            concurrencyControl.runAtFixedRate(DB_METRICS_EXPORT_INTERVAL, this::exportDbMetrics);
         LOG.debug("Opened database from '{}'.", runtimeDirectory);
         future.complete(db);
       }

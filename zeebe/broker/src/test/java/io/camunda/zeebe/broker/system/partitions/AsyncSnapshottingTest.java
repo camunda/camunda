@@ -107,7 +107,7 @@ public final class AsyncSnapshottingTest {
                     new TestIndexedRaftLogEntry(
                         l + 100, 1, new SerializedApplicationEntry(1, 10, new UnsafeBuffer()))),
             db -> positionSupplier,
-            new TestConcurrencyControl());
+            new TestConcurrencyControl(true));
 
     snapshotController.recover().join();
     autoCloseableRule.manage(snapshotController);
