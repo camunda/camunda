@@ -193,11 +193,9 @@ getResource: pending, no recipe yet
 getResourceContent: pending, no recipe yet
 getResourceContentBinary: pending, no recipe yet
 deleteResource: pending, no recipe yet (declares a dynamic permission)
-createRole: pending, no recipe yet
 searchRoles: pending, no recipe yet
 getRole: pending, no recipe yet
 updateRole: pending, no recipe yet
-deleteRole: pending, no recipe yet
 searchClientsForRole: pending, no recipe yet
 assignRoleToClient: pending, no recipe yet
 unassignRoleFromClient: pending, no recipe yet
@@ -238,12 +236,10 @@ unassignUserFromTenant: pending, no recipe yet
 changeClusterMode: pending, no recipe yet
 restore: pending, no recipe yet
 getRestoreStatus: pending, no recipe yet
-searchUsers: pending, no recipe yet
 createUser: pending, no recipe yet
 updateUser: pending, no recipe yet
 deleteUser: pending, no recipe yet
 searchUserTasks: pending, no recipe yet
-getUserTask: pending, no recipe yet
 updateUserTask: pending, no recipe yet
 unassignUserTask: pending, no recipe yet
 assignUserTask: pending, no recipe yet

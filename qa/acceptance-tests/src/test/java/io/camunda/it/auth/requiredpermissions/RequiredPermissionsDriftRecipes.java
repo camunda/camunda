@@ -52,7 +52,7 @@ import org.yaml.snakeyaml.Yaml;
  * <ul>
  *   <li>{@code {uuid}}: a new random UUID on every call, for names that must be unique;
  *   <li>{@code {<seed>.<field>}}: a field of test data created once per run by one of the {@link
- *       Seeds#ALL} and shared by every case, for example {@code {admin.username}};
+ *       Seeds#ALL} and shared by every case, for example {@code {userTask.key}};
  *   <li>{@code {fresh.<seed>.<field>}}: the same, but created again for every case, for calls that
  *       use the data up (delete, cancel, complete). Within one case, every {@code fresh.<seed>} is
  *       the same entity.
