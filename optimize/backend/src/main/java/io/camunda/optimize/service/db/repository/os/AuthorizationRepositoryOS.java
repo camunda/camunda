@@ -22,7 +22,8 @@ import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RES
 import static io.camunda.optimize.service.db.schema.index.AuthorizationIndex.RESOURCE_TYPE;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
@@ -72,12 +73,11 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
   }
 
   @Override
-  public Page<AuthorizationDto> search(
+  public SearchQueryResult<AuthorizationDto> search(
       final AuthorizationOwnerType ownerType,
       final String ownerId,
       final Collection<String> resourceIds,
-      final int offset,
-      final int limit) {
+      final SearchQueryPage page) {
     final List<Query> filters = new ArrayList<>();
     if (ownerType != null) {
       filters.add(term(OWNER_TYPE, ownerType.name()));
@@ -93,8 +93,7 @@ public class AuthorizationRepositoryOS implements AuthorizationRepository {
         AUTHORIZATION_INDEX_NAME,
         and(filters),
         List.of(ID),
-        offset,
-        limit,
+        page,
         AuthorizationDto::fromDocument,
         "Could not read authorizations");
   }

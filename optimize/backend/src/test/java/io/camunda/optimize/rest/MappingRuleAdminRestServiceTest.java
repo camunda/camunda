@@ -13,15 +13,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
@@ -97,17 +97,19 @@ class MappingRuleAdminRestServiceTest {
   }
 
   @Test
-  void shouldListThePageOfMappingRulesGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfMappingRulesGivenInTheBody() throws Exception {
     // given
-    when(service.getMappingRules(new PaginationRequestDto(10, 20)))
-        .thenReturn(new Page<>(20, 10, 25L, "mappingRuleId", SortOrder.ASC, List.of(RULE)));
+    when(service.getMappingRules(new SearchQueryRequest(new SearchQueryPage(20, 10))))
+        .thenReturn(new SearchQueryResult<>(List.of(RULE), 25L));
 
     // when / then
-    mvc.perform(get("/api/admin/mapping-rules").param("offset", "20").param("limit", "10"))
+    mvc.perform(
+            post("/api/admin/mapping-rules/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.offset").value(20))
-        .andExpect(jsonPath("$.total").value(25))
-        .andExpect(jsonPath("$.results[0].mappingRuleId").value("finance-rule"));
+        .andExpect(jsonPath("$.page.totalItems").value(25))
+        .andExpect(jsonPath("$.items[0].mappingRuleId").value("finance-rule"));
   }
 
   private static OptimizeExceptionMapper conflictMapper() {
@@ -121,5 +123,21 @@ class MappingRuleAdminRestServiceTest {
         post("/api/admin/mapping-rules")
             .contentType(MediaType.APPLICATION_JSON)
             .content(RULE_JSON));
+  }
+
+  @Test
+  void shouldUpdateTheMappingRuleOfThePath() throws Exception {
+    // given
+    when(service.updateMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops")))
+        .thenReturn(new MappingRuleDto("mr", "groups", "ops", "Ops"));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/mapping-rules/mr")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"claimName\":\"groups\",\"claimValue\":\"ops\",\"name\":\"Ops\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mappingRuleId").value("mr"));
+    verify(service).updateMappingRule(new MappingRuleDto("mr", "groups", "ops", "Ops"));
   }
 }

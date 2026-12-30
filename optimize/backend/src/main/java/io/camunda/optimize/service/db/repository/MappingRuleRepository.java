@@ -8,7 +8,9 @@
 package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,7 +29,10 @@ public interface MappingRuleRepository {
   List<MappingRuleDto> getAll();
 
   /** One page of the mapping rules, ordered by mapping rule id. */
-  Page<MappingRuleDto> search(int offset, int limit);
+  SearchQueryResult<MappingRuleDto> search(SearchQueryPage page);
+
+  /** One page of the mapping rules with the given ids, ordered by mapping rule id. */
+  SearchQueryResult<MappingRuleDto> search(SearchQueryPage page, Collection<String> mappingRuleIds);
 
   /** Inserts the mapping rule, or replaces it when one with the same id exists. */
   void upsert(MappingRuleDto mappingRule);
@@ -37,6 +42,13 @@ public interface MappingRuleRepository {
    * concurrent callers never overwrite each other. Returns whether it was inserted.
    */
   boolean insertIfAbsent(MappingRuleDto mappingRule);
+
+  /**
+   * Replaces the claim and name of an existing mapping rule.
+   *
+   * @return false when the mapping rule does not exist, in which case nothing is written
+   */
+  boolean update(MappingRuleDto mappingRule);
 
   /** Deletes the mapping rule; a no-op when it does not exist. */
   void delete(String mappingRuleId);

@@ -9,7 +9,8 @@ package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.Collection;
 import java.util.List;
@@ -27,7 +28,10 @@ public interface RoleRepository {
   List<RoleDto> getAll();
 
   /** One page of the roles, ordered by role id. */
-  Page<RoleDto> search(int offset, int limit);
+  SearchQueryResult<RoleDto> search(SearchQueryPage page);
+
+  /** One page of the roles with the given ids, ordered by role id. */
+  SearchQueryResult<RoleDto> search(SearchQueryPage page, Collection<String> roleIds);
 
   /**
    * Inserts the role, or replaces it when one with the same id exists; members are kept. A new role
@@ -44,13 +48,24 @@ public interface RoleRepository {
    */
   boolean insertIfAbsent(RoleDto role);
 
+  /**
+   * Replaces the fields of an existing role; its members are kept.
+   *
+   * @return false when the role does not exist, in which case nothing is written
+   */
+  boolean update(RoleDto role);
+
   /** Deletes the role and all its members; a no-op when the role does not exist. */
   void delete(String roleId);
 
   List<RoleMemberDto> getMembers(String roleId);
 
-  /** One page of the members of the role, ordered by member id and then member type. */
-  Page<RoleMemberDto> searchMembers(String roleId, int offset, int limit);
+  /** The ids of all the role's members of the type. */
+  List<String> getMemberIds(String roleId, EntityType memberType);
+
+  /** One page of the members of the role with this type, ordered by member id. */
+  SearchQueryResult<RoleMemberDto> searchMembers(
+      String roleId, EntityType memberType, SearchQueryPage page);
 
   /**
    * The members of the role, or none when the role does not exist, so members left without their

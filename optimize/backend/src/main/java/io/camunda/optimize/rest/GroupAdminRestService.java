@@ -10,12 +10,14 @@ package io.camunda.optimize.rest;
 import static io.camunda.optimize.tomcat.OptimizeResourceConstants.REST_API_PATH;
 
 import io.camunda.optimize.dto.optimize.access.GroupDto;
-import io.camunda.optimize.dto.optimize.access.GroupMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.MappingRuleDto;
+import io.camunda.optimize.dto.optimize.access.MemberSearchResult;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.security.csl.OptimizeAdminAccessFilter;
 import io.camunda.optimize.service.security.access.CslAccessStoreCondition;
 import io.camunda.optimize.service.security.access.GroupAdminService;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.optimize.service.security.access.OidcGroupsClaimCondition;
 import io.camunda.security.api.model.authz.EntityType;
 import jakarta.validation.Valid;
@@ -45,14 +47,18 @@ public class GroupAdminRestService {
   public static final String GROUP_ADMIN_PATH = "/admin/groups";
 
   private final GroupAdminService service;
+  private final MappingRuleAdminService mappingRuleService;
 
-  public GroupAdminRestService(final GroupAdminService service) {
+  public GroupAdminRestService(
+      final GroupAdminService service, final MappingRuleAdminService mappingRuleService) {
     this.service = service;
+    this.mappingRuleService = mappingRuleService;
   }
 
-  @GetMapping
-  public Page<GroupDto> getGroups(@Valid final PaginationRequestDto pagination) {
-    return service.getGroups(pagination);
+  @PostMapping("/search")
+  public SearchQueryResult<GroupDto> getGroups(
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return service.getGroups(query);
   }
 
   @GetMapping("/{groupId}")
@@ -66,33 +72,51 @@ public class GroupAdminRestService {
     return service.createGroup(group);
   }
 
+  @PutMapping("/{groupId}")
+  public GroupDto updateGroup(
+      @PathVariable final String groupId, @RequestBody final GroupDto group) {
+    return service.updateGroup(new GroupDto(groupId, group.name(), group.description()));
+  }
+
   @DeleteMapping("/{groupId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteGroup(@PathVariable final String groupId) {
     service.deleteGroup(groupId);
   }
 
-  @GetMapping("/{groupId}/members")
-  public Page<GroupMemberDto> getMembers(
-      @PathVariable final String groupId, @Valid final PaginationRequestDto pagination) {
-    return service.getMembers(groupId, pagination);
+  @PostMapping("/{groupId}/{memberType:users|clients}/search")
+  public SearchQueryResult<MemberSearchResult> getMembers(
+      @PathVariable final String groupId,
+      @PathVariable final String memberType,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return service
+        .getMembers(groupId, AdminMemberPaths.memberType(memberType), query)
+        .map(member -> MemberSearchResult.of(member.memberType(), member.memberId()));
   }
 
-  @PutMapping("/{groupId}/{memberType}/{memberId}")
+  @PostMapping("/{groupId}/mapping-rules/search")
+  public SearchQueryResult<MappingRuleDto> getMappingRules(
+      @PathVariable final String groupId,
+      @Valid @RequestBody(required = false) final SearchQueryRequest query) {
+    return mappingRuleService.getMappingRules(
+        service.getMemberIds(groupId, EntityType.MAPPING_RULE), query);
+  }
+
+  @PutMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addMember(
       @PathVariable final String groupId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.addMember(groupId, memberType, memberId);
+    service.addMember(groupId, AdminMemberPaths.memberType(memberType), memberId);
   }
 
-  @DeleteMapping("/{groupId}/{memberType}/{memberId}")
+  @DeleteMapping("/{groupId}/{memberType:users|clients|mapping-rules}/{memberId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeMember(
       @PathVariable final String groupId,
-      @PathVariable final EntityType memberType,
+      @PathVariable final String memberType,
       @PathVariable final String memberId) {
-    service.removeMember(groupId, memberType, memberId);
+    service.removeMember(groupId, AdminMemberPaths.memberType(memberType), memberId);
   }
 }

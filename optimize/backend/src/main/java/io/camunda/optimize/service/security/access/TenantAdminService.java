@@ -7,10 +7,10 @@
  */
 package io.camunda.optimize.service.security.access;
 
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
 import io.camunda.optimize.rest.exceptions.BadRequestException;
 import io.camunda.optimize.rest.exceptions.NotFoundException;
 import io.camunda.optimize.service.db.repository.TenantRepository;
@@ -46,15 +46,12 @@ public class TenantAdminService {
     this.validation = validation;
   }
 
-  public Page<TenantDto> getTenants(final PaginationRequestDto pagination) {
-    return tenantRepository.search(
-        AccessStoreValidation.offsetOf(pagination), AccessStoreValidation.limitOf(pagination));
+  public SearchQueryResult<TenantDto> getTenants(final SearchQueryRequest query) {
+    return tenantRepository.search(SearchQueryRequest.pageOf(query));
   }
 
   public TenantDto getTenant(final String tenantId) {
-    return tenantRepository
-        .get(tenantId)
-        .orElseThrow(() -> new NotFoundException("Tenant '" + tenantId + "' does not exist"));
+    return tenantRepository.get(tenantId).orElseThrow(() -> notFound(tenantId));
   }
 
   public TenantDto createTenant(final TenantDto tenant) {
@@ -67,19 +64,31 @@ public class TenantAdminService {
     return tenant;
   }
 
+  /** Replaces the name and description of the tenant; its members are kept. */
+  public TenantDto updateTenant(final TenantDto tenant) {
+    AccessStoreValidation.requireNoViolations(validation.validateTenantUpdate(tenant.name()));
+    if (!tenantRepository.update(tenant)) {
+      throw notFound(tenant.tenantId());
+    }
+    return tenant;
+  }
+
   /** Deletes the tenant and its members. */
   public void deleteTenant(final String tenantId) {
     getTenant(tenantId);
     tenantRepository.delete(tenantId);
   }
 
-  public Page<TenantMemberDto> getMembers(
-      final String tenantId, final PaginationRequestDto pagination) {
+  public SearchQueryResult<TenantMemberDto> getMembers(
+      final String tenantId, final EntityType memberType, final SearchQueryRequest query) {
     getTenant(tenantId);
-    return tenantRepository.searchMembers(
-        tenantId,
-        AccessStoreValidation.offsetOf(pagination),
-        AccessStoreValidation.limitOf(pagination));
+    return tenantRepository.searchMembers(tenantId, memberType, SearchQueryRequest.pageOf(query));
+  }
+
+  /** The ids of all the tenant's members of the type, to read them in full from their own index. */
+  public List<String> getMemberIds(final String tenantId, final EntityType memberType) {
+    getTenant(tenantId);
+    return tenantRepository.getMemberIds(tenantId, memberType);
   }
 
   public void addMember(final String tenantId, final EntityType memberType, final String memberId) {
@@ -112,5 +121,9 @@ public class TenantAdminService {
     if (memberType == null || !MEMBER_TYPES.contains(memberType)) {
       throw new BadRequestException("Member type must be one of " + MEMBER_TYPES);
     }
+  }
+
+  private static NotFoundException notFound(final String tenantId) {
+    return new NotFoundException("Tenant '" + tenantId + "' does not exist");
   }
 }

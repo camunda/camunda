@@ -21,7 +21,8 @@ import static io.camunda.optimize.service.db.schema.index.RoleIndex.ROLE_ID;
 
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.os.OptimizeOpenSearchClient;
 import io.camunda.optimize.service.db.os.reader.OpensearchReaderUtil;
 import io.camunda.optimize.service.db.os.writer.OpenSearchWriterUtil;
@@ -43,6 +44,7 @@ import org.opensearch.client.opensearch.core.GetRequest;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.UpdateRequest;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
@@ -85,6 +87,25 @@ public class RoleRepositoryOS implements RoleRepository {
   }
 
   @Override
+  public boolean update(final RoleDto role) {
+    try {
+      osClient.update(
+          new UpdateRequest.Builder<Void, Map<String, Object>>()
+              .index(ROLE_INDEX_NAME)
+              .id(RoleDto.documentId(role.roleId()))
+              .doc(role.toDocument())
+              .refresh(Refresh.True),
+          "Could not update role " + role.roleId());
+      return true;
+    } catch (final RuntimeException e) {
+      if (OpenSearchWriterUtil.isNotFound(e)) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  @Override
   public boolean insertIfAbsent(final RoleDto role) {
     if (get(role.roleId()).isPresent()) {
       return false;
@@ -123,27 +144,39 @@ public class RoleRepositoryOS implements RoleRepository {
   }
 
   @Override
-  public Page<RoleDto> search(final int offset, final int limit) {
+  public SearchQueryResult<RoleDto> search(final SearchQueryPage page) {
+    return searchPage(term(JOIN, JOIN_PARENT), page);
+  }
+
+  @Override
+  public SearchQueryResult<RoleDto> search(
+      final SearchQueryPage page, final Collection<String> roleIds) {
+    if (roleIds.isEmpty()) {
+      return new SearchQueryResult<>(List.of(), 0);
+    }
+    return searchPage(and(term(JOIN, JOIN_PARENT), stringTerms(ROLE_ID, roleIds)), page);
+  }
+
+  private SearchQueryResult<RoleDto> searchPage(final Query query, final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         ROLE_INDEX_NAME,
-        term(JOIN, JOIN_PARENT),
+        query,
         List.of(ROLE_ID),
-        offset,
-        limit,
+        page,
         RoleDto::fromDocument,
         "Could not read roles");
   }
 
   @Override
-  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+  public SearchQueryResult<RoleMemberDto> searchMembers(
+      final String roleId, final EntityType memberType, final SearchQueryPage page) {
     return OpensearchReaderUtil.searchPage(
         osClient,
         ROLE_INDEX_NAME,
-        membersOf(roleId),
+        and(membersOf(roleId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
-        offset,
-        limit,
+        page,
         RoleMemberDto::fromDocument,
         "Could not read members of role " + roleId);
   }
@@ -151,6 +184,13 @@ public class RoleRepositoryOS implements RoleRepository {
   @Override
   public List<RoleMemberDto> getMembers(final String roleId) {
     return searchAll(membersOf(roleId)).stream().map(RoleMemberDto::fromDocument).toList();
+  }
+
+  @Override
+  public List<String> getMemberIds(final String roleId, final EntityType memberType) {
+    return searchAll(and(membersOf(roleId), term(MEMBER_TYPE, memberType.name()))).stream()
+        .map(document -> RoleMemberDto.fromDocument(document).memberId())
+        .toList();
   }
 
   @Override

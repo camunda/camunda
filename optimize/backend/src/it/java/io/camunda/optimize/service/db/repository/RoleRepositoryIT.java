@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.camunda.optimize.AbstractBrokerlessZeebeCCSMIT;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +26,36 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
   @BeforeEach
   void setup() {
     roleRepository = embeddedOptimizeExtension.getBean(RoleRepository.class);
+  }
+
+  @Test
+  void shouldUpdateAnExistingRoleAndKeepItsMembers() {
+    // given
+    final String roleId = uniqueId("role");
+    final RoleMemberDto member = new RoleMemberDto(EntityType.USER, uniqueId("user"));
+    roleRepository.insertIfAbsent(new RoleDto(roleId, "Analysts", "Can open Optimize"));
+    roleRepository.addMember(roleId, member);
+
+    // when
+    final boolean updated = roleRepository.update(new RoleDto(roleId, "Report analysts", null));
+
+    // then
+    assertThat(updated).isTrue();
+    assertThat(roleRepository.get(roleId)).contains(new RoleDto(roleId, "Report analysts", null));
+    assertThat(roleRepository.getMembers(roleId)).containsExactly(member);
+  }
+
+  @Test
+  void shouldNotCreateARoleOnUpdate() {
+    // given
+    final String roleId = uniqueId("role");
+
+    // when
+    final boolean updated = roleRepository.update(new RoleDto(roleId, "Analysts", null));
+
+    // then
+    assertThat(updated).isFalse();
+    assertThat(roleRepository.get(roleId)).isEmpty();
   }
 
   @Test
@@ -155,34 +186,57 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
     roleRepository.upsert(new RoleDto(prefix + "-b", "B", null));
 
     // when
-    final var all = roleRepository.search(0, 1000);
-    final var first = roleRepository.search(0, 1);
+    final var all = roleRepository.search(new SearchQueryPage(0, 1000));
+    final var first = roleRepository.search(new SearchQueryPage(0, 1));
 
     // then
-    assertThat(all.getResults())
+    assertThat(all.items())
         .extracting(RoleDto::roleId)
         .filteredOn(id -> id.startsWith(prefix))
         .containsExactly(prefix + "-a", prefix + "-b", prefix + "-c");
-    assertThat(all.getTotal()).isGreaterThanOrEqualTo(3);
-    assertThat(first.getResults()).hasSize(1);
-    assertThat(first.getTotal()).isEqualTo(all.getTotal());
+    assertThat(all.page().totalItems()).isGreaterThanOrEqualTo(3);
+    assertThat(first.items()).hasSize(1);
+    assertThat(first.page().totalItems()).isEqualTo(all.page().totalItems());
   }
 
   @Test
-  void shouldReturnOnePageOfMembersOrderedByMemberId() {
+  void shouldReturnOnePageOfOnlyTheRolesWithTheGivenIds() {
+    // given
+    final String prefix = uniqueId("role");
+    final RoleDto b = new RoleDto(prefix + "-b", "B", null);
+    roleRepository.upsert(new RoleDto(prefix + "-a", "A", null));
+    roleRepository.upsert(b);
+    roleRepository.upsert(new RoleDto(prefix + "-c", "C", null));
+    roleRepository.addMember(prefix + "-b", new RoleMemberDto(EntityType.USER, prefix + "-c"));
+
+    // when
+    final var page =
+        roleRepository.search(
+            new SearchQueryPage(0, 1), List.of(prefix + "-c", prefix + "-b", prefix + "-gone"));
+
+    // then
+    assertThat(page.items()).containsExactly(b);
+    assertThat(page.page().totalItems()).isEqualTo(2);
+    assertThat(roleRepository.search(new SearchQueryPage(0, 10), List.of()).items()).isEmpty();
+  }
+
+  @Test
+  void shouldReturnOnePageOfTheMembersOfOneTypeOrderedByMemberId() {
     // given
     final String roleId = uniqueId("role");
     roleRepository.upsert(new RoleDto(roleId, "Analysts", null));
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "carol"));
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "alice"));
     roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, "bob"));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.CLIENT, "alice"));
 
     // when
-    final var page = roleRepository.searchMembers(roleId, 1, 1);
+    final var page =
+        roleRepository.searchMembers(roleId, EntityType.USER, new SearchQueryPage(1, 1));
 
     // then
-    assertThat(page.getResults()).extracting(RoleMemberDto::memberId).containsExactly("bob");
-    assertThat(page.getTotal()).isEqualTo(3);
+    assertThat(page.items()).extracting(RoleMemberDto::memberId).containsExactly("bob");
+    assertThat(page.page().totalItems()).isEqualTo(3);
   }
 
   @Test
@@ -279,5 +333,22 @@ public class RoleRepositoryIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static String uniqueId(final String prefix) {
     return prefix + "-" + UUID.randomUUID();
+  }
+
+  @Test
+  void shouldReturnOnlyTheIdsOfTheMembersOfOneType() {
+    // given
+    final String roleId = uniqueId("role");
+    final String userId = uniqueId("user");
+    roleRepository.insertIfAbsent(new RoleDto(roleId, "Analysts", null));
+    roleRepository.addMember(roleId, new RoleMemberDto(EntityType.USER, userId));
+    roleRepository.addMember(
+        roleId, new RoleMemberDto(EntityType.MAPPING_RULE, uniqueId("mapping-rule")));
+
+    // when
+    final List<String> userIds = roleRepository.getMemberIds(roleId, EntityType.USER);
+
+    // then
+    assertThat(userIds).containsExactly(userId);
   }
 }

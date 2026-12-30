@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import org.opensearch.client.json.JsonData;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.Script;
 import org.opensearch.client.transport.httpclient5.ResponseException;
 import org.slf4j.Logger;
@@ -78,9 +79,19 @@ public final class OpenSearchWriterUtil {
    * which the client wraps, so look for it along the cause chain.
    */
   public static boolean isConflict(final Throwable error) {
+    return hasStatus(error, HttpStatus.CONFLICT);
+  }
+
+  /** Whether OpenSearch answered 404, e.g. for an update of a document that does not exist. */
+  public static boolean isNotFound(final Throwable error) {
+    return hasStatus(error, HttpStatus.NOT_FOUND);
+  }
+
+  private static boolean hasStatus(final Throwable error, final HttpStatus status) {
     for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-      if (cause instanceof final ResponseException response
-          && response.status() == HttpStatus.CONFLICT.value()) {
+      if (cause instanceof final ResponseException response && response.status() == status.value()
+          || cause instanceof final OpenSearchException exception
+              && exception.status() == status.value()) {
         return true;
       }
     }

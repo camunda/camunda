@@ -12,20 +12,23 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.query.sorting.SortOrder;
-import io.camunda.optimize.dto.optimize.rest.Page;
-import io.camunda.optimize.dto.optimize.rest.pagination.PaginationRequestDto;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.rest.providers.JsonExceptionMapper;
+import io.camunda.optimize.service.security.access.MappingRuleAdminService;
 import io.camunda.optimize.service.security.access.RoleAdminService;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -33,14 +36,15 @@ class RoleAdminRestServiceTest {
 
   private final RoleAdminService service = mock(RoleAdminService.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new RoleAdminRestService(service))
+      MockMvcBuilders.standaloneSetup(
+              new RoleAdminRestService(service, mock(MappingRuleAdminService.class)))
           .setControllerAdvice(new JsonExceptionMapper())
           .build();
 
   @Test
   void shouldAddTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/roles/ops/USER/alice@example.com"))
+    mvc.perform(put("/api/admin/roles/ops/users/alice@example.com"))
         .andExpect(status().isNoContent());
     verify(service).addMember("ops", EntityType.USER, "alice@example.com");
   }
@@ -48,48 +52,64 @@ class RoleAdminRestServiceTest {
   @Test
   void shouldRemoveTheMemberGivenInThePath() throws Exception {
     // when / then
-    mvc.perform(delete("/api/admin/roles/ops/GROUP/finance")).andExpect(status().isNoContent());
+    mvc.perform(delete("/api/admin/roles/ops/groups/finance")).andExpect(status().isNoContent());
     verify(service).removeMember("ops", EntityType.GROUP, "finance");
   }
 
   @Test
-  void shouldListThePageOfRolesGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfRolesGivenInTheBody() throws Exception {
     // given
-    when(service.getRoles(new PaginationRequestDto(10, 20)))
-        .thenReturn(new Page<>(20, 10, 25L, "roleId", SortOrder.ASC, List.of()));
+    when(service.getRoles(new SearchQueryRequest(new SearchQueryPage(20, 10))))
+        .thenReturn(new SearchQueryResult<>(List.of(), 25L));
 
     // when / then
-    mvc.perform(get("/api/admin/roles").param("offset", "20").param("limit", "10"))
+    mvc.perform(
+            post("/api/admin/roles/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":20,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.offset").value(20))
-        .andExpect(jsonPath("$.limit").value(10))
-        .andExpect(jsonPath("$.total").value(25));
+        .andExpect(jsonPath("$.page.totalItems").value(25));
   }
 
   @Test
-  void shouldListThePageOfMembersGivenInTheQuery() throws Exception {
+  void shouldSearchThePageOfMembersOfTheTypeInThePath() throws Exception {
     // given
-    when(service.getMembers("ops", new PaginationRequestDto(10, 0)))
+    when(service.getMembers(
+            "ops", EntityType.USER, new SearchQueryRequest(new SearchQueryPage(0, 10))))
         .thenReturn(
-            new Page<>(
-                0,
-                10,
-                1L,
-                "memberId",
-                SortOrder.ASC,
-                List.of(new RoleMemberDto(EntityType.USER, "alice"))));
+            new SearchQueryResult<>(List.of(new RoleMemberDto(EntityType.USER, "alice")), 1L));
 
     // when / then
-    mvc.perform(get("/api/admin/roles/ops/members").param("limit", "10").param("offset", "0"))
+    mvc.perform(
+            post("/api/admin/roles/ops/users/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"page\":{\"from\":0,\"limit\":10}}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.results[0].memberId").value("alice"))
-        .andExpect(jsonPath("$.total").value(1));
+        .andExpect(jsonPath("$.items[0].username").value("alice"))
+        .andExpect(jsonPath("$.items[0].memberType").doesNotExist())
+        .andExpect(jsonPath("$.page.totalItems").value(1));
   }
 
   @Test
-  void shouldAnswerAnUnknownMemberTypeWith400() throws Exception {
+  void shouldNotRouteAMemberTypeRolesDoNotHave() throws Exception {
     // when / then
-    mvc.perform(put("/api/admin/roles/ops/INVALID/alice")).andExpect(status().isBadRequest());
+    mvc.perform(put("/api/admin/roles/ops/roles/admin")).andExpect(status().isNotFound());
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void shouldUpdateTheRoleOfThePath() throws Exception {
+    // given
+    when(service.updateRole(new RoleDto("ops", "Operations", null)))
+        .thenReturn(new RoleDto("ops", "Operations", null));
+
+    // when / then
+    mvc.perform(
+            put("/api/admin/roles/ops")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Operations\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.roleId").value("ops"));
+    verify(service).updateRole(new RoleDto("ops", "Operations", null));
   }
 }

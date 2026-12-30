@@ -8,7 +8,8 @@
 package io.camunda.optimize.service.db.repository;
 
 import io.camunda.optimize.dto.optimize.access.AuthorizationDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
@@ -29,15 +30,14 @@ public interface AuthorizationRepository {
   /**
    * The authorizations matching every given filter, as the Orchestration Cluster's authorization
    * search does: a null owner type or owner id and empty resource ids do not filter, so no filter
-   * at all matches every authorization. The result is one page, ordered by id, of {@code limit}
-   * authorizations from the {@code offset}-th match, with the number of matches in total.
+   * at all matches every authorization. The result is one page, ordered by id, of authorizations as
+   * the given page asks for, with the number of matches in total.
    */
-  Page<AuthorizationDto> search(
+  SearchQueryResult<AuthorizationDto> search(
       AuthorizationOwnerType ownerType,
       String ownerId,
       Collection<String> resourceIds,
-      int offset,
-      int limit);
+      SearchQueryPage page);
 
   /**
    * The authorizations on {@code resourceType} held by any of the given owners, so an access check

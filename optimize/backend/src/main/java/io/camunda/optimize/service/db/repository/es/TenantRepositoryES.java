@@ -28,14 +28,16 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeIndexRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeSearchRequestBuilderES;
+import io.camunda.optimize.service.db.es.builders.OptimizeUpdateRequestBuilderES;
 import io.camunda.optimize.service.db.es.reader.ElasticsearchReaderUtil;
 import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
@@ -109,6 +111,28 @@ public class TenantRepositoryES implements TenantRepository {
   }
 
   @Override
+  public boolean update(final TenantDto tenant) {
+    try {
+      esClient.update(
+          OptimizeUpdateRequestBuilderES.<Object, Map<String, Object>>of(
+              u ->
+                  u.optimizeIndex(esClient, TENANT_INDEX_NAME)
+                      .id(TenantDto.documentId(tenant.tenantId()))
+                      .doc(tenant.toDocument())
+                      .refresh(Refresh.True)),
+          Object.class);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.NOT_FOUND.value()) {
+        return false;
+      }
+      throw e;
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException("Could not update tenant " + tenant.tenantId(), e);
+    }
+  }
+
+  @Override
   public boolean insertIfAbsent(final TenantDto tenant) {
     if (get(tenant.tenantId()).isPresent()) {
       return false;
@@ -166,28 +190,26 @@ public class TenantRepositoryES implements TenantRepository {
   }
 
   @Override
-  public Page<TenantDto> search(final int offset, final int limit) {
+  public SearchQueryResult<TenantDto> search(final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         TENANT_INDEX_NAME,
         term(JOIN, JOIN_PARENT),
         List.of(TENANT_ID),
-        offset,
-        limit,
+        page,
         TenantDto::fromDocument,
         "Could not read tenants");
   }
 
   @Override
-  public Page<TenantMemberDto> searchMembers(
-      final String tenantId, final int offset, final int limit) {
+  public SearchQueryResult<TenantMemberDto> searchMembers(
+      final String tenantId, final EntityType memberType, final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         TENANT_INDEX_NAME,
-        membersOf(tenantId),
+        and(membersOf(tenantId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
-        offset,
-        limit,
+        page,
         TenantMemberDto::fromDocument,
         "Could not read members of tenant " + tenantId);
   }
@@ -196,6 +218,16 @@ public class TenantRepositoryES implements TenantRepository {
   public List<TenantMemberDto> getMembers(final String tenantId) {
     return searchAll(membersOf(tenantId), "members of tenant " + tenantId).stream()
         .map(TenantMemberDto::fromDocument)
+        .toList();
+  }
+
+  @Override
+  public List<String> getMemberIds(final String tenantId, final EntityType memberType) {
+    return searchAll(
+            and(membersOf(tenantId), term(MEMBER_TYPE, memberType.name())),
+            "members of tenant " + tenantId)
+        .stream()
+        .map(document -> TenantMemberDto.fromDocument(document).memberId())
         .toList();
   }
 

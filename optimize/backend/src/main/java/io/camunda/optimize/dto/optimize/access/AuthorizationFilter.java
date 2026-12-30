@@ -10,11 +10,15 @@ package io.camunda.optimize.dto.optimize.access;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import java.util.List;
 
-/** The filters of an authorization search; a null filter, or no resource id, does not filter. */
-public record AuthorizationSearchRequest(
+/** The filter of an authorization search; a null field, or no resource id, does not filter. */
+public record AuthorizationFilter(
     AuthorizationOwnerType ownerType, String ownerId, List<String> resourceIds) {
 
-  public AuthorizationSearchRequest {
+  public AuthorizationFilter {
     resourceIds = resourceIds == null ? List.of() : resourceIds;
+  }
+
+  public AuthorizationFilter() {
+    this(null, null, null);
   }
 }

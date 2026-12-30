@@ -7,9 +7,10 @@
  */
 package io.camunda.optimize.service.db.repository;
 
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.dto.optimize.access.TenantDto;
 import io.camunda.optimize.dto.optimize.access.TenantMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.Collection;
 import java.util.List;
@@ -26,7 +27,7 @@ public interface TenantRepository {
   List<TenantDto> getByIds(Collection<String> tenantIds);
 
   /** One page of the tenants, ordered by tenant id. */
-  Page<TenantDto> search(int offset, int limit);
+  SearchQueryResult<TenantDto> search(SearchQueryPage page);
 
   /**
    * Inserts the tenant, or replaces it when one with the same id exists; members are kept. A new
@@ -42,13 +43,24 @@ public interface TenantRepository {
    */
   boolean insertIfAbsent(TenantDto tenant);
 
+  /**
+   * Replaces the fields of an existing tenant; its members are kept.
+   *
+   * @return false when the tenant does not exist, in which case nothing is written
+   */
+  boolean update(TenantDto tenant);
+
   /** Deletes the tenant and all its members; a no-op when the tenant does not exist. */
   void delete(String tenantId);
 
   List<TenantMemberDto> getMembers(String tenantId);
 
-  /** One page of the members of the tenant, ordered by member id and then member type. */
-  Page<TenantMemberDto> searchMembers(String tenantId, int offset, int limit);
+  /** The ids of all the tenant's members of the type. */
+  List<String> getMemberIds(String tenantId, EntityType memberType);
+
+  /** One page of the members of the tenant with this type, ordered by member id. */
+  SearchQueryResult<TenantMemberDto> searchMembers(
+      String tenantId, EntityType memberType, SearchQueryPage page);
 
   /**
    * The members of the tenant, or none when the tenant does not exist, so members left without

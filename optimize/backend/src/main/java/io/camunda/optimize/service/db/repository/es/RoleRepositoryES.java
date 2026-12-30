@@ -30,12 +30,14 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.access.RoleDto;
 import io.camunda.optimize.dto.optimize.access.RoleMemberDto;
-import io.camunda.optimize.dto.optimize.rest.Page;
+import io.camunda.optimize.dto.optimize.access.SearchQueryRequest.SearchQueryPage;
+import io.camunda.optimize.dto.optimize.access.SearchQueryResult;
 import io.camunda.optimize.service.db.es.OptimizeElasticsearchClient;
 import io.camunda.optimize.service.db.es.builders.OptimizeDeleteRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeGetRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeIndexRequestBuilderES;
 import io.camunda.optimize.service.db.es.builders.OptimizeSearchRequestBuilderES;
+import io.camunda.optimize.service.db.es.builders.OptimizeUpdateRequestBuilderES;
 import io.camunda.optimize.service.db.es.reader.ElasticsearchReaderUtil;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.exceptions.OptimizeRuntimeException;
@@ -106,6 +108,28 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
+  public boolean update(final RoleDto role) {
+    try {
+      esClient.update(
+          OptimizeUpdateRequestBuilderES.<Object, Map<String, Object>>of(
+              u ->
+                  u.optimizeIndex(esClient, ROLE_INDEX_NAME)
+                      .id(RoleDto.documentId(role.roleId()))
+                      .doc(role.toDocument())
+                      .refresh(Refresh.True)),
+          Object.class);
+      return true;
+    } catch (final ElasticsearchException e) {
+      if (e.status() == HttpStatus.NOT_FOUND.value()) {
+        return false;
+      }
+      throw e;
+    } catch (final IOException e) {
+      throw new OptimizeRuntimeException("Could not update role " + role.roleId(), e);
+    }
+  }
+
+  @Override
   public boolean insertIfAbsent(final RoleDto role) {
     if (get(role.roleId()).isPresent()) {
       return false;
@@ -164,27 +188,39 @@ public class RoleRepositoryES implements RoleRepository {
   }
 
   @Override
-  public Page<RoleDto> search(final int offset, final int limit) {
+  public SearchQueryResult<RoleDto> search(final SearchQueryPage page) {
+    return searchPage(term(JOIN, JOIN_PARENT), page);
+  }
+
+  @Override
+  public SearchQueryResult<RoleDto> search(
+      final SearchQueryPage page, final Collection<String> roleIds) {
+    if (roleIds.isEmpty()) {
+      return new SearchQueryResult<>(List.of(), 0);
+    }
+    return searchPage(and(term(JOIN, JOIN_PARENT), stringTerms(ROLE_ID, roleIds)), page);
+  }
+
+  private SearchQueryResult<RoleDto> searchPage(final Query query, final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         ROLE_INDEX_NAME,
-        term(JOIN, JOIN_PARENT),
+        query,
         List.of(ROLE_ID),
-        offset,
-        limit,
+        page,
         RoleDto::fromDocument,
         "Could not read roles");
   }
 
   @Override
-  public Page<RoleMemberDto> searchMembers(final String roleId, final int offset, final int limit) {
+  public SearchQueryResult<RoleMemberDto> searchMembers(
+      final String roleId, final EntityType memberType, final SearchQueryPage page) {
     return ElasticsearchReaderUtil.searchPage(
         esClient,
         ROLE_INDEX_NAME,
-        membersOf(roleId),
+        and(membersOf(roleId), term(MEMBER_TYPE, memberType.name())),
         List.of(MEMBER_ID, MEMBER_TYPE),
-        offset,
-        limit,
+        page,
         RoleMemberDto::fromDocument,
         "Could not read members of role " + roleId);
   }
@@ -193,6 +229,16 @@ public class RoleRepositoryES implements RoleRepository {
   public List<RoleMemberDto> getMembers(final String roleId) {
     return searchAll(membersOf(roleId), "members of role " + roleId).stream()
         .map(RoleMemberDto::fromDocument)
+        .toList();
+  }
+
+  @Override
+  public List<String> getMemberIds(final String roleId, final EntityType memberType) {
+    return searchAll(
+            and(membersOf(roleId), term(MEMBER_TYPE, memberType.name())),
+            "members of role " + roleId)
+        .stream()
+        .map(document -> RoleMemberDto.fromDocument(document).memberId())
         .toList();
   }
 

@@ -32,7 +32,8 @@ abstract class AbstractCslAccessIT extends AbstractIT {
 
   static final String NORMAL_API = "/api/report";
 
-  static final String ADMIN_API = "/api/admin/roles";
+  /** Reads the admin role that the initialization seeds. */
+  static final String ADMIN_API = "/api/admin/roles/admin";
 
   static final int OK = 200;
   static final int UNAUTHORIZED = 401;
