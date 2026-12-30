@@ -16,6 +16,8 @@ Check `docs/monorepo-docs/ci.md` first.
 - Add `timeout-minutes` per job.
 - Pin all external actions to commit SHAs.
 - Ensure each job ends with `observe-build-status` step.
+- If a job runs an AI agent, follow "Workflows that Run an AI Agent" in the
+  `ci-security-compliance` skill.
 - Set a workflow-level `env: TEST_OWNER:` with the owning team's canonical
   `@camunda/...` handle. The `# owner:` metadata comment is for humans only —
   `TEST_OWNER` is the functional field: `observe-build-status` reads it as the

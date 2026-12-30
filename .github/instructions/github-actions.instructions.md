@@ -27,9 +27,19 @@ applyTo: ".github/workflows/**,.github/actions/**"
 
 ## Workflows that run an AI agent
 
-- Before adding or changing a job that runs an AI agent (Claude Code, Copilot CLI, gh-aw or
-  similar), read and follow "Workflows that Run an AI Agent" in
-  `.agents/skills/ci-security-compliance/SKILL.md`.
+- Before adding, changing or reviewing a job that runs an AI agent (Claude Code, Copilot CLI,
+  gh-aw or similar), read the golden rules in "Workflows that run an AI agent" in
+  `docs/monorepo-docs/ci.md`, and follow "Workflows that Run an AI Agent" in
+  `.agents/skills/ci-security-compliance/SKILL.md` for how to apply them.
+- In short, flag any agent job, or any job that runs what an agent produced in the same run,
+  that:
+  - reads untrusted text and also holds a token other than the model key;
+  - has `id-token: write`, a personal access token or `--dangerously-skip-permissions`;
+  - pushes, comments, labels or posts itself, instead of a separate job that checks its output;
+  - puts `${{ }}` event or input text into `run:`, prompts or agent settings;
+  - takes prompts, scripts or setup actions from the PR instead of the base branch;
+  - is a gh-aw workflow without `threat-detection: continue-on-error: false`, or uses
+    `REQUEST_CHANGES` without a reason in the workflow.
 
 ## Checks
 
