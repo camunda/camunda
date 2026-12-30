@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">CI &amp; Automation | Camunda Platform</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://camunda.github.io/camunda/pr-preview/pr-74869/ci/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="CI &amp; Automation | Camunda Platform"><meta data-rh="true" name="description" content="This page has information and answers questions around how the C8 monorepo CI and related tools like Renovate work. It should serve as a knowledge base including FAQ for Camunda and external contributors."><meta data-rh="true" property="og:description" content="This page has information and answers questions around how the C8 monorepo CI and related tools like Renovate work. It should serve as a knowledge base including FAQ for Camunda and external contributors."><link data-rh="true" rel="icon" href="/camunda/pr-preview/pr-74869/img/black-C.png"><link data-rh="true" rel="canonical" href="https://camunda.github.io/camunda/pr-preview/pr-74869/ci/"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-74869/ci/" hreflang="en"><link data-rh="true" rel="alternate" href="https://camunda.github.io/camunda/pr-preview/pr-74869/ci/" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"CI","item":"https://camunda.github.io/camunda/pr-preview/pr-74869/ci"}]}</script><link rel="stylesheet" href="/camunda/pr-preview/pr-74869/assets/css/styles.44533d03.css">
-<script src="/camunda/pr-preview/pr-74869/assets/js/runtime~main.e3cb5f3f.js" defer="defer"></script>
-<script src="/camunda/pr-preview/pr-74869/assets/js/main.52315cb7.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-74869/assets/js/runtime~main.abeca99e.js" defer="defer"></script>
+<script src="/camunda/pr-preview/pr-74869/assets/js/main.2a812041.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -509,9 +509,9 @@ composite action, so the bound has to come from the wrapped action&#x27;s own co
 <li class="">Is the repository public, and who can download its artifacts, step summaries and run logs?</li>
 <li class="">What can the agent read: only public data (public PR and issue text), or also restricted data (Vault secrets, internal Slack, private repositories, customer data, environment variables)?</li>
 <li class="">Does the job hold secrets the agent could print (environment, files, git config)? If so, remove them first.</li>
-<li class="">Who needs the logs, and for how long? Could they go somewhere private, or on a short retention?</li>
+<li class="">Who needs the logs, and for how long? Could they go somewhere private?</li>
 </ul>
-<p>Publish agent logs only when the agent can read public data and nothing else. Otherwise remove the restricted access from the job first. If the agent still needs it, keep its logs private, or on a short retention where the tool can&#x27;t keep them private.</p>
+<p>Publish agent logs only when the agent can read public data and nothing else. Otherwise remove the restricted access from the job first. If the agent still needs it, keep its logs in private storage. If the tool can&#x27;t keep them private, don&#x27;t publish them, or don&#x27;t give the agent the restricted access. A short retention is only an extra control: anyone can copy a public log before it expires.</p>
 <p><strong>Ownership</strong></p>
 <ul>
 <li class="">Give the workflow an <code># owner:</code> header and a <code>CODEOWNERS</code> entry that covers the workflow, its scripts and its prompts.</li>
