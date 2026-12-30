@@ -27,6 +27,7 @@ import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.VariableIntent;
+import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -82,6 +83,34 @@ public final class TestBackupLog {
         index,
         firstPosition,
         applicationEntry(firstPosition, firstPosition + records - 1, applicationData));
+  }
+
+  static BackupSegmentEntry recordEntry(
+      final long index,
+      final long position,
+      final BufferWriter metadata,
+      final BufferWriter value) {
+    final var buffer = new ExpandableArrayBuffer();
+    final int message = DataFrameDescriptor.messageOffset(0);
+    LogEntryDescriptor.setVersion(buffer, message);
+    LogEntryDescriptor.skipProcessing(buffer, message, false);
+    LogEntryDescriptor.zeroReserved(buffer, message);
+    LogEntryDescriptor.setPosition(buffer, message, position);
+    LogEntryDescriptor.setSourceEventPosition(buffer, message, -1);
+    LogEntryDescriptor.setKey(buffer, message, index);
+    LogEntryDescriptor.setTimestamp(buffer, message, 1_000 + position);
+    final int metadataLength = metadata.write(buffer, LogEntryDescriptor.metadataOffset(message));
+    LogEntryDescriptor.setMetadataLength(buffer, message, metadataLength);
+    final int valueLength =
+        value.write(buffer, LogEntryDescriptor.valueOffset(message, metadataLength));
+    final int framedLength =
+        DataFrameDescriptor.framedLength(
+            LogEntryDescriptor.headerLength(metadataLength) + valueLength);
+    DataFrameDescriptor.write(buffer, 0, framedLength);
+    final var applicationData = new byte[DataFrameDescriptor.alignedLength(framedLength)];
+    buffer.getBytes(0, applicationData);
+    return BackupSegmentEntry.create(
+        index, position, applicationEntry(position, position, applicationData));
   }
 
   /** Builds entries {@code [fromIndex, fromIndex + count)} with one record each. */

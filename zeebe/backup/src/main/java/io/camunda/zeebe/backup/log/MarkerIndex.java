@@ -33,19 +33,22 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Optional segment metadata for counted, creation-time stamped CHECKPOINT.CREATED marker events.
- * Under {@link BackupSegmentMetadataKeys#MARKER_INDEX}, the metadata CRC covers a 20-byte
- * little-endian header (two inclusive i64 object indices and an i32 row count) and at most 256 rows
- * (four i64s and an i32 in {@link Marker} order). Only a complete index (including an explicit
- * empty one) can replace scanning this object's body.
+ * Under {@link BackupSegmentMetadataKeys#MARKER_INDEX}, the metadata CRC covers a 28-byte
+ * little-endian header (two inclusive i64 object indices, an i64 total marker count, and an i32 row
+ * count) and at most 256 representative rows (four i64s and an i32 in {@link Marker} order). When
+ * the total marker count equals the row count (including zero), the index holds every marker and
+ * replaces scanning this object's body; otherwise readers scan the body.
  */
 public final class MarkerIndex implements RecordIndex {
-  private static final int HEADER_BYTES = 2 * Long.BYTES + Integer.BYTES;
+  private static final int HEADER_BYTES = 3 * Long.BYTES + Integer.BYTES;
   private static final int ROW_BYTES = 4 * Long.BYTES + Integer.BYTES;
   private static final int MAX_ROWS = 256;
   private static final int MAX_CHECKPOINT_BYTES = 64 * 1024;
 
   private final Decoder decoder = new Decoder();
   private final List<Marker> rows = new ArrayList<>();
+  private long totalCount;
+  private long stride = 1;
   private boolean incomplete;
 
   @Override
@@ -56,11 +59,13 @@ public final class MarkerIndex implements RecordIndex {
     try {
       final var marker = decoder.decode(index, record);
       if (marker != null) {
-        if (rows.size() == MAX_ROWS) {
-          incomplete = true;
-        } else {
+        if ((totalCount & (stride - 1)) == 0) {
+          if (rows.size() == MAX_ROWS) {
+            compact();
+          }
           rows.add(marker);
         }
+        totalCount++;
       }
     } catch (final BackupLogException unavailable) {
       // A record we cannot interpret must not prevent verbatim upload or yield a partial index.
@@ -75,7 +80,7 @@ public final class MarkerIndex implements RecordIndex {
     }
     final var buffer =
         ByteBuffer.allocate(HEADER_BYTES + rows.size() * ROW_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-    buffer.putLong(indices.first()).putLong(indices.last()).putInt(rows.size());
+    buffer.putLong(indices.first()).putLong(indices.last()).putLong(totalCount).putInt(rows.size());
     for (final var marker : rows) {
       buffer
           .putLong(marker.eventIndex())
@@ -98,8 +103,12 @@ public final class MarkerIndex implements RecordIndex {
     if (buffer.getLong() != indices.first() || buffer.getLong() != indices.last()) {
       return Optional.empty();
     }
+    final long totalCount = buffer.getLong();
     final int count = buffer.getInt();
-    if (count < 0 || count > MAX_ROWS || buffer.remaining() != count * ROW_BYTES) {
+    if (count < 0
+        || count > MAX_ROWS
+        || totalCount != count
+        || buffer.remaining() != count * ROW_BYTES) {
       return Optional.empty();
     }
     // Validate even the unrequested rows before emitting any part of the index.
@@ -125,6 +134,15 @@ public final class MarkerIndex implements RecordIndex {
       previous = marker.eventIndex();
     }
     return Optional.of(markers);
+  }
+
+  private void compact() {
+    int write = 0;
+    for (int read = 0; read < rows.size(); read += 2) {
+      rows.set(write++, rows.get(read));
+    }
+    rows.subList(write, rows.size()).clear();
+    stride *= 2;
   }
 
   static Consumer<BackupSegmentEntryView> scan(final Consumer<Marker> consumer) {

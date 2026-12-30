@@ -52,7 +52,7 @@ final class BackupSegmentUploader {
   private static final int ENTRY_FRAME_OVERHEAD_BYTES = BackupSegmentWriter.ENTRY_HEADER_LENGTH;
 
   // At 16 bytes per v1 frame, this leaves over 750 KiB of the 16 MiB metadata block for
-  // the directory, identity (two u16-length strings), gap marker and 9,236-byte marker index.
+  // the directory, identity (two u16-length strings), gap marker and 9,244-byte marker index.
   private static final long MAX_FRAMES_PER_OBJECT = 1_000_000L;
 
   private final ObjectStore objectStore;

@@ -59,7 +59,7 @@ final class MarkerIndexTest {
   private static final LogId LOG = new LogId("cluster", "tenant", 1);
   private static final UUID HISTORY = UUID.randomUUID();
   private static final int HEADER = MessageHeaderEncoder.ENCODED_LENGTH;
-  private static final int INDEX_HEADER_BYTES = 20;
+  private static final int INDEX_HEADER_BYTES = 28;
   private static final int ROW_BYTES = 36;
   private static final int INTENT_END =
       RecordMetadataEncoder.intentEncodingOffset() + RecordMetadataEncoder.intentEncodingLength();
@@ -122,23 +122,77 @@ final class MarkerIndexTest {
     assertThat(store.bodyReads).isOne();
   }
 
-  @Test
-  void shouldScanAllMarkersWhenIndexOverflows() throws IOException {
+  @ParameterizedTest
+  @ValueSource(ints = {257, 520})
+  void shouldScanAllMarkersWhenIndexOverflows(final int total) throws IOException {
     // given
-    for (int i = 1; i <= 257; i++) {
+    for (int i = 1; i <= total; i++) {
       checkpoint(i, CheckpointIntent.CREATED, marker(i, i));
     }
     // when
     final var full = upload(1, 256);
-    assertThat(full.metadata().unknown().get(0x7002)).hasSize(9236);
+    assertThat(full.metadata().unknown().get(0x7002)).hasSize(9244);
     assertThat(markers(1, 256)).hasSize(256);
     assertThat(store.bodyReads).isZero();
     store.deletePrefix(LOG.segmentsPrefix(HISTORY));
-    final var segment = upload(1, 257);
-    // then
-    assertThat(segment.metadata().unknown()).doesNotContainKey(MARKER_INDEX);
-    assertThat(markers(1, 257)).hasSize(257).endsWith(new Marker(257, 257, 257, 1234, 3));
+    final var segment = upload(1, total);
+    // then - records total count and representative subset, while streamMarkers still reads all
+    final var sampled =
+        ByteBuffer.wrap(segment.metadata().unknown().get(MARKER_INDEX))
+            .order(ByteOrder.LITTLE_ENDIAN);
+    assertThat(sampled.getLong()).isEqualTo(1L);
+    assertThat(sampled.getLong()).isEqualTo(total);
+    assertThat(sampled.getLong()).isEqualTo(total);
+    final int rowCount = sampled.getInt();
+    assertThat(rowCount).isBetween(128, 256);
+    assertThat(sampled.remaining()).isEqualTo(rowCount * ROW_BYTES);
+    long previous = 0L;
+    while (sampled.hasRemaining()) {
+      final long index = sampled.getLong();
+      final long id = sampled.getLong();
+      final long position = sampled.getLong();
+      assertThat(index).isBetween(previous + 1, (long) total);
+      assertThat(id).isEqualTo(index);
+      assertThat(position).isEqualTo(index);
+      assertThat(sampled.getLong()).isEqualTo(1234L);
+      assertThat(sampled.getInt()).isEqualTo(3);
+      previous = index;
+    }
+    assertThat(previous).isGreaterThan(total / 2);
+    assertThat(markers(1, total)).hasSize(total).endsWith(new Marker(total, total, total, 1234, 3));
     assertThat(store.bodyReads).isOne();
+  }
+
+  @Test
+  void shouldAnswerEmptyFromMetadataWhenZeroMarkers() throws IOException {
+    // given
+    journal.appendApplications(1, 3);
+
+    // when
+    final var segment = upload(1, 3);
+
+    // then
+    final var index =
+        ByteBuffer.wrap(segment.metadata().unknown().get(MARKER_INDEX))
+            .order(ByteOrder.LITTLE_ENDIAN);
+    assertThat(index.capacity()).isEqualTo(INDEX_HEADER_BYTES);
+    assertThat(index.getLong()).isEqualTo(1L);
+    assertThat(index.getLong()).isEqualTo(3L);
+    assertThat(index.getLong()).isZero();
+    assertThat(index.getInt()).isZero();
+    assertThat(markers(1, 3)).isEmpty();
+    assertThat(store.bodyReads).isZero();
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {10L, -1L})
+  void shouldScanBodyWhenTotalCountDoesNotMatchRows(final long totalCount) throws IOException {
+    // given - e.g. a writer that kept a subset of markers
+    final var index = uploadThreeMarkers();
+    index.putLong(2 * Long.BYTES, totalCount);
+
+    // when / then
+    assertSliceFromBody(index.array());
   }
 
   @Test
@@ -167,7 +221,7 @@ final class MarkerIndexTest {
     checkpoint(1, CheckpointIntent.CREATED, marker(1, 1));
     final var index = upload(1, 1).metadata().unknown().get(MARKER_INDEX);
     final var row = ByteBuffer.wrap(index).order(ByteOrder.LITTLE_ENDIAN);
-    row.position(20 + Long.BYTES); // index header and event index
+    row.position(INDEX_HEADER_BYTES + Long.BYTES); // index header and event index
     row.putLong(id).putLong(position).putLong(timestamp);
     store.deletePrefix(LOG.segmentsPrefix(HISTORY));
     write(1, 1, Map.of(MARKER_INDEX, index));
@@ -225,7 +279,10 @@ final class MarkerIndexTest {
     final var count = 257;
     final var oversized =
         ByteBuffer.allocate(INDEX_HEADER_BYTES + count * ROW_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-    oversized.put(index.array()).putInt(INDEX_HEADER_BYTES - Integer.BYTES, count);
+    oversized
+        .put(index.array())
+        .putLong(2 * Long.BYTES, count)
+        .putInt(INDEX_HEADER_BYTES - Integer.BYTES, count);
     while (oversized.hasRemaining()) {
       oversized.put(index.array(), index.limit() - ROW_BYTES, ROW_BYTES);
     }

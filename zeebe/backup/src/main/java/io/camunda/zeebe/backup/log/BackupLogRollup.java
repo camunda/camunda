@@ -261,7 +261,8 @@ public final class BackupLogRollup {
         final var entries = new RollupEntries(bodies, stream, run, limits.decodedBytes());
         final var out = new BufferedOutputStream(Files.newOutputStream(output));
         final var writer =
-            BackupSegmentWriter.open(out, logId, run.getFirst().footer().historyId(), options)) {
+            BackupSegmentWriter.open(
+                out, logId, run.getFirst().footer().historyId(), options, new MarkerIndex())) {
       while (true) {
         final var footer = compressor.compress(() -> entries.writeFrame(writer));
         if (footer != null) {

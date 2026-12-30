@@ -23,8 +23,10 @@ import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.common.BackupCompressionBudget;
 import io.camunda.zeebe.backup.common.BackupCompressor;
+import io.camunda.zeebe.backup.common.BackupSegmentMetadataKeys;
 import io.camunda.zeebe.backup.log.BackupLogRollup.Input;
 import io.camunda.zeebe.backup.log.BackupLogRollup.Limits;
+import io.camunda.zeebe.backup.log.MarkerIndex.Marker;
 import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryCursor;
@@ -36,12 +38,19 @@ import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryLineage.Stretch;
 import io.camunda.zeebe.backup.segment.IndexRange;
 import io.camunda.zeebe.backup.segment.LogId;
+import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
+import io.camunda.zeebe.protocol.impl.record.value.management.CheckpointRecord;
+import io.camunda.zeebe.protocol.record.RecordType;
+import io.camunda.zeebe.protocol.record.ValueType;
+import io.camunda.zeebe.protocol.record.intent.management.CheckpointIntent;
+import io.camunda.zeebe.protocol.record.value.management.CheckpointType;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -104,12 +113,140 @@ final class BackupLogRollupTest {
     // then
     final var result = rollups().getFirst();
     assertThat(result.footer().indices()).isEqualTo(new IndexRange(1, 2));
-    assertThat(result.metadata().unknown()).containsOnlyKeys(0x7001);
-    assertThat(result.metadata().unknown().get(0x7001)).isEqualTo(marker);
+    assertThat(result.metadata().unknown())
+        .containsOnlyKeys(
+            BackupSegmentMetadataKeys.NON_CONTIGUOUS, BackupSegmentMetadataKeys.MARKER_INDEX);
+    assertThat(result.metadata().unknown().get(BackupSegmentMetadataKeys.NON_CONTIGUOUS))
+        .isEqualTo(marker);
+    final var markerIndex =
+        ByteBuffer.wrap(result.metadata().unknown().get(BackupSegmentMetadataKeys.MARKER_INDEX))
+            .order(ByteOrder.LITTLE_ENDIAN);
+    assertThat(markerIndex.capacity()).isEqualTo(28);
+    assertThat(markerIndex.getLong()).isEqualTo(1L);
+    assertThat(markerIndex.getLong()).isEqualTo(2L);
+    assertThat(markerIndex.getLong()).isZero();
+    assertThat(markerIndex.getInt()).isZero();
+    assertThat(streamMarkersWithoutInputs(1, 2, 0)).isEmpty();
     assertThat(result.metadata().frameIndex()).hasSize(2);
     assertThat(result.openFrame(0).readAll()).containsExactly(first);
     assertThat(result.openFrame(1).readAll()).containsExactly(second);
     assertThat(result.openEntriesFrom(1).readAll()).containsExactly(second);
+  }
+
+  @Test
+  void shouldIndexDeduplicatedMarkersAndPreserveGapMarker() throws IOException {
+    // given
+    final var journal =
+        List.of(
+            TestBackupLog.entry(1, 1, 1, 1, 8),
+            markerEntry(2, 2, 10, 1),
+            markerEntry(3, 3, 20, 2),
+            TestBackupLog.entry(4, 4, 1, 1, 8));
+    put(store, history, journal.subList(0, 3));
+    final var gap = ByteBuffer.allocate(Long.BYTES).putLong(2L).array();
+    store.put(
+        key(4),
+        segment(
+            LOG_ID,
+            history,
+            journal.subList(1, 4),
+            BackupSegmentWriter.Options.DEFAULT.withExtraMetadata(
+                Map.of(BackupSegmentMetadataKeys.NON_CONTIGUOUS, gap))));
+
+    // when
+    assertThat(rollUp(store)).isOne();
+
+    // then - deduplicated marker index + preserved gap marker answer with zero body reads
+    final var rollup = rollups().getFirst();
+    assertThat(rollup.metadata().unknown().get(BackupSegmentMetadataKeys.NON_CONTIGUOUS))
+        .isEqualTo(gap);
+    assertThat(streamMarkersWithoutInputs(1, 4, 0))
+        .containsExactly(new Marker(2, 10, 1, 5_000, 3), new Marker(3, 20, 2, 5_000, 3));
+  }
+
+  @Test
+  void shouldSampleMarkersAbove256InRollupAndFallBackToBodyScan() throws IOException {
+    // given - each broker segment fits within 256 markers, while the merged rollup exceeds it
+    final List<BackupSegmentEntry> journal = new ArrayList<>();
+    for (int i = 1; i <= 300; i++) {
+      journal.add(markerEntry(i, i + 1, i, i));
+    }
+    put(store, history, journal.subList(0, 150));
+    final var gap = ByteBuffer.allocate(Long.BYTES).putLong(151L).array();
+    store.put(
+        key(300),
+        segment(
+            LOG_ID,
+            history,
+            journal.subList(150, 300),
+            BackupSegmentWriter.Options.DEFAULT.withExtraMetadata(
+                Map.of(BackupSegmentMetadataKeys.NON_CONTIGUOUS, gap))));
+
+    // when
+    assertThat(rollUp(store)).isOne();
+
+    // then - metadata records total count and representative subset; restore points still scan all
+    final var rollup = rollups().getFirst();
+    assertThat(rollup.metadata().unknown().get(BackupSegmentMetadataKeys.NON_CONTIGUOUS))
+        .isEqualTo(gap);
+    final var index =
+        ByteBuffer.wrap(rollup.metadata().unknown().get(BackupSegmentMetadataKeys.MARKER_INDEX))
+            .order(ByteOrder.LITTLE_ENDIAN);
+    assertThat(index.getLong()).isEqualTo(1L);
+    assertThat(index.getLong()).isEqualTo(300L);
+    assertThat(index.getLong()).isEqualTo(300L);
+    final int rowCount = index.getInt();
+    assertThat(rowCount).isBetween(1, 256);
+    assertThat(index.remaining()).isEqualTo(rowCount * 36);
+    final var expected = new ArrayList<Marker>(300);
+    for (int i = 1; i <= 300; i++) {
+      expected.add(new Marker(i, i, i, 5_000, 3));
+    }
+    assertThat(streamMarkersWithoutInputs(1, 300, 1)).containsExactlyElementsOf(expected);
+  }
+
+  @Test
+  void shouldOmitMarkerIndexInRollupWhenRecordCannotBeClassified() throws IOException {
+    // given
+    final var invalidCheckpoint =
+        new CheckpointRecord()
+            .setCheckpointType(CheckpointType.MARKER)
+            .setCheckpointId(99)
+            .setCheckpointPosition(2)
+            .setCheckpointTimestamp(5_000)
+            .setNumberOfPartitions(3)
+            .setSnapshotId("x".repeat(64 * 1024));
+    final var unclassifiable =
+        TestBackupLog.recordEntry(
+            2,
+            3,
+            new RecordMetadata()
+                .recordType(RecordType.EVENT)
+                .valueType(ValueType.CHECKPOINT)
+                .intent(CheckpointIntent.CREATED),
+            invalidCheckpoint);
+    put(store, history, List.of(markerEntry(1, 2, 10, 1), unclassifiable));
+    final var gap = ByteBuffer.allocate(Long.BYTES).putLong(3L).array();
+    store.put(
+        key(3),
+        segment(
+            LOG_ID,
+            history,
+            List.of(markerEntry(3, 4, 30, 2)),
+            BackupSegmentWriter.Options.DEFAULT.withExtraMetadata(
+                Map.of(BackupSegmentMetadataKeys.NON_CONTIGUOUS, gap))));
+
+    // when
+    assertThat(rollUp(store)).isOne();
+
+    // then - rollup still publishes, preserves gap marker, omits index and scans cleanly
+    final var rollup = rollups().getFirst();
+    assertThat(rollup.metadata().unknown())
+        .containsOnlyKeys(BackupSegmentMetadataKeys.NON_CONTIGUOUS);
+    assertThat(rollup.metadata().unknown().get(BackupSegmentMetadataKeys.NON_CONTIGUOUS))
+        .isEqualTo(gap);
+    assertThat(streamMarkersWithoutInputs(1, 3, 1))
+        .containsExactly(new Marker(1, 10, 1, 5_000, 3), new Marker(3, 30, 2, 5_000, 3));
   }
 
   @Test
@@ -179,7 +316,8 @@ final class BackupLogRollupTest {
     assertThat(results)
         .extracting(s -> s.footer().indices())
         .containsExactly(new IndexRange(1, 2), new IndexRange(3, 3), new IndexRange(4, 5));
-    assertThat(results.getFirst().metadata().unknown()).isEmpty();
+    assertThat(results.getFirst().metadata().unknown())
+        .containsOnlyKeys(BackupSegmentMetadataKeys.MARKER_INDEX);
     assertThat(results.getLast().metadata().unknown().get(0x7001))
         .isEqualTo(ByteBuffer.allocate(Long.BYTES).putLong(5).array());
   }
@@ -309,7 +447,9 @@ final class BackupLogRollupTest {
     assertThat(rollUp(withRecentCopy(recent))).isZero();
     assertThat(rollups()).isEmpty();
     assertThat(rollUp(store)).isOne();
-    assertThat(rollups().getFirst().metadata().unknown()).containsOnlyKeys(0x7001);
+    assertThat(rollups().getFirst().metadata().unknown())
+        .containsOnlyKeys(
+            BackupSegmentMetadataKeys.NON_CONTIGUOUS, BackupSegmentMetadataKeys.MARKER_INDEX);
   }
 
   @Test
@@ -786,6 +926,62 @@ final class BackupLogRollupTest {
 
   private int rollUp(final ObjectStore source) throws IOException {
     return new BackupLogRollup(source, compressor, scratch).rollUp(LOG_ID, stretch, CUTOFF);
+  }
+
+  private static BackupSegmentEntry markerEntry(
+      final long index, final long position, final long id, final long checkpointPosition) {
+    return TestBackupLog.recordEntry(
+        index,
+        position,
+        new RecordMetadata()
+            .recordType(RecordType.EVENT)
+            .valueType(ValueType.CHECKPOINT)
+            .intent(CheckpointIntent.CREATED),
+        new CheckpointRecord()
+            .setCheckpointType(CheckpointType.MARKER)
+            .setCheckpointId(id)
+            .setCheckpointPosition(checkpointPosition)
+            .setCheckpointTimestamp(5_000)
+            .setNumberOfPartitions(3));
+  }
+
+  private List<Marker> streamMarkersWithoutInputs(
+      final long from, final long to, final int expectedBodyReads) throws IOException {
+    final var isolated = new InMemoryObjectStore();
+    for (final var rollup : rollups()) {
+      final var key =
+          new BackupSegmentKey(LOG_ID, history, rollup.footer().indices().last(), "000000000000")
+              .key();
+      isolated.put(key, store.get(findRollupKey(rollup)).orElseThrow());
+    }
+    final List<Integer> bodyReads = new ArrayList<>();
+    final var counted =
+        new ForwardingObjectStore(isolated) {
+          @Override
+          public Optional<InputStream> openRange(
+              final String key, final long offset, final long length) {
+            bodyReads.add(1);
+            return super.openRange(key, offset, length);
+          }
+        };
+    final List<Marker> markers = new ArrayList<>();
+    new BackupLogView(counted).streamMarkers(LOG_ID, history, from, to, markers::add);
+    assertThat(bodyReads).hasSize(expectedBodyReads);
+    return markers;
+  }
+
+  private String findRollupKey(final BackupSegment target) throws IOException {
+    for (final var object : store.list(LOG_ID.segmentsPrefix(history), null, 100)) {
+      if (BackupSegmentKey.tryParse(object.key()).isEmpty()) {
+        continue;
+      }
+      final var bytes = store.get(object.key()).orElseThrow();
+      final var footer = BackupSegmentFooter.decode(bytes);
+      if (footer.level().equals(BackupSegmentLevel.ROLLUP) && footer.equals(target.footer())) {
+        return object.key();
+      }
+    }
+    throw new AssertionError("Missing rollup key");
   }
 
   private String key(final long last) {
