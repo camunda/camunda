@@ -49,10 +49,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.apache.logging.log4j.Level;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -451,6 +456,112 @@ final class BackupLogRollupTest {
 
     // when / then
     assertSkipped(DEFAULT_LIMITS, "at index 2");
+  }
+
+  @Test
+  void shouldYieldAfterReachingFrameLimitAndResumeWithoutLosingEntries() throws Exception {
+    // given - eight entries totaling 4 MiB with headers (less without), plus trailing entries
+    TestBackupLog.putRoot(store, history);
+    final List<BackupSegmentEntry> journal = new ArrayList<>(entries(1, 1, 7, 1));
+    final int sevenBytes =
+        journal.stream()
+            .mapToInt(
+                entry ->
+                    BackupSegmentWriter.ENTRY_HEADER_LENGTH + entry.serializedRecord().capacity())
+            .sum();
+    final int probeLength = 4_190_000;
+    final var probe = TestBackupLog.entry(8, 8, 1, 1, probeLength);
+    final int probeBytes =
+        BackupSegmentWriter.ENTRY_HEADER_LENGTH + probe.serializedRecord().capacity();
+    final int delta = BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES - sevenBytes - probeBytes;
+    journal.add(TestBackupLog.entry(8, 8, 1, 1, probeLength + delta));
+    journal.add(TestBackupLog.entry(9, 9, 1, 1, 8));
+    journal.add(TestBackupLog.entry(10, 10, 1, 1, 8));
+    final int frameRawBytes =
+        journal.subList(0, 8).stream().mapToInt(e -> e.serializedRecord().capacity()).sum();
+    final int frameEncodedBytes = frameRawBytes + 8 * BackupSegmentWriter.ENTRY_HEADER_LENGTH;
+    assertThat(frameRawBytes).isLessThan(BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES);
+    assertThat(frameEncodedBytes).isEqualTo(BackupSegmentWriter.DEFAULT_MAX_FRAME_BYTES);
+
+    final var first = put(store, history, journal.subList(0, 9));
+    final var second = put(store, history, journal.subList(9, 10));
+
+    final var budget = BackupCompressionBudget.withConcurrency(1);
+    final List<String> events = Collections.synchronizedList(new ArrayList<>());
+    final var contender = new AtomicReference<@Nullable Thread>();
+    final var contenderFailure = new AtomicReference<@Nullable Throwable>();
+
+    // when - spy the first segment's cursor (opened on this thread) to detect when turn 1 yields
+    try (final var rollupCompressor =
+            BackupCompressor.create(budget, () -> null, 1, "rollup-yield-");
+        final var contenderCompressor =
+            BackupCompressor.create(budget, () -> null, 1, "contender-");
+        final var segments = mockStatic(BackupSegment.class, CALLS_REAL_METHODS)) {
+      segments
+          .when(
+              () ->
+                  BackupSegment.openEntries(any(InputStream.class), any(BackupSegmentFooter.class)))
+          .thenAnswer(
+              call -> {
+                final var cursor = (BackupSegmentEntryCursor) call.callRealMethod();
+                return new BackupSegmentEntryCursor() {
+                  @Override
+                  public @Nullable BackupSegmentEntryView next() throws IOException {
+                    final var entry = cursor.next();
+                    if (entry != null) {
+                      events.add("read " + entry.index());
+                      if (entry.index() == 1) {
+                        final var thread =
+                            Thread.ofPlatform()
+                                .start(
+                                    () -> {
+                                      try {
+                                        contenderCompressor.compress(() -> events.add("yielded"));
+                                      } catch (final Throwable t) {
+                                        contenderFailure.set(t);
+                                      }
+                                    });
+                        contender.set(thread);
+                        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                        while (LockSupport.getBlocker(thread) == null) {
+                          assertThat(System.nanoTime()).isLessThan(deadline);
+                          Thread.onSpinWait();
+                        }
+                      }
+                    }
+                    return entry;
+                  }
+
+                  @Override
+                  public void close() throws IOException {
+                    cursor.close();
+                  }
+                };
+              });
+      assertThat(
+              new BackupLogRollup(store, rollupCompressor, scratch).rollUp(LOG_ID, stretch, CUTOFF))
+          .isOne();
+    }
+    final var contenderThread = Objects.requireNonNull(contender.get());
+    contenderThread.join(TimeUnit.SECONDS.toMillis(5));
+    assertThat(contenderThread.isAlive()).isFalse();
+    assertThat(contenderFailure.get()).isNull();
+
+    // then - yields right after entry 8 reaches 4 MiB, before reading entry 9
+    assertThat(events)
+        .containsExactly(
+            "read 1", "read 2", "read 3", "read 4", "read 5", "read 6", "read 7", "read 8",
+            "yielded", "read 9");
+    final var rollup = rollups().getFirst();
+    assertThat(rollup.metadata().frameIndex()).hasSize(2);
+    assertThat(rollup.openFrame(0).readAll()).containsExactlyElementsOf(journal.subList(0, 8));
+    assertThat(rollup.openFrame(1).readAll()).containsExactlyElementsOf(journal.subList(8, 10));
+
+    store.delete(List.of(first, second));
+    final List<BackupSegmentEntry> restored = new ArrayList<>();
+    new BackupLogView(store, Runnable::run)
+        .streamIndexRange(LOG_ID, history, 1, 10, TestBackupLog.collectInto(restored));
+    assertThat(restored).containsExactlyElementsOf(journal);
   }
 
   @Test
