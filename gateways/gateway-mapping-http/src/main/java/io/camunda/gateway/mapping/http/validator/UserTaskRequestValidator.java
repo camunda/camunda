@@ -58,8 +58,7 @@ public final class UserTaskRequestValidator {
         });
   }
 
-  private static void validatePriority(
-      final @Nullable Integer priority, final List<String> violations) {
+  static void validatePriority(final @Nullable Integer priority, final List<String> violations) {
     if (priority != null && (priority < 0 || priority > 100)) {
       violations.add(
           ErrorMessages.ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(

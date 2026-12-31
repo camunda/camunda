@@ -21,6 +21,7 @@ import io.camunda.gateway.protocol.model.JobChangeset;
 import io.camunda.gateway.protocol.model.JobCompletionRequest;
 import io.camunda.gateway.protocol.model.JobErrorRequest;
 import io.camunda.gateway.protocol.model.JobResultAdHocSubProcess;
+import io.camunda.gateway.protocol.model.JobResultUserTask;
 import io.camunda.gateway.protocol.model.JobUpdateRequest;
 import java.util.List;
 import java.util.Objects;
@@ -86,6 +87,11 @@ public final class JobRequestValidator {
             if (hasMissingElementId) {
               violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("elementId"));
             }
+          }
+          if (completionRequest.getResult() instanceof final JobResultUserTask userTask
+              && userTask.getCorrections() != null) {
+            UserTaskRequestValidator.validatePriority(
+                userTask.getCorrections().getPriority(), violations);
           }
           final String businessId = completionRequest.getBusinessId();
           if (businessId == null) {
