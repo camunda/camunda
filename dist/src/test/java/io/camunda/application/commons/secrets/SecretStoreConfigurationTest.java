@@ -7,6 +7,7 @@
  */
 package io.camunda.application.commons.secrets;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.sun.net.httpserver.HttpServer;
 import io.camunda.cluster.PhysicalTenantIds;
 import io.camunda.configuration.Camunda;
 import io.camunda.configuration.Secrets;
@@ -59,6 +61,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -68,6 +72,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -474,12 +482,44 @@ class SecretStoreConfigurationTest {
     // when
     final var registries = registries(resolver);
 
-    // then the default tenant reads from it, without calling Vault at startup
+    // then the default tenant reads from it. Its token file is missing, so the startup check ends
+    // at the failed
+    // sign-in and never calls Vault
     assertThat(
             defaultStoreOf(registries, PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID)
                 .is(HashiCorpVaultSecretStore.class))
         .isTrue();
     registries.close();
+  }
+
+  @Test
+  void shouldNameAHashiCorpVaultStoreByTheRegisteredIdWhateverItsCase() {
+    // given a store whose ID the operator wrote in capitals, which the registry looks up in lower
+    // case
+    final var resolver =
+        resolverFor(
+            Map.of(
+                "camunda.secrets.stores.hashicorp-vault.DEFAULT.address",
+                "https://vault.example.com:8200",
+                "camunda.secrets.stores.hashicorp-vault.DEFAULT.auth-method",
+                "token",
+                "camunda.secrets.stores.hashicorp-vault.DEFAULT.token-file",
+                "/etc/camunda/vault/token"));
+
+    try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class)) {
+      vaultStores
+          .when(() -> HashiCorpVaultSecretStore.fromConfig(any(), any(), any(), any()))
+          .thenAnswer(invocation -> vaultStore());
+
+      // when
+      registries(resolver).close();
+
+      // then the store tags its meters and logs with the registered ID, joining the cache series
+      vaultStores.verify(
+          () ->
+              HashiCorpVaultSecretStore.fromConfig(
+                  any(), eq(SecretStoreRegistry.DEFAULT_STORE_ID), any(), any()));
+    }
   }
 
   @Test
@@ -510,7 +550,9 @@ class SecretStoreConfigurationTest {
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
       // when
       registries(resolver).close();
-      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()), times(2));
+      vaultStores.verify(
+          () -> HashiCorpVaultSecretStore.fromConfig(any(), any(), built.capture(), any()),
+          times(2));
     }
 
     // then the default tenant's store gets every setting, with the store module's defaults for
@@ -561,7 +603,8 @@ class SecretStoreConfigurationTest {
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
       // when
       registries(resolverFor(properties)).close();
-      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()));
+      vaultStores.verify(
+          () -> HashiCorpVaultSecretStore.fromConfig(any(), any(), built.capture(), any()));
     }
 
     // then
@@ -773,7 +816,9 @@ class SecretStoreConfigurationTest {
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class, CALLS_REAL_METHODS)) {
       // when
       registries(resolverFor(properties)).close();
-      vaultStores.verify(() -> HashiCorpVaultSecretStore.fromConfig(built.capture()), times(2));
+      vaultStores.verify(
+          () -> HashiCorpVaultSecretStore.fromConfig(any(), any(), built.capture(), any()),
+          times(2));
     }
 
     // then
@@ -854,7 +899,7 @@ class SecretStoreConfigurationTest {
     final var built = new ArrayList<HashiCorpVaultSecretStore>();
     try (var vaultStores = mockStatic(HashiCorpVaultSecretStore.class)) {
       vaultStores
-          .when(() -> HashiCorpVaultSecretStore.fromConfig(any()))
+          .when(() -> HashiCorpVaultSecretStore.fromConfig(any(), any(), any(), any()))
           .thenAnswer(
               invocation -> {
                 final var store = vaultStore();
@@ -1423,6 +1468,89 @@ class SecretStoreConfigurationTest {
 
       // then the backend shows the replacement's failure, not the replaced store's nor a sum
       assertThat(signInFailures(backend, "pt1")).isEqualTo(1.0);
+    }
+  }
+
+  @Test
+  void shouldCountEachHashiCorpVaultStoresFirstSignInFailureForItsPhysicalTenant(
+      @TempDir final Path secretIds) throws Exception {
+    // given two tenants whose HashiCorp Vault stores share the store ID "default" and one Vault,
+    // which refuses each tenant's first sign-in and then holds every later one until released, so
+    // that nothing but the first failure can have been counted
+    final var secretIdFile = Files.writeString(secretIds.resolve("secret-id"), "secret-id");
+    final var release = new CountDownLatch(1);
+    final var logins = new ConcurrentHashMap<String, AtomicInteger>();
+    final var vault =
+        HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    vault.createContext(
+        "/",
+        exchange -> {
+          final var body = new String(exchange.getRequestBody().readAllBytes(), UTF_8);
+          final var role = body.contains("\"role-pt1\"") ? "role-pt1" : "role-pt2";
+          if (logins.computeIfAbsent(role, ignored -> new AtomicInteger()).incrementAndGet() > 1) {
+            try {
+              release.await(30, TimeUnit.SECONDS);
+            } catch (final InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+          }
+          final var answer = "{\"errors\":[\"sealed\"]}".getBytes(UTF_8);
+          exchange.sendResponseHeaders(503, answer.length);
+          exchange.getResponseBody().write(answer);
+          exchange.close();
+        });
+    // one thread per request: the default executor would hold pt2's sign-in behind pt1's
+    final var vaultThreads = Executors.newCachedThreadPool();
+    vault.setExecutor(vaultThreads);
+    vault.start();
+    SecretStoreRegistries registries = null;
+    try {
+      final var properties = new HashMap<String, Object>();
+      for (final var tenant : List.of("pt1", "pt2")) {
+        final var store =
+            "camunda.physical-tenants." + tenant + ".secrets.stores.hashicorp-vault.default.";
+        properties.putAll(physicalTenant(tenant));
+        properties.put(store + "address", "http://127.0.0.1:" + vault.getAddress().getPort());
+        properties.put(store + "allow-insecure", "true");
+        properties.put(store + "auth-method", "approle");
+        properties.put(store + "role", "role-" + tenant);
+        properties.put(store + "secret-id-file", secretIdFile.toString());
+        // longer than the test waits for the held sign-in, which must not fail by itself
+        properties.put(store + "call-timeout", "20s");
+      }
+      // nested as in production, see shouldKeepTheCacheMetersOfTwoPhysicalTenantsApart
+      final var backend = new SimpleMeterRegistry();
+      final var clusterRegistry = new CompositeMeterRegistry();
+      clusterRegistry.add(backend);
+      registries =
+          CONFIG.secretStoreRegistries(resolverFor(properties), CLOCK_SERVICE, clusterRegistry);
+
+      // when both stores have tried to sign in a second time, which Vault holds
+      Awaitility.await()
+          .atMost(Duration.ofSeconds(15))
+          .until(() -> logins.values().stream().mapToInt(AtomicInteger::get).min().orElse(0) >= 2);
+
+      // then the backend has the first failure of each, tagged with its own tenant: the failure
+      // came before the tenant's registry was published, and must not be lost with it
+      assertThat(signInFailures(backend, "pt1")).isEqualTo(1.0);
+      assertThat(signInFailures(backend, "pt2")).isEqualTo(1.0);
+
+      // and once Vault answers the held sign-ins, they are counted too, each for its own tenant
+      release.countDown();
+      Awaitility.await()
+          .atMost(Duration.ofSeconds(15))
+          .untilAsserted(
+              () -> {
+                assertThat(signInFailures(backend, "pt1")).isGreaterThanOrEqualTo(2.0);
+                assertThat(signInFailures(backend, "pt2")).isGreaterThanOrEqualTo(2.0);
+              });
+    } finally {
+      release.countDown();
+      if (registries != null) {
+        registries.close();
+      }
+      vault.stop(0);
+      vaultThreads.shutdownNow();
     }
   }
 

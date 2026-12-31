@@ -15,10 +15,14 @@ import static org.awaitility.Awaitility.await;
 import io.camunda.secretstore.SecretErrorCode;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretStoreUnavailableException;
+import io.camunda.zeebe.test.util.logging.LogCapturer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.logging.log4j.Level;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,7 +34,13 @@ final class HashiCorpVaultSecretStoreTest {
   @Test
   void shouldFanOutOneNamePerCallWhenEveryReferenceIsItsOwnEntry() {
     // when
-    try (final var store = HashiCorpVaultSecretStore.fromConfig(config(null, null))) {
+    try (final var store =
+        HashiCorpVaultSecretStore.fromConfig(
+            StoreIdentity.DEFAULT,
+            config(null, null),
+            System::getenv,
+            new SimpleMeterRegistry(),
+            StartupCheck.NONE)) {
 
       // then
       assertThat(store.namesPerCall()).isEqualTo(1);
@@ -40,7 +50,13 @@ final class HashiCorpVaultSecretStoreTest {
   @Test
   void shouldCoverEveryNameInOneCallInContainerMode() {
     // when
-    try (final var store = HashiCorpVaultSecretStore.fromConfig(config("camunda-secrets", null))) {
+    try (final var store =
+        HashiCorpVaultSecretStore.fromConfig(
+            StoreIdentity.DEFAULT,
+            config("camunda-secrets", null),
+            System::getenv,
+            new SimpleMeterRegistry(),
+            StartupCheck.NONE)) {
 
       // then
       assertThat(store.namesPerCall()).isEqualTo(Integer.MAX_VALUE);
@@ -92,7 +108,13 @@ final class HashiCorpVaultSecretStoreTest {
     final var empty = Files.writeString(tempDir.resolve("empty.pem"), "");
 
     // when
-    assertThatThrownBy(() -> HashiCorpVaultSecretStore.fromConfig(config(null, empty.toString())))
+    assertThatThrownBy(
+            () ->
+                HashiCorpVaultSecretStore.fromConfig(
+                    "default",
+                    "default",
+                    config(null, empty.toString()),
+                    new SimpleMeterRegistry()))
         // then
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ca-bundle-path");
@@ -122,13 +144,124 @@ final class HashiCorpVaultSecretStoreTest {
   }
 
   @Test
+  void shouldNameTheStoreAndPhysicalTenantInLogLinesAndThreads() throws Exception {
+    // given: two stores of different tenants on one Vault address, which refuses their sign-in
+    try (final var vault = StubVault.http().answering(503, "{\"errors\":[\"sealed\"]}");
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.WARN);
+        final var ignored1 = fromConfigAt(vault, "tenant-a", "store-one");
+        final var ignored2 = fromConfigAt(vault, "tenant-b", "store-two")) {
+
+      // when
+      await().atMost(Duration.ofSeconds(10)).until(() -> log.messagesAt(Level.WARN).size() >= 2);
+
+      // then: a line says which store of which tenant failed, not only the shared address
+      final var address = "for '" + vault.address("http") + "'";
+      assertThat(log.messagesAt(Level.WARN))
+          .anySatisfy(
+              line ->
+                  assertThat(line)
+                      .contains("store 'store-one' of physical tenant 'tenant-a' " + address))
+          .anySatisfy(
+              line ->
+                  assertThat(line)
+                      .contains("store 'store-two' of physical tenant 'tenant-b' " + address));
+      // and so does a thread dump, for the thread that signs in
+      assertThat(Thread.getAllStackTraces().keySet())
+          .extracting(Thread::getName)
+          .contains(
+              "secret-store-hashicorp-vault-session-tenant-a-store-one",
+              "secret-store-hashicorp-vault-session-tenant-b-store-two");
+    }
+  }
+
+  @Test
+  void shouldCheckAtStartupThatVaultAcceptsTheToken(@TempDir final Path secretIds)
+      throws Exception {
+    // given: a Vault that signs in and accepts the token
+    final var secretId = Files.writeString(secretIds.resolve("secret-id"), "the-secret-id");
+    try (final var vault = StubVault.http();
+        final var log = LogCapturer.capturing(StartupCheck.class, Level.INFO)) {
+      final var config =
+          TestConfig.at(vault.address("http")).appRole("r", secretId.toString(), null);
+
+      // when: the store is built the way dist builds it
+      try (final var store =
+          HashiCorpVaultSecretStore.fromConfig(
+              "the-tenant", "the-store", config.build(), new SimpleMeterRegistry())) {
+
+        // then: it has signed in and asked Vault about the token by the time it is returned
+        assertThat(vault.requests())
+            .extracting(StubVault.Request::rawPath)
+            .containsExactly("/v1/auth/approle/login", "/v1/auth/token/lookup-self");
+        assertThat(log.messagesAt(Level.INFO)).singleElement();
+      }
+    }
+  }
+
+  @Test
+  void shouldCloseWhatItBuiltAndKeepTheFailureWhenTheStartupCheckThrows() throws Exception {
+    // given: a startup check that throws, as an Error or a bug in it would
+    final var failure = new IllegalStateException("the check failed");
+    final var session = new AtomicReference<HashiCorpVaultSession>();
+    final var clients = new AtomicReference<HashiCorpVaultClients>();
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http()) {
+      final var config = TestConfig.at(vault.address("http")).appRole("r", null, "SECRET").build();
+
+      // when
+      assertThatThrownBy(
+              () ->
+                  HashiCorpVaultSecretStore.fromConfig(
+                      new StoreIdentity("tenant-x", "store-y"),
+                      config,
+                      name -> "the-secret-id",
+                      registry,
+                      (startedSession, startedClients, ignoredConfig, identity) -> {
+                        session.set(startedSession);
+                        clients.set(startedClients);
+                        throw failure;
+                      }))
+          // then: the caller gets the failure itself, not a wrapper
+          .isSameAs(failure);
+
+      // and nothing is left running: the store was never returned, so nobody else could close it
+      assertThatThrownBy(() -> session.get().client())
+          .isInstanceOf(SecretStoreUnavailableException.class)
+          .hasMessageContaining("closed");
+      assertThatThrownBy(() -> clients.get().bounded("check", () -> "unused"))
+          .isInstanceOf(SecretStoreUnavailableException.class);
+      assertThat(registry.get("camunda.secret.store.token.remaining").gauge().value()).isNaN();
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(
+              () ->
+                  assertThat(Thread.getAllStackTraces().keySet())
+                      .extracting(Thread::getName)
+                      .noneMatch(name -> name.contains("tenant-x-store-y")));
+    }
+  }
+
+  private static HashiCorpVaultSecretStore fromConfigAt(
+      final StubVault vault, final String tenant, final String store) {
+    return HashiCorpVaultSecretStore.fromConfig(
+        new StoreIdentity(tenant, store),
+        TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
+        name -> "the-secret-id",
+        new SimpleMeterRegistry(),
+        StartupCheck.NONE);
+  }
+
+  @Test
   void shouldReportUnavailableUntilSignedIn() throws Exception {
     // given: Vault is sealed, so signing in keeps failing
     try (final var vault = StubVault.http().answering(503, "{\"errors\":[\"sealed\"]}");
         final var store =
             HashiCorpVaultSecretStore.fromConfig(
+                StoreIdentity.DEFAULT,
                 TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
-                name -> "the-secret-id")) {
+                name -> "the-secret-id",
+                new SimpleMeterRegistry(),
+                StartupCheck.NONE)) {
 
       // when / then: never a NullPointerException
       assertThatThrownBy(() -> store.resolve(Set.of("a")))
@@ -153,7 +286,12 @@ final class HashiCorpVaultSecretStoreTest {
     config.containerPath = containerPath;
     config.tokenFile = null;
     config.tokenEnv = "TOKEN";
-    return HashiCorpVaultSecretStore.fromConfig(config.build(), name -> token);
+    return HashiCorpVaultSecretStore.fromConfig(
+        StoreIdentity.DEFAULT,
+        config.build(),
+        name -> token,
+        new SimpleMeterRegistry(),
+        StartupCheck.NONE);
   }
 
   private static HashiCorpVaultStoreConfig config(

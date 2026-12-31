@@ -551,7 +551,9 @@ final class HashiCorpVaultSessionCallTest {
               .hasMessage(
                   "HashiCorp Vault is unavailable: could not check the token with"
                       + " auth/token/lookup-self: HTTP "
-                      + status)
+                      + status
+                      // only a 503 has a meaning of its own
+                      + (status == 503 ? ": " + HashiCorpVaultClients.SEALED_OR_NOT_READY : ""))
               .hasNoCause();
           assertThat(requestsTo(vault, LOGIN)).hasSize(1);
         }
@@ -614,7 +616,7 @@ final class HashiCorpVaultSessionCallTest {
             .hasMessageMatching(
                 "HashiCorp Vault is unavailable: (it did not check the token within the call"
                     + " timeout of PT1S|could not check the token with auth/token/lookup-self:"
-                    + " no usable answer.*)");
+                    + " (no usable answer|no answer within the call timeout).*)");
         assertThat(requestsTo(vault, LOOKUP)).hasSize(1);
         assertThat(requestsTo(vault, LOGIN)).hasSize(1);
       }

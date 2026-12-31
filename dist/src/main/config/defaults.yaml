@@ -2113,8 +2113,11 @@ camunda: # Type: io.camunda.configuration.Camunda
         # waiting and requests an interrupt of the call. The background secret resolution calls the store from
         # an IO-bound actor thread shared with every partition's exporter, so a long call there stalls
         # exporting broker-wide (camunda/camunda#62869). A sign-in is such a call too: raise this if Vault is
-        # slow to answer one, for example while it verifies a Kubernetes token. Must be positive. Defaults to
-        # 5 seconds.
+        # slow to answer one, for example while it verifies a Kubernetes token. Building the store waits for
+        # the first sign-in for this long and two seconds, and then makes one call to check the token for this
+        # long, so a Vault that does not answer delays the start of the cluster, or of a physical tenant, by
+        # up to twice this and two seconds, the store for the tenant's configuration secrets included. Must be
+        # positive. Defaults to 5 seconds.
         call-timeout: null # Type: Duration, Env: CAMUNDA_SECRETS_INTERNALCONFIG_HASHICORPVAULT_CALLTIMEOUT
         # Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix}, instead
         # of its own entry. The same rules as {@link #mount}. Not set by default.

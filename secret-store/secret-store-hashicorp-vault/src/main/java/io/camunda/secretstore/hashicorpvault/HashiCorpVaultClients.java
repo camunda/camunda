@@ -9,15 +9,19 @@ package io.camunda.secretstore.hashicorpvault;
 
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.camunda.secretstore.hashicorpvault.CallTimeout.VaultCall;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultStoreConfig.AuthMethod;
 import io.github.jopenlibs.vault.EnvironmentLoader;
 import io.github.jopenlibs.vault.Vault;
 import io.github.jopenlibs.vault.VaultConfig;
 import io.github.jopenlibs.vault.VaultException;
 import io.github.jopenlibs.vault.response.AuthResponse;
+import io.github.jopenlibs.vault.rest.RestException;
 import java.io.IOException;
 import java.io.Serial;
+import java.net.ConnectException;
 import java.net.http.HttpClient;
 import java.net.http.HttpClient.Version;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,10 +29,13 @@ import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.TrustManagerFactory;
 import org.jspecify.annotations.Nullable;
 
@@ -65,15 +72,17 @@ final class HashiCorpVaultClients implements AutoCloseable {
   /** Reads no environment variable and no file, so the driver uses only what it is given. */
   static final EnvironmentLoader NO_ENVIRONMENT = new NoEnvironment();
 
+  /** What a 503 means for a call, as Vault answers it also while it is sealed or not yet active. */
+  static final String SEALED_OR_NOT_READY =
+      "Vault is sealed or not ready, or a proxy in front of it has no healthy backend";
+
   private static final HexFormat HEX = HexFormat.of().withUpperCase();
 
   private final HashiCorpVaultStoreConfig config;
   private final HttpClient httpClient;
   private final String address;
   private final int readTimeoutSeconds;
-  private final ExecutorService callExecutor =
-      Executors.newCachedThreadPool(
-          Thread.ofPlatform().daemon().name("secret-store-hashicorp-vault-call-", 0).factory());
+  private final ExecutorService callExecutor;
   private final CallTimeout callTimeout;
 
   /**
@@ -81,7 +90,22 @@ final class HashiCorpVaultClients implements AutoCloseable {
    *     certificate
    */
   HashiCorpVaultClients(final HashiCorpVaultStoreConfig config) {
+    this(config, StoreIdentity.DEFAULT);
+  }
+
+  /**
+   * @param identity the store and physical tenant, named in the call threads' names
+   * @throws IllegalArgumentException if {@code caBundlePath} is set but cannot be read or holds no
+   *     certificate
+   */
+  HashiCorpVaultClients(final HashiCorpVaultStoreConfig config, final StoreIdentity identity) {
     this.config = config;
+    callExecutor =
+        Executors.newCachedThreadPool(
+            Thread.ofPlatform()
+                .daemon()
+                .name("secret-store-hashicorp-vault-call-" + identity.threadSuffix() + "-", 0)
+                .factory());
     final var configuredAddress = config.address();
     address =
         configuredAddress.endsWith("/")
@@ -182,7 +206,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
       response = bounded(what, login);
     } catch (final VaultException e) {
       // no cause: the driver's message for an HTTP error embeds the response body
-      final var message = message(what, describe(e));
+      final var message = message(what, describe(Context.SIGN_IN, e));
       final var status = e.getHttpStatusCode();
       if (status == 400 || status == 401 || status == 403) {
         throw new SignInRefusedException(message);
@@ -213,7 +237,8 @@ final class HashiCorpVaultClients implements AutoCloseable {
       lease = bounded("renew the token", () -> vault.auth().renewSelf()).getAuthLeaseDuration();
     } catch (final VaultException e) {
       // no cause: the driver's message for an HTTP error embeds the response body
-      throw new SecretStoreUnavailableException(message("renew the token", describe(e)));
+      throw new SecretStoreUnavailableException(
+          message("renew the token", describe(Context.RENEW, e)));
     }
     if (lease <= 0) {
       // a token that never expires is only possible at sign-in: a renewal of one is not asked for
@@ -253,13 +278,100 @@ final class HashiCorpVaultClients implements AutoCloseable {
     return "HashiCorp Vault is unavailable: cannot " + what + ": " + reason;
   }
 
+  /**
+   * What a failed read reports: the HTTP status, or the kind of I/O failure. The other calls use
+   * {@link #describe(Context, VaultException)}, which says more.
+   */
   static String describe(final VaultException e) {
     final var status = e.getHttpStatusCode();
     if (status != 0) {
       return "HTTP " + status;
     }
-    final var cause = e.getCause();
-    return "no usable answer (" + (cause != null ? cause : e).getClass().getSimpleName() + ")";
+    return "no usable answer (" + failureOf(e).getClass().getSimpleName() + ")";
+  }
+
+  /**
+   * Why a call other than a read failed, in words an operator can act on. Only a status and the
+   * simple name of an exception are used, never the driver's message, which embeds Vault's answer.
+   */
+  String describe(final Context context, final VaultException e) {
+    final var status = e.getHttpStatusCode();
+    if (status != 0) {
+      final var hint = hint(context, status);
+      return hint == null ? "HTTP " + status : "HTTP " + status + ": " + hint;
+    }
+    final var chain = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+    for (var t = (Throwable) e; t != null && chain.add(t); t = t.getCause()) {
+      if (t instanceof SSLException) {
+        return "TLS handshake failed ("
+            + t.getClass().getSimpleName()
+            + "): check that address matches the server certificate and that its issuer is"
+            + " trusted (ca-bundle-path, or the JVM trust store when it is not set)";
+      }
+    }
+    final var failure = failureOf(e);
+    final var name = failure.getClass().getSimpleName();
+    if (failure instanceof HttpTimeoutException) {
+      return "no answer within the call timeout (" + name + ")";
+    }
+    if (failure instanceof ConnectException) {
+      return "unreachable (" + name + ")";
+    }
+    return "no usable answer (" + name + ")";
+  }
+
+  private @Nullable String hint(final Context context, final int status) {
+    return switch (context) {
+      case SIGN_IN ->
+          switch (status) {
+            case 400, 401, 403 -> "Vault rejected the credential";
+            case 503 -> SEALED_OR_NOT_READY;
+            default -> null;
+          };
+      case RENEW ->
+          switch (status) {
+            case 403 ->
+                "Vault no longer accepts the token (expired or revoked), or its policy lacks update on"
+                    + " auth/token/renew-self";
+            case 503 -> SEALED_OR_NOT_READY;
+            default -> null;
+          };
+      case LOOKUP ->
+          switch (status) {
+            case 403 ->
+                config.authMethod() == AuthMethod.TOKEN
+                    ? "Vault rejected the token (expired, revoked, or its policy lacks"
+                        + " auth/token/lookup-self); the token method sends it as it is"
+                    : "the token is not accepted (revoked, ended, or its policy lacks"
+                        + " auth/token/lookup-self); reads may still work";
+            case 200 -> "the answer holds no token id";
+            case 503 -> SEALED_OR_NOT_READY;
+            default -> null;
+          };
+    };
+  }
+
+  /**
+   * The first throwable under the driver's own wrappers: the driver wraps every I/O failure twice,
+   * in a {@link RestException} inside the {@link VaultException}, neither of which says what went
+   * wrong.
+   */
+  private static Throwable failureOf(final VaultException e) {
+    final var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+    var failure = (Throwable) e;
+    while ((failure instanceof VaultException || failure instanceof RestException)
+        && failure.getCause() != null
+        && seen.add(failure)) {
+      failure = failure.getCause();
+    }
+    return failure;
+  }
+
+  /** The call a failure belongs to, which decides what its status means. */
+  enum Context {
+    SIGN_IN,
+    RENEW,
+    LOOKUP
   }
 
   /**
