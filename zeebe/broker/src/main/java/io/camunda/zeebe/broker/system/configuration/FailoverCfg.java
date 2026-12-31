@@ -7,7 +7,10 @@
  */
 package io.camunda.zeebe.broker.system.configuration;
 
+import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -19,12 +22,84 @@ import org.jspecify.annotations.Nullable;
 @NullMarked
 public final class FailoverCfg implements ConfigurationEntry {
 
+  /**
+   * The margin by which the detection window must exceed the time SWIM needs to mark a broker dead.
+   */
+  static final Duration DEAD_TIME_MARGIN = Duration.ofSeconds(10);
+
   private boolean enabled = false;
   private boolean automaticFailoverEnabled = true;
   private boolean automaticFailbackEnabled = true;
   private Duration detectionWindow = Duration.ofMinutes(1);
   private Duration recoveryTimeWindow = Duration.ofMinutes(1);
   private Duration cooldown = Duration.ofMinutes(5);
+
+  /**
+   * Refuses a configuration the failover cannot work with, as a failover on a wrongly shaped
+   * cluster would remove the wrong replicas. Nothing is checked while the controller is off.
+   */
+  @Override
+  public void init(final BrokerCfg globalConfig, final String brokerBase) {
+    if (!enabled) {
+      return;
+    }
+
+    requireNotNegative("detection-window", detectionWindow);
+    requireNotNegative("recovery-time-window", recoveryTimeWindow);
+    requireNotNegative("cooldown", cooldown);
+
+    final var cluster = globalConfig.getCluster();
+    if (!cluster.getSystemPartition().isEnabled()) {
+      throw refusal("needs camunda.cluster.system-partition.enabled");
+    }
+
+    final var partitioning = globalConfig.getExperimental().getPartitioning();
+    if (partitioning.getScheme() != Scheme.ZONE_AWARE) {
+      throw refusal("needs camunda.cluster.partitioning.scheme zone-aware");
+    }
+    final var zones = partitioning.getZoneAware().zones();
+    if (!isTwoDataZonesAndOneControlBroker(zones)) {
+      throw refusal(
+          "needs two data zones and a control zone with exactly one broker in"
+              + " camunda.cluster.partitioning.zone-aware.zones, but has "
+              + zones.stream()
+                  .map(
+                      zone ->
+                          "%s (%s, %d brokers)"
+                              .formatted(zone.name(), zone.role(), zone.numberOfBrokers()))
+                  .toList());
+    }
+
+    final var membership = cluster.getMembership();
+    final var deadTime =
+        membership
+            .getProbeInterval()
+            .plus(membership.getProbeTimeout().multipliedBy(3))
+            .plus(membership.getFailureTimeout());
+    if (detectionWindow.compareTo(deadTime.plus(DEAD_TIME_MARGIN)) <= 0) {
+      throw refusal(
+          ("needs camunda.cluster.failover.detection-window (%s) above the %s SWIM needs to mark"
+                  + " a broker dead plus %s")
+              .formatted(detectionWindow, deadTime, DEAD_TIME_MARGIN));
+    }
+  }
+
+  private static boolean isTwoDataZonesAndOneControlBroker(final List<ZoneCfg> zones) {
+    final var control = zones.stream().filter(ZoneCfg::isControl).toList();
+    return zones.size() == 3 && control.size() == 1 && control.get(0).numberOfBrokers() == 1;
+  }
+
+  private static void requireNotNegative(final String property, final Duration value) {
+    if (value.isNegative()) {
+      throw new IllegalArgumentException(
+          "camunda.cluster.failover.%s must not be negative, but was %s."
+              .formatted(property, value));
+    }
+  }
+
+  private static IllegalArgumentException refusal(final String reason) {
+    return new IllegalArgumentException("camunda.cluster.failover.enabled " + reason + ".");
+  }
 
   public boolean isEnabled() {
     return enabled;
