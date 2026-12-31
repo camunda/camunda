@@ -26,7 +26,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Check all PRs for conflict
-      uses: camunda/infra-global-github-actions/preview-env/conflicts@00818ae9b5eac1a6937144ae568add6f59dd1c28 # preview-env-1.1.5
+      uses: camunda/infra-global-github-actions/preview-env/conflicts@94bbc8482e0d9d29f2fc0ef6bef61c223fbc50b4 # preview-env-1.1.6
     - name: Observe build status
       if: always()
       continue-on-error: true
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Check PR for merge conflicts
-      uses: camunda/infra-global-github-actions/preview-env/conflicts@00818ae9b5eac1a6937144ae568add6f59dd1c28 # preview-env-1.1.5
+      uses: camunda/infra-global-github-actions/preview-env/conflicts@94bbc8482e0d9d29f2fc0ef6bef61c223fbc50b4 # preview-env-1.1.6
       with:
         pull-request-id: ${{ github.event.pull_request.number }}
     - name: Checkout
