@@ -14,6 +14,7 @@ import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.partition.RaftPartitionConfig;
 import io.atomix.raft.protocol.ConfigureRequest;
+import io.atomix.raft.protocol.PollRequest;
 import io.atomix.raft.protocol.TestRaftProtocolFactory;
 import io.atomix.raft.protocol.TestRaftServerProtocol;
 import io.atomix.raft.protocol.VersionedAppendRequest;
@@ -303,6 +304,14 @@ final class RaftFirstConfigurationEntryTest {
               (votesBlocked.get() ? receiver.equals(id3) : request.candidate().equals(id3))
                   ? CompletableFuture.failedFuture(new IllegalStateException("blocked"))
                   : CompletableFuture.completedFuture(null));
+      // without votes the other survivor cannot win, but a poll that B accepts still lets it start
+      // elections, whose terms can stay ahead of B's
+      protocol.interceptDelivery(
+          PollRequest.class,
+          (receiver, request) ->
+              votesBlocked.get() && receiver.equals(id3)
+                  ? CompletableFuture.failedFuture(new IllegalStateException("blocked"))
+                  : CompletableFuture.completedFuture(null));
     }
     final var started = startCluster(true, new CopyOnWriteArrayList<>());
     final var first = awaitLeaderOnly(started);
@@ -342,9 +351,14 @@ final class RaftFirstConfigurationEntryTest {
                         .findFirst()
                         .orElse(null),
                 java.util.Objects::nonNull);
-    Awaitility.await("B has the configuration entry")
+    // the whole log, or the other survivor would reject B for having a shorter one
+    Awaitility.await("B has the log of that leader, with the configuration entry")
         .atMost(Duration.ofSeconds(20))
-        .untilAsserted(() -> assertThat(entryTypes(target)).contains("configuration"));
+        .untilAsserted(
+            () ->
+                assertThat(entryTypes(target))
+                    .contains("configuration")
+                    .isEqualTo(entryTypes(second)));
     votesBlocked.set(true); // the other survivor cannot win, so that B has to
     stop(second);
 
