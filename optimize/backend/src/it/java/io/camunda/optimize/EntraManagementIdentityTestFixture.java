@@ -204,6 +204,36 @@ public final class EntraManagementIdentityTestFixture {
         "api://" + optimizeClientId() + "/.default");
   }
 
+  /** A client's token for another resource, e.g. the Web Modeler API. */
+  public static String clientToken(final String client, final String scope) {
+    final String key = client.toUpperCase().replace('-', '_');
+    return clientToken(env(key + "_CLIENT_ID"), env(key + "_CLIENT_SECRET"), scope);
+  }
+
+  /**
+   * A client's token from the v1 endpoint. Entra issues the version the resource app asks for in
+   * its manifest ({@code requestedAccessTokenVersion}), whatever the endpoint, so this is only a v1
+   * token when the Optimize app is left at the default of a new app registration.
+   */
+  public static String v1ClientToken(final String client) {
+    final String key = client.toUpperCase().replace('-', '_');
+    return token(
+        "https://login.microsoftonline.com/" + env("ENTRA_TENANT_ID") + "/oauth2/token",
+        Map.of(
+            "grant_type",
+            "client_credentials",
+            "client_id",
+            env(key + "_CLIENT_ID"),
+            "client_secret",
+            env(key + "_CLIENT_SECRET"),
+            "resource",
+            "api://" + optimizeClientId()));
+  }
+
+  public static String webModelerAudience() {
+    return env("WEBMODELER_API_AUDIENCE");
+  }
+
   /** The token of the client the migration reads Management Identity with. */
   public static String migrationClientToken() {
     return clientToken(
@@ -277,8 +307,9 @@ public final class EntraManagementIdentityTestFixture {
   }
 
   /**
-   * The rules of an Entra install: by group, by object id, by user name, by client. The devops rule
-   * uses CONTAINS, which the access store cannot express, and frank's groups overflow his token.
+   * The rules of an Entra install: by group, by object id, by user name, by client. MI never
+   * matches the EQUALS rules on the groups list claim, only the CONTAINS one, and frank's groups
+   * overflow his token.
    */
   private static void seed() throws Exception {
     final var mi =
@@ -316,6 +347,10 @@ public final class EntraManagementIdentityTestFixture {
   }
 
   private static String token(final Map<String, String> form) {
+    return token(tokenUri(), form);
+  }
+
+  private static String token(final String tokenUri, final Map<String, String> form) {
     final String body =
         String.join(
             "&",
@@ -323,7 +358,7 @@ public final class EntraManagementIdentityTestFixture {
     try (final var http = HttpClient.newHttpClient()) {
       final var response =
           http.send(
-              HttpRequest.newBuilder(URI.create(tokenUri()))
+              HttpRequest.newBuilder(URI.create(tokenUri))
                   .header("Content-Type", "application/x-www-form-urlencoded")
                   .POST(HttpRequest.BodyPublishers.ofString(body))
                   .build(),
