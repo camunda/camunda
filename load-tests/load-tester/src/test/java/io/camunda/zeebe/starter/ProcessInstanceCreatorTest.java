@@ -35,7 +35,6 @@ import java.net.ConnectException;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.apache.logging.log4j.Level;
-import org.apache.logging.log4j.core.LogEvent;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -87,16 +86,36 @@ class ProcessInstanceCreatorTest {
   }
 
   @Test
-  void shouldWarnAboutStartFailingAfterStartsWereSkipped() {
-    // given — no response yet, so requests pile up to the limit and further starts are skipped,
-    // which is logged at debug level
+  void shouldWarnAboutSkippedStarts() {
+    // given
     final var response = new HttpCamundaFuture<ProcessInstanceEvent>();
-    final var starterProperties = starterProperties();
-    starterProperties.setRate(100);
-    starterProperties.setWorkloadModel(WorkloadModel.CLOSED);
     final var registry = new SimpleMeterRegistry();
-    try (final var logs = LogRecorder.withDebugEnabled(ProcessInstanceCreator.class);
-        final var creator = newCreator(starterProperties, response, registry)) {
+    try (final var logs = LogRecorder.of(ProcessInstanceCreator.class);
+        final var creator = newCreatorLimitedTo100InFlight(response, registry)) {
+      // when — no response arrives, so requests pile up to the limit
+      creator.start();
+      // A skip is counted before it is logged, so only the second one shows that a line was logged.
+      await().until(() -> skippedStarts(registry) >= 2);
+
+      // then
+      assertThat(logs.events())
+          .singleElement()
+          .satisfies(
+              event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getMessage().getFormattedMessage())
+                    .contains("100 requests are already in flight");
+              });
+    }
+  }
+
+  @Test
+  void shouldWarnAboutStartFailingAfterStartsWereSkipped() {
+    // given — no response yet, so requests pile up to the limit and further starts are skipped
+    final var response = new HttpCamundaFuture<ProcessInstanceEvent>();
+    final var registry = new SimpleMeterRegistry();
+    try (final var logs = LogRecorder.of(ProcessInstanceCreator.class);
+        final var creator = newCreatorLimitedTo100InFlight(response, registry)) {
       creator.start();
       // A skip is counted before it is logged, so only the second one shows that a line was logged.
       await().until(() -> skippedStarts(registry) >= 2);
@@ -106,9 +125,10 @@ class ProcessInstanceCreatorTest {
 
       // then
       assertThat(logs.events())
-          .singleElement()
-          .extracting(LogEvent::getLevel)
-          .isEqualTo(Level.WARN);
+          .extracting(event -> event.getMessage().getFormattedMessage())
+          .satisfiesExactly(
+              skipped -> assertThat(skipped).startsWith("Skipping process instance creation"),
+              failed -> assertThat(failed).startsWith("Error on creating new process instance"));
     }
   }
 
@@ -137,6 +157,14 @@ class ProcessInstanceCreatorTest {
     final var response = new HttpCamundaFuture<ProcessInstanceEvent>();
     response.completeExceptionally(failure);
     return newCreator(starterProperties(), response, registry);
+  }
+
+  private static ProcessInstanceCreator newCreatorLimitedTo100InFlight(
+      final HttpCamundaFuture<ProcessInstanceEvent> response, final SimpleMeterRegistry registry) {
+    final var starterProperties = starterProperties();
+    starterProperties.setRate(100);
+    starterProperties.setWorkloadModel(WorkloadModel.CLOSED);
+    return newCreator(starterProperties, response, registry);
   }
 
   private static StarterProperties starterProperties() {

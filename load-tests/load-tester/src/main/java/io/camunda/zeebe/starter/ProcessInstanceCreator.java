@@ -125,7 +125,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
         () -> {
           if (!inFlight.tryAcquire()) {
             processInstancesSkippedCounter.increment();
-            skippedLogger.debug(
+            skippedLogger.warn(
                 "Skipping process instance creation, {} requests are already in flight",
                 starterCfg.getMaxInFlightRequests());
             return;
