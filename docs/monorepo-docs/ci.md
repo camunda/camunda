@@ -526,7 +526,7 @@ Workflows log in to Vault with JWT/OIDC. AppRole (`VAULT_ROLE_ID` / `VAULT_SECRE
   ```
 
 * The shared actions (`setup-build`, `observe-build-status`, `gcs-build-cache-auth`, …) take the JWT inputs `vault-jwt-role` / `vault-jwt-path` / `vault-jwt-audience` (or `secret_vault_jwtRole` / `secret_vault_jwtPath` / `secret_vault_jwtAudience`), on `main` and all `stable/*` branches.
-* A job that runs an AI agent never holds `id-token: write`. A separate job logs in and hands the agent its secrets through [`vault-wrapped-secrets`](https://docs.int.camunda.com/docs/vault/vault-secrets-in-agentic-workflows).
+* A job that runs an AI agent never holds `id-token: write`. A separate job logs in and hands the agent its secrets through [`vault-wrapped-secrets`](https://docs.int.camunda.com/docs/vault/vault-secrets-in-agentic-workflows). See [Workflows that run an AI agent](#workflows-that-run-an-ai-agent) for the other rules.
 
 Related resources:
 
@@ -627,6 +627,54 @@ Every GHA workflow job is given a `GITHUB_TOKEN` environment variable with a val
 This [GHA trigger](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/) disables safeguards that combined with other factors can lead to compromise of CI, repository and secret integrity.
 
 For this reason we avoid using this trigger to minimize the attack surface and security risks.
+
+### Workflows that run an AI agent
+
+An AI agent (Claude Code, Copilot CLI, gh-aw or similar) acts on the text it reads. In CI much of that text comes from outside the team: PR titles and bodies, issues, comments, branch names and CI logs. If the same job can also reach credentials or write back, that text can make the agent leak a secret, push a change or post a message nobody intended. Assume the agent can do anything its job allows, and keep that small.
+
+These golden rules apply to every job that runs an agent, and to every job that runs code or uses files the agent produced in the same workflow run, before a person reviewed them. Check the workflow file, the scripts, actions and prompts it uses, and its copies on `stable/*` branches.
+
+**Input**
+
+* Accept only the triggers and inputs the workflow needs. Check PR numbers, branches, refs, run IDs and free-text inputs (state, base, name pattern, author) before any code from them runs. Take extra care with `pull_request_target`, `issue_comment`, `issues` and `workflow_run`.
+* Pass event and input text (titles, bodies, comments, branch names) through `env:`. Never put it into `run:`, prompts or agent settings with `${{ }}`.
+* Take prompts, agent rules, scripts and setup actions from the base branch, not from the PR.
+
+**Access**
+
+* The agent job holds only the model key. Push, GitHub App and Slack tokens belong in a separate job.
+* No `id-token: write` in the agent job, or in a job that runs what the agent produced: with it, any process in the job can log in to Vault. A separate job logs in and hands over only what is needed through [`vault-wrapped-secrets`](https://docs.int.camunda.com/docs/vault/vault-secrets-in-agentic-workflows).
+* No personal access tokens: the camunda org does not allow them. Use a GitHub App token.
+* Set `persist-credentials: false` on `actions/checkout`, and keep tokens out of git config while branch code or the agent runs.
+* No permission bypass (`--dangerously-skip-permissions`, unrestricted Bash) in a job that holds secrets.
+* Limit outbound network to an allowlist, and make sure the agent can't undo it: on GitHub-hosted runners the default user has passwordless `sudo`.
+* Set `permissions:` on every job: the repository default token can write.
+* Pin external actions to a commit SHA and tools to a version: no `@main`, `@latest`, `npx <pkg>@latest` or `curl | sh`. Local actions and same-repository reusable workflows follow the usual exceptions.
+* Fail a job that mints or wraps secrets when step debug logging is on (`runner.debug`): debug logs print job outputs, wrap tokens included, and the logs of this repository are public.
+
+**Output**
+
+* The agent does not push, comment, label or post. It writes its output to files, and a separate job checks them and does the writes.
+* Later steps treat files the agent wrote (verdicts, scores, labels) as untrusted input.
+* gh-aw: limit `safe-outputs` to what the workflow needs, and set `threat-detection: continue-on-error: false`. In gh-aw v0.88.2, which our workflows use, a failed or missing scan with the default only warns, and the writes go ahead.
+* Reviews comment by default (`allowed-events: [COMMENT]`). Use `REQUEST_CHANGES` only when blocking the merge is the purpose of the workflow, for example a breaking-change gate, and say so in the workflow.
+
+**Traces**
+
+Logs show what an agent did, so keep them where you can. They are a leak risk only when the agent can read something restricted. Before you publish agent logs, transcripts or the workspace as artifacts or step summaries, check:
+
+* Is the repository public, and who can download its artifacts, step summaries and run logs?
+* What can the agent read: only public data (public PR and issue text), or also restricted data (Vault secrets, internal Slack, private repositories, customer data, environment variables)?
+* Does the job hold secrets the agent could print (environment, files, git config)? If so, remove them first.
+* Who needs the logs, and for how long? Could they go somewhere private?
+
+Publish agent logs only when the agent can read public data and nothing else. Otherwise remove the restricted access from the job first. If the agent still needs it, keep its logs in private storage. If the tool can't keep them private, don't publish them, or don't give the agent the restricted access. A short retention is only an extra control: anyone can copy a public log before it expires.
+
+**Ownership**
+
+* Give the workflow an `# owner:` header and a `CODEOWNERS` entry that covers the workflow, its scripts and its prompts.
+
+For an exception to these rules, ask the Monorepo CI DRI first and write the reason in the workflow.
 
 ### Usage of Third Party GitHub Actions
 

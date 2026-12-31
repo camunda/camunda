@@ -9,6 +9,8 @@ Use this skill when a user asks to create, update, debug, or upgrade GitHub Agen
 
 This skill is a dispatcher: identify the task type, load the matching `.github/aw/*.md` file, and follow it directly. Keep responses concise and ask a clarifying question if the correct prompt is unclear.
 
+Camunda rules come first: before you create, update or review a workflow, follow "Workflows that Run an AI Agent" in the `ci-security-compliance` skill. gh-aw defaults don't meet them on their own; for example, in gh-aw v0.88.2 a failed threat-detection scan only warns and the writes go ahead, unless `threat-detection: continue-on-error: false` is set.
+
 Read only the files you need:
 Load these files from `github/gh-aw` (they are not available locally).
 
