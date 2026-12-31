@@ -19,11 +19,14 @@ import io.camunda.it.util.TestHelper;
 import io.camunda.management.backups.BackupInfo;
 import io.camunda.management.backups.StateCode;
 import io.camunda.zeebe.dynamic.nodeid.repository.s3.S3NodeIdRepository;
+import io.camunda.zeebe.protocol.record.intent.CommandDistributionIntent;
+import io.camunda.zeebe.protocol.record.intent.DeploymentIntent;
 import io.camunda.zeebe.qa.util.actuator.BackupActuator;
 import io.camunda.zeebe.qa.util.cluster.TestCluster;
 import io.camunda.zeebe.qa.util.cluster.TestRestoreApp;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration;
 import io.camunda.zeebe.qa.util.junit.ZeebeIntegration.TestZeebe;
+import io.camunda.zeebe.test.util.record.RecordingExporter;
 import io.camunda.zeebe.util.FileUtil;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -113,7 +116,8 @@ public final class S3NodeIdProviderRestoreAcceptanceIT {
 
     // given - deploy process and create instances
     try (final var client = testCluster.newClientBuilder().build()) {
-      TestHelper.deployResource(client, "process/service_tasks_v1.bpmn");
+      final var deployment = TestHelper.deployResource(client, "process/service_tasks_v1.bpmn");
+      awaitDeploymentDistributed(deployment.getKey());
 
       for (int i = 0; i < processInstancesCount; i++) {
         TestHelper.startProcessInstance(client, "service_tasks_v1");
@@ -135,6 +139,17 @@ public final class S3NodeIdProviderRestoreAcceptanceIT {
 
     // then - verify process instances can be completed
     assertThatJobsFromAllInstancesCanBeActivated(processInstancesCount);
+  }
+
+  /** A partition rejects creating an instance of a process that it has not received yet. */
+  private static void awaitDeploymentDistributed(final long deploymentKey) {
+    RecordingExporter.await(Duration.ofSeconds(30))
+        .until(
+            () ->
+                RecordingExporter.commandDistributionRecords(CommandDistributionIntent.FINISHED)
+                    .withDistributionIntent(DeploymentIntent.CREATE)
+                    .withRecordKey(deploymentKey)
+                    .exists());
   }
 
   private void assertThatJobsFromAllInstancesCanBeActivated(final int processInstancesCount) {
