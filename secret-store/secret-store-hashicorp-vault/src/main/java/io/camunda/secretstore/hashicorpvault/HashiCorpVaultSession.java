@@ -285,7 +285,7 @@ final class HashiCorpVaultSession implements AutoCloseable {
   @Override
   public void close() {
     closed = true;
-    metrics.markClosed();
+    metrics.close();
     firstSignIn.complete(false);
     scheduler.shutdownNow();
     current.set(null);

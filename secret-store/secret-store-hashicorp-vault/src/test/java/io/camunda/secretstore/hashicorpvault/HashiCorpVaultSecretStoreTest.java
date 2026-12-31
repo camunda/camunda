@@ -206,7 +206,7 @@ final class HashiCorpVaultSecretStoreTest {
           .hasMessageContaining("closed");
       assertThatThrownBy(() -> clients.get().bounded("check", () -> "unused"))
           .isInstanceOf(SecretStoreUnavailableException.class);
-      assertThat(registry.get("camunda.secret.store.token.remaining").gauge().value()).isNaN();
+      assertThat(registry.getMeters()).as("meters of a store that was never returned").isEmpty();
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(

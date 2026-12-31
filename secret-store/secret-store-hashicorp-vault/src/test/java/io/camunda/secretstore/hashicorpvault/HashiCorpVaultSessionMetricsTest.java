@@ -253,7 +253,7 @@ final class HashiCorpVaultSessionMetricsTest {
   }
 
   @Test
-  void shouldReportNoRemainingLifetimeOnceClosed() throws Exception {
+  void shouldRemoveItsMetersOnceClosed() throws Exception {
     // given
     final var registry = new SimpleMeterRegistry();
     try (final var vault = StubVault.http()) {
@@ -262,12 +262,13 @@ final class HashiCorpVaultSessionMetricsTest {
       try (final var running = started(config, Map.of("SECRET", "s"), registry, MIN_DELAY)) {
         awaitSignedIn(running);
         assertThat(tokenRemaining(registry)).isGreaterThan(3000);
+        assertThat(registry.getMeters()).as("meters while open").hasSize(3);
 
         // when: closed here, and again when the try ends, as a failed assertion would leave it
         running.close();
 
         // then
-        assertThat(tokenRemaining(registry)).isNaN();
+        assertThat(registry.getMeters()).as("meters left after close").isEmpty();
       }
     }
   }

@@ -8,6 +8,7 @@
 package io.camunda.secretstore.hashicorpvault;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 /** The token's remaining lifetime, against a clock the test moves. */
 final class HashiCorpVaultMetricsTest {
 
+  private static final String SIGNIN_FAILURES = "camunda.secret.store.signin.failures";
   private static final String REMAINING = "camunda.secret.store.token.remaining";
   private static final long SECOND = 1_000_000_000L;
 
@@ -68,14 +70,75 @@ final class HashiCorpVaultMetricsTest {
 
   @Test
   void shouldReportNoValueOnceClosed() {
-    // given
+    // given: a scrape that holds the gauge, as one that began before the close would
     metrics.tokenLeased(clock.get(), 3600);
+    final var gauge = registry.get(REMAINING).tag("store", "the-store").gauge();
+    assertThat(gauge.value()).isEqualTo(3600.0);
 
     // when
-    metrics.markClosed();
+    metrics.close();
 
     // then
-    assertThat(remaining()).isNaN();
+    assertThat(gauge.value()).isNaN();
+  }
+
+  @Test
+  void shouldRemoveItsMetersFromTheRegistryOnClose() {
+    // given
+    assertThat(registry.getMeters()).as("the three meters of the store, before").hasSize(3);
+
+    // when
+    metrics.close();
+
+    // then
+    assertThat(registry.getMeters()).as("meters left after close").isEmpty();
+  }
+
+  @Test
+  void shouldKeepTheMetersOfAnotherStoreOnClose() {
+    // given: a second store in the same registry, which has counted a failure
+    final var other = new HashiCorpVaultMetrics(registry, "another-store", clock::get);
+    other.signInFailed();
+
+    // when
+    metrics.close();
+
+    // then: its three meters are still there, and its counter still counts
+    assertThat(registry.getMeters()).hasSize(3);
+    other.signInFailed();
+    assertThat(
+            registry
+                .get("camunda.secret.store.signin.failures")
+                .tag("store", "another-store")
+                .counter()
+                .count())
+        .isEqualTo(2.0);
+  }
+
+  @Test
+  void shouldNotRemoveTheMetersOfAStoreRegisteredSinceWhenClosedAgain() {
+    // given: closed, and then a store with the same id registered its meters in the registry
+    metrics.close();
+    final var replacement = new HashiCorpVaultMetrics(registry, "the-store", clock::get);
+    replacement.signInFailed();
+
+    // when
+    metrics.close();
+
+    // then
+    assertThat(registry.getMeters()).as("meters of the replacement").hasSize(3);
+    assertThat(registry.get(SIGNIN_FAILURES).tag("store", "the-store").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  void shouldNotFailWhenClosedAgain() {
+    // given
+    metrics.close();
+
+    // when / then
+    assertThatCode(metrics::close).doesNotThrowAnyException();
+    assertThat(registry.getMeters()).isEmpty();
   }
 
   @Test
