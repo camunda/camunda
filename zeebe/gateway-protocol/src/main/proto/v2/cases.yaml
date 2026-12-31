@@ -8,7 +8,9 @@ paths:
         - Case
       operationId: getCase
       x-required-permissions:
-        - { resourceType: PROCESS_DEFINITION, permissionType: READ_PROCESS_INSTANCE }
+        - anyOf:
+            - { resourceType: PROCESS_DEFINITION, permissionType: READ_CASE }
+            - { resourceType: PROCESS_DEFINITION, permissionType: READ_PROCESS_INSTANCE }
       security:
         - bearerAuth: []
         - basicAuth: []
@@ -53,7 +55,9 @@ paths:
       operationId: searchCases
       x-permission-enforcement: filter
       x-required-permissions:
-        - { resourceType: PROCESS_DEFINITION, permissionType: READ_PROCESS_INSTANCE }
+        - anyOf:
+            - { resourceType: PROCESS_DEFINITION, permissionType: READ_CASE }
+            - { resourceType: PROCESS_DEFINITION, permissionType: READ_PROCESS_INSTANCE }
       security:
         - bearerAuth: []
         - basicAuth: []

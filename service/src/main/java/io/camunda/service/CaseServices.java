@@ -7,8 +7,8 @@
  */
 package io.camunda.service;
 
-import static io.camunda.security.core.auth.RequiredAuthorization.withRequiredAuthorization;
 import static io.camunda.service.authorization.Authorizations.CASE_READ_AUTHORIZATION;
+import static io.camunda.service.authorization.Authorizations.CASE_READ_PROCESS_INSTANCE_AUTHORIZATION;
 
 import io.camunda.search.clients.CaseSearchClient;
 import io.camunda.search.entities.CaseEntity;
@@ -16,11 +16,24 @@ import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.auth.BrokerRequestAuthorizationConverter;
+import io.camunda.security.core.auth.condition.AuthorizationCondition;
+import io.camunda.security.core.auth.condition.AuthorizationConditions;
 import io.camunda.service.search.core.SearchQueryService;
 import io.camunda.service.security.SecurityContextProvider;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 
 public final class CaseServices extends SearchQueryService<CaseServices, CaseQuery, CaseEntity> {
+
+  /**
+   * A case is readable with {@code READ_CASE} or {@code READ_PROCESS_INSTANCE} on its process
+   * definition. {@code READ_PROCESS_INSTANCE} stays sufficient, so clusters that granted it before
+   * {@code READ_CASE} existed need no new authorizations.
+   */
+  static final AuthorizationCondition CASE_READ_AUTHORIZATIONS =
+      AuthorizationConditions.anyOf(
+          CASE_READ_AUTHORIZATION.withResourceIdSupplier(CaseEntity::processDefinitionId),
+          CASE_READ_PROCESS_INSTANCE_AUTHORIZATION.withResourceIdSupplier(
+              CaseEntity::processDefinitionId));
 
   private final CaseSearchClient caseSearchClient;
 
@@ -46,9 +59,7 @@ public final class CaseServices extends SearchQueryService<CaseServices, CaseQue
             caseSearchClient
                 .withSecurityContext(
                     securityContextProvider.provideSecurityContext(
-                        authentication,
-                        withRequiredAuthorization(
-                            CASE_READ_AUTHORIZATION, CaseEntity::processDefinitionId)))
+                        authentication, CASE_READ_AUTHORIZATIONS))
                 .getCase(caseKey));
   }
 
@@ -60,7 +71,7 @@ public final class CaseServices extends SearchQueryService<CaseServices, CaseQue
             caseSearchClient
                 .withSecurityContext(
                     securityContextProvider.provideSecurityContext(
-                        authentication, CASE_READ_AUTHORIZATION))
+                        authentication, CASE_READ_AUTHORIZATIONS))
                 .searchCases(query));
   }
 }

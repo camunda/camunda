@@ -127,7 +127,8 @@ public class IdentitySetupInitializeDefaultsTest {
                         PermissionType.MODIFY_PROCESS_INSTANCE,
                         PermissionType.DELETE_PROCESS_INSTANCE,
                         PermissionType.SUSPEND_PROCESS_INSTANCE,
-                        PermissionType.SUSPEND_PROCESS_DEFINITION),
+                        PermissionType.SUSPEND_PROCESS_DEFINITION,
+                        PermissionType.READ_CASE),
             auth ->
                 Assertions.assertThat(auth)
                     .hasResourceType(AuthorizationResourceType.DECISION_REQUIREMENTS_DEFINITION)
@@ -303,7 +304,8 @@ public class IdentitySetupInitializeDefaultsTest {
                     .hasOnlyPermissionTypes(
                         PermissionType.READ_PROCESS_DEFINITION,
                         PermissionType.READ_PROCESS_INSTANCE,
-                        PermissionType.READ_USER_TASK),
+                        PermissionType.READ_USER_TASK,
+                        PermissionType.READ_CASE),
             auth ->
                 Assertions.assertThat(auth)
                     .hasResourceType(AuthorizationResourceType.DECISION_REQUIREMENTS_DEFINITION)

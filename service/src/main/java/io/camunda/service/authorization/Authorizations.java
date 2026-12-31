@@ -84,6 +84,9 @@ public abstract class Authorizations {
       BATCH_OPERATION_READ_AUTHORIZATION = RequiredAuthorization.of(a -> a.batchOperation().read());
 
   public static final RequiredAuthorization<CaseEntity> CASE_READ_AUTHORIZATION =
+      RequiredAuthorization.of(a -> a.processDefinition().readCase());
+
+  public static final RequiredAuthorization<CaseEntity> CASE_READ_PROCESS_INSTANCE_AUTHORIZATION =
       RequiredAuthorization.of(a -> a.processDefinition().readProcessInstance());
 
   public static final RequiredAuthorization<Object> COMPONENT_ACCESS_AUTHORIZATION =

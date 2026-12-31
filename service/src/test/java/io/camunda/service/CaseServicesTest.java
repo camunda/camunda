@@ -8,8 +8,8 @@
 package io.camunda.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,15 +20,16 @@ import io.camunda.search.entities.CaseEntity.CaseState;
 import io.camunda.search.query.CaseQuery;
 import io.camunda.search.query.SearchQueryResult;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.auth.SecurityContext;
-import io.camunda.service.authorization.Authorizations;
+import io.camunda.security.core.auth.condition.AnyOfAuthorizationCondition;
 import io.camunda.service.security.SecurityContextProvider;
 import io.camunda.zeebe.broker.client.api.BrokerClient;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 public final class CaseServicesTest {
 
@@ -55,14 +56,14 @@ public final class CaseServicesTest {
   }
 
   @Test
-  public void shouldGetCaseWithReadAuthorizationOnItsProcessDefinition() {
+  public void shouldGetCaseWithCaseReadAuthorizations() {
     // given
     final var entity =
         new CaseEntity(42L, 24L, "loan", "tenant", null, null, CaseState.ACTIVE, List.of());
     final var securityContext = mock(SecurityContext.class);
     final var scopedClient = mock(CaseSearchClient.class);
     when(securityContextProvider.provideSecurityContext(
-            eq(authentication), any(RequiredAuthorization.class)))
+            authentication, CaseServices.CASE_READ_AUTHORIZATIONS))
         .thenReturn(securityContext);
     when(client.withSecurityContext(securityContext)).thenReturn(scopedClient);
     when(scopedClient.getCase(entity.caseKey())).thenReturn(entity);
@@ -72,23 +73,16 @@ public final class CaseServicesTest {
 
     // then
     assertThat(result).isEqualTo(entity);
-    verify(scopedClient).getCase(entity.caseKey());
-    final ArgumentCaptor<RequiredAuthorization<CaseEntity>> captor = ArgumentCaptor.captor();
-    verify(securityContextProvider).provideSecurityContext(eq(authentication), captor.capture());
-    final var required = captor.getValue();
-    assertThat(required.resourceType())
-        .isEqualTo(Authorizations.CASE_READ_AUTHORIZATION.resourceType());
-    assertThat(required.permissionType())
-        .isEqualTo(Authorizations.CASE_READ_AUTHORIZATION.permissionType());
-    assertThat(required.resourceIdSupplier().apply(entity)).isEqualTo("loan");
+    verify(securityContextProvider)
+        .provideSecurityContext(authentication, CaseServices.CASE_READ_AUTHORIZATIONS);
   }
 
   @Test
-  public void shouldSearchCasesWithReadProcessInstanceAuthorization() {
+  public void shouldSearchCasesWithCaseReadAuthorizations() {
     // given
     final var securityContext = mock(SecurityContext.class);
     when(securityContextProvider.provideSecurityContext(
-            authentication, Authorizations.CASE_READ_AUTHORIZATION))
+            authentication, CaseServices.CASE_READ_AUTHORIZATIONS))
         .thenReturn(securityContext);
     final var caseEntity =
         new CaseEntity(1L, 2L, "loan", "tenant", null, null, CaseState.ACTIVE, List.of());
@@ -102,7 +96,36 @@ public final class CaseServicesTest {
     // then
     assertThat(searchResult).isEqualTo(result);
     verify(securityContextProvider)
-        .provideSecurityContext(authentication, Authorizations.CASE_READ_AUTHORIZATION);
+        .provideSecurityContext(authentication, CaseServices.CASE_READ_AUTHORIZATIONS);
     verify(client).withSecurityContext(securityContext);
+  }
+
+  @Test
+  public void shouldAuthorizeCaseReadsWithReadCaseOrReadProcessInstanceOnTheProcessDefinition() {
+    // given
+    final var entity =
+        new CaseEntity(42L, 24L, "loan", "tenant", null, null, CaseState.ACTIVE, List.of());
+
+    // when
+    final var condition = CaseServices.CASE_READ_AUTHORIZATIONS;
+
+    // then
+    assertThat(condition).isInstanceOf(AnyOfAuthorizationCondition.class);
+    assertThat(condition.authorizations())
+        .extracting(RequiredAuthorization::resourceType, RequiredAuthorization::permissionType)
+        .containsExactly(
+            tuple(AuthorizationResourceType.PROCESS_DEFINITION, PermissionType.READ_CASE),
+            tuple(
+                AuthorizationResourceType.PROCESS_DEFINITION,
+                PermissionType.READ_PROCESS_INSTANCE));
+    assertThat(condition.authorizations())
+        .allSatisfy(
+            authorization -> assertThat(resourceIdOf(authorization, entity)).isEqualTo("loan"));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static String resourceIdOf(
+      final RequiredAuthorization<?> authorization, final CaseEntity entity) {
+    return ((RequiredAuthorization<CaseEntity>) authorization).resourceIdSupplier().apply(entity);
   }
 }

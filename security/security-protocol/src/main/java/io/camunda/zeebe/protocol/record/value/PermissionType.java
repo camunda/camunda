@@ -46,6 +46,7 @@ public enum PermissionType {
   MODIFY_PROCESS_INSTANCE,
 
   READ(true),
+  READ_CASE(true),
   READ_DECISION_DEFINITION(true),
   READ_DECISION_INSTANCE(true),
   READ_JOB_METRIC(true),

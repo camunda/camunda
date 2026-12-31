@@ -68,7 +68,8 @@ public enum AuthorizationResourceType {
       PermissionType.CANCEL_PROCESS_INSTANCE,
       PermissionType.DELETE_PROCESS_INSTANCE,
       PermissionType.SUSPEND_PROCESS_INSTANCE,
-      PermissionType.SUSPEND_PROCESS_DEFINITION),
+      PermissionType.SUSPEND_PROCESS_DEFINITION,
+      PermissionType.READ_CASE),
   RESOURCE(
       PermissionType.CREATE,
       PermissionType.READ,
