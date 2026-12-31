@@ -235,7 +235,7 @@ jobs:
 
       - name: "Read Java / Version Info"
         id: "pom-info"
-        uses: YunaBraska/java-info-action@edd468c7de6a4899aba16783c6dea2c9ebf7d194 # 3.0.15
+        uses: YunaBraska/java-info-action@0712605b349967fa35a8f1820d7c7759704c2d72 # 3.0.16
         with:
           work-dir: ./optimize
 
