@@ -45,6 +45,7 @@ const KNOWN_SECTIONS = new Set(
   [
     ...REQUIRED_SECTIONS,
     'Discovered by',
+    'Discovery method',
     'Workaround',
     'Rootcause',
     'Solution ideas',

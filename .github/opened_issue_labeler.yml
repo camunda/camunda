@@ -76,7 +76,21 @@ discovered-by/chaos-day:
   '(Chaos Days\+)'
 discovered-by/gameday:
   '(Game Day\+)'
-qa/automation-found:
-  '(QA Automation Found\+)'
-discovered-by/manual-testing:
+qa/pr-testing-found:
+  '(PR Testing\+)'
+qa/epic-testing-found:
+  '(Epic Testing\+)'
+qa/pr-testbench-found:
+  '(PR Testbench\+)'
+qa/nightly-testing-found:
+  '(Nightly Testing\+)'
+qa/release-testing-found:
+  '(Release Testing\+)'
+qa/manual-testing-found:
   '(Manual Testing\+)'
+qa/unit-integration-found:
+  '(Unit and Integration Tests\+)'
+qa/automation-found:
+  '(Automated\+)'
+qa/manual-found:
+  '(Manual\+)'

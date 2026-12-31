@@ -20,7 +20,8 @@ gh issue view <issue_number> --repo <owner>/<repo> --json labels,issueType
 | `likelihood/*`  | `high` \| `mid` \| `low` \| `unknown` — how often it fires             |
 | `component/*`   | owning module — see the Module map in `docs/architecture/overview.md` and the hints below |
 | `affects/8.x`   | release lines the bug affects                                        |
-| `discovered-by/*` | how the bug surfaced (load tests, chaos day, gameday, manual, QA automation) |
+| `discovered-by/*` | how the bug surfaced (load tests, chaos day, gameday)            |
+| `qa/*-found`    | testing gate that found the bug, plus `qa/automation-found` or `qa/manual-found` for whether automation or a person found it |
 
 `component/*` labels don't map 1:1 to the Module map. Zeebe-internal labels live under `zeebe/`:
 
