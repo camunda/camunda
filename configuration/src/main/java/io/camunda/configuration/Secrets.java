@@ -1341,8 +1341,18 @@ public class Secrets {
     private @Nullable String pathPrefix;
 
     /**
-     * Opt-in: when set, every reference is a field of this one entry, under {@link #pathPrefix},
-     * instead of its own entry. The same rules as {@link #mount}. Not set by default.
+     * Opt-in: when set, every reference is a field of this one entry instead of its own entry. The
+     * entry is found at the mount, then the path prefix (joined as written, with no {@code /}
+     * added), then this path. The path follows the rules of {@code mount}. Not set by default.
+     *
+     * <p>Whoever can reference the store can read every field of the entry, and an entry that Vault
+     * denies or does not have fails every reference alike.
+     *
+     * <p>The reference is the field name, so the {@code field} setting is not used. The store
+     * refuses only an empty reference, although the resolve endpoint accepts only letters, digits,
+     * {@code _} and {@code -} in a name. A missing field or an empty value is not found, and a
+     * value that is not text is invalid, for that reference only; any other value, whitespace
+     * included, is returned unchanged.
      */
     private @Nullable String containerPath;
 

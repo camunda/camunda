@@ -12,8 +12,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import io.camunda.secretstore.SecretErrorCode;
-import io.camunda.secretstore.SecretResolutionResult.Failed;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -65,40 +63,18 @@ final class HashiCorpVaultSecretStoreTest {
 
   @Test
   void shouldListNoNamesUntilListingIsImplemented() {
-    // given
-    try (final var store = signedInStore("token-1", null)) {
+    for (final var containerPath : new String[] {null, "camunda-secrets"}) {
+      // given
+      try (final var store = signedInStore("token-1", containerPath)) {
 
-      // when
-      await()
-          .untilAsserted(
-              () -> assertThatCode(() -> store.resolve(Set.of())).doesNotThrowAnyException());
+        // when
+        await()
+            .untilAsserted(
+                () -> assertThatCode(() -> store.resolve(Set.of())).doesNotThrowAnyException());
 
-      // then
-      assertThat(store.list()).isEmpty();
-    }
-  }
-
-  @Test
-  void shouldReportEveryNameAsNotFoundInContainerModeUntilItIsImplemented() {
-    // given
-    try (final var store = signedInStore("token-1", "camunda-secrets")) {
-      await()
-          .untilAsserted(
-              () -> assertThatCode(() -> store.resolve(Set.of())).doesNotThrowAnyException());
-
-      // when
-      final var results = store.resolve(Set.of("a", "b"));
-
-      // then
-      assertThat(results).containsOnlyKeys("a", "b");
-      assertThat(results.values())
-          .allSatisfy(
-              result ->
-                  assertThat(result)
-                      .isInstanceOfSatisfying(
-                          Failed.class,
-                          failed ->
-                              assertThat(failed.code()).isEqualTo(SecretErrorCode.NOT_FOUND)));
+        // then
+        assertThat(store.list()).as("container-path " + containerPath).isEmpty();
+      }
     }
   }
 
@@ -279,7 +255,7 @@ final class HashiCorpVaultSecretStoreTest {
     }
   }
 
-  /** Never calls {@code resolve} for a name in one-by-one mode: that reads {@code address}. */
+  /** Never calls {@code resolve} for a name: that reads {@code address}. */
   private static HashiCorpVaultSecretStore signedInStore(
       final String token, final @Nullable String containerPath) {
     final var config = TestConfig.valid();

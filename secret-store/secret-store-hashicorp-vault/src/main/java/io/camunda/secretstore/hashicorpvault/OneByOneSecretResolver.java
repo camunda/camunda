@@ -7,16 +7,14 @@
  */
 package io.camunda.secretstore.hashicorpvault;
 
-import static io.camunda.secretstore.SecretErrorCode.ACCESS_DENIED;
 import static io.camunda.secretstore.SecretErrorCode.INVALID_REF;
-import static io.camunda.secretstore.SecretErrorCode.NOT_FOUND;
 
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretResolutionResult.Failed;
-import io.camunda.secretstore.SecretResolutionResult.Resolved;
 import io.camunda.secretstore.SecretStoreUnavailableException;
-import io.github.jopenlibs.vault.VaultException;
-import io.github.jopenlibs.vault.response.LogicalResponse;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultEntryReader.Denied;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultEntryReader.Found;
+import io.camunda.secretstore.hashicorpvault.HashiCorpVaultEntryReader.Missing;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,10 +45,7 @@ import java.util.Set;
  */
 final class OneByOneSecretResolver implements HashiCorpVaultSecretResolver {
 
-  private static final String READ = "read a secret";
-
-  private final HashiCorpVaultClients clients;
-  private final HashiCorpVaultSession session;
+  private final HashiCorpVaultEntryReader reader;
   private final String pathPrefix;
   private final String field;
 
@@ -58,9 +53,8 @@ final class OneByOneSecretResolver implements HashiCorpVaultSecretResolver {
       final HashiCorpVaultStoreConfig config,
       final HashiCorpVaultClients clients,
       final HashiCorpVaultSession session) {
-    this.clients = clients;
-    this.session = session;
-    pathPrefix = config.pathPrefix() == null ? "" : config.pathPrefix();
+    reader = new HashiCorpVaultEntryReader(clients, session);
+    pathPrefix = config.pathPrefixOrEmpty();
     field = config.field();
   }
 
@@ -82,59 +76,17 @@ final class OneByOneSecretResolver implements HashiCorpVaultSecretResolver {
               + " and must not be '.' or '..'",
           null);
     }
-    final var path = clients.fullPath(pathPrefix + name);
-    final LogicalResponse response;
-    try {
-      response = session.call(READ, vault -> vault.logical().read(path));
-    } catch (final VaultException e) {
-      // no cause: the driver's message for an HTTP error embeds Vault's answer
-      throw HashiCorpVaultClients.unavailable(READ, HashiCorpVaultClients.describe(e));
-    }
-    final var status = response.getRestResponse().getStatus();
-    return switch (status) {
-      case 200 -> fieldOf(name, response);
-      case 403 -> denied(name);
-      case 404 -> new Failed(NOT_FOUND, "Secret not found: " + name, null);
-      default -> throw HashiCorpVaultClients.unavailable(READ, "HTTP " + status);
+    return switch (reader.read(pathPrefix + name)) {
+      case Found(final var data) ->
+          HashiCorpVaultEntryReader.fieldResult(
+              name,
+              data,
+              field,
+              "the entry has no field '" + field + "'",
+              "the field '" + field + "' is not text");
+      case Denied denied -> HashiCorpVaultEntryReader.denied(name);
+      case Missing missing -> HashiCorpVaultEntryReader.notFound(name);
     };
-  }
-
-  /**
-   * The result for a 200: the driver swallows parse errors and leaves the data object null, so a
-   * null data object may be an unparsable body, while a real answer always holds one.
-   */
-  private SecretResolutionResult fieldOf(final String name, final LogicalResponse response) {
-    final var data = response.getDataObject();
-    if (data == null) {
-      throw new SecretStoreUnavailableException(
-          "HashiCorp Vault is unavailable: the answer to reading a secret holds no secret data");
-    }
-    final var value = data.get(field);
-    if (value == null || value.isNull()) {
-      return new Failed(
-          NOT_FOUND,
-          "Secret not found: " + name + " (the entry has no field '" + field + "')",
-          null);
-    }
-    // asString() on another type throws a message that embeds the value
-    if (!value.isString()) {
-      return new Failed(
-          INVALID_REF,
-          "Invalid secret reference: " + name + " (the field '" + field + "' is not text)",
-          null);
-    }
-    final var text = value.asString();
-    if (text.isEmpty()) {
-      return new Failed(NOT_FOUND, "Secret not found: " + name + " (its value is empty)", null);
-    }
-    return new Resolved(text);
-  }
-
-  private static Failed denied(final String name) {
-    return new Failed(
-        ACCESS_DENIED,
-        "Access denied for secret: " + name + " (check the policy of the store's role)",
-        null);
   }
 
   @Override

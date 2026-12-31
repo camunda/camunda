@@ -7,15 +7,11 @@
  */
 package io.camunda.secretstore.hashicorpvault;
 
-import static io.camunda.secretstore.SecretErrorCode.NOT_FOUND;
-import static java.util.stream.Collectors.toMap;
-
 import io.camunda.secretstore.SecretResolutionResult;
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 
 /**
  * One HashiCorp Vault resolution algorithm: how reference names are mapped to KV entries and read.
@@ -41,15 +37,5 @@ interface HashiCorpVaultSecretResolver {
    */
   default int namesPerCall() {
     return Integer.MAX_VALUE;
-  }
-
-  static Map<String, SecretResolutionResult> notFound(final Set<String> names) {
-    return names.stream()
-        .collect(
-            toMap(
-                Function.identity(),
-                name ->
-                    new SecretResolutionResult.Failed(
-                        NOT_FOUND, "Secret not found: " + name, null)));
   }
 }
