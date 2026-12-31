@@ -13,7 +13,7 @@
     "test:ui": "playwright test --ui"
   },
   "dependencies": {
-    "@camunda8/orchestration-cluster-api": "10.4.8",
+    "@camunda8/orchestration-cluster-api": "10.4.9",
     "@playwright/test": "1.65.2"
   },
   "devDependencies": {
