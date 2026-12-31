@@ -22,6 +22,7 @@ import io.camunda.optimize.service.security.migration.mi.Mi.Mode;
 import io.camunda.optimize.service.security.migration.mi.Mi.Role;
 import io.camunda.optimize.service.security.migration.mi.Mi.RoleWithPermissions;
 import io.camunda.optimize.service.security.migration.mi.Mi.Snapshot;
+import io.camunda.optimize.service.security.migration.mi.Mi.Tenant;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.List;
@@ -258,12 +259,16 @@ class MigrationPlannerTest {
   }
 
   @Test
-  void shouldMigrateEqualsMappingRulesAndWarnForContains() {
+  void shouldMigrateOnlyTheMappingRulesManagementIdentityMatches() {
     // given
     final var rules =
         List.of(
             new MappingRule(
-                "analysts-rule", "groups", "g-1", "EQUALS", "ROLE", Set.of(OPTIMIZE), Set.of()),
+                "analysts-rule", "groups", "g-1", "CONTAINS", "ROLE", Set.of(OPTIMIZE), Set.of()),
+            new MappingRule(
+                "sales-rule", "department", "sales", "EQUALS", "ROLE", Set.of(OPTIMIZE), Set.of()),
+            new MappingRule(
+                "list-equals-rule", "groups", "g-2", "EQUALS", "ROLE", Set.of(OPTIMIZE), Set.of()),
             new MappingRule(
                 "partial-rule", "email", "corp", "CONTAINS", "ROLE", Set.of(OPTIMIZE), Set.of()));
     final var base = snapshot();
@@ -274,12 +279,51 @@ class MigrationPlannerTest {
     final Plan plan = MigrationPlanner.plan(oidc, config("sub", "client_id"));
 
     // then
-    assertThat(plan.mappingRules()).containsOnlyKeys("analysts-rule");
+    assertThat(plan.mappingRules()).containsOnlyKeys("analysts-rule", "sales-rule");
     assertThat(plan.members())
         .contains(
-            new Member(ParentKind.ROLE, "Optimize", EntityType.MAPPING_RULE, "analysts-rule"));
+            new Member(ParentKind.ROLE, "Optimize", EntityType.MAPPING_RULE, "analysts-rule"),
+            new Member(ParentKind.ROLE, "Optimize", EntityType.MAPPING_RULE, "sales-rule"));
     assertThat(plan.findings())
-        .anyMatch(f -> f.severity() == Severity.WARN && f.message().contains("partial-rule"));
+        .filteredOn(f -> f.severity() == Severity.WARN)
+        .anyMatch(f -> f.message().contains("list-equals-rule"))
+        .anyMatch(f -> f.message().contains("partial-rule"));
+    // and a rule Management Identity never matched had no access before either
+    assertThat(access(plan, "groups=g-2").changed()).isFalse();
+    assertThat(access(plan, "email=corp").changed()).isFalse();
+  }
+
+  @Test
+  void shouldMigrateAContainsMappingRuleOnAConfiguredListClaim() {
+    // given
+    final var rules =
+        List.of(
+            new MappingRule(
+                "partial-rule", "email", "corp", "CONTAINS", "ROLE", Set.of(OPTIMIZE), Set.of()));
+    final var base = snapshot();
+    final var oidc =
+        new Snapshot(Mode.OIDC, base.roles(), List.of(), List.of(), List.of(), rules, List.of());
+    final var defaults = config("sub", "client_id");
+    final var config =
+        new MigrationPlanner.Config(
+            defaults.audience(),
+            defaults.usernameClaim(),
+            defaults.clientIdClaim(),
+            defaults.preferUsernameClaim(),
+            defaults.groupsClaimConfigured(),
+            defaults.idPattern(),
+            defaults.groupIdPattern(),
+            defaults.adminRoles(),
+            defaults.seedHasAdmin(),
+            defaults.seeded(),
+            Set.of("email"));
+
+    // when
+    final Plan plan = MigrationPlanner.plan(oidc, config);
+
+    // then
+    assertThat(plan.mappingRules()).containsOnlyKeys("partial-rule");
+    assertThat(access(plan, "email=corp").changed()).isFalse();
   }
 
   @Test
@@ -392,24 +436,32 @@ class MigrationPlannerTest {
   }
 
   @Test
-  void shouldReportAContainsMappingRuleAsLosingItsAccess() {
+  void shouldReportTheRulesOnOneClaimValueTogetherAsTheyAreMerged() {
     // given
     final var rules =
         List.of(
+            new MappingRule("ci-role", "azp", "ci", "EQUALS", "ROLE", Set.of(OPTIMIZE), Set.of()),
             new MappingRule(
-                "partial-rule", "email", "corp", "CONTAINS", "ROLE", Set.of(OPTIMIZE), Set.of()));
+                "ci-tenant",
+                "azp",
+                "ci",
+                "EQUALS",
+                "TENANT",
+                Set.of(),
+                Set.of(new Tenant("tenant-a", "Tenant A"))));
     final var base = snapshot();
     final var oidc =
-        new Snapshot(Mode.OIDC, base.roles(), List.of(), List.of(), List.of(), rules, List.of());
+        new Snapshot(
+            Mode.OIDC, base.roles(), List.of(), List.of(), List.of(), rules, base.tenants());
 
     // when
     final Plan plan = MigrationPlanner.plan(oidc, config("sub", "client_id"));
 
     // then
-    final var access = access(plan, "email=corp");
-    assertThat(access.before().components()).containsExactly("optimize");
-    assertThat(access.after()).isEqualTo(AccessReport.Access.NONE);
-    assertThat(access.storeId()).isNull();
+    final var access = access(plan, "azp=ci");
+    assertThat(access.before())
+        .isEqualTo(new AccessReport.Access(Set.of("optimize"), Set.of("tenant-a")));
+    assertThat(access.changed()).isFalse();
   }
 
   private static AccessReport.PrincipalAccess access(final Plan plan, final String name) {
@@ -429,7 +481,7 @@ class MigrationPlannerTest {
         List.of(),
         List.of(
             new MappingRule(
-                "analysts-rule", "groups", "g-1", "EQUALS", "ROLE", Set.of(OPTIMIZE), Set.of())),
+                "analysts-rule", "groups", "g-1", "CONTAINS", "ROLE", Set.of(OPTIMIZE), Set.of())),
         List.of());
   }
 

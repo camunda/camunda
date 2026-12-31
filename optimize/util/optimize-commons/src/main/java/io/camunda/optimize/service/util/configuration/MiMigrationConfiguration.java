@@ -27,13 +27,22 @@ public class MiMigrationConfiguration {
   private String optimizeAudience = "optimize-api";
   private int pageSize = 100;
   private String adminRoles;
+  private String listClaims = "groups,roles,wids,amr";
   private String waitTimeout = "5m";
   private boolean dryRun;
 
   public List<String> adminRoleList() {
-    return isBlank(adminRoles)
+    return split(adminRoles);
+  }
+
+  public List<String> listClaimList() {
+    return split(listClaims);
+  }
+
+  private static List<String> split(final String value) {
+    return isBlank(value)
         ? List.of()
-        : Arrays.stream(adminRoles.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        : Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
   }
 
   public static boolean isBlank(final String value) {
@@ -118,6 +127,14 @@ public class MiMigrationConfiguration {
 
   public void setAdminRoles(final String adminRoles) {
     this.adminRoles = adminRoles;
+  }
+
+  public String getListClaims() {
+    return listClaims;
+  }
+
+  public void setListClaims(final String listClaims) {
+    this.listClaims = listClaims;
   }
 
   public String getWaitTimeout() {

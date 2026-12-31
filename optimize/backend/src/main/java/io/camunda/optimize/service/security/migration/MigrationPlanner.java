@@ -47,6 +47,8 @@ public final class MigrationPlanner {
   private static final String DEFAULT_USER_ROLE = "Default user role";
   private static final String WRITE_ALL = "write:*";
   private static final String EQUALS_OPERATOR = "EQUALS";
+  private static final String CONTAINS_OPERATOR = "CONTAINS";
+  static final Set<String> DEFAULT_LIST_CLAIMS = Set.of("groups", "roles", "wids", "amr");
   private static final Pattern TENANT_ID = Pattern.compile("^[\\w.-]{1,31}$");
 
   private final Snapshot snapshot;
@@ -234,11 +236,8 @@ public final class MigrationPlanner {
   private void planMappingRules() {
     final Map<String, String> storeIdByClaim = new HashMap<>();
     for (final Mi.MappingRule rule : snapshot.mappingRules()) {
-      if (rule.operator() != null && !EQUALS_OPERATOR.equals(rule.operator())) {
-        plan.warn(
-            "Mapping rule '%s' uses operator %s, which the store cannot express, so it is not"
-                + " migrated.",
-            rule.name(), rule.operator());
+      if (!config.miMatches(rule)) {
+        warnNotMigrated(rule);
         continue;
       }
       planMappingRule(rule, storeIdByClaim)
@@ -247,6 +246,33 @@ public final class MigrationPlanner {
                 storeIdByMiMappingRule.put(rule, id);
                 addMappingRuleMembers(rule, id);
               });
+    }
+  }
+
+  /**
+   * The store matches a rule both on a single-value claim and by membership in a list claim, so
+   * migrating a rule that Management Identity never matched would grant new access.
+   */
+  private void warnNotMigrated(final Mi.MappingRule rule) {
+    if (rule.operator() != null
+        && !EQUALS_OPERATOR.equals(rule.operator())
+        && !CONTAINS_OPERATOR.equals(rule.operator())) {
+      plan.warn(
+          "Mapping rule '%s' uses operator %s, which the store cannot express, so it is not"
+              + " migrated.",
+          rule.name(), rule.operator());
+    } else if (config.listClaims().contains(rule.claimName())) {
+      plan.warn(
+          "Mapping rule '%s' compares the list claim '%s' with EQUALS, which Management Identity"
+              + " never matches, so it is not migrated: the store would match it and grant new"
+              + " access. Change it to CONTAINS before the upgrade if it should apply.",
+          rule.name(), rule.claimName());
+    } else {
+      plan.warn(
+          "Mapping rule '%s' uses CONTAINS on '%s', which is not a list claim, and Management"
+              + " Identity only matches CONTAINS on a list claim, so it is not migrated. If '%s'"
+              + " holds a list, add it to miMigration.listClaims.",
+          rule.name(), rule.claimName(), rule.claimName());
     }
   }
 
@@ -436,6 +462,7 @@ public final class MigrationPlanner {
    * @param groupsClaimConfigured whether groups come from the token, so they are not stored
    * @param seedHasAdmin whether the seed configuration already provides an admin
    * @param seeded what the seed adds on the first start after the upgrade
+   * @param listClaims the token claims that hold a list rather than a single value
    */
   public record Config(
       String audience,
@@ -447,5 +474,44 @@ public final class MigrationPlanner {
       Pattern groupIdPattern,
       Set<String> adminRoles,
       boolean seedHasAdmin,
-      SeededAccess seeded) {}
+      SeededAccess seeded,
+      Set<String> listClaims) {
+
+    public Config(
+        final String audience,
+        final String usernameClaim,
+        final String clientIdClaim,
+        final boolean preferUsernameClaim,
+        final boolean groupsClaimConfigured,
+        final Pattern idPattern,
+        final Pattern groupIdPattern,
+        final Set<String> adminRoles,
+        final boolean seedHasAdmin,
+        final SeededAccess seeded) {
+      this(
+          audience,
+          usernameClaim,
+          clientIdClaim,
+          preferUsernameClaim,
+          groupsClaimConfigured,
+          idPattern,
+          groupIdPattern,
+          adminRoles,
+          seedHasAdmin,
+          seeded,
+          DEFAULT_LIST_CLAIMS);
+    }
+
+    /**
+     * Management Identity reads the claim of an EQUALS rule as a string and of a CONTAINS rule as a
+     * list, and a claim of the other shape never matches.
+     */
+    boolean miMatches(final Mi.MappingRule rule) {
+      final boolean listClaim = listClaims.contains(rule.claimName());
+      if (rule.operator() == null || EQUALS_OPERATOR.equals(rule.operator())) {
+        return !listClaim;
+      }
+      return CONTAINS_OPERATOR.equals(rule.operator()) && listClaim;
+    }
+  }
 }

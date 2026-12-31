@@ -824,6 +824,10 @@ miMigration:
   pageSize: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_PAGE_SIZE:100}
   # Comma separated Management Identity roles whose holders become admins of Optimize.
   adminRoles: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_ADMIN_ROLES:}
+  # Comma separated token claims that hold a list, e.g. groups in Entra. Management Identity matches
+  # EQUALS only on a single-value claim and CONTAINS only on a list claim, while the store matches
+  # both, so a mapping rule is only migrated when its operator fits the shape of its claim.
+  listClaims: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_LIST_CLAIMS:groups,roles,wids,amr}
   # How long to wait for Management Identity to answer, e.g. 5m or 30s.
   waitTimeout: ${CAMUNDA_OPTIMIZE_MI_MIGRATION_WAIT_TIMEOUT:5m}
   # Reads and plans the migration, logs the plan and fails the upgrade on purpose without writing.

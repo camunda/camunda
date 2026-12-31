@@ -19,7 +19,9 @@ import io.camunda.security.api.model.authz.EntityType;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -83,9 +85,22 @@ final class AccessReport {
         .forEach(
             client ->
                 access.add(report.client(client, clientId.apply(client.client().clientId()))));
+    final Map<String, List<Mi.MappingRule>> rulesByClaim = new LinkedHashMap<>();
     snapshot
         .mappingRules()
-        .forEach(rule -> access.add(report.mappingRule(rule, mappingRuleId.apply(rule))));
+        .forEach(
+            rule ->
+                rulesByClaim
+                    .computeIfAbsent(
+                        rule.claimName() + "=" + rule.claimValue(), claim -> new ArrayList<>())
+                    .add(rule));
+    rulesByClaim.forEach(
+        (claim, rules) ->
+            access.add(
+                report.mappingRule(
+                    claim,
+                    rules,
+                    rules.stream().map(mappingRuleId).flatMap(Optional::stream).findFirst())));
     return List.copyOf(access);
   }
 
@@ -143,18 +158,29 @@ final class AccessReport {
     return new PrincipalAccess(EntityType.CLIENT, name, storeId.orElse(null), before, after);
   }
 
-  private PrincipalAccess mappingRule(final Mi.MappingRule rule, final Optional<String> storeId) {
-    final List<Mi.Role> roles =
-        rule.appliedRoles() == null ? List.of() : List.copyOf(rule.appliedRoles());
+  /**
+   * The rules on one claim value apply together to a token, in MI as in the store where the planner
+   * merges them, so they are reported as one principal.
+   */
+  private PrincipalAccess mappingRule(
+      final String claim, final List<Mi.MappingRule> rules, final Optional<String> storeId) {
+    final List<Mi.Role> roles = new ArrayList<>();
     final Set<String> tenants = new TreeSet<>();
-    if (rule.appliedTenants() != null) {
-      rule.appliedTenants().forEach(tenant -> tenants.add(tenant.tenantId()));
-    }
+    rules.stream()
+        .filter(config::miMatches)
+        .forEach(
+            rule -> {
+              if (rule.appliedRoles() != null) {
+                roles.addAll(rule.appliedRoles());
+              }
+              if (rule.appliedTenants() != null) {
+                rule.appliedTenants().forEach(tenant -> tenants.add(tenant.tenantId()));
+              }
+            });
     final Access before = new Access(componentsOf(roles, false), tenants);
     final Access after =
         storeId.map(id -> storeAccess(EntityType.MAPPING_RULE, id, Set.of())).orElse(Access.NONE);
-    final String name = rule.claimName() + "=" + rule.claimValue();
-    return new PrincipalAccess(EntityType.MAPPING_RULE, name, storeId.orElse(null), before, after);
+    return new PrincipalAccess(EntityType.MAPPING_RULE, claim, storeId.orElse(null), before, after);
   }
 
   private Set<String> componentsOf(final Collection<Mi.Role> roles, final boolean everyone) {

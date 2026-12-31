@@ -310,7 +310,8 @@ public final class MiAccessMigration {
         Set.copyOf(settings.adminRoleList()),
         adminMembersByType != null
             && adminMembersByType.values().stream().anyMatch(members -> !members.isEmpty()),
-        SeededAccess.from(security.getInitialization()));
+        SeededAccess.from(security.getInitialization()),
+        Set.copyOf(settings.listClaimList()));
   }
 
   /**
