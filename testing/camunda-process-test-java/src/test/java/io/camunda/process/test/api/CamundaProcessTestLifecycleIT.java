@@ -19,12 +19,13 @@ import static io.camunda.process.test.api.CamundaAssert.assertThatProcessInstanc
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.node.TextNode;
 import io.camunda.client.CamundaClient;
-import io.camunda.client.api.search.response.ElementInstance;
 import io.camunda.process.test.api.assertions.ProcessInstanceSelectors;
 import io.camunda.process.test.api.coverage.CoverageCollector;
 import io.camunda.process.test.api.coverage.CoverageTestIdentifier;
 import io.camunda.process.test.api.runtime.CamundaProcessTestRuntime;
+import io.camunda.process.test.api.testresult.ElementInstanceResult;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import java.time.Duration;
@@ -173,11 +174,12 @@ class CamundaProcessTestLifecycleIT {
                   .singleElement()
                   .satisfies(
                       instance -> {
-                        assertThat(instance.getProcessInstance().getProcessInstanceKey())
-                            .isEqualTo(processInstanceKey);
-                        assertThat(instance.getVariables()).containsEntry("orderId", "\"order-1\"");
+                        assertThat(instance.getProcessInstanceKey())
+                            .isEqualTo(String.valueOf(processInstanceKey));
+                        assertThat(instance.getVariables())
+                            .containsEntry("orderId", TextNode.valueOf("order-1"));
                         assertThat(instance.getActiveElementInstances())
-                            .extracting(ElementInstance::getElementId)
+                            .extracting(ElementInstanceResult::getElementId)
                             .contains("review");
                         assertThat(instance.getActiveIncidents()).isEmpty();
                       });

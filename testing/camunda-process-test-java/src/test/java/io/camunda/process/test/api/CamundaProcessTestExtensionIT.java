@@ -60,8 +60,10 @@ import io.camunda.process.test.api.mock.VariablesTable;
 import io.camunda.process.test.api.testCases.ImmutableProcessDefinitionSelector;
 import io.camunda.process.test.api.testCases.ImmutableTestCase;
 import io.camunda.process.test.api.testCases.TestCase;
+import io.camunda.process.test.api.testCases.TestCaseFile;
+import io.camunda.process.test.api.testCases.TestCaseFileResult;
 import io.camunda.process.test.api.testCases.TestCaseInstruction;
-import io.camunda.process.test.api.testCases.TestCaseRunResult;
+import io.camunda.process.test.api.testCases.TestCaseRunStatus;
 import io.camunda.process.test.api.testCases.TestCaseRunner;
 import io.camunda.process.test.api.testCases.TestCaseSource;
 import io.camunda.process.test.api.testCases.instructions.ImmutableCreateProcessInstanceInstruction;
@@ -712,11 +714,13 @@ public class CamundaProcessTestExtensionIT {
               .build();
 
       // when
-      final TestCaseRunResult result = testCaseRunner.execute(testCase);
+      final TestCaseFileResult result =
+          testCaseRunner.execute(TestCaseFile.of("test-cases.json", testCase));
 
       // then
-      assertThat(result.getTestCase()).isEqualTo(testCase);
-      assertThat(result.isPassed()).isTrue();
+      assertThat(result.getFileName()).isEqualTo("test-cases.json");
+      assertThat(result.getName()).isEqualTo(testCase.getName());
+      assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.PASSED);
       assertThat(result.getDuration()).isPositive();
       assertThat(result.getFailure()).isEmpty();
     }
@@ -733,11 +737,12 @@ public class CamundaProcessTestExtensionIT {
               .build();
 
       // when
-      final TestCaseRunResult result = testCaseRunner.execute(testCase);
+      final TestCaseFileResult result =
+          testCaseRunner.execute(TestCaseFile.of("test-cases.json", testCase));
 
       // then
-      assertThat(result.isPassed()).isFalse();
-      assertThat(result.getTestCase()).isEqualTo(testCase);
+      assertThat(result.getStatus()).isEqualTo(TestCaseRunStatus.FAILED);
+      assertThat(result.getName()).isEqualTo(testCase.getName());
       assertThat(result.getDuration()).isPositive();
       assertThat(result.getFailure())
           .hasValueSatisfying(

@@ -13,34 +13,50 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package io.camunda.process.test.api.testresult;
 
-import io.camunda.client.api.search.response.ElementInstance;
-import io.camunda.client.api.search.response.Incident;
-import io.camunda.client.api.search.response.MessageSubscription;
-import io.camunda.client.api.search.response.ProcessInstance;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import io.camunda.client.api.search.enums.ProcessInstanceState;
 import java.util.List;
 import java.util.Map;
+import org.immutables.value.Value;
 
-/** The state of a process instance at the time the test result was collected. */
+/**
+ * The result of a process instance that was created during a test case: its state and what it is
+ * waiting for.
+ */
+@Value.Immutable
+// Guava collections don't allow the null values of variables
+@Value.Style(jdkOnly = true)
+@JsonDeserialize(builder = ImmutableProcessInstanceTestResult.Builder.class)
 public interface ProcessInstanceTestResult {
 
-  /** Returns the process instance. */
-  ProcessInstance getProcessInstance();
+  /** Returns the ID of the process definition. */
+  String getProcessDefinitionId();
+
+  /** Returns the version of the process definition. */
+  int getProcessDefinitionVersion();
+
+  /** Returns the key of the process instance. */
+  String getProcessInstanceKey();
+
+  /** Returns the state of the process instance. */
+  ProcessInstanceState getState();
 
   /**
-   * Returns the variables of the process instance, by name. The values are JSON-encoded. Local
-   * variables of element instances are not included.
+   * Returns the variables of the process instance, by name. The values are JSON values: maps,
+   * lists, strings, numbers, booleans, or {@code null}. Local variables of element instances are
+   * not included.
    */
-  Map<String, String> getVariables();
-
-  /** Returns the incidents of the process instance that are active. */
-  List<Incident> getActiveIncidents();
+  @AllowNulls
+  Map<String, Object> getVariables();
 
   /** Returns the element instances of the process instance that are active. */
-  List<ElementInstance> getActiveElementInstances();
+  List<ElementInstanceResult> getActiveElementInstances();
+
+  /** Returns the incidents of the process instance that are active. */
+  List<IncidentResult> getActiveIncidents();
 
   /** Returns the message subscriptions of the process instance that are active. */
-  List<MessageSubscription> getActiveMessageSubscriptions();
+  List<MessageSubscriptionResult> getActiveMessageSubscriptions();
 }

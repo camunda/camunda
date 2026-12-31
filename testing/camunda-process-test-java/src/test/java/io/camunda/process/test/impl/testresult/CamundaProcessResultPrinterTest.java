@@ -18,15 +18,14 @@ package io.camunda.process.test.impl.testresult;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.client.api.search.enums.IncidentErrorType;
-import io.camunda.client.api.search.response.ProcessInstance;
-import io.camunda.process.test.utils.ElementInstanceBuilder;
-import io.camunda.process.test.utils.IncidentBuilder;
-import io.camunda.process.test.utils.MessageSubscriptionBuilder;
-import io.camunda.process.test.utils.ProcessInstanceBuilder;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
+import io.camunda.client.api.search.enums.ProcessInstanceState;
+import io.camunda.process.test.api.testresult.ImmutableElementInstanceResult;
+import io.camunda.process.test.api.testresult.ImmutableIncidentResult;
+import io.camunda.process.test.api.testresult.ImmutableMessageSubscriptionResult;
+import io.camunda.process.test.api.testresult.ImmutableProcessInstanceTestResult;
+import io.camunda.process.test.api.testresult.ImmutableProcessTestResult;
+import io.camunda.process.test.api.testresult.ProcessTestResult;
+import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 
@@ -35,17 +34,13 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintEmptyResult() {
     // given
-    final ProcessTestResultImpl emptyTestResult = new ProcessTestResultImpl();
+    final ProcessTestResult emptyTestResult = ImmutableProcessTestResult.builder().build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(emptyTestResult);
+    final String output = print(emptyTestResult);
 
     // then
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .isEqualTo(
             "Process test results:\n"
                 + "=====================\n"
@@ -56,32 +51,18 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintProcessInstances() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-
-    final ProcessInstanceTestResultImpl processInstance1 = new ProcessInstanceTestResultImpl();
-    processInstance1.setProcessInstance(
-        ProcessInstanceBuilder.newActiveProcessInstance(1L)
-            .setProcessDefinitionId("process-a")
-            .build());
-
-    final ProcessInstanceTestResultImpl processInstance2 = new ProcessInstanceTestResultImpl();
-    processInstance2.setProcessInstance(
-        ProcessInstanceBuilder.newCompletedProcessInstance(2L)
-            .setProcessDefinitionId("process-b")
-            .build());
-
-    processTestResult.setProcessInstanceTestResults(
-        Arrays.asList(processInstance1, processInstance2));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(newProcessInstance(1L, "process-a").build())
+            .addProcessInstanceTestResults(
+                newProcessInstance(2L, "process-b").state(ProcessInstanceState.COMPLETED).build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .isEqualTo(
             "Process test results:\n"
                 + "=====================\n"
@@ -120,75 +101,57 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintProcessInstanceVariables() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-
-    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
-    final Map<String, String> variables1 = new HashMap<>();
-    variables1.put("var-1", "1");
-    processInstance1.setVariables(variables1);
-
-    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
-    final Map<String, String> variables2 = new HashMap<>();
-    variables2.put("var-2", "2");
-    processInstance2.setVariables(variables2);
-
-    processTestResult.setProcessInstanceTestResults(
-        Arrays.asList(processInstance1, processInstance2));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(
+                newProcessInstance(1L, "process-a").putVariables("var-1", "1").build())
+            .addProcessInstanceTestResults(
+                newProcessInstance(2L, "process-b").putVariables("var-2", "\"two\"").build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .containsSubsequence(
             "Process instance: 1 [process-id: 'process-a', state: active]\n",
             "Variables:\n",
             "- 'var-1': 1\n",
             "Process instance: 2 [process-id: 'process-b', state: active]\n",
             "Variables:\n",
-            "- 'var-2': 2\n");
+            "- 'var-2': \"two\"\n");
   }
 
   @Test
   void shouldPrintActiveIncidents() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-
-    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
-    processInstance1.setActiveIncidents(
-        Arrays.asList(
-            IncidentBuilder.newActiveIncident(IncidentErrorType.JOB_NO_RETRIES, "No retries left.")
-                .setElementId("task-a")
-                .build(),
-            IncidentBuilder.newActiveIncident(
-                    IncidentErrorType.EXTRACT_VALUE_ERROR, "Failed to evaluate expression.")
-                .setElementId("task-b")
-                .build()));
-
-    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
-    processInstance2.setActiveIncidents(
-        Collections.singletonList(
-            IncidentBuilder.newActiveIncident(
-                    IncidentErrorType.UNHANDLED_ERROR_EVENT, "No error catch event found.")
-                .setElementId("task-c")
-                .build()));
-
-    processTestResult.setProcessInstanceTestResults(
-        Arrays.asList(processInstance1, processInstance2));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(
+                newProcessInstance(1L, "process-a")
+                    .addActiveIncidents(
+                        newIncident("task-a", IncidentErrorType.JOB_NO_RETRIES, "No retries left."),
+                        newIncident(
+                            "task-b",
+                            IncidentErrorType.EXTRACT_VALUE_ERROR,
+                            "Failed to evaluate expression."))
+                    .build())
+            .addProcessInstanceTestResults(
+                newProcessInstance(2L, "process-b")
+                    .addActiveIncidents(
+                        newIncident(
+                            "task-c",
+                            IncidentErrorType.UNHANDLED_ERROR_EVENT,
+                            "No error catch event found."))
+                    .build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .containsSubsequence(
             "Process instance: 1 [process-id: 'process-a', state: active]\n",
             "Active incidents:\n",
@@ -202,32 +165,25 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintActiveElementInstances() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-
-    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
-    processInstance1.setActiveElementInstances(
-        Arrays.asList(
-            ElementInstanceBuilder.newActiveElementInstance("A", 1L).build(),
-            ElementInstanceBuilder.newActiveElementInstance("B", 1L).build()));
-
-    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
-    processInstance2.setActiveElementInstances(
-        Arrays.asList(
-            ElementInstanceBuilder.newActiveElementInstance("C", 2L).build(),
-            ElementInstanceBuilder.newActiveElementInstance("D", 2L).setElementName(null).build()));
-
-    processTestResult.setProcessInstanceTestResults(
-        Arrays.asList(processInstance1, processInstance2));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(
+                newProcessInstance(1L, "process-a")
+                    .addActiveElementInstances(
+                        newElementInstance("A", "element_A"), newElementInstance("B", "element_B"))
+                    .build())
+            .addProcessInstanceTestResults(
+                newProcessInstance(2L, "process-b")
+                    .addActiveElementInstances(
+                        newElementInstance("C", "element_C"), newElementInstance("D", null))
+                    .build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .containsSubsequence(
             "Process instance: 1 [process-id: 'process-a', state: active]\n",
             "Active elements:\n",
@@ -242,110 +198,116 @@ public class CamundaProcessResultPrinterTest {
   @Test
   void shouldPrintActiveMessageSubscriptions() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-
-    final ProcessInstanceTestResultImpl processInstance1 = newProcessInstance(1L, "process-a");
-    processInstance1.setActiveMessageSubscriptions(
-        Arrays.asList(
-            MessageSubscriptionBuilder.newActiveMessageSubscription("message-a", "key-a")
-                .setElementId("task-a")
-                .build(),
-            MessageSubscriptionBuilder.newActiveMessageSubscription("message-b", "key-b")
-                .setElementId("task-b")
-                .build()));
-
-    final ProcessInstanceTestResultImpl processInstance2 = newProcessInstance(2L, "process-b");
-    processInstance2.setActiveMessageSubscriptions(
-        Collections.singletonList(
-            MessageSubscriptionBuilder.newActiveMessageSubscription("message-c", "key-c")
-                .setElementId("task-c")
-                .build()));
-
-    processTestResult.setProcessInstanceTestResults(
-        Arrays.asList(processInstance1, processInstance2));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(
+                newProcessInstance(1L, "process-a")
+                    .addActiveMessageSubscriptions(
+                        newMessageSubscription("task-a", "message-a", "key-a"),
+                        newMessageSubscription("task-b", "message-b", "key-b"))
+                    .build())
+            .addProcessInstanceTestResults(
+                newProcessInstance(2L, "process-b")
+                    .addActiveMessageSubscriptions(
+                        newMessageSubscription("task-c", "message-c", "key-c"))
+                    .build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .containsSubsequence(
             "Process instance: 1 [process-id: 'process-a', state: active]\n",
             "Active message subscriptions:\n",
             "- 'task-a' [message-name: 'message-a', correlation-key: 'key-a']\n",
             "- 'task-b' [message-name: 'message-b', correlation-key: 'key-b']\n",
             "Process instance: 2 [process-id: 'process-b', state: active]\n",
-            "Active incidents:\n",
+            "Active message subscriptions:\n",
             "- 'task-c' [message-name: 'message-c', correlation-key: 'key-c']\n");
   }
 
   @Test
   void shouldAbbreviateBigVariableValue() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-    final ProcessInstanceTestResultImpl processInstance = newProcessInstance(1L, "process-a");
-    final Map<String, String> variables = new HashMap<>();
-
     final String bigVariableValue = StringUtils.repeat("x", 1000);
-    variables.put("var", bigVariableValue);
-
-    processInstance.setVariables(variables);
-    processTestResult.setProcessInstanceTestResults(Collections.singletonList(processInstance));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(
+                newProcessInstance(1L, "process-a").putVariables("var", bigVariableValue).build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
     final String expectedVariableValue = StringUtils.abbreviate(bigVariableValue, 500);
-    assertThat(outputBuilder.toString())
-        .containsSequence("Variables:\n", "- 'var': " + expectedVariableValue);
+    assertThat(output).containsSequence("Variables:\n", "- 'var': " + expectedVariableValue);
   }
 
   @Test
   void shouldAbbreviateBigIncidentMessage() {
     // given
-    final ProcessTestResultImpl processTestResult = new ProcessTestResultImpl();
-    final ProcessInstanceTestResultImpl processInstance = newProcessInstance(1L, "process-a");
-
     final String bigIncidentMessage = StringUtils.repeat("x", 1000);
-
-    processInstance.setActiveIncidents(
-        Collections.singletonList(
-            IncidentBuilder.newActiveIncident(IncidentErrorType.JOB_NO_RETRIES, bigIncidentMessage)
-                .setElementId("task-a")));
-    processTestResult.setProcessInstanceTestResults(Collections.singletonList(processInstance));
+    final ProcessTestResult processTestResult =
+        ImmutableProcessTestResult.builder()
+            .addProcessInstanceTestResults(
+                newProcessInstance(1L, "process-a")
+                    .addActiveIncidents(
+                        newIncident("task-a", IncidentErrorType.JOB_NO_RETRIES, bigIncidentMessage))
+                    .build())
+            .build();
 
     // when
-    final StringBuilder outputBuilder = new StringBuilder();
-    final CamundaProcessTestResultPrinter resultPrinter =
-        new CamundaProcessTestResultPrinter(outputBuilder::append);
-
-    resultPrinter.print(processTestResult);
+    final String output = print(processTestResult);
 
     // then
     final String expectedIncidentMessage = StringUtils.abbreviate(bigIncidentMessage, 500);
-    assertThat(outputBuilder.toString())
+    assertThat(output)
         .containsSequence(
             "Active incidents:\n",
             "- 'task-a' [type: JOB_NO_RETRIES] \"" + expectedIncidentMessage);
   }
 
-  private static ProcessInstanceTestResultImpl newProcessInstance(
+  private static String print(final ProcessTestResult processTestResult) {
+    final StringBuilder outputBuilder = new StringBuilder();
+    new CamundaProcessTestResultPrinter(outputBuilder::append).print(processTestResult);
+    return outputBuilder.toString();
+  }
+
+  private static ImmutableProcessInstanceTestResult.Builder newProcessInstance(
       final long processInstanceKey, final String processId) {
-    final ProcessInstanceTestResultImpl processInstanceResult = new ProcessInstanceTestResultImpl();
-    final ProcessInstance processInstance =
-        ProcessInstanceBuilder.newActiveProcessInstance(processInstanceKey)
-            .setProcessDefinitionId(processId)
-            .build();
-    processInstanceResult.setProcessInstance(processInstance);
-    return processInstanceResult;
+    return ImmutableProcessInstanceTestResult.builder()
+        .processDefinitionId(processId)
+        .processDefinitionVersion(1)
+        .processInstanceKey(String.valueOf(processInstanceKey))
+        .state(ProcessInstanceState.ACTIVE);
+  }
+
+  private static ImmutableIncidentResult newIncident(
+      final String elementId, final IncidentErrorType errorType, final String errorMessage) {
+    return ImmutableIncidentResult.builder()
+        .elementId(elementId)
+        .errorType(errorType)
+        .errorMessage(Optional.ofNullable(errorMessage))
+        .build();
+  }
+
+  private static ImmutableElementInstanceResult newElementInstance(
+      final String elementId, final String elementName) {
+    return ImmutableElementInstanceResult.builder()
+        .elementId(elementId)
+        .elementName(Optional.ofNullable(elementName))
+        .build();
+  }
+
+  private static ImmutableMessageSubscriptionResult newMessageSubscription(
+      final String elementId, final String messageName, final String correlationKey) {
+    return ImmutableMessageSubscriptionResult.builder()
+        .elementId(elementId)
+        .messageName(messageName)
+        .correlationKey(Optional.ofNullable(correlationKey))
+        .build();
   }
 }

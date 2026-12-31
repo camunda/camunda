@@ -15,15 +15,13 @@
  */
 package io.camunda.process.test.impl.testresult;
 
-import io.camunda.client.api.search.response.ElementInstance;
-import io.camunda.client.api.search.response.Incident;
-import io.camunda.client.api.search.response.MessageSubscription;
-import io.camunda.client.api.search.response.ProcessInstance;
+import io.camunda.process.test.api.testresult.ElementInstanceResult;
+import io.camunda.process.test.api.testresult.IncidentResult;
+import io.camunda.process.test.api.testresult.MessageSubscriptionResult;
 import io.camunda.process.test.api.testresult.ProcessInstanceTestResult;
 import io.camunda.process.test.api.testresult.ProcessTestResult;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -39,6 +37,12 @@ public class CamundaProcessTestResultPrinter {
     this.printStream = printStream;
   }
 
+  /**
+   * Prints the result. The variable values are printed as they are, so the result should contain
+   * JSON-encoded values, see {@link CamundaProcessTestResultCollector#collectWithJsonVariables()}.
+   *
+   * @param result the result to print
+   */
   public void print(final ProcessTestResult result) {
     final String formattedResult = formatResult(result);
     printStream.accept(formattedResult);
@@ -60,14 +64,12 @@ public class CamundaProcessTestResultPrinter {
   }
 
   private static String formatProcessInstance(final ProcessInstanceTestResult result) {
-    final ProcessInstance processInstance = result.getProcessInstance();
-
     final String formattedProcessInstance =
         String.format(
-            "Process instance: %d [process-id: '%s', state: %s]",
-            processInstance.getProcessInstanceKey(),
-            processInstance.getProcessDefinitionId(),
-            processInstance.getState().name().toLowerCase());
+            "Process instance: %s [process-id: '%s', state: %s]",
+            result.getProcessInstanceKey(),
+            result.getProcessDefinitionId(),
+            result.getState().name().toLowerCase());
 
     return formattedProcessInstance
         + "\n\n"
@@ -84,12 +86,12 @@ public class CamundaProcessTestResultPrinter {
         + formatMessageSubscriptions(result.getActiveMessageSubscriptions());
   }
 
-  private static String formatVariables(final Map<String, String> variables) {
+  private static String formatVariables(final Map<String, Object> variables) {
     if (variables.isEmpty()) {
       return NO_ENTRIES;
     } else {
       return variables.entrySet().stream()
-          .map(variable -> formatVariable(variable.getKey(), variable.getValue()))
+          .map(variable -> formatVariable(variable.getKey(), String.valueOf(variable.getValue())))
           .collect(Collectors.joining("\n"));
     }
   }
@@ -102,7 +104,7 @@ public class CamundaProcessTestResultPrinter {
     return StringUtils.abbreviate(value, MAX_VALUE_LENGTH);
   }
 
-  private static String formatIncidents(final List<Incident> incidents) {
+  private static String formatIncidents(final List<IncidentResult> incidents) {
     if (incidents.isEmpty()) {
       return NO_ENTRIES;
     } else {
@@ -112,13 +114,15 @@ public class CamundaProcessTestResultPrinter {
     }
   }
 
-  private static String formatIncident(final Incident incident) {
+  private static String formatIncident(final IncidentResult incident) {
     return String.format(
         "- '%s' [type: %s] \"%s\"",
-        incident.getElementId(), incident.getErrorType(), abbreviate(incident.getErrorMessage()));
+        incident.getElementId(),
+        incident.getErrorType(),
+        abbreviate(incident.getErrorMessage().orElse(null)));
   }
 
-  private static String formatElementInstances(final List<ElementInstance> elementInstances) {
+  private static String formatElementInstances(final List<ElementInstanceResult> elementInstances) {
     if (elementInstances.isEmpty()) {
       return NO_ENTRIES;
     } else {
@@ -128,13 +132,13 @@ public class CamundaProcessTestResultPrinter {
     }
   }
 
-  private static String formatElementInstance(final ElementInstance elementInstance) {
-    final String name = Optional.ofNullable(elementInstance.getElementName()).orElse("");
+  private static String formatElementInstance(final ElementInstanceResult elementInstance) {
+    final String name = elementInstance.getElementName().orElse("");
     return String.format("- '%s' [name: '%s']", elementInstance.getElementId(), name);
   }
 
   private static String formatMessageSubscriptions(
-      final List<MessageSubscription> messageSubscriptions) {
+      final List<MessageSubscriptionResult> messageSubscriptions) {
     if (messageSubscriptions.isEmpty()) {
       return NO_ENTRIES;
     } else {
@@ -144,11 +148,11 @@ public class CamundaProcessTestResultPrinter {
     }
   }
 
-  private static String formatMessageSubscription(final MessageSubscription subscription) {
+  private static String formatMessageSubscription(final MessageSubscriptionResult subscription) {
     return String.format(
         "- '%s' [message-name: '%s', correlation-key: '%s']",
         subscription.getElementId(),
         subscription.getMessageName(),
-        subscription.getCorrelationKey());
+        subscription.getCorrelationKey().orElse(null));
   }
 }

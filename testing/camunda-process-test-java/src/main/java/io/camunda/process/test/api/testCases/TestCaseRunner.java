@@ -15,7 +15,12 @@
  */
 package io.camunda.process.test.api.testCases;
 
-/** Runs a test case represented by a {@link TestCase}. */
+import io.camunda.process.test.api.TestCaseLifecycle;
+
+/**
+ * Runs a test case represented by a {@link TestCase}. Create it with {@link
+ * TestCaseLifecycle#newTestCaseRunner()}.
+ */
 public interface TestCaseRunner {
 
   /**
@@ -29,11 +34,19 @@ public interface TestCaseRunner {
   void run(TestCase testCase);
 
   /**
-   * Runs the given {@link TestCase} like {@link #run(TestCase)}, but returns the result instead of
-   * throwing if an instruction fails.
+   * Runs the {@link TestCase} of the given {@link TestCaseFile} like {@link #run(TestCase)}.
    *
-   * @param testCase the test case to run
-   * @return the result of the test run
+   * @param testCaseFile the test case to run, with the name of its file
+   * @throws AssertionError if an assertion instruction fails
    */
-  TestCaseRunResult execute(TestCase testCase);
+  void run(TestCaseFile testCaseFile);
+
+  /**
+   * Runs the {@link TestCase} of the given {@link TestCaseFile} like {@link #run(TestCase)}, but
+   * returns the result instead of throwing if an instruction fails.
+   *
+   * @param testCaseFile the test case to run, with the name of its file
+   * @return the result of the test case run
+   */
+  TestCaseFileResult execute(TestCaseFile testCaseFile);
 }
