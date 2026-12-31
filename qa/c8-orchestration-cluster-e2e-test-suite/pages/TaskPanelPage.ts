@@ -72,6 +72,25 @@ class TaskPanelPage {
     });
   }
 
+  async openTaskByKey(userTaskKey: string, options: {timeout?: number} = {}) {
+    const timeout = options.timeout ?? 10000;
+    const link = this.taskLinkByKey(userTaskKey);
+
+    await waitForAssertion({
+      assertion: async () => {
+        await this.scrollListToTop();
+        await this.walkListFor(link, timeout);
+        await link.click({timeout});
+        await expect(this.page).toHaveURL(
+          new RegExp(`/tasklist/${userTaskKey}(?:[/?]|$)`),
+        );
+      },
+      onFailure: async () => {
+        await this.reloadPage();
+      },
+    });
+  }
+
   async assertTaskCardVisible(
     name: string,
     options: {timeout?: number} = {},

@@ -16,6 +16,7 @@ import {waitForAssertion} from 'utils/waitForAssertion';
 import {buildUrl, jsonHeaders} from 'utils/http';
 import {
   deployUserTaskProcessVersions,
+  findUserTask,
   searchProcessInstances,
   suspendDefinitionAndWait,
 } from '@requestHelpers';
@@ -108,6 +109,7 @@ test.describe('process page', () => {
 
   test('complete task started by process instance', async ({
     page,
+    request,
     tasklistHeader,
     tasklistProcessesPage,
     taskPanelPage,
@@ -120,9 +122,24 @@ test.describe('process page', () => {
     await tasklistProcessesPage.searchForProcess('User_Process');
     await expect(tasklistProcessesPage.processTile).toHaveCount(1);
 
-    await tasklistProcessesPage.startProcessButton.click();
+    const [startResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          /\/v2\/process-instances$/.test(new URL(response.url()).pathname),
+      ),
+      tasklistProcessesPage.startProcessButton.click(),
+    ]);
+    expect(startResponse.status()).toBe(200);
+    const {processInstanceKey} = await startResponse.json();
+    const userTaskKey = await findUserTask(
+      request,
+      String(processInstanceKey),
+      'CREATED',
+    );
+
     await tasklistHeader.clickTasksTab();
-    await taskPanelPage.openTask('User_Task', {timeout: 60000});
+    await taskPanelPage.openTaskByKey(userTaskKey, {timeout: 60000});
 
     await taskDetailsPage.clickAssignToMeButton();
     await taskDetailsPage.clickCompleteTaskButton();
