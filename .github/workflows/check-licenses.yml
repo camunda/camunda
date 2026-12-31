@@ -87,7 +87,7 @@ jobs:
             -Dquickly=true
             -DskipQaBuild=true
     steps:
-    - uses: camunda/infra-global-github-actions/start-build-monitor@aef3af41691099a4578ee503384d003eb1a1fa46 # main
+    - uses: camunda/infra-global-github-actions/start-build-monitor@94bbc8482e0d9d29f2fc0ef6bef61c223fbc50b4 # main
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
         persist-credentials: false
