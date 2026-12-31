@@ -44,7 +44,7 @@ spec:
 
       annotations:
 
-        checksum/config-identity-env: 512af9ee4c04dd1b0f1ba15548e5c72760ff7144817fd129feaeb5e4d1f3c9cb
+        checksum/config-identity-env: 62a5e1c18036a6ce7d2c318d5b05a1b6e96c26dc8af850c3e548e45b73288a0c
     spec:
       imagePullSecrets:
         - name: harbor-registry
