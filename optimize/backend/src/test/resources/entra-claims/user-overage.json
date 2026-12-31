@@ -1,0 +1,24 @@
+{
+  "_claim_names": {
+    "groups": "src1"
+  },
+  "_claim_sources": {
+    "src1": {
+      "endpoint": "https://graph.windows.net/00000000-0000-0000-0000-000000000002/users/00000000-0000-0000-0000-000000000010/getMemberObjects"
+    }
+  },
+  "aud": "00000000-0000-0000-0000-000000000001",
+  "azp": "00000000-0000-0000-0000-000000000001",
+  "azpacr": "1",
+  "exp": 1767229200,
+  "iat": 1767225600,
+  "iss": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000002/v2.0",
+  "name": "Test User",
+  "nbf": 1767225600,
+  "oid": "00000000-0000-0000-0000-000000000010",
+  "preferred_username": "mi-poc-frank@example.com",
+  "scp": "access",
+  "sub": "pairwise-subject-of-user-overage",
+  "tid": "00000000-0000-0000-0000-000000000002",
+  "ver": "2.0"
+}
