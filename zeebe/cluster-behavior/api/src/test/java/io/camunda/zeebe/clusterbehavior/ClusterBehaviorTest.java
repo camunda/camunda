@@ -13,6 +13,8 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior.Comparison;
 import io.camunda.zeebe.util.SemanticVersion;
+import io.camunda.zeebe.util.VersionUtil;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
@@ -119,6 +121,48 @@ final class ClusterBehaviorTest {
     assertThat(behavior.capabilityBitmask())
         .as("stored words of a set without capabilities")
         .isEmpty();
+  }
+
+  @Test
+  void shouldSupportEveryCapabilityOfTheCatalog() {
+    // when
+    final var supported = ClusterBehavior.supportedBy(Optional.of(V1));
+
+    // then
+    assertThat(supported).isEqualTo(ClusterBehavior.of(V1, CapabilityCatalog.values()));
+  }
+
+  @Test
+  void shouldUseTheReleaseOfTheBinaryVersionAsBehaviorVersion() {
+    // given
+    final var binaryVersion = new SemanticVersion(9, 1, 2, "alpha1", null);
+
+    // when
+    final var supported = ClusterBehavior.supportedBy(Optional.of(binaryVersion));
+
+    // then
+    assertThat(supported.behaviorVersion()).isEqualTo(new SemanticVersion(9, 1, 2, null, null));
+  }
+
+  @Test
+  void shouldFallBackToTheUnknownVersionWhenTheBinaryVersionIsUnknown() {
+    // when
+    final var supported = ClusterBehavior.supportedBy(Optional.empty());
+
+    // then
+    assertThat(supported.behaviorVersion()).isEqualTo(ClusterBehavior.UNKNOWN_VERSION);
+  }
+
+  @Test
+  void shouldSupportTheSetOfTheVersionOfThisBinary() {
+    // given
+    final var binaryVersion = VersionUtil.getSemanticVersion().orElseThrow();
+
+    // when
+    final var supported = ClusterBehavior.supportedByThisBinary();
+
+    // then
+    assertThat(supported).isEqualTo(ClusterBehavior.supportedBy(Optional.of(binaryVersion)));
   }
 
   @Test
