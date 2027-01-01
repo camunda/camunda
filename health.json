@@ -1,1 +1,9 @@
-{}
+{
+  "c8-orchestration-cluster-nightly-main-e2e.yml": {
+    "streak": {
+      "start_run": "52657453397",
+      "start_day": "2026-12-30",
+      "alerted_at": 1798789626
+    }
+  }
+}
