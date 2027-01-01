@@ -31,6 +31,7 @@ class RaftMessageContext {
   final String forceConfigureSubject;
   final String joinSubject;
   final String leaveSubject;
+  final String readConfigurationSubject;
   final String installSubject;
   final String transferSubject;
   final String timeoutNowSubject;
@@ -55,6 +56,7 @@ class RaftMessageContext {
     forceConfigureSubject = getSubject(prefix, "force-configure");
     joinSubject = getSubject(prefix, "join");
     leaveSubject = getSubject(prefix, "leave");
+    readConfigurationSubject = getSubject(prefix, "read-configuration");
     installSubject = getSubject(prefix, "install");
     transferSubject = getSubject(prefix, "transfer");
     timeoutNowSubject = getSubject(prefix, "timeout-now");
@@ -93,6 +95,10 @@ class RaftMessageContext {
 
   String getLeaveSubject() {
     return leaveSubject;
+  }
+
+  String getReadConfigurationSubject() {
+    return readConfigurationSubject;
   }
 
   String getPollSubject() {

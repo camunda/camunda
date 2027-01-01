@@ -21,6 +21,8 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.RaftError;
+import io.atomix.raft.RaftException;
 import io.atomix.raft.RaftRoleChangeListener;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.RaftThreadContextFactory;
@@ -31,6 +33,9 @@ import io.atomix.raft.cluster.RaftConfigurationView;
 import io.atomix.raft.cluster.RaftMember;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.impl.RaftContext.State;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.ReadConfigurationRequest;
+import io.atomix.raft.protocol.ReadConfigurationResponse;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.RaftStorage;
 import io.atomix.utils.concurrent.ThreadContext;
@@ -41,6 +46,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -115,6 +121,94 @@ public class DefaultRaftServer implements RaftServer {
   @Override
   public CompletableFuture<@Nullable RaftConfigurationView> configuration() {
     return readOnRaftThread(() -> context.getCluster().configurationView());
+  }
+
+  @Override
+  public CompletableFuture<RaftConfigurationView> readLeaderConfiguration(final MemberId through) {
+    if (!context.getCluster().isStarted()) {
+      return CompletableFuture.failedFuture(
+          new IllegalStateException("The server has not started"));
+    }
+    // Track the reply as well as dispatch: shutdown can discard either Raft-thread task.
+    return trackRead(
+        readOnRaftThread(
+                () -> {
+                  final var request =
+                      ReadConfigurationRequest.builder()
+                          .withFrom(context.getCluster().getLocalMember().memberId())
+                          .build();
+                  request.stampIncarnation(context.getLocalIncarnation());
+                  return context
+                      .getProtocol()
+                      .readConfiguration(through, request)
+                      .thenApplyAsync(
+                          response -> readResponse(through, response), context.getThreadContext());
+                })
+            .thenCompose(reply -> reply));
+  }
+
+  private RaftConfigurationView readResponse(
+      final MemberId through, final ReadConfigurationResponse response) {
+    // A relay on the fence list is not a reason to stop the reader: another relay can answer. Only
+    // a trusted FENCED response fences the reader, and responseError does it.
+    if (context.isFencingEnabled()
+        && context.getCluster().isFenced(through, response.incarnation())) {
+      throw new RaftException.NoLeader("%s is fenced, so it cannot relay the read", through);
+    }
+    final var failure = context.responseError(through, response, null);
+    if (failure != null && !isTrustedAnswerOfUnexpectedIncarnation(failure, response)) {
+      throw new CompletionException(failure);
+    }
+    if (response.status() == RaftResponse.Status.OK) {
+      return checkNotOlderThanCommitted(through, response.configuration());
+    }
+    if (isNoLeader(response)) {
+      throw new RaftException.NoLeader(
+          "%s knows no leader: %s", through, response.error().message());
+    }
+    throw response.error().createException();
+  }
+
+  /**
+   * A leader that survivors left out of a forced configuration can still reach a quorum of its old
+   * voters and answer with its view. The reader then knows a newer membership than the view, so the
+   * view is not the one of the leader, and another member may answer.
+   */
+  private RaftConfigurationView checkNotOlderThanCommitted(
+      final MemberId through, final RaftConfigurationView view) {
+    final var committed = context.getCluster().getCommittedConfiguration();
+    if (committed != null
+        && Long.compareUnsigned(view.membershipVersion(), committed.membershipVersion()) < 0) {
+      throw new RaftException.NoLeader(
+          "%s answered with membership version %s, older than the committed %s of this member",
+          through,
+          Long.toUnsignedString(view.membershipVersion()),
+          Long.toUnsignedString(committed.membershipVersion()));
+    }
+    // Fence entries are never cleared, so a view without one of them predates the committed one.
+    if (committed != null && !view.fenced().containsAll(committed.fenced())) {
+      throw new RaftException.NoLeader(
+          "%s answered with fenced members %s, without the committed %s of this member",
+          through, view.fenced(), committed.fenced());
+    }
+    return view;
+  }
+
+  /**
+   * A lagging reader may not know a replacement relay yet. Its successful read and its retriable
+   * NO_LEADER are trusted, but a fencing rejection from an unexpected incarnation is never acted
+   * on.
+   */
+  private static boolean isTrustedAnswerOfUnexpectedIncarnation(
+      final Throwable failure, final ReadConfigurationResponse response) {
+    return failure instanceof RaftContext.UnexpectedIncarnationException
+        && (response.status() == RaftResponse.Status.OK || isNoLeader(response));
+  }
+
+  private static boolean isNoLeader(final ReadConfigurationResponse response) {
+    return response.status() == RaftResponse.Status.ERROR
+        && response.error() != null
+        && response.error().type() == RaftError.Type.NO_LEADER;
   }
 
   @Override
