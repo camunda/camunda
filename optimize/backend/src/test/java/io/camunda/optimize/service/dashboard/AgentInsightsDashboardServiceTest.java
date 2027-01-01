@@ -9,6 +9,7 @@ package io.camunda.optimize.service.dashboard;
 
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_INSIGHTS_DASHBOARD_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_INVENTORY_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_RUN_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
@@ -49,6 +50,7 @@ import io.camunda.optimize.service.db.writer.ReportWriter;
 import io.camunda.optimize.service.util.configuration.AgenticPhase2Configuration;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.optimize.service.util.configuration.EntityConfiguration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -128,7 +130,29 @@ class AgentInsightsDashboardServiceTest {
             tuple(TOP_MODELS_REPORT_ID, Map.of("section", "models", "tile", "topModels")),
             tuple(
                 AGENT_INVENTORY_REPORT_ID,
-                Map.of("section", "inventory", "tile", "agentInventory")));
+                Map.of("section", "inventory", "tile", "agentInventory")),
+            tuple(
+                AGENT_RUN_DURATION_REPORT_ID,
+                Map.of("section", "summary", "tile", "agentRunDuration")));
+  }
+
+  @Test
+  void shouldPlaceTilesWithoutOverlap() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ArgumentCaptor<DashboardDefinitionRestDto> captor =
+        ArgumentCaptor.forClass(DashboardDefinitionRestDto.class);
+    verify(dashboardWriter).saveDashboard(captor.capture());
+    final List<DashboardReportTileDto> tiles = captor.getValue().getTiles();
+    for (int i = 0; i < tiles.size(); i++) {
+      for (int j = i + 1; j < tiles.size(); j++) {
+        assertThat(overlap(tiles.get(i), tiles.get(j)))
+            .as("%s overlaps %s", tiles.get(i).getId(), tiles.get(j).getId())
+            .isFalse();
+      }
+    }
   }
 
   @Test
@@ -190,6 +214,27 @@ class AgentInsightsDashboardServiceTest {
     assertThat(data.getFilter())
         .extracting(ProcessFilterDto::getClass)
         .containsExactly(CompletedInstancesOnlyFilterDto.class, HasAgentInstancesFilterDto.class);
+  }
+
+  @Test
+  void shouldSeedAgentRunDurationAsAverageP50AndP95OfCompletedRuns() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ProcessReportDataDto data = capturedReportData(AGENT_RUN_DURATION_REPORT_ID);
+    assertThat(data.isAgentInsightsReport()).isTrue();
+    assertThat(data.getDefinitions()).isEmpty();
+    assertThat(data.getView().getEntity()).isEqualTo(ProcessViewEntity.AGENT_RUN);
+    assertThat(data.getView().getProperties()).containsExactly(ViewProperty.DURATION);
+    assertThat(data.getConfiguration().getAggregationTypes())
+        .containsExactly(
+            new AggregationDto(AggregationType.AVERAGE),
+            new AggregationDto(AggregationType.PERCENTILE, 50.0),
+            new AggregationDto(AggregationType.PERCENTILE, 95.0));
+    assertThat(data.getFilter())
+        .extracting(ProcessFilterDto::getClass)
+        .containsExactly(CompletedInstancesOnlyFilterDto.class);
   }
 
   @Test
@@ -281,5 +326,13 @@ class AgentInsightsDashboardServiceTest {
         .createOrUpdateSingleProcessReport(
             eq(reportId), isNull(), captor.capture(), any(), isNull(), isNull());
     return captor.getValue();
+  }
+
+  private static boolean overlap(
+      final DashboardReportTileDto one, final DashboardReportTileDto other) {
+    return one.getPosition().getX() < other.getPosition().getX() + other.getDimensions().getWidth()
+        && other.getPosition().getX() < one.getPosition().getX() + one.getDimensions().getWidth()
+        && one.getPosition().getY() < other.getPosition().getY() + other.getDimensions().getHeight()
+        && other.getPosition().getY() < one.getPosition().getY() + one.getDimensions().getHeight();
   }
 }

@@ -62,6 +62,8 @@ public class AgentRunDto implements OptimizeDto {
   private Long lastRecordPosition;
   // null until the run is enriched, so a missing value marks a run still to enrich
   private OffsetDateTime enrichedAt;
+  // Set by enrichment: the sum of the durations of the run's element instances. The name is older
+  // than this meaning; for an AI Agent Sub-process it includes the time in its tools.
   private Long activeDurationMs;
   private Long toolIncidentCount;
   private List<ToolCallsDto> toolIncidentsByTool = new ArrayList<>();

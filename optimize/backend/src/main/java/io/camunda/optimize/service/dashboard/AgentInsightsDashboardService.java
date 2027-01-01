@@ -67,6 +67,7 @@ public class AgentInsightsDashboardService {
   public static final String TILE_TOTAL_TOKENS = "totalTokens";
   public static final String TILE_PROCESS_DURATION = "processDuration";
   public static final String TILE_INCIDENT_RATE = "incidentRate";
+  public static final String TILE_AGENT_RUN_DURATION = "agentRunDuration";
   public static final String SECTION_MODELS = "models";
   public static final String TILE_TOKENS_BY_MODEL_OVER_TIME = "tokensByModelOverTime";
   public static final String TILE_TOP_MODELS = "topModels";
@@ -79,6 +80,8 @@ public class AgentInsightsDashboardService {
   public static final String PROCESS_DURATION_REPORT_ID =
       idFromSeed("agent-insights-process-duration");
   public static final String INCIDENT_RATE_REPORT_ID = idFromSeed("agent-insights-incident-rate");
+  public static final String AGENT_RUN_DURATION_REPORT_ID =
+      idFromSeed("agent-insights-agent-run-duration");
   public static final String TOKENS_BY_MODEL_OVER_TIME_REPORT_ID =
       idFromSeed("agent-insights-tokens-by-model-over-time");
   public static final String TOP_MODELS_REPORT_ID = idFromSeed("agent-insights-top-models");
@@ -129,6 +132,7 @@ public class AgentInsightsDashboardService {
     tiles.add(buildTokensByModelOverTimeTile());
     tiles.add(buildTopModelsTile());
     tiles.add(buildAgentInventoryTile());
+    tiles.add(buildAgentRunDurationTile());
 
     final DashboardDefinitionRestDto dashboard = buildDashboard(tiles);
     if (dashboardReader.getDashboard(AGENT_INSIGHTS_DASHBOARD_ID).isEmpty()) {
@@ -265,6 +269,29 @@ public class AgentInsightsDashboardService {
         new DimensionDto(SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH, INVENTORY_TILE_HEIGHT),
         SECTION_INVENTORY,
         TILE_AGENT_INVENTORY);
+  }
+
+  // Average, P50 and P95 of the duration of completed agent runs: per run, so each run of a
+  // multi-instance agent counts on its own. Hub finds tiles by their configuration, not by their
+  // position, so the tile goes below the inventory and leaves the other tiles where they are.
+  private DashboardReportTileDto buildAgentRunDurationTile() {
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.DURATION),
+            List.of(
+                new AggregationDto(AggregationType.AVERAGE),
+                new AggregationDto(AggregationType.PERCENTILE, 50.0),
+                new AggregationDto(AggregationType.PERCENTILE, 95.0)),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            ProcessVisualization.NUMBER);
+    reportWriter.createOrUpdateSingleProcessReport(
+        AGENT_RUN_DURATION_REPORT_ID, null, reportData, "Agent run duration", null, null);
+    return buildTile(
+        AGENT_RUN_DURATION_REPORT_ID,
+        new PositionDto(0, SUMMARY_TILE_HEIGHT + MODELS_TILE_HEIGHT + INVENTORY_TILE_HEIGHT),
+        new DimensionDto(SUMMARY_TILE_WIDTH, SUMMARY_TILE_HEIGHT),
+        SECTION_SUMMARY,
+        TILE_AGENT_RUN_DURATION);
   }
 
   private static ProcessFilterBuilder completedAgenticInstances() {

@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.report;
 
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_INVENTORY_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.AGENT_RUN_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
@@ -39,7 +40,8 @@ class AgentInsightsReportPickerExclusionIT extends AbstractBrokerlessZeebeCCSMIT
           INCIDENT_RATE_REPORT_ID,
           TOKENS_BY_MODEL_OVER_TIME_REPORT_ID,
           TOP_MODELS_REPORT_ID,
-          AGENT_INVENTORY_REPORT_ID);
+          AGENT_INVENTORY_REPORT_ID,
+          AGENT_RUN_DURATION_REPORT_ID);
 
   private ReportReader reportReader;
 
