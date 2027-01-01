@@ -7,11 +7,16 @@
  */
 package io.camunda.zeebe.dynamic.config.util;
 
+import io.camunda.cluster.PartitionId;
 import io.camunda.zeebe.dynamic.config.state.CurrentClusterConfiguration;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.PartitionGroupPhase;
 import io.camunda.zeebe.dynamic.config.state.PhasedChangePlan.Phase;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 public final class PhysicalTenantFixtures {
 
@@ -44,6 +49,18 @@ public final class PhysicalTenantFixtures {
         topology.globalConfiguration(),
         Map.of(CurrentClusterConfiguration.DEFAULT_GROUP, singleGroup, TENANT_A, singleGroup),
         topology.phasedChangeState());
+  }
+
+  public static Set<PartitionId> partitionsOf(final String tenant, final int count) {
+    return IntStream.rangeClosed(1, count)
+        .mapToObj(i -> new PartitionId(tenant, i))
+        .collect(Collectors.toSet());
+  }
+
+  public static Set<PartitionId> partitionsOf(final Map<String, Integer> countsByTenant) {
+    final var partitions = new HashSet<PartitionId>();
+    countsByTenant.forEach((tenant, count) -> partitions.addAll(partitionsOf(tenant, count)));
+    return partitions;
   }
 
   /**

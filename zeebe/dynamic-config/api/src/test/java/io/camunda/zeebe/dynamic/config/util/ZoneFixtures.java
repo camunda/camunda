@@ -43,4 +43,10 @@ public class ZoneFixtures {
   public static Set<MemberId> bareNodes(final int n) {
     return IntStream.range(0, n).mapToObj(MemberId::from).collect(Collectors.toSet());
   }
+
+  public static Set<MemberId> zonedNodes(final String zone, final int count) {
+    return IntStream.range(0, count)
+        .mapToObj(i -> MemberId.from(zone, i))
+        .collect(Collectors.toSet());
+  }
 }

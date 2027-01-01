@@ -10,6 +10,7 @@ package io.camunda.zeebe.dynamic.config.impl.util;
 import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.PartitionMetadata;
 import io.camunda.cluster.PartitionId;
+import io.camunda.zeebe.dynamic.config.impl.placement.GreedyReplicaSelector;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionDemoteOperation;
 import io.camunda.zeebe.dynamic.config.state.PartitionGroupOperation.PartitionChangeOperation.PartitionJoinOperation;
@@ -88,10 +89,11 @@ public final class PartitionReassignmentSupport {
       final Map<MemberId, Integer> replicaCountByMember,
       final Map<MemberId, Integer> leaderCountByMember) {
     final List<MemberId> members =
-        candidates.stream()
-            .sorted(loadComparator(replicaCountByMember, leaderCountByMember))
-            .limit(replicaSlotCount)
-            .toList();
+        GreedyReplicaSelector.select(
+            candidates,
+            Set.of(),
+            replicaSlotCount,
+            loadComparator(replicaCountByMember, leaderCountByMember));
     return new NewPartitionPlacement(members, members.get(0));
   }
 
