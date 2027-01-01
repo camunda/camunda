@@ -1,12 +1,12 @@
 ---
-# description: Non-blocking PIT mutation review of pull requests that change Distributed Systems production code
+# description: PIT mutation review of pull requests that change Distributed Systems production code
 # test location: zeebe (DS-owned modules)
 # type: pull request agentic workflow
 # owner: @camunda/zeebe-distributed-platform
 emoji: 🧬
 name: mutation-testing-pr-review
-description: Runs targeted PIT mutation testing on the production lines a pull request changes and leaves a non-blocking review about surviving mutants
-intent: Tell the author which behaviour their change adds or alters that no test pins down, using mutants on the changed lines only, without blocking the merge
+description: Runs targeted PIT mutation testing on the production lines a pull request changes and leaves a review about surviving mutants
+intent: Tell the author which behaviour their change adds or alters that no test pins down, using mutants on the changed lines only, and request changes when it should be tested before the merge
 on:
   pull_request:
     # No ready_for_review: draft PRs are reviewed too, and marking one ready changes no code.
@@ -46,6 +46,9 @@ engine:
 timeout-minutes: 45
 env:
   TEST_OWNER: '@camunda/zeebe-distributed-platform'
+  # The agent sandbox replaces ~/.gradle with a directory the agent cannot write. /tmp is shared
+  # with it; keep this out of /tmp/gh-aw/agent, which is uploaded as a public artifact.
+  GRADLE_USER_HOME: /tmp/gradle-home
 concurrency:
   group: mutation-testing-pr-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -82,11 +85,6 @@ steps:
     with:
       distribution: temurin
       java-version: "21"
-  - name: Set up Gradle
-    uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-    with:
-      # Only main pushes warm the shared cache; this workflow only reads it.
-      cache-read-only: true
   # GitHub's own diff of the pull request (merge base to head), which review comments attach to.
   # A diff against the base branch tip would also show, reversed, whatever landed on main since
   # the branch was cut. GitHub serves no diff for very large pull requests; the prompt falls back
@@ -99,14 +97,6 @@ steps:
       mkdir -p /tmp/gh-aw/pr-review
       gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/gh-aw/pr-review/pr.diff || true
       wc -l /tmp/gh-aw/pr-review/pr.diff
-  # The agent sandbox runs as a different user than these steps, so it cannot write the Gradle
-  # home setup-gradle created or the checkout (Gradle failed to create its wrapper lock file).
-  # Download the distribution and configure the build here, without a daemon the sandbox could not
-  # reuse, then let any user write both directories. The runner is discarded after the job.
-  - name: Prepare Gradle for the agent sandbox
-    run: |
-      ./gradlew --no-daemon --console=plain -Pskip.fe.build help
-      chmod -R a+rwX "$HOME/.gradle" "$GITHUB_WORKSPACE"
 safe-outputs:
   create-pull-request-review-comment:
     side: RIGHT
@@ -114,6 +104,10 @@ safe-outputs:
     max: 1
     allowed-events: [COMMENT, REQUEST_CHANGES]
     supersede-older-reviews: true
+  # Fail closed: by default gh-aw only warns when the threat scan fails or finds something, and
+  # still posts the review.
+  threat-detection:
+    continue-on-error: false
 ---
 
 # Mutation testing review of a pull request
@@ -141,10 +135,12 @@ backups, scheduling, dynamic configuration), where an unnoticed behaviour change
   speed of the 16-core timings in the skill; pass `-Ppit.threads=4`). The run has a 45 minute budget and is
   cancelled when the pull request is pushed again, so cheap and focused beats thorough. Discover
   the relevant tests and choose the scope yourself, as the skill describes.
-- **Run Gradle as a plain command.** You are already in the repository root and Gradle is set up
-  for you: call `./gradlew ...` directly. The shell allowlist rejects anything wrapped around it
-  (`cd ... &&`, `timeout`, environment-variable prefixes such as `GRADLE_USER_HOME=...`) and any
-  direct `java` call; keep a run small instead of wrapping it in `timeout`.
+- **Run Gradle as a plain command.** You are already in the repository root and `GRADLE_USER_HOME`
+  points to a writable directory: call `./gradlew ...` directly and do not set another Gradle home.
+  The first build downloads Gradle and all dependencies. The shell allowlist rejects anything
+  wrapped around it (`cd ... &&`, `timeout`, environment-variable prefixes such as
+  `GRADLE_USER_HOME=...`) and any direct `java` call; keep a run small instead of wrapping it in
+  `timeout`.
 - **Inline comments and exactly one review.** Use the `create-pull-request-review-comment` safe
   output on the exact line of each finding, and `submit-pull-request-review` once, summarizing in
   two or three sentences what was run (projects, classes, mutant counts) and what the comments say.
