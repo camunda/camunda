@@ -17,6 +17,7 @@ import {waitForItemInList} from 'utils/waitForItemInList';
 import {createInstances, deploy} from 'utils/zeebeClient';
 import {sleep} from 'utils/sleep';
 import {cleanupUsers} from 'utils/usersCleanup';
+import {escapeRegExp} from 'utils/adminUi';
 
 test.describe('Identity User Flows', () => {
   test.beforeAll(async () => {
@@ -59,10 +60,11 @@ test.describe('Identity User Flows', () => {
     await expect(identityUsersPage.usersList).toBeVisible();
     await expect(identityUsersPage.usersList).toContainText(testUser.username);
     await identityUsersPage.deleteUser(testUser);
+    const {pathname, search} = new URL(page.url());
     await identityHeader.logout();
     await expect(page).toHaveURL(
       new RegExp(
-        `${Paths.login('admin')}\\?(next=/admin/|redirect=${encodeURIComponent(Paths.users())})$`,
+        `${escapeRegExp(Paths.login('admin'))}\\?(next=/admin/|redirect=${escapeRegExp(encodeURIComponent(pathname + search))})$`,
       ),
     );
 
