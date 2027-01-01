@@ -170,3 +170,6 @@ scores 10.2. Its reservation stays at 9. The 30% overhead is an assumption, not 
 Only replicas in the highest-priority eligible zones can be preferred leaders. The algorithm
 keeps eligible previous choices, fills gaps and then makes one pass to improve the scores.
 Election priorities express a preference; Raft can elect a different leader.
+
+See the [placement simulation](share-aware-placement-simulation.md) for the trade-off between
+replica copies and peak reserved CPU, and for instructions on comparing leader scores.
