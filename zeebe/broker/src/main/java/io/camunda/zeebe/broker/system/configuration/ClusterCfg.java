@@ -136,6 +136,7 @@ public final class ClusterCfg implements ConfigurationEntry {
     }
 
     systemPartition.init(globalConfig, brokerBase);
+    failover.init(globalConfig, brokerBase);
   }
 
   private void validateZoneAwareConfig(final BrokerCfg globalConfig) {
