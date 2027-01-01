@@ -122,6 +122,7 @@ final class PartitionJoinTest {
     configure.accept(brokerCfg);
     brokerCfg.init(tmp.toAbsolutePath().toString());
     final var atomixCluster = TestClusterFactory.createAtomixCluster(brokerCfg, meterRegistry);
+    final var clusterGossiper = TestClusterFactory.createClusterGossiper(atomixCluster);
     final var actorScheduler = TestActorSchedulerFactory.ofBrokerConfig(brokerCfg);
     final var brokerClient =
         TestBrokerClientFactory.createBrokerClient(atomixCluster, actorScheduler);
@@ -132,6 +133,7 @@ final class PartitionJoinTest {
             null,
             actorScheduler,
             atomixCluster,
+            clusterGossiper,
             brokerClient,
             new SimpleMeterRegistry(),
             EngineSecurityConfigurations.defaultConfig(),

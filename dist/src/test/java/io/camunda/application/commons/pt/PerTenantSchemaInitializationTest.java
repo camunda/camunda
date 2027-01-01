@@ -1104,6 +1104,45 @@ final class PerTenantSchemaInitializationTest {
   }
 
   @Test
+  void shouldReportBrokerRefusedWhileTheBrokerIsRefused() throws Exception {
+    // given - a broker that refused to start, held back first as recovering before the refusal is
+    // known
+    final var refused = new AtomicBoolean(false);
+    final var attempts = new AtomicInteger();
+    try (final var initialization =
+        new PerTenantSchemaInitialization(
+            Set.of(TENANT_A),
+            tenantId -> attempts.incrementAndGet(),
+            TerminalFailure.class::isInstance,
+            retryConfig(),
+            PerTenantSchemaInitialization.DeferralCheck.of(
+                tenantId ->
+                    refused.get()
+                        ? PerTenantSchemaInitialization.Deferral.BROKER_REFUSED
+                        : PerTenantSchemaInitialization.Deferral.DEFERRED))) {
+      final var gateOpened = startInBackground(initialization);
+      Awaitility.await("the tenant is deferred")
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(
+              () ->
+                  assertThat(initialization.status(TENANT_A).state()).isEqualTo(State.RECOVERING));
+
+      // when
+      refused.set(true);
+
+      // then - the status names the refusal, so an operator does not look for a restore
+      Awaitility.await("the tenant is held back by the refusal")
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(
+              () ->
+                  assertThat(initialization.status(TENANT_A))
+                      .isEqualTo(new SchemaInitializationStatus(State.BROKER_REFUSED, 0, null)));
+      assertThat(gateOpened.await(10, TimeUnit.SECONDS)).isTrue();
+      assertAttemptCountStopsGrowing(attempts, 0);
+    }
+  }
+
+  @Test
   void shouldReportAbortedWhenATenantsTaskCannotRun() {
     // given - a retry configuration that cannot be read for tenant B
     final var failure = new IllegalStateException("unusable retry configuration");

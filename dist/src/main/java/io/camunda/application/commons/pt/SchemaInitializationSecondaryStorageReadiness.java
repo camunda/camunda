@@ -92,11 +92,11 @@ public class SchemaInitializationSecondaryStorageReadiness implements SecondaryS
     return allNotReady ? NodeReadiness.DOWN : NodeReadiness.DEGRADED;
   }
 
-  /** One tenant's readiness: still trying or recovering is DEGRADED, stopped for good DOWN. */
+  /** One tenant's readiness: still trying or held back is DEGRADED, stopped for good DOWN. */
   static NodeReadiness readinessOf(final State state) {
     return switch (state) {
       case INITIALIZED -> NodeReadiness.READY;
-      case INITIALIZING, RETRYING, RECOVERING -> NodeReadiness.DEGRADED;
+      case INITIALIZING, RETRYING, RECOVERING, BROKER_REFUSED -> NodeReadiness.DEGRADED;
       case FAILED, GAVE_UP, ABORTED -> NodeReadiness.DOWN;
     };
   }

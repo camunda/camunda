@@ -70,6 +70,7 @@ public final class Broker implements AutoCloseable {
             systemContext.getPhysicalTenantActorSchedulers(),
             healthCheckService,
             new ClusterServicesImpl(systemContext.getCluster()),
+            systemContext.getClusterGossiper(),
             systemContext.getBrokerClient(),
             additionalPartitionListeners,
             systemContext.getShutdownTimeout(),
@@ -177,7 +178,8 @@ public final class Broker implements AutoCloseable {
         });
   }
 
-  // only used for tests
+  // only used for tests; null for a broker whose binary misses a capability that the cluster has
+  // enabled, see ClusterBehaviorCheckStep
   public BrokerContext getBrokerContext() {
     return brokerContext;
   }

@@ -26,6 +26,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.test.TestActorSchedulerFactory;
 import io.camunda.zeebe.broker.test.TestBrokerClientFactory;
 import io.camunda.zeebe.broker.test.TestClusterFactory;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.state.QueryService;
 import io.camunda.zeebe.logstreams.log.LogStream;
@@ -77,6 +78,7 @@ public final class SimpleBrokerStartTest {
                       null,
                       mock(ActorScheduler.class),
                       mock(AtomixCluster.class),
+                      mock(ClusterGossiper.class),
                       mock(BrokerClient.class),
                       new SimpleMeterRegistry(),
                       EngineSecurityConfigurations.defaultConfig(),
@@ -103,6 +105,7 @@ public final class SimpleBrokerStartTest {
     brokerCfg.init(newTemporaryFolder.getAbsolutePath());
 
     final var atomixCluster = TestClusterFactory.createAtomixCluster(brokerCfg, meterRegistry);
+    final var clusterGossiper = TestClusterFactory.createClusterGossiper(atomixCluster);
     final var actorScheduler = TestActorSchedulerFactory.ofBrokerConfig(brokerCfg);
     final var brokerClient =
         TestBrokerClientFactory.createBrokerClient(atomixCluster, actorScheduler);
@@ -114,6 +117,7 @@ public final class SimpleBrokerStartTest {
             null,
             actorScheduler,
             atomixCluster,
+            clusterGossiper,
             brokerClient,
             new SimpleMeterRegistry(),
             EngineSecurityConfigurations.defaultConfig(),
@@ -158,6 +162,7 @@ public final class SimpleBrokerStartTest {
     // then
     leaderLatch.await();
     broker.close();
+    clusterGossiper.close();
     systemContext.getScheduler().stop().get();
   }
 }

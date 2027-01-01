@@ -11,8 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
+import io.camunda.zeebe.clusterbehavior.localview.LocalViewFile;
 import io.camunda.zeebe.journal.fs.PosixFs;
 import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotStoreImpl;
+import io.camunda.zeebe.util.SemanticVersion;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -114,6 +117,25 @@ final class BrokerDataDirectoryCopierTest {
         regularFile, target.resolve("partitions/1/file.log"), gracefulShutdown);
     assertHardLinkedIfGraceful(
         anotherFile, target.resolve("partitions/2/segments.dat"), gracefulShutdown);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldKeepTheLocalViewOfTheClusterBehavior(final boolean useHardLinks) throws Exception {
+    // given
+    final var source = tempDir.resolve("source");
+    final var target = tempDir.resolve("target");
+    Files.createDirectories(source);
+    final var view = ClusterBehavior.ofOrdinals(new SemanticVersion(8, 10, 0, null, null), 0, 3);
+    new LocalViewFile(source).write(view);
+
+    final var copier = new BrokerDataDirectoryCopier();
+
+    // when
+    copier.copy(source, target, MARKER_FILE, useHardLinks);
+
+    // then
+    assertThat(new LocalViewFile(target).read()).isEqualTo(view);
   }
 
   private static void assertHardLinked(final Path source, final Path target) throws IOException {

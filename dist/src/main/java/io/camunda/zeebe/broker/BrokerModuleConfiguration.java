@@ -34,6 +34,7 @@ import io.camunda.zeebe.broker.hub.HubFanoutConfiguration;
 import io.camunda.zeebe.broker.partitioning.PhysicalTenantActorSchedulers;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.gateway.GatewayFactory;
 import io.camunda.zeebe.scheduler.ActorScheduler;
@@ -87,6 +88,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
   private final ActorScheduler actorScheduler;
   private final PhysicalTenantActorSchedulers physicalTenantActorSchedulers;
   private final AtomixCluster cluster;
+  private final ClusterGossiper clusterGossiper;
   private final BrokerClient brokerClient;
   private final BrokerShutdownHelper shutdownHelper;
   private final MeterRegistry meterRegistry;
@@ -118,6 +120,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
       final ActorScheduler actorScheduler,
       final PhysicalTenantActorSchedulers physicalTenantActorSchedulers,
       final AtomixCluster cluster,
+      final ClusterGossiper clusterGossiper,
       final BrokerClient brokerClient,
       final BrokerShutdownHelper shutdownHelper,
       final MeterRegistry meterRegistry,
@@ -148,6 +151,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
     this.actorScheduler = actorScheduler;
     this.physicalTenantActorSchedulers = physicalTenantActorSchedulers;
     this.cluster = cluster;
+    this.clusterGossiper = clusterGossiper;
     this.brokerClient = brokerClient;
     this.shutdownHelper = shutdownHelper;
     this.meterRegistry = meterRegistry;
@@ -189,6 +193,7 @@ public class BrokerModuleConfiguration implements CloseableSilently {
             .withActorScheduler(actorScheduler)
             .withPhysicalTenantActorSchedulers(physicalTenantActorSchedulers)
             .withCluster(cluster)
+            .withClusterGossiper(clusterGossiper)
             .withBrokerClient(brokerClient)
             .withMeterRegistry(meterRegistry)
             .withOpenTelemetry(openTelemetry)

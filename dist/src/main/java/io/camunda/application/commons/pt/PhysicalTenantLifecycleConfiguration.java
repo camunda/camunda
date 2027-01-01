@@ -14,7 +14,6 @@ import io.camunda.cluster.PhysicalTenantLifecycleStatus;
 import io.camunda.cluster.SecondaryStorageReadiness;
 import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
-import io.camunda.zeebe.broker.system.monitoring.BrokerHealthCheckService;
 import io.camunda.zeebe.gateway.health.Status;
 import io.camunda.zeebe.gateway.impl.SpringGatewayBridge;
 import java.time.Instant;
@@ -73,13 +72,14 @@ public class PhysicalTenantLifecycleConfiguration {
   }
 
   // Broker readiness includes all tenants. Check only node startup here so one tenant's
-  // unavailable partitions cannot make another tenant report DOWN.
+  // unavailable partitions cannot make another tenant report DOWN. A refused broker counts as
+  // started for its startup probe, but runs none of the partitions, so it does not count here.
   private static boolean isNodeCommandPathStarted(
       final @Nullable SpringBrokerBridge broker, final @Nullable SpringGatewayBridge gateway) {
     if (broker != null) {
       return broker
           .getBrokerHealthCheckService()
-          .filter(BrokerHealthCheckService::isBrokerStarted)
+          .filter(service -> service.isBrokerStarted() && !service.isRefused())
           .isPresent();
     }
     return gateway != null && gateway.getGatewayStatus().orElse(Status.INITIAL) == Status.RUNNING;

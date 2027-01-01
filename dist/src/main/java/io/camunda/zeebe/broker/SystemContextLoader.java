@@ -31,6 +31,7 @@ import io.camunda.zeebe.broker.system.PhysicalTenantContext;
 import io.camunda.zeebe.broker.system.SystemContext;
 import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.ExporterCfg;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.DefaultEngineFactory;
 import io.camunda.zeebe.engine.api.FanoutFactories;
@@ -73,6 +74,7 @@ public final class SystemContextLoader {
   private ActorScheduler actorScheduler;
   private PhysicalTenantActorSchedulers physicalTenantActorSchedulers;
   private AtomixCluster cluster;
+  private ClusterGossiper clusterGossiper;
   private BrokerClient brokerClient;
   private MeterRegistry meterRegistry;
   private OpenTelemetry openTelemetry = OpenTelemetry.noop();
@@ -128,6 +130,11 @@ public final class SystemContextLoader {
 
   public SystemContextLoader withCluster(final AtomixCluster cluster) {
     this.cluster = cluster;
+    return this;
+  }
+
+  public SystemContextLoader withClusterGossiper(final ClusterGossiper clusterGossiper) {
+    this.clusterGossiper = clusterGossiper;
     return this;
   }
 
@@ -261,6 +268,7 @@ public final class SystemContextLoader {
         actorScheduler,
         physicalTenantActorSchedulers,
         cluster,
+        clusterGossiper,
         brokerClient,
         meterRegistry,
         openTelemetry,

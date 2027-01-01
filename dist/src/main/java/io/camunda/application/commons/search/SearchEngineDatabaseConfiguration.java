@@ -16,6 +16,7 @@ import io.camunda.search.connect.tenant.SearchClients;
 import io.camunda.search.schema.config.SearchEngineConfiguration;
 import io.camunda.webapps.schema.descriptors.IndexDescriptors;
 import io.camunda.zeebe.broker.Broker;
+import io.camunda.zeebe.broker.SpringBrokerBridge;
 import io.camunda.zeebe.broker.client.api.BrokerTopologyManager;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Map;
@@ -64,13 +65,14 @@ public class SearchEngineDatabaseConfiguration {
       final Environment environment,
       final BrokerTopologyManager brokerTopologyManager,
       // if present, then it will ensure that the broker is started first
-      @Autowired(required = false) final @Nullable Broker broker) {
+      @Autowired(required = false) final @Nullable Broker broker,
+      @Autowired(required = false) final @Nullable SpringBrokerBridge brokerBridge) {
     return new SearchEngineSchemaInitializer(
         searchEngineConfigurationsByTenant,
         physicalTenantScopedIndexDescriptors,
         meterRegistry,
         isAnyHttpGatewayEnabled(environment),
-        new SchemaInitializationRecoveryCheck(brokerTopologyManager));
+        new SchemaInitializationRecoveryCheck(brokerTopologyManager, brokerBridge));
   }
 
   /**

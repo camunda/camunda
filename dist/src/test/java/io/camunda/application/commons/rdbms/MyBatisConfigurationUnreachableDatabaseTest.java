@@ -84,6 +84,7 @@ class MyBatisConfigurationUnreachableDatabaseTest {
               resolver,
               mock(BrokerTopologyManager.class),
               schemaManagerRegistry,
+              null,
               null);
       final var migrationStatusProvider =
           configuration.rdbmsSchemaMigrationStatusProvider(dataSources, resolver);

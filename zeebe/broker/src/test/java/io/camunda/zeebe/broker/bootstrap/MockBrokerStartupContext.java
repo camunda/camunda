@@ -44,7 +44,8 @@ import io.camunda.zeebe.broker.systempartition.SystemPartition;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMetaStore;
 import io.camunda.zeebe.broker.test.TestEngineFactory;
 import io.camunda.zeebe.broker.transport.adminapi.AdminApiRequestHandler;
-import io.camunda.zeebe.clusterbehavior.tracker.ClusterBehaviorTracker;
+import io.camunda.zeebe.cluster.gossip.ClusterGossiper;
+import io.camunda.zeebe.clusterbehavior.localview.LocalViewTracker;
 import io.camunda.zeebe.db.impl.rocksdb.RocksDbResources;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.engine.api.FanoutFactories;
@@ -81,6 +82,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private List<PartitionListener> partitionListeners = List.of();
   private List<PartitionRaftListener> partitionRaftListeners = List.of();
   private ClusterServicesImpl clusterServices = mock(ClusterServicesImpl.class, RETURNS_DEEP_STUBS);
+  private final ClusterGossiper clusterGossiper = mock(ClusterGossiper.class);
   private AdminApiRequestHandler adminApiService = mock(AdminApiRequestHandler.class);
   private AtomixServerTransport gatewayBrokerTransport = mock(AtomixServerTransport.class);
   private ManagedMessagingService apiMessagingService = mock(ManagedMessagingService.class);
@@ -97,7 +99,7 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   private BrokerClient brokerClient = mock(BrokerClient.class);
   private Duration shutdownTimeout = Duration.ofSeconds(30);
   private SnowflakeIdGenerator requestIdGenerator = mock(SnowflakeIdGenerator.class);
-  private ClusterBehaviorTracker clusterBehaviorTracker = mock(ClusterBehaviorTracker.class);
+  private LocalViewTracker clusterBehaviorTracker = mock(LocalViewTracker.class);
   private MeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final EngineSecurityConfig securityConfiguration =
       EngineSecurityConfigurations.defaultConfig();
@@ -232,6 +234,11 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   @Override
   public ClusterServicesImpl getClusterServices() {
     return clusterServices;
+  }
+
+  @Override
+  public ClusterGossiper getClusterGossiper() {
+    return clusterGossiper;
   }
 
   public void setClusterServices(final ClusterServicesImpl clusterServices) {
@@ -385,12 +392,12 @@ public class MockBrokerStartupContext implements BrokerStartupContext {
   }
 
   @Override
-  public ClusterBehaviorTracker getClusterBehaviorTracker() {
+  public LocalViewTracker getClusterBehaviorTracker() {
     return clusterBehaviorTracker;
   }
 
   @Override
-  public void setClusterBehaviorTracker(final ClusterBehaviorTracker clusterBehaviorTracker) {
+  public void setClusterBehaviorTracker(final LocalViewTracker clusterBehaviorTracker) {
     this.clusterBehaviorTracker = clusterBehaviorTracker;
   }
 

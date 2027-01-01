@@ -182,6 +182,11 @@
       <artifactId>zeebe-cluster-behavior-impl</artifactId>
     </dependency>
 
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-gossip-api</artifactId>
+    </dependency>
+
     <!--
       TestEngineFactory discovers the implementation through ServiceLoader at test runtime.
       Maven has no test-runtime-only scope; runtime keeps engine classes off test compilation,
@@ -366,6 +371,12 @@
       <version>${project.version}</version>
       <classifier>tests</classifier>
       <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>zeebe-cluster-gossip-swim</artifactId>
       <scope>test</scope>
     </dependency>
 

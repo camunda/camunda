@@ -28,8 +28,8 @@ import java.nio.file.Path;
  * topology file, so that the view survives a restart. The step creates the data directory if it is
  * missing, so that the tracker can write the file as soon as it receives a greater set.
  *
- * <p>The step runs right after {@link ClusterServicesStep}, because the tracker will learn the
- * enabled set from the cluster's members.
+ * <p>The step runs right after {@link ClusterServicesStep}, because the tracker learns the enabled
+ * set from the cluster's members, through {@link LocalViewGossipStep}.
  */
 public final class ClusterBehaviorTrackerStep extends AbstractBrokerStartupStep {
 

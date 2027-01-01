@@ -112,6 +112,7 @@ public final class BrokerHealthCheckService extends Actor implements PartitionRa
   /* Guards against logging "broker is ready" more than once. Only touched on the actor thread. */
   private boolean readyLogged = false;
   private volatile boolean brokerStarted = false;
+  private volatile boolean refused = false;
   private final HealthMonitor healthMonitor;
 
   public BrokerHealthCheckService(
@@ -208,12 +209,27 @@ public final class BrokerHealthCheckService extends Actor implements PartitionRa
         partitionId -> healthMonitor.removeComponent(ZeebePartition.componentName(partitionId)));
   }
 
+  /**
+   * Marks the broker as refused: its binary misses a capability that the cluster has enabled, so
+   * the broker starts none of its partitions. A refused broker is never ready. It can be called
+   * before the actor of this service starts.
+   */
+  public void refuse() {
+    refused = true;
+  }
+
+  /** Whether {@link #refuse()} was called. */
+  public boolean isRefused() {
+    return refused;
+  }
+
   public boolean isBrokerReady() {
     // Ready once every expected physical tenant has registered and every one of their partitions
     // has been installed. Both conditions are evaluated live: requiring all tenants prevents a
     // missing tenant from being silently ignored, and reading the map directly lets partitions
     // registered by a later tenant still gate readiness even if an earlier tenant already finished.
-    return brokerStarted
+    return !refused
+        && brokerStarted
         && registeredPhysicalTenants.containsAll(expectedPhysicalTenants)
         && !partitionInstallStatus.containsValue(false);
   }

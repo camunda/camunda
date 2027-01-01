@@ -135,7 +135,7 @@ class SchemaInitializationSecondaryStorageReadinessTest {
   @ParameterizedTest
   @EnumSource(
       value = State.class,
-      names = {"INITIALIZING", "RETRYING", "RECOVERING"})
+      names = {"INITIALIZING", "RETRYING", "RECOVERING", "BROKER_REFUSED"})
   void shouldBeDegradedWhileNoTenantIsInitializedButOneMayStillBe(final State state) {
     // given
     final var readiness = readinessOf(Map.of(TENANT_A, state, TENANT_B, State.FAILED), "");

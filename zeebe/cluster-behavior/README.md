@@ -18,8 +18,9 @@ depends on `encoding/`. Every member, broker or not, depends on `impl/`, because
 `MemberGossip.publish` before it starts the cluster, so that the other members never see it without
 its type and supported set. `AtomixClusterConfiguration` in `dist` does this for every process that
 Spring starts: it publishes `BROKER` with the `broker` profile and `GATEWAY` without it. Brokers that
-tests build without Spring, such as those of `EmbeddedBrokerRule`, publish nothing. Only the broker
-creates the tracker. It does so in `ClusterBehaviorTrackerStep`, with the file in the broker's data
+tests start without Spring, such as those of `EmbeddedBrokerRule` and `ClusteringRule`, publish
+`BROKER` the same way through `TestClusterFactory.createClusterGossiper`. Only the broker creates
+the tracker. It does so in `ClusterBehaviorTrackerStep`, with the file in the broker's data
 directory next to the cluster topology file, and hands it to the engine of each partition through
 `EngineDependencies`.
 

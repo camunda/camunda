@@ -346,19 +346,30 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
       final long deferralPollMillis = Math.max(1L, retry.getMinRetryDelay().toMillis());
 
       int attemptNumber = 1;
+      Deferral previousDecision = Deferral.NONE;
       int consecutiveDeferrals = 0;
-      boolean recoveryDeferred = false;
+      State heldBackAs = null;
       while (!shutdown.get() && !state.ready.get()) {
-        switch (deferral.check(physicalTenantId)) {
-          case DEFERRED -> {
-            consecutiveDeferrals++;
-            logDeferred(physicalTenantId, consecutiveDeferrals, deferralPollMillis);
+        final Deferral decision = deferral.check(physicalTenantId);
+        // counted per answer, so that a new reason to wait is logged at INFO again
+        consecutiveDeferrals = decision == previousDecision ? consecutiveDeferrals + 1 : 1;
+        previousDecision = decision;
+        switch (decision) {
+          case DEFERRED, BROKER_REFUSED -> {
+            final State heldBackState;
+            if (decision == Deferral.DEFERRED) {
+              logDeferred(physicalTenantId, consecutiveDeferrals, deferralPollMillis);
+              heldBackState = State.RECOVERING;
+            } else {
+              logBrokerRefused(physicalTenantId, consecutiveDeferrals);
+              heldBackState = State.BROKER_REFUSED;
+            }
             // Stops this tenant counting as still trying, so a node whose every tenant is deferred
             // still opens its gate and comes up. That is what keeps the operator able to reach the
             // node that has to be told the deferral is over.
-            if (!recoveryDeferred) {
-              deferForRecovery(state);
-              recoveryDeferred = true;
+            if (heldBackAs != heldBackState) {
+              holdBack(state, heldBackState);
+              heldBackAs = heldBackState;
             }
             if (awaitAndCheckShutdown(deferralPollMillis)) {
               return;
@@ -366,13 +377,12 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
             continue;
           }
           case PENDING -> {
-            consecutiveDeferrals++;
             logDiscoveryPending(physicalTenantId, consecutiveDeferrals, deferralPollMillis);
             // Pending discovery is not the ADR's genuine-recovery case. Keep the tenant unsettled
             // and trying, otherwise the gate can open before this tenant has ever been examined.
-            if (recoveryDeferred) {
+            if (heldBackAs != null) {
               startTrying(state);
-              recoveryDeferred = false;
+              heldBackAs = null;
             }
             if (awaitAndCheckShutdown(deferralPollMillis)) {
               return;
@@ -380,10 +390,9 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
             continue;
           }
           case NONE -> {
-            consecutiveDeferrals = 0;
-            if (recoveryDeferred) {
+            if (heldBackAs != null) {
               startTrying(state);
-              recoveryDeferred = false;
+              heldBackAs = null;
             }
           }
           default -> throw new IllegalStateException("Unknown schema initialization deferral");
@@ -568,16 +577,18 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
   }
 
   /**
-   * Stops a tenant counting as still trying while it is in recovery mode, as {@link #stopTrying}
-   * does, but without ending its task: it is picked up again by {@link #startTrying}.
+   * Stops a tenant counting as still trying while it is held back without an attempt, as {@link
+   * #stopTrying} does, but without ending its task: it is picked up again by {@link #startTrying}.
+   *
+   * @param stage why the tenant is held back
    */
-  private void deferForRecovery(final TenantState state) {
+  private void holdBack(final TenantState state, final State stage) {
     gateLock.lock();
     try {
       state.trying = false;
       state.settled = true;
       if (!isStatusFinal(state)) {
-        state.stage = State.RECOVERING;
+        state.stage = stage;
       }
       gateChanged.signalAll();
     } finally {
@@ -598,11 +609,11 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
   private static boolean hasStopped(final State stage) {
     return switch (stage) {
       case INITIALIZED, FAILED, GAVE_UP, ABORTED -> true;
-      case INITIALIZING, RETRYING, RECOVERING -> false;
+      case INITIALIZING, RETRYING, RECOVERING, BROKER_REFUSED -> false;
     };
   }
 
-  /** Resumes a tenant that {@link #deferForRecovery} held back. */
+  /** Resumes a tenant that {@link #holdBack} held back. */
   private void startTrying(final TenantState state) {
     gateLock.lock();
     try {
@@ -644,6 +655,21 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
           physicalTenantId,
           consecutiveDeferrals,
           deferralPollMillis);
+    }
+  }
+
+  private void logBrokerRefused(final String physicalTenantId, final int consecutiveDeferrals) {
+    if (consecutiveDeferrals == 1) {
+      LOG.info(
+          "Not initializing the schema of physical tenant '{}': this broker refused to start,"
+              + " because its binary misses a capability that the cluster has enabled.",
+          physicalTenantId);
+    } else {
+      LOG.debug(
+          "Schema initialization for physical tenant '{}' is still held back because this broker"
+              + " refused to start, after {} checks.",
+          physicalTenantId,
+          consecutiveDeferrals);
     }
   }
 
@@ -748,6 +774,11 @@ public final class PerTenantSchemaInitialization implements AutoCloseable {
     /** The tenant is genuinely recovering and must be left untouched. */
     DEFERRED,
     /** Discovery has not resolved whether the tenant is recovering yet. */
-    PENDING
+    PENDING,
+    /**
+     * This broker refused to start, because its binary misses a capability that the cluster has
+     * enabled. It runs no partitions, so it leaves the schema alone until it is restarted.
+     */
+    BROKER_REFUSED
   }
 }

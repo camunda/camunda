@@ -13,9 +13,8 @@ import io.camunda.zeebe.scheduler.future.ActorFuture;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * Adds the {@link SystemPartition} to the health and the readiness of the broker. It is a step of
- * its own, after the health check service, because the system partition starts before that service,
- * which drops the calls made before it runs. Without a system partition the step does nothing.
+ * Adds the {@link SystemPartition} to the health and the readiness of the broker, once the
+ * partition has started. Without a system partition the step does nothing.
  */
 @NullMarked
 final class SystemPartitionHealthStep extends AbstractBrokerStartupStep {
