@@ -42,6 +42,7 @@ import io.camunda.zeebe.engine.processing.agentinstance.AgentInstanceProcessors;
 import io.camunda.zeebe.engine.processing.batchoperation.BatchOperationSetupProcessors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviorsImpl;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCrossTenantCallBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobActivationBehavior;
 import io.camunda.zeebe.engine.processing.clock.ClockProcessors;
 import io.camunda.zeebe.engine.processing.clusterbehavior.ClusterBehaviorProcessors;
@@ -321,7 +322,12 @@ public final class EngineProcessors {
             cslCheck,
             tenantCheck,
             secretStoreRegistry,
-            secretResolutionScheduler);
+            secretResolutionScheduler,
+            new BpmnCrossTenantCallBehavior(
+                featureFlags.enableCrossTenantCallActivities(),
+                securityConfig.isMultiTenancyChecksEnabled(),
+                securityConfig.isAuthorizationsEnabled(),
+                processingState.getAuthorizationState()));
 
     typedRecordProcessors.withListener(bpmnBehaviors.incidentBehavior());
 
@@ -766,7 +772,8 @@ public final class EngineProcessors {
       final CslAuthorizationCheck cslCheck,
       final CslTenantCheck tenantCheck,
       final SecretStoreRegistry secretStoreRegistry,
-      final SecretResolutionScheduler secretResolutionScheduler) {
+      final SecretResolutionScheduler secretResolutionScheduler,
+      final BpmnCrossTenantCallBehavior crossTenantCallBehavior) {
     return new BpmnBehaviorsImpl(
         processingState,
         writers,
@@ -788,7 +795,8 @@ public final class EngineProcessors {
         cslCheck,
         tenantCheck,
         secretStoreRegistry,
-        secretResolutionScheduler);
+        secretResolutionScheduler,
+        crossTenantCallBehavior);
   }
 
   private static TypedRecordProcessor<ProcessInstanceRecord> addProcessProcessors(

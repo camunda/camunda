@@ -752,7 +752,7 @@ public final class BpmnStateTransitionBehavior {
         .setParentElementInstanceKey(context.getElementInstanceKey())
         .setElementId(process.getProcess().getId())
         .setBpmnElementType(process.getProcess().getElementType())
-        .setTenantId(context.getTenantId())
+        .setTenantId(process.getTenantId())
         .setRootProcessInstanceKey(context.getRootProcessInstanceKey())
         .setStorageOrdinal(context.getStorageOrdinal())
         .setBusinessId(businessId);

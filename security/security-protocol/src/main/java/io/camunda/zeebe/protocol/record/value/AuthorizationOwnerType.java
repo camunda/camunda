@@ -14,5 +14,7 @@ public enum AuthorizationOwnerType {
   GROUP,
   MAPPING_RULE,
   TENANT,
+  /** A process definition, identified as {@code <tenantId>/<processId>}. */
+  PROCESS_DEFINITION,
   UNSPECIFIED
 }

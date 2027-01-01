@@ -40,6 +40,8 @@ public final class FeatureFlagsCfg {
   private boolean enableMessageBodyOnExpired = DEFAULT_SETTINGS.enableMessageBodyOnExpired();
   private boolean evaluateBoundaryEventCorrelationKeyInActivityScope =
       DEFAULT_SETTINGS.evaluateBoundaryEventCorrelationKeyInActivityScope();
+  private boolean enableCrossTenantCallActivities =
+      DEFAULT_SETTINGS.enableCrossTenantCallActivities();
 
   public boolean isEnableYieldingDueDateChecker() {
     return enableYieldingDueDateChecker;
@@ -100,6 +102,14 @@ public final class FeatureFlagsCfg {
         evaluateBoundaryEventCorrelationKeyInActivityScope;
   }
 
+  public boolean isEnableCrossTenantCallActivities() {
+    return enableCrossTenantCallActivities;
+  }
+
+  public void setEnableCrossTenantCallActivities(final boolean enableCrossTenantCallActivities) {
+    this.enableCrossTenantCallActivities = enableCrossTenantCallActivities;
+  }
+
   public FeatureFlags toFeatureFlags() {
     return new FeatureFlags(
         enableYieldingDueDateChecker,
@@ -108,7 +118,8 @@ public final class FeatureFlagsCfg {
         enableTimerDueDateCheckerAsync,
         enableStraightThroughProcessingLoopDetector,
         enableMessageBodyOnExpired,
-        evaluateBoundaryEventCorrelationKeyInActivityScope
+        evaluateBoundaryEventCorrelationKeyInActivityScope,
+        enableCrossTenantCallActivities
         /*, enableFoo*/ );
   }
 

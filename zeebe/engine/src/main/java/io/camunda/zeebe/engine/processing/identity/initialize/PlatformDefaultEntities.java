@@ -25,6 +25,7 @@ import io.camunda.zeebe.protocol.record.value.PermissionType;
 import io.camunda.zeebe.protocol.record.value.TenantOwned;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -115,13 +116,26 @@ public class PlatformDefaultEntities {
               .setResourceType(resourceType)
               .setResourceMatcher(WILDCARD.getMatcher())
               .setResourceId(WILDCARD.getResourceId())
-              .setPermissionTypes(resourceType.getSupportedPermissionTypes()));
+              .setPermissionTypes(adminPermissionTypes(resourceType)));
     }
     setupRecord.addTenantMember(
         new TenantRecord()
             .setTenantId(DEFAULT_TENANT_ID)
             .setEntityType(EntityType.ROLE)
             .setEntityId(adminRoleId));
+  }
+
+  /**
+   * CALL_PROCESSES is granted to a calling process definition, never to a role. Keeping it off the
+   * admin role also keeps it out of exported authorizations, which the security library cannot map
+   * yet (POC #74577).
+   */
+  private static Set<PermissionType> adminPermissionTypes(
+      final AuthorizationResourceType resourceType) {
+    final var permissionTypes = EnumSet.noneOf(PermissionType.class);
+    permissionTypes.addAll(resourceType.getSupportedPermissionTypes());
+    permissionTypes.remove(PermissionType.CALL_PROCESSES);
+    return permissionTypes;
   }
 
   private static void setupConnectorsRole(final IdentitySetupRecord setupRecord) {

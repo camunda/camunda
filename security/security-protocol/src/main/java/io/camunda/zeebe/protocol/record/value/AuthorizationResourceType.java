@@ -56,6 +56,7 @@ public enum AuthorizationResourceType {
   MESSAGE(PermissionType.CREATE, PermissionType.READ),
   PROBE(PermissionType.CREATE, PermissionType.ANSWER),
   PROCESS_DEFINITION(
+      PermissionType.CALL_PROCESSES,
       PermissionType.CREATE_PROCESS_INSTANCE,
       PermissionType.CLAIM_USER_TASK,
       PermissionType.READ_PROCESS_DEFINITION,

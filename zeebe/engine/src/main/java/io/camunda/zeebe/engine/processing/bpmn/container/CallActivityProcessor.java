@@ -14,12 +14,14 @@ import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContext;
 import io.camunda.zeebe.engine.processing.bpmn.BpmnProcessingException;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnBehaviors;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCompensationSubscriptionBehaviour;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnCrossTenantCallBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnEventSubscriptionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnIncidentBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnJobBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateTransitionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnVariableMappingBehavior;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.TenantQualifiedId;
 import io.camunda.zeebe.engine.processing.common.ExpressionProcessor;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCallActivity;
@@ -59,6 +61,7 @@ public final class CallActivityProcessor
   private final BpmnVariableMappingBehavior variableMappingBehavior;
   private final BpmnCompensationSubscriptionBehaviour compensationSubscriptionBehaviour;
   private final BpmnJobBehavior jobBehavior;
+  private final BpmnCrossTenantCallBehavior crossTenantCallBehavior;
   private final int maxProcessDepth;
 
   // Reused per activation; must not outlive the lookup in getCalledProcess.
@@ -76,6 +79,7 @@ public final class CallActivityProcessor
     variableMappingBehavior = bpmnBehaviors.variableMappingBehavior();
     compensationSubscriptionBehaviour = bpmnBehaviors.compensationSubscriptionBehaviour();
     jobBehavior = bpmnBehaviors.jobBehavior();
+    crossTenantCallBehavior = bpmnBehaviors.crossTenantCallBehavior();
     this.maxProcessDepth = maxProcessDepth;
   }
 
@@ -95,9 +99,10 @@ public final class CallActivityProcessor
   @Override
   public Either<Failure, ?> finalizeActivation(
       final ExecutableCallActivity element, final BpmnElementContext context) {
-    return evaluateProcessId(context, element)
+    return evaluateTarget(context, element)
         .flatMap(
-            processId -> {
+            target -> {
+              final var processId = target.processId();
               final var calledBpmnProcessId = BufferUtil.bufferAsString(processId);
               final var stubbedBpmnProcessIds =
                   stateBehavior.getStubbedCallActivityBpmnProcessIds(
@@ -106,7 +111,7 @@ public final class CallActivityProcessor
                 return activateWithStubJob(element, context, calledBpmnProcessId);
               }
               return activateWithChildInstance(
-                  element, context, processId, !stubbedBpmnProcessIds.isEmpty());
+                  element, context, target, !stubbedBpmnProcessIds.isEmpty());
             });
   }
 
@@ -139,13 +144,18 @@ public final class CallActivityProcessor
   private Either<Failure, Void> activateWithChildInstance(
       final ExecutableCallActivity element,
       final BpmnElementContext context,
-      final DirectBuffer processId,
+      final ResolvedTarget target,
       final boolean hasStubList) {
     return (hasStubList ? validateProcessDepth(context) : Either.<Failure, Void>right(null))
+        .flatMap(ok -> checkCrossTenantCall(context, target))
         .flatMap(
             ok ->
                 getCalledProcess(
-                    processId, element.getBindingType(), element.getVersionTag(), context))
+                    target.processId(),
+                    target.tenantId(),
+                    element.getBindingType(),
+                    element.getVersionTag(),
+                    context))
         .flatMap(this::rejectIfCannotCreateNewInstances)
         .flatMap(this::checkProcessHasNoneStartEvent)
         .flatMap(p -> eventSubscriptionBehavior.subscribeToEvents(element, context).map(ok -> p))
@@ -312,23 +322,46 @@ public final class CallActivityProcessor
             });
   }
 
-  private Either<Failure, DirectBuffer> evaluateProcessId(
+  private Either<Failure, ResolvedTarget> evaluateTarget(
       final BpmnElementContext context, final ExecutableCallActivity element) {
     final var processIdExpression = element.getCalledElementProcessId();
     return expressionProcessor
         .evaluateAnyExpression(
             processIdExpression, context.getElementInstanceKey(), context.getTenantId())
-        .flatMap(result -> resolveProcessIdFromResult(result, element, context));
+        .flatMap(result -> resolveTargetFromResult(result, element, context));
   }
 
-  private Either<Failure, DirectBuffer> resolveProcessIdFromResult(
+  /**
+   * A process id with a {@code /} names the tenant of the called process ({@code
+   * <tenantId>/<processId>}); without one, the process is called in the caller's tenant. Neither
+   * BPMN ids nor tenant ids may contain a {@code /}, so the split is unambiguous.
+   */
+  private Either<Failure, ResolvedTarget> resolveTargetFromResult(
       final EvaluationResult result,
       final ExecutableCallActivity element,
       final BpmnElementContext context) {
     if (result.getType() != ResultType.STRING) {
       return Either.left(nonStringProcessIdFailure(result, element, context));
     }
-    return Either.right(wrapProcessId(result.getString()));
+    final var value = result.getString();
+    if (!value.contains(TenantQualifiedId.SEPARATOR)) {
+      return Either.right(new ResolvedTarget(context.getTenantId(), wrapProcessId(value)));
+    }
+    return TenantQualifiedId.parse(value)
+        .filter(id -> !TenantQualifiedId.WILDCARD.equals(id.processId()))
+        .<Either<Failure, ResolvedTarget>>map(
+            id -> Either.right(new ResolvedTarget(id.tenantId(), wrapProcessId(id.processId()))))
+        .orElseGet(
+            () ->
+                Either.left(
+                    new Failure(
+                        "Expected the process id '%s' on call activity '%s' to be '<processId>' or '<tenantId>/<processId>'.%s"
+                            .formatted(
+                                value,
+                                BufferUtil.bufferAsString(element.getId()),
+                                formatWarnings(result)),
+                        ErrorType.EXTRACT_VALUE_ERROR,
+                        context.getElementInstanceKey())));
   }
 
   private DirectBuffer wrapProcessId(final String processId) {
@@ -451,17 +484,49 @@ public final class CallActivityProcessor
             .collect(Collectors.joining("\n"));
   }
 
+  /** Calls within the caller's tenant need no check: that is the behaviour without the feature. */
+  private Either<Failure, Void> checkCrossTenantCall(
+      final BpmnElementContext context, final ResolvedTarget target) {
+    if (target.tenantId().equals(context.getTenantId())) {
+      return Either.right(null);
+    }
+    return crossTenantCallBehavior.checkCall(
+        context, target.tenantId(), BufferUtil.bufferAsString(target.processId()));
+  }
+
   private Either<Failure, DeployedProcess> getCalledProcess(
       final DirectBuffer processId,
+      final String targetTenantId,
       final ZeebeBindingType bindingType,
       final String versionTag,
       final BpmnElementContext context) {
+    final boolean crossTenant = !targetTenantId.equals(context.getTenantId());
     return switch (bindingType) {
-      case deployment -> getProcessVersionInSameDeployment(processId, context);
-      case latest -> getLatestProcessVersion(processId, context.getTenantId());
+      case deployment ->
+          crossTenant
+              ? Either.left(
+                  new Failure(
+                      "Expected to call process with BPMN process id '%s' in tenant '%s', but a call activity with binding type 'deployment' cannot call a process in another tenant."
+                          .formatted(BufferUtil.bufferAsString(processId), targetTenantId),
+                      ErrorType.CALLED_ELEMENT_ERROR))
+              : getProcessVersionInSameDeployment(processId, context);
+      case latest ->
+          getLatestProcessVersion(processId, targetTenantId)
+              .mapLeft(failure -> inTenant(failure, crossTenant, targetTenantId));
       case versionTag ->
-          getLatestProcessVersionWithVersionTag(processId, versionTag, context.getTenantId());
+          getLatestProcessVersionWithVersionTag(processId, versionTag, targetTenantId)
+              .mapLeft(failure -> inTenant(failure, crossTenant, targetTenantId));
     };
+  }
+
+  private static Failure inTenant(
+      final Failure failure, final boolean crossTenant, final String targetTenantId) {
+    if (!crossTenant) {
+      return failure;
+    }
+    return new Failure(
+        failure.getMessage() + " (searched in tenant '%s')".formatted(targetTenantId),
+        failure.getErrorType());
   }
 
   private Either<Failure, DeployedProcess> getProcessVersionInSameDeployment(
@@ -555,4 +620,6 @@ public final class CallActivityProcessor
   }
 
   private record CalledProcess(DeployedProcess process, String businessId) {}
+
+  private record ResolvedTarget(String tenantId, DirectBuffer processId) {}
 }
