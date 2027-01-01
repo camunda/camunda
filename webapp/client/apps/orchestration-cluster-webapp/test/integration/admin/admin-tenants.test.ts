@@ -111,6 +111,21 @@ test.describe('Admin tenants list', () => {
 		await expect(adminTenantsPage.row('my-tenant')).toBeVisible();
 	});
 
+	test('should focus the field on the first label click after an invalid tenant ID', async ({
+		adminTenantsPage,
+		network,
+	}) => {
+		network.use(mockQueryTenantsEndpoint({successResponse: HttpResponse.json(createQueryTenantsResponse())}));
+
+		await adminTenantsPage.goto();
+		await adminTenantsPage.createButton.click();
+
+		await adminTenantsPage.createModal.tenantIdInput.fill('invalid id!');
+		await adminTenantsPage.createModal.dialog.getByText('Tenant name', {exact: true}).click({position: {x: 4, y: 2}});
+
+		await expect(adminTenantsPage.createModal.nameInput).toBeFocused();
+	});
+
 	test('should create a tenant', async ({adminTenantsPage, page, network}) => {
 		network.use(mockQueryTenantsEndpoint({successResponse: HttpResponse.json(createQueryTenantsResponse())}));
 

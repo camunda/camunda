@@ -55,6 +55,29 @@ test.describe('Admin global task listeners', () => {
 		await expect(adminGlobalTaskListenersPage.row('my-listener')).toBeVisible();
 	});
 
+	test('should focus the field on the first label click after an invalid task listener ID', async ({
+		adminGlobalTaskListenersPage,
+		network,
+	}) => {
+		network.use(
+			mockSearchGlobalTaskListenersEndpoint({
+				successResponse: HttpResponse.json(
+					createQueryGlobalTaskListenersResponse({items: [createGlobalTaskListener()]}),
+				),
+			}),
+		);
+
+		await adminGlobalTaskListenersPage.goto();
+		await adminGlobalTaskListenersPage.addButton.click();
+
+		await adminGlobalTaskListenersPage.addModal.idInput.fill('invalid id!');
+		await adminGlobalTaskListenersPage.addModal.dialog
+			.getByText('Listener type', {exact: true})
+			.click({position: {x: 4, y: 2}});
+
+		await expect(adminGlobalTaskListenersPage.addModal.typeInput).toBeFocused();
+	});
+
 	test('should create a global task listener', async ({adminGlobalTaskListenersPage, network, page}) => {
 		network.use(
 			mockSearchGlobalTaskListenersEndpoint({
