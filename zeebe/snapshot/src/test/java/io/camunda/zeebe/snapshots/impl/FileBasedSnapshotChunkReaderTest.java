@@ -168,6 +168,23 @@ public final class FileBasedSnapshotChunkReaderTest {
   }
 
   @Test
+  public void shouldResetOffsetWhenResettingAfterPartialChunkRead() throws IOException {
+    // given
+    try (final var snapshotChunkReader = newReader(2)) {
+      assertThat(snapshotChunkReader.nextId()).isEqualTo(asByteBuffer("file1__0"));
+      assertThat(new String(snapshotChunkReader.next().getContent())).isEqualTo("th");
+      assertThat(snapshotChunkReader.nextId()).isEqualTo(asByteBuffer("file1__2"));
+
+      // when
+      snapshotChunkReader.reset();
+
+      // then
+      assertThat(snapshotChunkReader.nextId()).isEqualTo(asByteBuffer("file1__0"));
+      assertThat(new String(snapshotChunkReader.next().getContent())).isEqualTo("th");
+    }
+  }
+
+  @Test
   public void shouldThrowExceptionOnReachingLimit() throws IOException {
     // given
     final var snapshotChunkReader = newReader();
