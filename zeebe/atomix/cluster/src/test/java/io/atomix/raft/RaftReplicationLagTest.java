@@ -135,6 +135,55 @@ public class RaftReplicationLagTest {
   }
 
   @Test
+  public void shouldPublishReplicationLagGaugeWhenFollowerStopsResponding() throws Throwable {
+    // given
+    follower = raftRule.getFollower().orElseThrow();
+    final var followerId = MemberId.from(follower.name());
+    final var registry = leader.getContext().getMeterRegistry();
+
+    raftRule.appendEntries(2);
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              final var gauge = replicationLagGauge(registry, followerId);
+              assertThat(gauge)
+                  .describedAs("the gauge is published while the follower is healthy")
+                  .isNotNull();
+              assertThat(gauge.value())
+                  .describedAs("the gauge starts at zero once the follower is caught up")
+                  .isZero();
+            });
+
+    // when
+    raftRule.partition(follower);
+    raftRule.appendEntries(5);
+
+    // then
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              final var expectedLag =
+                  leader
+                      .getContext()
+                      .getCluster()
+                      .getMemberContext(followerId)
+                      .getReplicationLagBytes();
+              assertThat(expectedLag)
+                  .describedAs("internal lag accrues while the follower is unreachable")
+                  .isPositive();
+              final var gauge = replicationLagGauge(registry, followerId);
+              assertThat(gauge)
+                  .describedAs("the gauge stays published while the follower is unreachable")
+                  .isNotNull();
+              assertThat(gauge.value())
+                  .describedAs("the published gauge reflects accrued lag without responses")
+                  .isEqualTo((double) expectedLag);
+            });
+  }
+
+  @Test
   public void shouldPublishReplicationLagThroughMeterRegistry() throws Throwable {
     // given
     final int numberOfChunks = 10;
