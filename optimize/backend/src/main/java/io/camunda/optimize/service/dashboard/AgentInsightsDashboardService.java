@@ -81,6 +81,8 @@ public class AgentInsightsDashboardService {
   public static final String TILE_VERSION_TOKENS_PER_RUN = "versionTokensPerRun";
   public static final String TILE_VERSION_DURATION_P50 = "versionDurationP50";
   public static final String TILE_VERSION_INCIDENT_RATE = "versionIncidentRate";
+  public static final String SECTION_TOKENS = "tokens";
+  public static final String TILE_TOKENS_BY_TYPE_OVER_TIME = "tokensByTypeOverTime";
 
   // Ids are UUIDv3 over these seed strings, so a seed is part of the persisted contract with Hub:
   // changing one orphans its report on every existing installation.
@@ -103,6 +105,8 @@ public class AgentInsightsDashboardService {
       idFromSeed("agent-insights-version-duration-p50");
   public static final String VERSION_INCIDENT_RATE_REPORT_ID =
       idFromSeed("agent-insights-version-incident-rate");
+  public static final String TOKENS_BY_TYPE_OVER_TIME_REPORT_ID =
+      idFromSeed("agent-insights-tokens-by-type-over-time");
 
   // The summary tiles fill the first row side by side, and the inventory spans the row below them.
   private static final int SUMMARY_TILE_WIDTH = 6;
@@ -112,6 +116,7 @@ public class AgentInsightsDashboardService {
   private static final int MODELS_TILE_HEIGHT = 4;
   private static final int INVENTORY_TILE_HEIGHT = 6;
   private static final int HEATMAP_TILE_HEIGHT = 4;
+  private static final int TOKENS_TILE_HEIGHT = 4;
 
   private static final Logger LOG = LoggerFactory.getLogger(AgentInsightsDashboardService.class);
 
@@ -154,6 +159,7 @@ public class AgentInsightsDashboardService {
     tiles.add(buildVersionTokensPerRunTile());
     tiles.add(buildVersionDurationP50Tile());
     tiles.add(buildVersionIncidentRateTile());
+    tiles.add(buildTokensByTypeOverTimeTile());
 
     final DashboardDefinitionRestDto dashboard = buildDashboard(tiles);
     if (dashboardReader.getDashboard(AGENT_INSIGHTS_DASHBOARD_ID).isEmpty()) {
@@ -396,6 +402,42 @@ public class AgentInsightsDashboardService {
     reportWriter.createOrUpdateSingleProcessReport(
         VERSION_INCIDENT_RATE_REPORT_ID, null, reportData, "Incident rate by version", null, null);
     return buildCompareVersionsTile(VERSION_INCIDENT_RATE_REPORT_ID, 2, TILE_VERSION_INCIDENT_RATE);
+  }
+
+  // Input, output, cache read and cache write tokens of completed agent runs per day, one measure
+  // each. Every measure has the same date keys, so Hub draws one line per measure without joining.
+  // Hub sends the date unit (day or week) with every evaluation; day is only the default. The tile
+  // goes below the Compare versions tiles, so no existing tile moves.
+  private DashboardReportTileDto buildTokensByTypeOverTimeTile() {
+    final EndDateGroupByDto groupBy = new EndDateGroupByDto();
+    groupBy.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
+    final ProcessReportDataDto reportData =
+        reportData(
+            new ProcessViewDto(
+                ProcessViewEntity.AGENT_RUN,
+                List.of(
+                    ViewProperty.INPUT_TOKENS,
+                    ViewProperty.OUTPUT_TOKENS,
+                    ViewProperty.CACHE_READ_TOKENS,
+                    ViewProperty.CACHE_WRITE_TOKENS)),
+            List.of(new AggregationDto(AggregationType.SUM)),
+            ProcessFilterBuilder.filter().completedInstancesOnly().add().buildList(),
+            groupBy,
+            new NoneDistributedByDto(),
+            ProcessVisualization.LINE);
+    reportWriter.createOrUpdateSingleProcessReport(
+        TOKENS_BY_TYPE_OVER_TIME_REPORT_ID, null, reportData, "Token usage over time", null, null);
+    return buildTile(
+        TOKENS_BY_TYPE_OVER_TIME_REPORT_ID,
+        new PositionDto(
+            0,
+            3 * SUMMARY_TILE_HEIGHT
+                + MODELS_TILE_HEIGHT
+                + INVENTORY_TILE_HEIGHT
+                + HEATMAP_TILE_HEIGHT),
+        new DimensionDto(SUMMARY_TILE_COUNT * SUMMARY_TILE_WIDTH, TOKENS_TILE_HEIGHT),
+        SECTION_TOKENS,
+        TILE_TOKENS_BY_TYPE_OVER_TIME);
   }
 
   private static ProcessFilterBuilder completedAgenticInstances() {

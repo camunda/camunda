@@ -85,12 +85,40 @@ class ProcessExecutionPlanTest {
                 .getCommandKey());
   }
 
+  @Test
+  void shouldMatchAnAgentRunReportOfSeveralTokenTypesToOnePlanPerType() {
+    // given
+    final ProcessReportDataDto reportData =
+        agentRunTokensByEndDate(
+            new NoneDistributedByDto(),
+            ViewProperty.INPUT_TOKENS,
+            ViewProperty.OUTPUT_TOKENS,
+            ViewProperty.CACHE_READ_TOKENS,
+            ViewProperty.CACHE_WRITE_TOKENS);
+
+    // when
+    final List<String> commandKeys = reportData.createCommandKeys();
+
+    // then
+    assertThat(commandKeys)
+        .containsExactly(
+            ProcessExecutionPlan.AGENT_RUN_INPUT_TOKENS_GROUP_BY_END_DATE.getCommandKey(),
+            ProcessExecutionPlan.AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_END_DATE.getCommandKey(),
+            ProcessExecutionPlan.AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_END_DATE.getCommandKey(),
+            ProcessExecutionPlan.AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_END_DATE.getCommandKey());
+  }
+
   private static ProcessReportDataDto agentRunTokensByEndDate(
       final ProcessReportDistributedByDto<?> distributedBy) {
+    return agentRunTokensByEndDate(distributedBy, ViewProperty.TOTAL_TOKENS);
+  }
+
+  private static ProcessReportDataDto agentRunTokensByEndDate(
+      final ProcessReportDistributedByDto<?> distributedBy, final ViewProperty... properties) {
     final var byEndDate = new EndDateGroupByDto();
     byEndDate.setValue(new DateGroupByValueDto(AggregateByDateUnit.DAY));
     return ProcessReportDataDto.builder()
-        .view(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, ViewProperty.TOTAL_TOKENS))
+        .view(new ProcessViewDto(ProcessViewEntity.AGENT_RUN, List.of(properties)))
         .groupBy(byEndDate)
         .distributedBy(distributedBy)
         .build();

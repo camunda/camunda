@@ -29,6 +29,7 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_TYPE_OVER_TIME_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
@@ -144,7 +145,10 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
                 Map.of("section", "compareVersions", "tile", "versionDurationP50")),
             tuple(
                 VERSION_INCIDENT_RATE_REPORT_ID,
-                Map.of("section", "compareVersions", "tile", "versionIncidentRate")));
+                Map.of("section", "compareVersions", "tile", "versionIncidentRate")),
+            tuple(
+                TOKENS_BY_TYPE_OVER_TIME_REPORT_ID,
+                Map.of("section", "tokens", "tile", "tokensByTypeOverTime")));
   }
 
   @Test
@@ -244,6 +248,67 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
             measure ->
                 assertThat(weeklyTotalsByModel(measure))
                     .isEqualTo(Map.of("anthropic:claude-sonnet-5", 10.0, "openai:gpt-4o", 20.0)));
+  }
+
+  @Test
+  void shouldSplitTokensOfCompletedRunsInTheRangeByTypeOverTime() {
+    // given runs on two days in the range, one before it, and one still running
+    final String processKey = uniqueKey();
+    persistProcessDefinition(processKey);
+    persistAgentDefinition(processKey);
+    persistAgentRuns(
+        completedRun(processKey, 1L, 1),
+        completedRun(processKey, 2L, 10),
+        completedRun(processKey, 100L, 40),
+        enrichedRunningRun(processKey, 1000L));
+    final AdditionalProcessReportEvaluationFilterDto lastThirtyDays =
+        rollingEndDateFilter(30L, DateUnit.DAYS);
+
+    // when
+    final List<MeasureDto<?>> overTime =
+        evaluateMeasures(TOKENS_BY_TYPE_OVER_TIME_REPORT_ID, lastThirtyDays);
+
+    // then the days of each token type add up to its tokens on the total tokens tile
+    assertThat(overTime)
+        .extracting(
+            MeasureDto::getProperty,
+            measure -> measure.getAggregationType().getType(),
+            measure -> mapValues(measure).values().stream().mapToDouble(value -> value).sum())
+        .containsExactly(
+            tuple(INPUT_TOKENS, SUM, 12.0),
+            tuple(OUTPUT_TOKENS, SUM, 9.0),
+            tuple(CACHE_READ_TOKENS, SUM, 6.0),
+            tuple(CACHE_WRITE_TOKENS, SUM, 3.0));
+    assertThat(evaluateMeasures(TOTAL_TOKENS_REPORT_ID, lastThirtyDays))
+        .extracting(
+            MeasureDto::getProperty,
+            measure ->
+                measure.getAggregationType() == null
+                    ? null
+                    : measure.getAggregationType().getType(),
+            MeasureDto::getData)
+        .contains(
+            tuple(INPUT_TOKENS, SUM, 12.0),
+            tuple(OUTPUT_TOKENS, SUM, 9.0),
+            tuple(CACHE_READ_TOKENS, SUM, 6.0),
+            tuple(CACHE_WRITE_TOKENS, SUM, 3.0));
+  }
+
+  @Test
+  void shouldReturnNoDaysOverTimeWithoutRuns() {
+    // when
+    final List<MeasureDto<?>> overTime =
+        evaluateMeasures(
+            TOKENS_BY_TYPE_OVER_TIME_REPORT_ID, rollingEndDateFilter(30L, DateUnit.DAYS));
+
+    // then every token type is still there, without any day
+    assertThat(overTime)
+        .extracting(MeasureDto::getProperty, measure -> mapValues(measure))
+        .containsExactly(
+            tuple(INPUT_TOKENS, Map.of()),
+            tuple(OUTPUT_TOKENS, Map.of()),
+            tuple(CACHE_READ_TOKENS, Map.of()),
+            tuple(CACHE_WRITE_TOKENS, Map.of()));
   }
 
   @Test
