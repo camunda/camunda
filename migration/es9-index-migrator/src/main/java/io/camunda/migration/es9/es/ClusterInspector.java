@@ -20,7 +20,6 @@ import co.elastic.clients.elasticsearch.indices.stats.IndicesStats;
 import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
-import io.camunda.migration.es9.classify.PreflightChecks;
 import io.camunda.migration.es9.model.IndexInfo;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
@@ -223,7 +222,8 @@ public final class ClusterInspector {
   }
 
   /**
-   * Names of indices that carry our marker, and the temporary copies with what their marker says.
+   * The indices whose marker is ours, meaning it is readable and names the index itself as its
+   * source, and the temporary copies with what their marker says.
    */
   public MarkerScan markers() throws IOException {
     return retrier.call("scan the markers", this::readMarkers);
@@ -241,45 +241,25 @@ public final class ClusterInspector {
       final var name = entry.getKey();
       final var meta = entry.getValue().mappings().meta();
       final var raw = meta.get(TmpCopy.Marker.KEY);
-      final var isCopy = name.startsWith(PreflightChecks.TMP_PREFIX);
+      final var isCopy = name.startsWith(TmpCopy.TMP_PREFIX);
       if (isCopy) {
         copies.add(new TmpMarked(name, raw == null ? null : parseMarker(raw)));
-      } else if (raw != null) {
+      } else if (isSourceOf(name, raw == null ? null : parseMarker(raw))) {
         marked.add(name);
       }
     }
     return new MarkerScan(marked, copies);
   }
 
-  /**
-   * A marker without the source's name or the baselines is not ours; {@code migrate} deletes it.
-   * Anything malformed counts as not ours too, so {@code prepare} reports instead of crashing.
-   */
+  /** Null when the marker is not ours or malformed; {@code migrate} deletes such a copy. */
   static TmpCopy.@Nullable Marker parseMarker(final JsonData json) {
-    final Map<?, ?> map;
+    final Map<?, ?> entry;
     try {
-      map = json.to(Map.class);
+      entry = json.to(Map.class);
     } catch (final RuntimeException e) {
       return null;
     }
-    final var name = map.get(TmpCopy.Marker.SOURCE_NAME);
-    final var baselines = map.get(TmpCopy.Marker.BASELINES);
-    if (!(name instanceof final String sourceName)
-        || !(baselines instanceof final Map<?, ?> shards)) {
-      return null;
-    }
-    final var parsed = new HashMap<String, Long>();
-    for (final var shard : shards.entrySet()) {
-      if (!(shard.getValue() instanceof final Number seqNo)) {
-        return null;
-      }
-      parsed.put(String.valueOf(shard.getKey()), seqNo.longValue());
-    }
-    return new TmpCopy.Marker(
-        sourceName,
-        parsed,
-        Boolean.TRUE.equals(map.get(TmpCopy.Marker.COPY_COMPLETE)),
-        Boolean.TRUE.equals(map.get(TmpCopy.Marker.SWAP_STARTED)));
+    return TmpCopy.Marker.parse(entry);
   }
 
   /**
@@ -289,7 +269,58 @@ public final class ClusterInspector {
    */
   public TmpCopy.Source inspectSource(final TmpCopy.Marker marker, final Set<String> markedIndices)
       throws IOException {
-    final var name = marker.sourceName();
+    return inspectSource(
+        marker.sourceName(), marker.baselines(), markedIndices.contains(marker.sourceName()));
+  }
+
+  /**
+   * What an earlier run left of the copy of one source: the temporary copy with its marker, and
+   * what exists under the source's name.
+   */
+  public CopyState copyState(final String source) throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    final var copyExists = nameInUse(tmp);
+    final var marker = copyExists ? markerOf(tmp) : null;
+    final var sourceState =
+        inspectSource(
+            source,
+            marker == null ? null : marker.baselines(),
+            isSourceOf(source, markerOf(source)));
+    return new CopyState(marker, copyExists, sourceState);
+  }
+
+  private static boolean isSourceOf(final String index, final TmpCopy.@Nullable Marker marker) {
+    return marker != null && marker.sourceName().equals(index);
+  }
+
+  /** The readable marker of the index, or null when it has none or the index is missing. */
+  private TmpCopy.@Nullable Marker markerOf(final String index) throws IOException {
+    final var mappings =
+        retrier
+            .call(
+                "read the marker of " + index,
+                () ->
+                    client
+                        .indices()
+                        .getMapping(
+                            g ->
+                                g.index(index)
+                                    .expandWildcards(ExpandWildcard.All)
+                                    .ignoreUnavailable(true)))
+            .mappings()
+            .get(index);
+    final var raw = mappings == null ? null : mappings.mappings().meta().get(TmpCopy.Marker.KEY);
+    return raw == null ? null : parseMarker(raw);
+  }
+
+  /**
+   * @param baselines those of the copy's marker; without them nothing can be compared, so the
+   *     source counts as unchanged
+   * @param hasOwnMarker whether the source's own mapping carries a marker that names it
+   */
+  private TmpCopy.Source inspectSource(
+      final String name, final @Nullable Map<String, Long> baselines, final boolean hasOwnMarker)
+      throws IOException {
     final boolean indexExists = nameInUse(name);
     final var state =
         indexExists
@@ -299,21 +330,35 @@ public final class ClusterInspector {
                 .get(name)
             : null;
     if (state == null) {
-      return new TmpCopy.Source(false, false, false, false, false);
+      return TmpCopy.Source.missing();
     }
     final var pre8 = createdVersion(name, indexSettings(name, state)) < FIRST_ES8_INDEX_VERSION;
-    final var carriesMarker = markedIndices.contains(name);
+    // a clone whose shards have not started has no mapping yet, so no marker, but it names its
+    // source: it is still ours
+    final var cloneOfTheCopy =
+        hasOwnMarker || isResizedFrom(indexSettings(name, state), TmpCopy.tmpName(name));
     if (isClosedOrUnreadable(name)) {
       LOG.warn(
           "source index {} of a temporary copy is closed or unreadable, assuming it changed", name);
-      return new TmpCopy.Source(true, pre8, true, carriesMarker, true);
+      return TmpCopy.Source.unreadable(pre8, cloneOfTheCopy);
     }
-    return new TmpCopy.Source(
-        true,
-        pre8,
-        exactDocCount(name) > 0,
-        carriesMarker,
-        pre8 && changedSince(name, marker.baselines()));
+    return TmpCopy.Source.builder()
+        .exists(true)
+        .pre8(pre8)
+        .nonEmpty(exactDocCount(name) > 0)
+        .cloneOfTheCopy(cloneOfTheCopy)
+        .changedSinceBaselines(pre8 && baselines != null && changedSince(name, baselines))
+        .build();
+  }
+
+  /** Whether the index is a clone or shrink of the named index, as its settings say. */
+  static boolean isResizedFrom(final IndexSettings index, final String source) {
+    final var resize = index.otherSettings().get("resize");
+    if (resize == null) {
+      return false;
+    }
+    final var name = resize.toJson().asJsonObject().getJsonObject("source");
+    return name != null && source.equals(name.getString("name", null));
   }
 
   /** Whether an index, alias or data stream of that name exists. */
@@ -323,17 +368,38 @@ public final class ClusterInspector {
         .value();
   }
 
+  /** Whether the index exists, is open and is red, which a node restart can cause for a while. */
+  public boolean isRed(final String index) throws IOException {
+    return nameInUse(index)
+        && retrier
+            .call(
+                "list " + index,
+                () ->
+                    client
+                        .cat()
+                        .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+                        .indices())
+            .stream()
+            .anyMatch(r -> "red".equals(r.health()) && !"close".equals(r.status()));
+  }
+
   public boolean isClosedOrUnreadable(final String index) throws IOException {
-    return retrier
-        .call(
-            "list " + index,
-            () ->
-                client
-                    .cat()
-                    .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
-                    .indices())
-        .stream()
+    return catIndices(index).stream()
         .anyMatch(r -> "close".equals(r.status()) || "red".equals(r.health()));
+  }
+
+  public boolean isClosed(final String index) throws IOException {
+    return catIndices(index).stream().anyMatch(r -> "close".equals(r.status()));
+  }
+
+  private List<IndicesRecord> catIndices(final String index) throws IOException {
+    return retrier.call(
+        "list " + index,
+        () ->
+            client
+                .cat()
+                .indices(r -> r.index(index).expandWildcards(ExpandWildcard.All))
+                .indices());
   }
 
   /** The highest sequence number of every primary shard of an index, by shard number. */
@@ -451,6 +517,9 @@ public final class ClusterInspector {
   }
 
   public record ShardBudget(int currentShards, int limit) {}
+
+  public record CopyState(
+      TmpCopy.@Nullable Marker marker, boolean copyExists, TmpCopy.Source source) {}
 
   public record TmpMarked(String name, TmpCopy.@Nullable Marker marker) {}
 

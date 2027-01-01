@@ -15,17 +15,21 @@ import co.elastic.clients.json.JsonpUtils;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.camunda.migration.es9.classify.PreflightChecks;
+import io.camunda.migration.es9.classify.Resume;
+import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.IndexOperations;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
+import java.io.StringReader;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,13 +38,20 @@ import org.slf4j.LoggerFactory;
  * Rewrites one pre-8 index through a temporary copy, so that the index ends ES 8-created under the
  * same name. A clone keeps the creation version of its source, so the source is cloned from the
  * temporary copy, which this class creates on ES 8.
- *
- * <p>TODO: This is the happy path only: a leftover temporary copy from an earlier run, a crash
- * between the steps and concurrent writers beyond what the verification catches are not handled
- * here.
  */
 @NullMarked
 public final class IndexCopier {
+
+  /**
+   * The steps that replace the source with the copy: they delete the source and then clone the copy
+   * under the source's name, or, when the source is already gone, only clone.
+   */
+  private static final Set<Resume.Step> STEPS_DELETING_THE_SOURCE =
+      EnumSet.of(
+          Resume.Step.CONTINUE_AFTER_COPY,
+          Resume.Step.SWAP_IF_UNCHANGED,
+          Resume.Step.ROLL_FORWARD,
+          Resume.Step.DELETE_SOURCE_THEN_ROLL_FORWARD);
 
   private static final Logger LOG = LoggerFactory.getLogger(IndexCopier.class);
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -86,7 +97,101 @@ public final class IndexCopier {
    *     copy is left
    */
   boolean copy(final String source) throws IOException {
-    if (copyOnce(source)) {
+    var copyWasGreen = false;
+    var holdRechecked = false;
+    while (true) {
+      final var state = inspector.copyState(source);
+      final var resume = Resume.of(state.marker(), state.copyExists(), state.source());
+      LOG.info("{}: {}", source, resume);
+      if (resume.step() != Resume.Step.HOLD) {
+        // the extra read is for one time the source is unreadable, not for the rest of the Job
+        holdRechecked = false;
+      }
+      if (STEPS_DELETING_THE_SOURCE.contains(resume.step()) && !copyWasGreen) {
+        // once the source is gone the copy holds the only data, so its replicas must be allocated
+        // (green) first, or losing one node would lose the data.
+        // A resumed copy can wait hours for its replicas, and the source could potentially change
+        // meanwhile, so the state is read again after the wait, before anything is deleted
+        ops.awaitGreen(TmpCopy.tmpName(source));
+        copyWasGreen = true;
+        continue;
+      }
+      switch (resume.step()) {
+        case START -> {
+          return withRedo(source, () -> copyOnce(source));
+        }
+        case CONTINUE_REINDEX -> {
+          final var marker = Objects.requireNonNull(state.marker());
+          return withRedo(source, () -> continueReindex(source, marker));
+        }
+        case CONTINUE_AFTER_COPY -> {
+          final var marker = Objects.requireNonNull(state.marker());
+          if (marker.cloneSpec() == null) {
+            // the source is still there, so copying it again loses nothing
+            LOG.warn(
+                "the marker of the copy of {} lacks what the clone needs, deleting it", source);
+            deleter.deleteIndex(TmpCopy.tmpName(source));
+            continue;
+          }
+          return withRedo(source, () -> continueAfterCopy(source, marker));
+        }
+        case SWAP_IF_UNCHANGED -> {
+          return swapIfUnchanged(source, Objects.requireNonNull(state.marker()));
+        }
+        case ROLL_FORWARD, DELETE_SOURCE_THEN_ROLL_FORWARD -> {
+          return rollForward(source, Objects.requireNonNull(state.marker()));
+        }
+        case FINISH_CLONE -> {
+          LOG.info("finishing the clone of {}", source);
+          finishClone(source);
+          return true;
+        }
+        case DONE -> {
+          return true;
+        }
+        case STRIP_MARKER -> {
+          stripMarker(source);
+          return true;
+        }
+        case DELETE_COPY -> deleter.deleteIndex(TmpCopy.tmpName(source));
+        case HOLD -> {
+          // the copy may have lost a replica in the same outage that made the source unreadable,
+          // and it must be green again before the source can go
+          copyWasGreen = false;
+          if (inspector.isRed(source)) {
+            // a source that is red after a node restart is not evidence of a write or of a new
+            // index, and a HOLD outlives the Job: wait for it, then decide again
+            LOG.warn("{} is red, waiting for it before deciding that a human has to look", source);
+            ops.awaitGreen(source);
+            holdRechecked = false;
+          } else if (!holdRechecked) {
+            // an unreadable source is read as a changed one, and it may have recovered since
+            holdRechecked = true;
+          } else {
+            throw hold(source, Objects.requireNonNull(resume.holdReason()));
+          }
+        }
+        default -> throw new IllegalStateException("unhandled: " + resume);
+      }
+    }
+  }
+
+  private HoldException hold(final String source, final ReasonCode code) throws IOException {
+    final var reason = code.with(Resume.holdDetail(code, source, TmpCopy.tmpName(source)));
+    LOG.error("holding, a human has to resolve {}", reason);
+    fence.write(doc -> doc.withHold(reason));
+    return new HoldException(reason);
+  }
+
+  /** The clone is done and its copy is gone: only the marker the clone inherited is left. */
+  private void stripMarker(final String source) throws IOException {
+    ops.writeMeta(
+        source, withoutMarker(new IndexDescription(source, ops.read(source)).meta), fence::check);
+    LOG.info("removed the marker of {}", source);
+  }
+
+  private boolean withRedo(final String source, final Attempt first) throws IOException {
+    if (first.run()) {
       return true;
     }
     if (fence.state().redo().getOrDefault(source, 0) > 0) {
@@ -99,61 +204,207 @@ public final class IndexCopier {
   }
 
   private boolean copyOnce(final String source) throws IOException {
-    final var tmp = PreflightChecks.TMP_PREFIX + source;
+    final var tmp = TmpCopy.tmpName(source);
     final var state = ops.read(source);
-    final var original = new Original(source, state);
+    final var original = new IndexDescription(source, state);
 
     LOG.info("copying {} through {}", source, tmp);
     final var baselines = inspector.seqNoBaselines(source);
-    ops.create(tmp, original.settingsForTmp(), original.mappings());
-    writeMarker(tmp, original.meta, baselines, Progress.CREATED, Map.of());
+    // the marker is part of the creation, so that no temporary copy exists without it
+    ops.create(
+        tmp,
+        original.settingsForTmp(),
+        withMeta(
+            original.mappings(),
+            withMarker(original.meta, TmpCopy.Marker.created(source, baselines))),
+        fence::check);
     LOG.info("created {} without replicas", tmp);
+    refreshForReindex(source);
+    ops.reindex(source, tmp, fence::check);
+    return afterReindex(source, original, baselines);
+  }
 
-    // the baselines count unrefreshed writes, which the reindex cannot read
+  /** The baselines count unrefreshed writes, which the reindex cannot read. */
+  private void refreshForReindex(final String source) throws IOException {
     ops.refresh(source);
-    ops.reindex(source, tmp);
+  }
 
-    if (verificationFailed(source, tmp, baselines)) {
+  /**
+   * Continues after a pod died during the reindex: the task it started keeps running in
+   * Elasticsearch and is waited for, and when none runs the documents that the copy lacks are
+   * reindexed into it.
+   */
+  private boolean continueReindex(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    LOG.info("continuing the copy of {} at the reindex", source);
+    final var original = new IndexDescription(source, ops.read(source));
+    refreshForReindex(source);
+    resumeReindex(source, marker.baselines());
+    return afterReindex(source, original, marker.baselines());
+  }
+
+  /** Continues after a pod died once the copy was complete, before the swap began. */
+  private boolean continueAfterCopy(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    LOG.info("continuing the copy of {} at the write block", source);
+    final var tmp = TmpCopy.tmpName(source);
+    final var copy = new IndexDescription(tmp, ops.read(tmp));
+    return blockAndSwap(marker, withoutMarker(copy.meta), copy.replicas());
+  }
+
+  /**
+   * Continues after a pod died during the swap while the source was still there. The source is
+   * deleted only if it is what the copy was made of: unchanged since the baselines, with as many
+   * documents. Otherwise it took writes that the copy lacks, and a human decides.
+   */
+  private boolean swapIfUnchanged(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    final var cloneSpec = cloneSpecOrHold(source, marker);
+    if (verificationFailed(source, marker.baselines())) {
+      throw hold(source, ReasonCode.SWAP_CONFLICT);
+    }
+    LOG.info("continuing the swap of {}, it is what {} was made of", source, tmp);
+    swap(source, replicasOf(tmp), cloneSpec);
+    return true;
+  }
+
+  /** A marker without what the clone needs cannot be rolled on, so a human has to look. */
+  private TmpCopy.CloneSpec cloneSpecOrHold(final String source, final TmpCopy.Marker marker)
+      throws IOException {
+    final var cloneSpec = marker.cloneSpec();
+    if (cloneSpec == null) {
+      throw hold(source, ReasonCode.UNRECOVERABLE_SWAP);
+    }
+    return cloneSpec;
+  }
+
+  private int replicasOf(final String index) throws IOException {
+    return new IndexDescription(index, ops.read(index)).replicas();
+  }
+
+  private static Map<String, JsonData> withoutMarker(final Map<String, JsonData> meta) {
+    final var copy = new HashMap<>(meta);
+    copy.remove(TmpCopy.Marker.KEY);
+    return copy;
+  }
+
+  /** From a finished reindex: verifies the copy, gives it its replicas and swaps it in. */
+  private boolean afterReindex(
+      final String source, final IndexDescription original, final Map<String, Long> baselines)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    if (verificationFailed(source, baselines)) {
       LOG.warn("deleting {}, the copy of {} did not verify after the reindex", tmp, source);
       deleter.deleteIndex(tmp);
       return false;
     }
 
-    ops.putSetting(tmp, "index.number_of_replicas", String.valueOf(original.replicas()));
+    ops.putSetting(
+        tmp, "index.number_of_replicas", String.valueOf(original.replicas()), fence::check);
     LOG.info("waiting for {} to be green with {} replicas", tmp, original.replicas());
     ops.awaitGreen(tmp);
 
-    final var recorded = original.recorded(inspector.exactDocCount(tmp));
-    writeMarker(tmp, original.meta, baselines, Progress.COPY_COMPLETE, recorded);
-    ops.putSetting(tmp, "index.blocks.write", "true");
+    final var complete =
+        TmpCopy.Marker.created(source, baselines)
+            .withCopyComplete(original.cloneSpec(inspector.exactDocCount(tmp)));
+    writeMarker(original.meta, complete);
+    return blockAndSwap(complete, original.meta, original.replicas());
+  }
+
+  /**
+   * From a complete copy: write-blocks it, checks it against the source once more, and replaces the
+   * source with a clone of it.
+   *
+   * @return false when the copy did not verify and was deleted
+   */
+  private boolean blockAndSwap(
+      final TmpCopy.Marker complete, final Map<String, JsonData> sourceMeta, final int replicas)
+      throws IOException {
+    final var source = complete.sourceName();
+    final var tmp = TmpCopy.tmpName(source);
+    ops.putSetting(tmp, "index.blocks.write", "true", fence::check);
     LOG.info("write-blocked {}, verifying it against {} again", tmp, source);
     // the source kept taking writes while the copy waited for its replicas, and the copy is all
     // that is left once the source is gone
-    if (verificationFailed(source, tmp, baselines)) {
+    if (verificationFailed(source, complete.baselines())) {
       LOG.warn("deleting {}, {} changed while the copy waited for its replicas", tmp, source);
       deleter.deleteIndex(tmp);
       return false;
     }
-    writeMarker(tmp, original.meta, baselines, Progress.SWAP_STARTED, recorded);
+    writeMarker(sourceMeta, complete.withSwapStarted());
+    swap(source, replicas, Objects.requireNonNull(complete.cloneSpec()));
+    return true;
+  }
 
+  /** Replaces the source with a clone of the copy and removes the copy and its marker. */
+  private void swap(final String source, final int replicas, final TmpCopy.CloneSpec cloneSpec)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     LOG.info("deleting {}, {} holds all its documents", source, tmp);
     deleter.deleteIndex(source);
 
     LOG.info("cloning {} to {}", tmp, source);
-    clone(tmp, original);
-    LOG.info("cloned {} to {}, waiting for it to be green", tmp, source);
+    clone(source, replicas, cloneSpec);
+    LOG.info("cloned {} to {}", tmp, source);
+    finishClone(source);
+  }
+
+  /** What follows the clone, each step safe to run again */
+  private void finishClone(final String source) throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    LOG.info("waiting for {} to be green", source);
     ops.awaitGreen(source);
 
     deleter.deleteIndex(tmp);
     LOG.info("deleted {}", tmp);
 
-    ops.writeMeta(source, original.meta);
+    stripMarker(source);
     LOG.info("rewrote {} as an ES 8 index", source);
+  }
+
+  /**
+   * Continues after a pod died once the source was deleted, or replaced by a new empty index. The
+   * copy is all that is left of the data, and the marker holds what the clone needs.
+   */
+  private boolean rollForward(final String source, final TmpCopy.Marker marker) throws IOException {
+    final var cloneSpec = cloneSpecOrHold(source, marker);
+    final var tmp = TmpCopy.tmpName(source);
+    LOG.info("rolling the swap of {} forward from {}", source, tmp);
+    // deleting a source that is gone is a no-op, and a new empty one has to go before the clone
+    swap(source, replicasOf(tmp), cloneSpec);
     return true;
   }
 
-  private boolean verificationFailed(
-      final String source, final String tmp, final Map<String, Long> baselines) throws IOException {
+  private void resumeReindex(final String source, final Map<String, Long> baselines)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
+    final var runningTask = ops.findReindexTask(source);
+    if (runningTask.isPresent()) {
+      LOG.info(
+          "the reindex of {} still runs as task {}, waiting for it", source, runningTask.get());
+      ops.awaitReindex(runningTask.get(), source);
+    } else if (needsReindexOfTheRest(
+        inspector.exactDocCount(source),
+        inspector.exactDocCount(tmp),
+        inspector.changedSince(source, baselines))) {
+      LOG.info("no reindex of {} runs and {} lacks documents, reindexing the rest", source, tmp);
+      ops.reindexIntoPartial(source, tmp, fence::check);
+    } else {
+      // either the copy is full, or the source changed and the verification deletes the copy for
+      // the redo
+      LOG.info("no reindex of {} needed into {}", source, tmp);
+    }
+  }
+
+  static boolean needsReindexOfTheRest(
+      final long sourceCount, final long tmpCount, final boolean changed) {
+    return !changed && tmpCount < sourceCount;
+  }
+
+  private boolean verificationFailed(final String source, final Map<String, Long> baselines)
+      throws IOException {
+    final var tmp = TmpCopy.tmpName(source);
     final var sourceCount = inspector.exactDocCount(source);
     final var tmpCount = inspector.exactDocCount(tmp);
     final var changed = inspector.changedSince(source, baselines);
@@ -163,59 +414,71 @@ public final class IndexCopier {
         sourceCount,
         tmpCount,
         changed);
-    return failsVerification(sourceCount, tmpCount, changed);
+    return differsFromSource(sourceCount, tmpCount, changed);
   }
 
-  static boolean failsVerification(
+  static boolean differsFromSource(
       final long sourceCount, final long tmpCount, final boolean changed) {
     return changed || sourceCount != tmpCount;
   }
 
-  private void writeMarker(
-      final String tmp,
-      final Map<String, JsonData> sourceMeta,
-      final Map<String, Long> baselines,
-      final Progress progress,
-      final Map<String, Object> recorded)
+  private void writeMarker(final Map<String, JsonData> sourceMeta, final TmpCopy.Marker marker)
       throws IOException {
-    final var meta = new HashMap<>(sourceMeta);
-    final var marker = new HashMap<String, Object>();
-    marker.put(TmpCopy.Marker.SOURCE_NAME, tmp.substring(PreflightChecks.TMP_PREFIX.length()));
-    marker.put(TmpCopy.Marker.BASELINES, baselines);
-    marker.put(TmpCopy.Marker.COPY_COMPLETE, progress != Progress.CREATED);
-    marker.put(TmpCopy.Marker.SWAP_STARTED, progress == Progress.SWAP_STARTED);
-    marker.putAll(recorded);
-    meta.put(TmpCopy.Marker.KEY, JsonData.of(marker, MAPPER));
-    ops.writeMeta(tmp, meta);
+    // a pod that was superseded must not set the progress back behind the pod that took over
+    ops.writeMeta(
+        TmpCopy.tmpName(marker.sourceName()), withMarker(sourceMeta, marker), fence::check);
   }
 
-  private void clone(final String tmp, final Original original) throws IOException {
+  /** The metadata of the source with the marker added, which the temporary copy is created with. */
+  private static Map<String, JsonData> withMarker(
+      final Map<String, JsonData> sourceMeta, final TmpCopy.Marker marker) {
+    final var meta = new HashMap<>(sourceMeta);
+    meta.put(TmpCopy.Marker.KEY, JsonData.of(marker.toMap(), MAPPER));
+    return meta;
+  }
+
+  /** The typed mapping has no way to change {@code _meta}, so it goes through its JSON. */
+  private static TypeMapping withMeta(final TypeMapping mappings, final Map<String, JsonData> meta)
+      throws IOException {
+    final var body = (ObjectNode) JSON.readTree(JsonpUtils.toJsonString(mappings, MAPPER));
+    final var entries = body.putObject("_meta");
+    for (final var entry : meta.entrySet()) {
+      entries.set(entry.getKey(), JSON.readTree(entry.getValue().toJson().toString()));
+    }
+    return TypeMapping.of(m -> m.withJson(new StringReader(body.toString())));
+  }
+
+  /**
+   * Clones the copy to the source's name, from the clone spec in the marker, so that it also works
+   * when the source is gone.
+   */
+  private void clone(final String source, final int replicas, final TmpCopy.CloneSpec cloneSpec)
+      throws IOException {
     final var settings = new HashMap<String, JsonData>();
     // a clone does not inherit the replicas of its source and would get the default
-    settings.put("index.number_of_replicas", JsonData.of(original.replicas()));
+    settings.put("index.number_of_replicas", JsonData.of(replicas));
     // the clone copies the temp copy's write block; the source gets back the blocks it had before
     settings.put("index.blocks.write", JsonData.of(false));
-    original.settings.forEach(
-        (key, value) -> {
-          if (key.startsWith("index.blocks.") || key.startsWith("index.lifecycle.")) {
-            settings.put(key, JsonData.of(value));
-          }
-        });
-    settings.putIfAbsent("index.lifecycle.origination_date", JsonData.of(original.creationDate));
-    ops.clone(tmp, original.name, settings, original.aliases());
+    cloneSpec.blocks().forEach((key, value) -> settings.put(key, JsonData.of(value)));
+    cloneSpec.lifecycle().forEach((key, value) -> settings.put(key, JsonData.of(value)));
+    final var aliases = new HashMap<String, Alias>();
+    cloneSpec.aliases().forEach((name, json) -> aliases.put(name, alias(json)));
+    ops.clone(TmpCopy.tmpName(source), source, settings, aliases);
+  }
+
+  private static Alias alias(final Object json) {
+    return JsonData.of(json, MAPPER).to(Alias.class, MAPPER);
   }
 
   /** What the source looked like before the copy, which the clone must give back. */
-  static final class Original {
-    private final String name;
+  static final class IndexDescription {
     private final IndexState state;
     private final ObjectNode settingsTree;
     private final Map<String, String> settings = new HashMap<>();
     private final Map<String, JsonData> meta;
     private final String creationDate;
 
-    Original(final String name, final IndexState state) {
-      this.name = name;
+    IndexDescription(final String name, final IndexState state) {
       this.state = state;
       final var indexSettings = Objects.requireNonNull(state.settings(), "settings of " + name);
       final var index = Objects.requireNonNull(indexSettings.index(), "index settings of " + name);
@@ -249,7 +512,7 @@ public final class IndexCopier {
      * What a run that finds only the temporary copy needs to give the source back its blocks,
      * aliases and ILM settings: the marker is all that is left of them once the source is deleted.
      */
-    Map<String, Object> recorded(final long docCount) {
+    TmpCopy.CloneSpec cloneSpec(final long docCount) {
       final var aliasNodes = new HashMap<String, Object>();
       state
           .aliases()
@@ -261,14 +524,9 @@ public final class IndexCopier {
                   throw new IllegalStateException("cannot read the alias " + alias, e);
                 }
               });
-      final var recorded = new HashMap<String, Object>();
-      recorded.put(TmpCopy.Marker.DOC_COUNT, docCount);
-      recorded.put(TmpCopy.Marker.ALIASES, aliasNodes);
-      recorded.put(TmpCopy.Marker.BLOCKS, withPrefix("index.blocks."));
       final var lifecycle = withPrefix("index.lifecycle.");
       lifecycle.putIfAbsent("index.lifecycle.origination_date", creationDate);
-      recorded.put(TmpCopy.Marker.LIFECYCLE, lifecycle);
-      return recorded;
+      return new TmpCopy.CloneSpec(docCount, aliasNodes, withPrefix("index.blocks."), lifecycle);
     }
 
     private Map<String, String> withPrefix(final String prefix) {
@@ -300,16 +558,10 @@ public final class IndexCopier {
     TypeMapping mappings() {
       return Objects.requireNonNull(state.mappings());
     }
-
-    Map<String, Alias> aliases() {
-      return state.aliases();
-    }
   }
 
-  /** How far the copy has got, as the temporary copy's marker says. */
-  private enum Progress {
-    CREATED,
-    COPY_COMPLETE,
-    SWAP_STARTED
+  @FunctionalInterface
+  private interface Attempt {
+    boolean run() throws IOException;
   }
 }

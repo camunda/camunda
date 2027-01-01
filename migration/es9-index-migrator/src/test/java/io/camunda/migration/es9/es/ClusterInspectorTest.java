@@ -15,16 +15,22 @@ import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch._types.ShardStatistics;
 import co.elastic.clients.elasticsearch.cat.indices.IndicesRecord;
+import co.elastic.clients.elasticsearch.indices.IndexSettings;
 import co.elastic.clients.elasticsearch.indices.stats.ShardRouting;
 import co.elastic.clients.elasticsearch.indices.stats.ShardRoutingState;
 import co.elastic.clients.elasticsearch.indices.stats.ShardSequenceNumber;
 import co.elastic.clients.elasticsearch.indices.stats.ShardStats;
 import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
+import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 final class ClusterInspectorTest {
 
@@ -49,54 +55,44 @@ final class ClusterInspectorTest {
         .hasMessage("1 of 3 shards of index failed to answer");
   }
 
-  @Test
-  void shouldReadTheProgressOfAMarker() {
-    // given
+  @ParameterizedTest
+  @CsvSource({
+    "es9-migration-tmp-a, es9-migration-tmp-a, true",
+    "es9-migration-tmp-a, es9-migration-tmp-b, false",
+    ", es9-migration-tmp-a, false"
+  })
+  void shouldRecognizeAHalfClonedIndexByTheCopyItIsResizedFrom(
+      final @Nullable String resizedFrom, final String copy, final boolean expected) {
+    // given: the settings of an index whose shards have not started yet
+    final var resize =
+        resizedFrom == null ? "" : ",\"resize\":{\"source\":{\"name\":\"" + resizedFrom + "\"}}";
+    final var json = "{\"number_of_shards\":\"1\"" + resize + "}";
     final var mapper = new JacksonJsonpMapper();
-    final var marker =
-        JsonData.of(
-            Map.of(
-                "source_name",
-                "source",
-                "baselines",
-                Map.of("0", 5, "1", 7),
-                "copy_complete",
-                true,
-                "swap_started",
-                false),
-            mapper);
+    final IndexSettings settings;
+    try (final var parser = mapper.jsonProvider().createParser(new StringReader(json))) {
+      settings = IndexSettings._DESERIALIZER.deserialize(parser, mapper);
+    }
 
-    // when
-    final var parsed = ClusterInspector.parseMarker(marker);
-
-    // then
-    assertThat(parsed).isNotNull();
-    assertThat(parsed.sourceName()).isEqualTo("source");
-    assertThat(parsed.baselines()).containsExactlyInAnyOrderEntriesOf(Map.of("0", 5L, "1", 7L));
-    assertThat(parsed.copyComplete()).isTrue();
-    assertThat(parsed.swapStarted()).isFalse();
+    // when / then
+    assertThat(ClusterInspector.isResizedFrom(settings, copy)).isEqualTo(expected);
   }
 
   @Test
-  void shouldTreatAMarkerWithoutProgressAsNotStarted() {
+  void shouldReadAMarkerFromTheMappingOfAnIndex() {
     // given
     final var marker =
         JsonData.of(
             Map.of("source_name", "source", "baselines", Map.of("0", 5)), new JacksonJsonpMapper());
 
-    // when
-    final var parsed = ClusterInspector.parseMarker(marker);
-
-    // then
-    assertThat(parsed).isNotNull();
-    assertThat(parsed.copyComplete()).isFalse();
-    assertThat(parsed.swapStarted()).isFalse();
+    // when / then
+    assertThat(ClusterInspector.parseMarker(marker))
+        .isEqualTo(new TmpCopy.Marker("source", Map.of("0", 5L), false, false));
   }
 
   @Test
-  void shouldNotAcceptAMarkerWithoutBaselines() {
+  void shouldNotAcceptAMarkerThatIsNotAnObject() {
     // given
-    final var marker = JsonData.of(Map.of("source_name", "source"), new JacksonJsonpMapper());
+    final var marker = JsonData.of("not an object", new JacksonJsonpMapper());
 
     // when / then
     assertThat(ClusterInspector.parseMarker(marker)).isNull();

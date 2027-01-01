@@ -8,7 +8,9 @@
 package io.camunda.migration.es9.es;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.HealthStatus;
+import co.elastic.clients.elasticsearch._types.OpType;
 import co.elastic.clients.elasticsearch._types.Slices;
 import co.elastic.clients.elasticsearch._types.SlicesCalculation;
 import co.elastic.clients.elasticsearch._types.Time;
@@ -28,6 +30,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -78,18 +81,24 @@ public final class IndexOperations {
   /**
    * @param settings the settings as the JSON body of the creation
    */
-  public void create(final String index, final String settings, final TypeMapping mappings)
+  public void create(
+      final String index,
+      final String settings,
+      final TypeMapping mappings,
+      final Precondition precondition)
       throws IOException {
     retrier.callNonIdempotent(
         "create " + index,
-        () ->
-            client
-                .indices()
-                .create(
-                    c ->
-                        c.index(index)
-                            .settings(s -> s.withJson(new StringReader(settings)))
-                            .mappings(mappings)));
+        () -> {
+          precondition.check();
+          return client
+              .indices()
+              .create(
+                  c ->
+                      c.index(index)
+                          .settings(s -> s.withJson(new StringReader(settings)))
+                          .mappings(mappings));
+        });
   }
 
   /**
@@ -113,28 +122,95 @@ public final class IndexOperations {
   }
 
   /** Reindexes the source into the destination and waits for the task to complete. */
-  public void reindex(final String source, final String destination) throws IOException {
-    final var opaqueId = "es9-migration-" + source;
+  public void reindex(
+      final String source, final String destination, final Precondition precondition)
+      throws IOException {
+    awaitReindex(startReindex(source, destination, false, precondition), source);
+  }
+
+  /**
+   * Reindexes the source into a destination that already holds some of its documents. Existing
+   * documents are skipped, so the rerun costs the missing ones plus a lookup for each present one.
+   */
+  public void reindexIntoPartial(
+      final String source, final String destination, final Precondition precondition)
+      throws IOException {
+    awaitReindex(startReindex(source, destination, true, precondition), source);
+  }
+
+  /**
+   * The task of a reindex of the source that a pod of an earlier run started and that still runs,
+   * found by the {@code X-Opaque-Id} the start sets. The slices of a task carry the same id, and
+   * only the parent is waited on.
+   */
+  public Optional<String> findReindexTask(final String source) throws IOException {
+    final var opaqueId = opaqueId(source);
+    return retrier
+        .call(
+            "list the reindex tasks of " + source,
+            () -> {
+              final var listing = client.tasks().list(l -> l.actions("*reindex").detailed(false));
+              // a listing with failures can miss the task, and a missed task means a second reindex
+              if (!listing.nodeFailures().isEmpty() || !listing.taskFailures().isEmpty()) {
+                throw new IOException(
+                    "the list of reindex tasks is incomplete, node failures: "
+                        + listing.nodeFailures()
+                        + ", task failures: "
+                        + listing.taskFailures());
+              }
+              return listing;
+            })
+        .nodes()
+        .values()
+        .stream()
+        .flatMap(node -> node.tasks().values().stream())
+        .filter(task -> task.parentTaskId() == null)
+        .filter(task -> opaqueId.equals(task.headers().get("X-Opaque-Id")))
+        .map(task -> task.node() + ":" + task.id())
+        .findFirst();
+  }
+
+  private static String opaqueId(final String source) {
+    return "es9-migration-" + source;
+  }
+
+  private String startReindex(
+      final String source,
+      final String destination,
+      final boolean skipPresent,
+      final Precondition precondition)
+      throws IOException {
     final var options =
-        client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId).build();
+        client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId(source)).build();
     final var taskId =
         retrier.callNonIdempotent(
             "start the reindex of " + source,
-            () ->
-                Objects.requireNonNull(
-                    client
-                        .withTransportOptions(options)
-                        .reindex(
-                            r ->
-                                r.source(s -> s.index(source))
-                                    .dest(d -> d.index(destination))
-                                    .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
-                                    .waitForCompletion(false))
-                        .task(),
-                    "Elasticsearch returned no task for the reindex of " + source));
-
+            () -> {
+              precondition.check();
+              return Objects.requireNonNull(
+                  client
+                      .withTransportOptions(options)
+                      .reindex(
+                          r -> {
+                            r.source(s -> s.index(source))
+                                .dest(
+                                    d ->
+                                        skipPresent
+                                            ? d.index(destination).opType(OpType.Create)
+                                            : d.index(destination))
+                                .slices(Slices.of(s -> s.computed(SlicesCalculation.Auto)))
+                                .waitForCompletion(false);
+                            return skipPresent ? r.conflicts(Conflicts.Proceed) : r;
+                          })
+                      .task(),
+                  "Elasticsearch returned no task for the reindex of " + source);
+            });
     LOG.info("reindexing {} into {} as task {}", source, destination, taskId);
+    return taskId;
+  }
 
+  /** Waits for the reindex task to complete and fails when it did not succeed. */
+  public void awaitReindex(final String taskId, final String source) throws IOException {
     while (true) {
       final var task = awaitTask(taskId);
       if (task != null && task.completed()) {
@@ -180,21 +256,24 @@ public final class IndexOperations {
     return failures != null && !failures.isEmpty();
   }
 
-  public void putSetting(final String index, final String key, final String value)
+  public void putSetting(
+      final String index, final String key, final String value, final Precondition precondition)
       throws IOException {
     // the reader is consumed by a request, so each attempt needs its own
     retrier.call(
         "set " + key + " of " + index,
-        () ->
-            client
-                .indices()
-                .putSettings(
-                    p ->
-                        p.index(index)
-                            .settings(
-                                s ->
-                                    s.withJson(
-                                        new StringReader("{\"" + key + "\":\"" + value + "\"}")))));
+        () -> {
+          precondition.check();
+          return client
+              .indices()
+              .putSettings(
+                  p ->
+                      p.index(index)
+                          .settings(
+                              s ->
+                                  s.withJson(
+                                      new StringReader("{\"" + key + "\":\"" + value + "\"}"))));
+        });
   }
 
   /** Waits for the index to be green, slice by slice, until the timeout is spent. */
@@ -221,10 +300,15 @@ public final class IndexOperations {
   }
 
   /** {@code _meta} is replaced as a whole, so the caller passes every entry that must stay. */
-  public void writeMeta(final String index, final Map<String, JsonData> meta) throws IOException {
+  public void writeMeta(
+      final String index, final Map<String, JsonData> meta, final Precondition precondition)
+      throws IOException {
     retrier.call(
         "write the marker of " + index,
-        () -> client.indices().putMapping(m -> m.index(index).withJson(metaBody(meta))));
+        () -> {
+          precondition.check();
+          return client.indices().putMapping(m -> m.index(index).withJson(metaBody(meta)));
+        });
   }
 
   /** Built as JSON because the typed request leaves out an empty {@code _meta}, which clears it. */
@@ -254,5 +338,15 @@ public final class IndexOperations {
             client
                 .indices()
                 .clone(c -> c.index(index).target(target).settings(settings).aliases(aliases)));
+  }
+
+  /**
+   * Runs before every attempt of a write, so that a retry after a takeover does not go through. It
+   * stops the write only by throwing an unchecked exception: the {@link Retrier} retries an {@link
+   * IOException}.
+   */
+  @FunctionalInterface
+  public interface Precondition {
+    void check() throws IOException;
   }
 }

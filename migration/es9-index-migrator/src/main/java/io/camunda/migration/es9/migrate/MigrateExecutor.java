@@ -13,6 +13,7 @@ import io.camunda.migration.es9.classify.IndexClassifier.Classification;
 import io.camunda.migration.es9.command.ModeResult;
 import io.camunda.migration.es9.command.ReasonCode;
 import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.TmpMarked;
 import io.camunda.migration.es9.es.Fence;
 import io.camunda.migration.es9.es.IndexDeleter;
 import io.camunda.migration.es9.es.StateDoc;
@@ -23,7 +24,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.NullMarked;
@@ -58,6 +61,8 @@ public final class MigrateExecutor {
   public ModeResult run(final Group group) throws IOException {
     try {
       return migrate(group);
+    } catch (final HoldException e) {
+      return new ModeResult.NeedsHumanUnclean(e.reason());
     } catch (final SupersededException e) {
       LOG.warn("stopping, this pod no longer holds the state: {}", e.reason());
       return e.sameJobOrMissing()
@@ -67,14 +72,21 @@ public final class MigrateExecutor {
   }
 
   private ModeResult migrate(final Group group) throws IOException {
+    final var hold = fence.state().hold();
+    if (hold != null) {
+      LOG.error(
+          "a HOLD is set, it has to be cleared manually before anything is migrated: {}", hold);
+      return new ModeResult.NeedsHumanUnclean(ReasonCode.HOLD_UNRESOLVED.with(hold));
+    }
     final var classified = classify();
-    final var cleanupResult = cleanup(group, classified);
+    final var interrupted = interrupted(group);
+    final var cleanupResult = cleanup(group, classified, interrupted);
     if (!cleanupResult.unknownStreams().isEmpty()) {
       final var streams = String.join(", ", cleanupResult.unknownStreams());
       return new ModeResult.NeedsHumanUnclean(
           ReasonCode.UNKNOWN_INDEX.with("data stream " + streams));
     }
-    for (final var index : copyOrder(group, classified)) {
+    for (final var index : toCopy(group, classified, interrupted)) {
       if (!copier.copy(index)) {
         return new ModeResult.NeedsHumanUnclean(
             ReasonCode.COPY_NOT_VERIFIED.with(
@@ -83,6 +95,38 @@ public final class MigrateExecutor {
     }
     fence.write(doc -> doc.withOutcome(StateDoc.DONE));
     return new ModeResult.Done();
+  }
+
+  /**
+   * The interrupted indices of the group first, then the ones not started. An interrupted index may
+   * have lost its source, which makes its temporary copy the only copy of the data, so it comes
+   * before anything that takes time.
+   */
+  private List<String> toCopy(
+      final Group group,
+      final List<Classification> classified,
+      final SortedSet<String> interrupted) {
+    final var ordered = new ArrayList<>(interrupted);
+    copyOrder(group, classified).stream()
+        .filter(i -> !interrupted.contains(i))
+        .forEach(ordered::add);
+    return ordered;
+  }
+
+  /**
+   * The indices of the group that an earlier run left half done: the source of a temporary copy,
+   * and an index that still carries the marker of a finished clone. A temporary copy without a
+   * readable marker is not ours to continue, so it is left out.
+   */
+  SortedSet<String> interrupted(final Group group) throws IOException {
+    final var markers = inspector.markers();
+    final var names = new TreeSet<>(markers.markedIndices());
+    markers.copies().stream()
+        .map(TmpMarked::marker)
+        .filter(Objects::nonNull)
+        .forEach(marker -> names.add(marker.sourceName()));
+    names.removeIf(name -> classifier.groupOf(name) != group);
+    return names;
   }
 
   /** The indices to copy in the group, smallest on disk first, so the cheap ones are done early. */
@@ -104,11 +148,15 @@ public final class MigrateExecutor {
    * optimize group, the old data streams. Only pre-8 indices are ever listed, so a post-8 index is
    * never touched, and nothing is deleted that the classifier does not mark.
    */
-  CleanupResult cleanup(final Group group, final List<Classification> classified)
+  CleanupResult cleanup(
+      final Group group, final List<Classification> classified, final Set<String> interrupted)
       throws IOException {
     final var indices = new ArrayList<String>();
     for (final var c : classified) {
-      if (c.action() == Action.DELETE && c.group() == group) {
+      // the source of an interrupted copy is not ours to delete here
+      if (c.action() == Action.DELETE
+          && c.group() == group
+          && !interrupted.contains(c.index().name())) {
         deleter.deleteIndex(c.index().name());
         indices.add(c.index().name());
       }

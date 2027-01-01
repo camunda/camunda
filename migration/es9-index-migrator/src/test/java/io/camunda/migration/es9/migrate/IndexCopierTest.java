@@ -8,14 +8,25 @@
 package io.camunda.migration.es9.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import co.elastic.clients.elasticsearch.indices.IndexState;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.camunda.migration.es9.migrate.IndexCopier.Original;
+import io.camunda.migration.es9.es.ClusterInspector;
+import io.camunda.migration.es9.es.ClusterInspector.CopyState;
+import io.camunda.migration.es9.es.Fence;
+import io.camunda.migration.es9.es.IndexDeleter;
+import io.camunda.migration.es9.es.IndexOperations;
+import io.camunda.migration.es9.migrate.IndexCopier.IndexDescription;
 import io.camunda.migration.es9.model.TmpCopy;
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -53,13 +64,68 @@ final class IndexCopierTest {
   void shouldFailVerificationWhenTheCountsDifferOrTheSourceChanged(
       final long sourceCount, final long tmpCount, final boolean changed, final boolean expected) {
     // when / then
-    assertThat(IndexCopier.failsVerification(sourceCount, tmpCount, changed)).isEqualTo(expected);
+    assertThat(IndexCopier.differsFromSource(sourceCount, tmpCount, changed)).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"5, 3, false, true", "5, 5, false, false", "5, 6, false, false", "5, 3, true, false"})
+  void shouldReindexTheRestOnlyIntoACopyThatLacksDocumentsOfAnUnchangedSource(
+      final long sourceCount, final long tmpCount, final boolean changed, final boolean expected) {
+    // when / then
+    assertThat(IndexCopier.needsReindexOfTheRest(sourceCount, tmpCount, changed))
+        .isEqualTo(expected);
+  }
+
+  @Test
+  void shouldWaitForTheCopyAgainWhenTheSourceRecoversBeforeItDecidesToHold() throws IOException {
+    // given: the copy was green, then the source is unreadable when the state is read and has
+    // recovered when the copier asks whether it is red, so one outage may have hit the copy too
+    final var source = "zeebe-record-job_8.2.0_2023-01-01";
+    final var tmp = TmpCopy.tmpName(source);
+    final var marker = new TmpCopy.Marker(source, Map.of("0", 1L), true, true);
+    final var readable =
+        new CopyState(
+            marker, true, TmpCopy.Source.builder().exists(true).pre8(true).nonEmpty(true).build());
+    final var unreadable = new CopyState(marker, true, TmpCopy.Source.unreadable(true, false));
+    final var ops = mock(IndexOperations.class);
+    final var inspector = mock(ClusterInspector.class);
+    final var stop = new IllegalStateException("stop");
+    when(inspector.copyState(source)).thenReturn(readable, unreadable, readable).thenThrow(stop);
+    when(inspector.isRed(source)).thenReturn(false);
+    final var copier = new IndexCopier(ops, inspector, mock(IndexDeleter.class), mock(Fence.class));
+
+    // when / then: the source is not deleted before the copy is green again
+    assertThatThrownBy(() -> copier.copy(source)).isSameAs(stop);
+    verify(ops, times(2)).awaitGreen(tmp);
+  }
+
+  @Test
+  void shouldReadTheStateAgainEachTimeTheSourceIsUnreadableAndRecovers() throws IOException {
+    // given: the source is unreadable twice and has recovered each time it is probed, with a
+    // decision on a readable source in between
+    final var source = "zeebe-record-job_8.2.0_2023-01-01";
+    final var marker = new TmpCopy.Marker(source, Map.of("0", 1L), true, true);
+    final var readable =
+        new CopyState(
+            marker, true, TmpCopy.Source.builder().exists(true).pre8(true).nonEmpty(true).build());
+    final var unreadable = new CopyState(marker, true, TmpCopy.Source.unreadable(true, false));
+    final var inspector = mock(ClusterInspector.class);
+    final var stop = new IllegalStateException("stop");
+    when(inspector.copyState(source)).thenReturn(unreadable, readable, unreadable).thenThrow(stop);
+    when(inspector.isRed(source)).thenReturn(false);
+    final var copier =
+        new IndexCopier(
+            mock(IndexOperations.class), inspector, mock(IndexDeleter.class), mock(Fence.class));
+
+    // when / then: no HOLD, which outlives the Job, for an unchanged source
+    assertThatThrownBy(() -> copier.copy(source)).isSameAs(stop);
   }
 
   @Test
   void shouldCreateTheTempCopyWithoutReplicasAndWithoutWhatTheSourceOwns() throws IOException {
     // given
-    final var original = new Original("zeebe-record-job_8.2.0_2023-01-01", state(SOURCE_STATE));
+    final var original =
+        new IndexDescription("zeebe-record-job_8.2.0_2023-01-01", state(SOURCE_STATE));
 
     // when
     final var settings = JSON.readTree(original.settingsForTmp());
@@ -76,7 +142,7 @@ final class IndexCopierTest {
   @Test
   void shouldKeepTheReplicasOfTheSource() {
     // when
-    final var original = new Original("source", state(SOURCE_STATE));
+    final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // then
     assertThat(original.replicas()).isEqualTo(2);
@@ -85,19 +151,16 @@ final class IndexCopierTest {
   @Test
   void shouldRecordWhatTheMarkerMustHoldToGiveTheSourceBack() throws IOException {
     // given
-    final var original = new Original("source", state(SOURCE_STATE));
+    final var original = new IndexDescription("source", state(SOURCE_STATE));
 
     // when
-    final var recorded = JSON.valueToTree(original.recorded(42));
+    final var cloneSpec = original.cloneSpec(42);
 
     // then
-    assertThat(recorded.get(TmpCopy.Marker.DOC_COUNT).asLong()).isEqualTo(42);
-    assertThat(
-            recorded.get(TmpCopy.Marker.BLOCKS).get("index.blocks.read_only_allow_delete").asText())
-        .isEqualTo("true");
-    assertThat(recorded.get(TmpCopy.Marker.LIFECYCLE).get("index.lifecycle.name").asText())
-        .isEqualTo("policy");
-    final var alias = recorded.get(TmpCopy.Marker.ALIASES).get("alias-1");
+    assertThat(cloneSpec.docCount()).isEqualTo(42);
+    assertThat(cloneSpec.blocks()).containsEntry("index.blocks.read_only_allow_delete", "true");
+    assertThat(cloneSpec.lifecycle()).containsEntry("index.lifecycle.name", "policy");
+    final var alias = JSON.valueToTree(cloneSpec.aliases().get("alias-1"));
     assertThat(alias.get("is_hidden").asBoolean()).isTrue();
     assertThat(alias.get("routing").asText()).isEqualTo("r1");
   }
