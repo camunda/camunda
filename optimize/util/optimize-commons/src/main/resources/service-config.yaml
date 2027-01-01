@@ -646,6 +646,10 @@ agentic:
     # The upgrade step that creates the agent indices runs regardless of this flag. Requires an
     # Optimize restart to take effect.
     enabled: ${CAMUNDA_OPTIMIZE_AGENTIC_PHASE2_ENABLED:false}
+    # How often, in seconds, the agent run enrichment job looks for completed agent runs whose
+    # process instance has ended, to copy the incidents and the top-level process onto them. Only
+    # used when Phase 2 is enabled. The dashboard shows a run after the job enriched it.
+    enrichmentIntervalInSeconds: ${CAMUNDA_OPTIMIZE_AGENTIC_PHASE2_ENRICHMENT_INTERVAL_IN_SECONDS:10}
 
 export:
   csv:

@@ -17,6 +17,7 @@ import io.camunda.optimize.dto.zeebe.incident.ZeebeIncidentDataDto;
 import io.camunda.optimize.dto.zeebe.incident.ZeebeIncidentRecordDto;
 import io.camunda.optimize.service.db.DatabaseClient;
 import io.camunda.optimize.service.db.reader.ProcessDefinitionReader;
+import io.camunda.optimize.service.db.writer.AgentRunEnrichmentWriter;
 import io.camunda.optimize.service.db.writer.ProcessInstanceWriter;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
@@ -37,12 +38,15 @@ public class ZeebeIncidentImportService
   private static final Logger LOG =
       org.slf4j.LoggerFactory.getLogger(ZeebeIncidentImportService.class);
 
+  private final AgentRunEnrichmentWriter agentRunEnrichmentWriter;
+
   public ZeebeIncidentImportService(
       final ConfigurationService configurationService,
       final ProcessInstanceWriter processInstanceWriter,
       final int partitionId,
       final ProcessDefinitionReader processDefinitionReader,
-      final DatabaseClient databaseClient) {
+      final DatabaseClient databaseClient,
+      final AgentRunEnrichmentWriter agentRunEnrichmentWriter) {
     super(
         configurationService,
         processInstanceWriter,
@@ -50,6 +54,32 @@ public class ZeebeIncidentImportService
         processDefinitionReader,
         databaseClient,
         ZEEBE_INCIDENT_INDEX_NAME);
+    this.agentRunEnrichmentWriter = agentRunEnrichmentWriter;
+  }
+
+  /**
+   * An incident can arrive after the enrichment job enriched the runs of its process instance. This
+   * removes {@code enrichedAt} from these runs, so the job enriches them again with the incident. A
+   * failure is logged and does not fail the incident import: the incidents are stored, and only the
+   * runs keep their earlier enrichment.
+   */
+  @Override
+  protected void afterPersist(final List<ProcessInstanceDto> processInstances) {
+    if (!configurationService.getAgenticPhase2Configuration().isEnabled()
+        || processInstances.isEmpty()) {
+      return;
+    }
+    final List<String> processInstanceIds =
+        processInstances.stream().map(ProcessInstanceDto::getProcessInstanceId).toList();
+    try {
+      agentRunEnrichmentWriter.removeEnrichment(processInstanceIds);
+    } catch (final Exception e) {
+      LOG.error(
+          "Could not mark the agent runs of process instances {} for enrichment again after new "
+              + "incidents. These runs keep their earlier incident data.",
+          processInstanceIds,
+          e);
+    }
   }
 
   @Override

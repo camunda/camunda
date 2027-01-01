@@ -8,6 +8,7 @@
 package io.camunda.optimize.service.db.es.report.interpreter.plan.process;
 
 import static io.camunda.optimize.service.db.DatabaseConstants.AGENT_INSTANCE_INDEX_NAME;
+import static io.camunda.optimize.service.db.DatabaseConstants.OPTIMIZE_DATE_FORMAT;
 
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
@@ -38,6 +39,18 @@ import org.springframework.stereotype.Component;
 @Conditional(ElasticSearchCondition.class)
 public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecutionPlanInterpreterES
     implements AgentRunExecutionPlanInterpreter {
+
+  /** Runs the enrichment job has enriched; see {@link AgentRunExecutionPlanInterpreter}. */
+  static final Query ENRICHED_RUNS_QUERY =
+      Query.of(
+          q ->
+              q.range(
+                  r ->
+                      r.date(
+                          d ->
+                              d.field(AgentRunIndex.ENRICHED_AT)
+                                  .gt(ENRICHED_AFTER)
+                                  .format(OPTIMIZE_DATE_FORMAT))));
 
   private final ProcessDefinitionReader processDefinitionReader;
   private final OptimizeElasticsearchClient esClient;
@@ -73,13 +86,17 @@ public class AgentRunExecutionPlanInterpreterES extends AbstractProcessExecution
   @Override
   public BoolQuery.Builder getBaseQueryBuilder(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    return super.getBaseQueryBuilder(context).filter(definedAgentsQuery(context));
+    return super.getBaseQueryBuilder(context)
+        .filter(definedAgentsQuery(context))
+        .filter(ENRICHED_RUNS_QUERY);
   }
 
   @Override
   protected BoolQuery.Builder setupUnfilteredBaseQueryBuilder(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    return super.setupUnfilteredBaseQueryBuilder(context).filter(definedAgentsQuery(context));
+    return super.setupUnfilteredBaseQueryBuilder(context)
+        .filter(definedAgentsQuery(context))
+        .filter(ENRICHED_RUNS_QUERY);
   }
 
   private Query definedAgentsQuery(

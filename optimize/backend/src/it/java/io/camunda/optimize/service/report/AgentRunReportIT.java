@@ -70,6 +70,7 @@ import io.camunda.optimize.service.db.writer.ProcessDefinitionWriter;
 import io.camunda.optimize.service.db.writer.ReportWriter;
 import io.camunda.optimize.service.exceptions.OptimizeValidationException;
 import io.camunda.optimize.service.exceptions.evaluation.ReportEvaluationException;
+import io.camunda.optimize.service.importing.engine.service.zeebe.AgentRunEnrichment;
 import io.camunda.optimize.service.security.CCSMTokenService;
 import io.camunda.optimize.service.security.util.tenant.CamundaCCSMTenantAuthorizationService;
 import java.time.DayOfWeek;
@@ -124,7 +125,9 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     final String processKey = uniqueKey();
     persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
     persistAgentRuns(
-        completedRun(processKey, 1L), completedRun(processKey, 3L), runningRun(processKey, 100L));
+        completedRun(processKey, 1L),
+        completedRun(processKey, 3L),
+        enrichedRunningRun(processKey, 100L));
     final String reportId = createAgentRunReport(TOKEN_PROPERTIES, completedRunsOnly());
 
     // when
@@ -152,7 +155,9 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     final String processKey = uniqueKey();
     persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
     persistAgentRuns(
-        completedRun(processKey, 1L), completedRun(processKey, 2L), runningRun(processKey, 3L));
+        completedRun(processKey, 1L),
+        completedRun(processKey, 2L),
+        enrichedRunningRun(processKey, 3L));
     final String reportId = createAgentRunReport(List.of(FREQUENCY), completedRunsOnly());
 
     // when
@@ -162,6 +167,27 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
     // then
     assertThat(result.getMeasures()).singleElement().extracting(MeasureDto::getData).isEqualTo(2.0);
     assertThat(result.getInstanceCount()).isEqualTo(2L);
+  }
+
+  @Test
+  void shouldOnlyCountRunsTheEnrichmentJobHasEnriched() {
+    // given an enriched run, a run the job has not enriched yet, and a run the job gave up on
+    final String processKey = uniqueKey();
+    persistAgenticProcess(processKey, ZEEBE_DEFAULT_TENANT_ID);
+    final AgentRunDto notEnrichedYet = completedRun(processKey, 2L);
+    notEnrichedYet.setEnrichedAt(null);
+    final AgentRunDto givenUp = completedRun(processKey, 4L);
+    givenUp.setEnrichedAt(AgentRunEnrichment.ENRICHMENT_GAVE_UP);
+    persistAgentRuns(completedRun(processKey, 1L), notEnrichedYet, givenUp);
+    final String reportId = createAgentRunReport(List.of(FREQUENCY), completedRunsOnly());
+
+    // when
+    final CommandEvaluationResult<?> result =
+        evaluate(reportId, noExtraFilters()).getFirstCommandResult();
+
+    // then
+    assertThat(result.getMeasures()).singleElement().extracting(MeasureDto::getData).isEqualTo(1.0);
+    assertThat(result.getInstanceCount()).isEqualTo(1L);
   }
 
   @Test
@@ -282,7 +308,7 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
         completedRun(processKey, 8L, "openai", "gpt-4o"),
         completedRun(processKey, 16L, "openai", null),
         completedRun(processKey, 32L, null, null),
-        withModel(runningRun(processKey, 100L), "openai", "gpt-4o"));
+        withModel(enrichedRunningRun(processKey, 100L), "openai", "gpt-4o"));
     final var properties =
         List.of(INPUT_TOKENS, OUTPUT_TOKENS, TOTAL_TOKENS, CACHE_READ_TOKENS, CACHE_WRITE_TOKENS);
     final String reportId =
@@ -658,6 +684,8 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
   private static AgentRunDto completedRun(final String processKey, final long unit) {
     final AgentRunDto run = runningRun(processKey, unit);
     run.setEndDate(OffsetDateTime.now().minusHours(1));
+    // the enrichment job has enriched the run, so the report shows it
+    run.setEnrichedAt(run.getEndDate().plusSeconds(10));
     run.setStatus("COMPLETED");
     return run;
   }
@@ -676,7 +704,18 @@ class AgentRunReportIT extends AbstractBrokerlessZeebeCCSMIT {
 
   private static AgentRunDto endedAt(final AgentRunDto run, final OffsetDateTime endDate) {
     run.setEndDate(endDate);
+    run.setEnrichedAt(endDate.plusSeconds(10));
     run.setStartDate(endDate.minusMinutes(5));
+    return run;
+  }
+
+  /**
+   * A running run with {@code enrichedAt}, so that only the completed-runs filter of the report
+   * leaves it out.
+   */
+  private static AgentRunDto enrichedRunningRun(final String processKey, final long unit) {
+    final AgentRunDto run = runningRun(processKey, unit);
+    run.setEnrichedAt(OffsetDateTime.now().minusMinutes(30));
     return run;
   }
 

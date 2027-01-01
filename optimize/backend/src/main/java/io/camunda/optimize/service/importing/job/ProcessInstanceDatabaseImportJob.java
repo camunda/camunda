@@ -14,12 +14,14 @@ import io.camunda.optimize.service.db.writer.ProcessInstanceWriter;
 import io.camunda.optimize.service.importing.DatabaseImportJob;
 import io.camunda.optimize.service.util.configuration.ConfigurationService;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class ProcessInstanceDatabaseImportJob extends DatabaseImportJob<ProcessInstanceDto> {
 
   private final ProcessInstanceWriter zeebeProcessInstanceWriter;
   private final ConfigurationService configurationService;
   private final String sourceExportIndex;
+  private final Consumer<List<ProcessInstanceDto>> afterPersist;
 
   public ProcessInstanceDatabaseImportJob(
       final ProcessInstanceWriter zeebeProcessInstanceWriter,
@@ -29,10 +31,35 @@ public class ProcessInstanceDatabaseImportJob extends DatabaseImportJob<ProcessI
       final DatabaseClient databaseClient,
       final String recordType,
       final int partitionId) {
+    this(
+        zeebeProcessInstanceWriter,
+        configurationService,
+        importCompleteCallback,
+        sourceExportIndex,
+        databaseClient,
+        recordType,
+        partitionId,
+        processInstances -> {});
+  }
+
+  /**
+   * @param afterPersist called with the process instances of the page once they are stored; it must
+   *     handle its own errors, since an error would make the import store the page again
+   */
+  public ProcessInstanceDatabaseImportJob(
+      final ProcessInstanceWriter zeebeProcessInstanceWriter,
+      final ConfigurationService configurationService,
+      final Runnable importCompleteCallback,
+      final String sourceExportIndex,
+      final DatabaseClient databaseClient,
+      final String recordType,
+      final int partitionId,
+      final Consumer<List<ProcessInstanceDto>> afterPersist) {
     super(importCompleteCallback, databaseClient, recordType, partitionId);
     this.zeebeProcessInstanceWriter = zeebeProcessInstanceWriter;
     this.configurationService = configurationService;
     this.sourceExportIndex = sourceExportIndex;
+    this.afterPersist = afterPersist;
   }
 
   @Override
@@ -44,5 +71,6 @@ public class ProcessInstanceDatabaseImportJob extends DatabaseImportJob<ProcessI
         "Zeebe process instances",
         importRequests,
         configurationService.getSkipDataAfterNestedDocLimitReached());
+    afterPersist.accept(processInstances);
   }
 }

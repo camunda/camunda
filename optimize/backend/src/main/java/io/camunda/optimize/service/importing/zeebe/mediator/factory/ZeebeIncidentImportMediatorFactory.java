@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.optimize.dto.optimize.datasource.ZeebeDataSourceDto;
 import io.camunda.optimize.service.db.DatabaseClient;
 import io.camunda.optimize.service.db.reader.ProcessDefinitionReader;
+import io.camunda.optimize.service.db.writer.AgentRunEnrichmentWriter;
 import io.camunda.optimize.service.db.writer.ProcessInstanceWriter;
 import io.camunda.optimize.service.importing.ImportIndexHandlerRegistry;
 import io.camunda.optimize.service.importing.ImportMediator;
@@ -29,6 +30,7 @@ public class ZeebeIncidentImportMediatorFactory extends AbstractZeebeImportMedia
 
   private final ProcessInstanceWriter zeebeProcessInstanceWriter;
   private final ProcessDefinitionReader processDefinitionReader;
+  private final AgentRunEnrichmentWriter agentRunEnrichmentWriter;
 
   public ZeebeIncidentImportMediatorFactory(
       final BeanFactory beanFactory,
@@ -37,7 +39,8 @@ public class ZeebeIncidentImportMediatorFactory extends AbstractZeebeImportMedia
       final ProcessInstanceWriter zeebeProcessInstanceWriter,
       final ProcessDefinitionReader processDefinitionReader,
       final ObjectMapper objectMapper,
-      final DatabaseClient databaseClient) {
+      final DatabaseClient databaseClient,
+      final AgentRunEnrichmentWriter agentRunEnrichmentWriter) {
     super(
         beanFactory,
         importIndexHandlerRegistry,
@@ -46,6 +49,7 @@ public class ZeebeIncidentImportMediatorFactory extends AbstractZeebeImportMedia
         databaseClient);
     this.zeebeProcessInstanceWriter = zeebeProcessInstanceWriter;
     this.processDefinitionReader = processDefinitionReader;
+    this.agentRunEnrichmentWriter = agentRunEnrichmentWriter;
   }
 
   @Override
@@ -65,7 +69,8 @@ public class ZeebeIncidentImportMediatorFactory extends AbstractZeebeImportMedia
                 zeebeProcessInstanceWriter,
                 zeebeDataSourceDto.getPartitionId(),
                 processDefinitionReader,
-                databaseClient),
+                databaseClient,
+                agentRunEnrichmentWriter),
             configurationService,
             new BackoffCalculator(configurationService)));
   }

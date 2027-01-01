@@ -41,6 +41,9 @@ import org.springframework.stereotype.Component;
 public class AgentRunExecutionPlanInterpreterOS extends AbstractProcessExecutionPlanInterpreterOS
     implements AgentRunExecutionPlanInterpreter {
 
+  /** Runs the enrichment job has enriched; see {@link AgentRunExecutionPlanInterpreter}. */
+  static final Query ENRICHED_RUNS_QUERY = QueryDSL.gt(AgentRunIndex.ENRICHED_AT, ENRICHED_AFTER);
+
   private final ProcessDefinitionReader processDefinitionReader;
   private final OptimizeOpenSearchClient osClient;
   private final AgentRunQueryFilterEnhancerOS queryFilterEnhancer;
@@ -66,13 +69,17 @@ public class AgentRunExecutionPlanInterpreterOS extends AbstractProcessExecution
   @Override
   public BoolQuery.Builder baseQueryBuilder(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    return super.baseQueryBuilder(context).filter(definedAgentsQuery(context));
+    return super.baseQueryBuilder(context)
+        .filter(definedAgentsQuery(context))
+        .filter(ENRICHED_RUNS_QUERY);
   }
 
   @Override
   protected BoolQuery.Builder unfilteredBaseQueryBuilder(
       final ExecutionContext<ProcessReportDataDto, ProcessExecutionPlan> context) {
-    return super.unfilteredBaseQueryBuilder(context).filter(definedAgentsQuery(context));
+    return super.unfilteredBaseQueryBuilder(context)
+        .filter(definedAgentsQuery(context))
+        .filter(ENRICHED_RUNS_QUERY);
   }
 
   private Query definedAgentsQuery(

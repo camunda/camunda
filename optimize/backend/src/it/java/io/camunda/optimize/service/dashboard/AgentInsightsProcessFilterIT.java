@@ -372,6 +372,8 @@ class AgentInsightsProcessFilterIT extends AbstractBrokerlessZeebeCCSMIT {
     run.setTenantId(ZEEBE_DEFAULT_TENANT_ID);
     run.setStartDate(OffsetDateTime.now().minusHours(2));
     run.setEndDate(OffsetDateTime.now().minusHours(1));
+    // the enrichment job has enriched the run, so the dashboard shows it
+    run.setEnrichedAt(run.getEndDate().plusSeconds(10));
     run.setStatus("COMPLETED");
     run.setProvider("anthropic");
     run.setModel("claude-sonnet-5");

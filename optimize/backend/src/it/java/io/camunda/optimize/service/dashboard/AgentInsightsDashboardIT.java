@@ -149,7 +149,7 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
         completedRun(processKey, 1L, 1),
         completedRun(processKey, 3L, 1),
         completedRun(processKey, 100L, 40),
-        runningRun(processKey, 1000L),
+        enrichedRunningRun(processKey, 1000L),
         runOfUndefinedAgent);
 
     // when
@@ -186,7 +186,7 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
         withModel(completedRun(processKey, 1L, 1), "anthropic", "claude-sonnet-5"),
         withModel(completedRun(processKey, 2L, 1), "openai", "gpt-4o"),
         withModel(completedRun(processKey, 100L, 40), "openai", "gpt-4o"),
-        withModel(runningRun(processKey, 1000L), "openai", "gpt-4o"));
+        withModel(enrichedRunningRun(processKey, 1000L), "openai", "gpt-4o"));
     final AdditionalProcessReportEvaluationFilterDto lastThirtyDays =
         rollingEndDateFilter(30L, DateUnit.DAYS);
     lastThirtyDays.setGroupByDateUnit(AggregateByDateUnit.WEEK);
@@ -372,7 +372,19 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
     final AgentRunDto run = runningRun(processKey, unit);
     run.setStartDate(OffsetDateTime.now().minusDays(endedDaysAgo).minusHours(1));
     run.setEndDate(OffsetDateTime.now().minusDays(endedDaysAgo));
+    // the enrichment job has enriched the run, so the dashboard shows it
+    run.setEnrichedAt(run.getEndDate().plusSeconds(10));
     run.setStatus("COMPLETED");
+    return run;
+  }
+
+  /**
+   * A running run with {@code enrichedAt}, so that only the date range of the dashboard leaves it
+   * out.
+   */
+  private static AgentRunDto enrichedRunningRun(final String processKey, final long unit) {
+    final AgentRunDto run = runningRun(processKey, unit);
+    run.setEnrichedAt(OffsetDateTime.now().minusMinutes(30));
     return run;
   }
 
