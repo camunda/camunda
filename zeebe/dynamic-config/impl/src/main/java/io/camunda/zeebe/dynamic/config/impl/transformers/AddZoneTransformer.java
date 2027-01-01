@@ -173,6 +173,10 @@ public final class AddZoneTransformer implements ConfigurationChangeRequest {
     }
 
     final var newZones = new ArrayList<>(currentZones);
+    if (numberOfReplicas < 1) {
+      return Either.left(
+          new InvalidRequest("ZoneSpec: numberOfReplicas must be >= 1, got " + numberOfReplicas));
+    }
     final ZoneSpec newZone;
     try {
       newZone = new ZoneSpec(zoneId, numberOfReplicas, priority);

@@ -282,6 +282,34 @@ final class ZoneAwareAdditivePartitionReassignerTest {
   }
 
   @Test
+  void shouldNotPlaceReplicasOnAZoneWithoutReplicas() {
+    // given a control zone with the highest priority, which holds no replicas
+    final var reassigner =
+        new ZoneAwareAdditivePartitionReassigner(
+            List.of(
+                new ZoneSpec(ZONE_A, 2, 100),
+                new ZoneSpec(ZONE_B, 2, 50),
+                new ZoneSpec("control", 0, 1000)));
+    final var configuration = configurationWithExistingGroups(Map.of());
+    final var targetMembers = new HashSet<>(zoneMembers(ZONE_A, 3, ZONE_B, 3));
+    targetMembers.add(MemberId.from("control", 0));
+    final var targetPartitionIds = sortedPartitionIds(NEW_GROUP, 1, 6);
+
+    // when
+    final var assigned =
+        reassigner.reassignPartitions(configuration, targetMembers, targetPartitionIds, 4);
+
+    // then
+    assertThat(assigned).hasSize(6);
+    assigned.forEach(
+        metadata -> {
+          assertThat(metadata.members()).hasSize(4);
+          assertThat(metadata.members()).noneMatch(member -> member.isInZone("control"));
+          assertThat(metadata.getPrimary().orElseThrow().isInZone(ZONE_A)).isTrue();
+        });
+  }
+
+  @Test
   void shouldRejectUnknownZoneMembers() {
     // given — the target members include a zone that isn't part of the configured zones
     final var reassigner =

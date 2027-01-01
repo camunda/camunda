@@ -67,7 +67,8 @@ public sealed interface PartitionDistributorConfig {
    * State-layer representation of a zone's participation in the cluster.
    *
    * @param name the zone name (e.g. {@code "us-east1"})
-   * @param numberOfReplicas how many replicas of each partition are placed in this zone
+   * @param numberOfReplicas how many replicas of each partition are placed in this zone; zero for a
+   *     zone whose brokers are cluster members but hold no data
    * @param priority the zone's preferred-leader ranking; higher values are preferred
    */
   record ZoneSpec(String name, int numberOfReplicas, int priority) {
@@ -75,9 +76,9 @@ public sealed interface PartitionDistributorConfig {
       if (name.isEmpty()) {
         throw new IllegalArgumentException("ZoneSpec: name must not be empty");
       }
-      if (numberOfReplicas <= 0) {
+      if (numberOfReplicas < 0) {
         throw new IllegalArgumentException(
-            "ZoneSpec: numberOfReplicas must be >= 1, got " + numberOfReplicas);
+            "ZoneSpec: numberOfReplicas must be >= 0, got " + numberOfReplicas);
       }
       if (priority <= 0) {
         throw new IllegalArgumentException("ZoneSpec: priority must be > 0, got " + priority);

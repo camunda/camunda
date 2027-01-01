@@ -250,8 +250,8 @@ final class ZoneAwarePartitionDistributorTest {
   // -------------------------------------------------------------------------
 
   @ParameterizedTest
-  @ValueSource(ints = {-100, -1, 0})
-  void shouldThrowWhenNumberOfReplicasIsNotPositive(final int numberOfReplicas) {
+  @ValueSource(ints = {-100, -1})
+  void shouldThrowWhenNumberOfReplicasIsNegative(final int numberOfReplicas) {
     assertThatThrownBy(() -> new ZoneSpec(ZONE_A, numberOfReplicas, 1000))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("numberOfReplicas");
@@ -406,6 +406,78 @@ Partition | zone-a_0 | zone-a_1 | zone-b_0
         2 |     1      |     2      |     3
         3 |     2      |     3      |     1
 """);
+  }
+
+  @Test
+  void shouldAcceptAZoneWithoutReplicas() {
+    // when / then
+    assertThat(new ZoneSpec("control", 0, 1).numberOfReplicas()).isZero();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 500, 1000, 5000})
+  void shouldNotPlaceReplicasOnAZoneWithoutReplicas(final int controlPriority) {
+    // given two data zones and a control zone, whatever its priority, with RF 4
+    final var specs =
+        List.of(
+            new ZoneSpec(ZONE_A, 2, 1000),
+            new ZoneSpec(ZONE_B, 2, 500),
+            new ZoneSpec("control", 0, controlPriority));
+    final var members = union(membersOf(ZONE_A, 3), membersOf(ZONE_B, 3), membersOf("control", 1));
+
+    // when
+    final var result =
+        new ZoneAwarePartitionDistributor(specs).distributePartitions(members, partitions(6), 4);
+
+    // then
+    assertThat(result).hasSize(6);
+    result.forEach(
+        partition -> {
+          assertThat(partition.members()).hasSize(4);
+          assertThat(partition.members()).noneMatch(member -> member.isInZone("control"));
+          assertThat(partition.getPrimary().orElseThrow().isInZone(ZONE_A)).isTrue();
+        });
+  }
+
+  @Test
+  void shouldNotPlaceReplicasOnAZoneWithoutReplicasWhenThePrioritiesAreIdentical() {
+    // given
+    final var specs =
+        List.of(
+            new ZoneSpec(ZONE_A, 2, 1), new ZoneSpec(ZONE_B, 2, 1), new ZoneSpec("control", 0, 1));
+    final var members = union(membersOf(ZONE_A, 3), membersOf(ZONE_B, 3), membersOf("control", 1));
+
+    // when more partitions than the cluster has members
+    final var result =
+        new ZoneAwarePartitionDistributor(specs).distributePartitions(members, partitions(8), 4);
+
+    // then
+    assertThat(result).hasSize(8);
+    result.forEach(
+        partition ->
+            assertThat(partition.members()).noneMatch(member -> member.isInZone("control")));
+  }
+
+  @Test
+  void shouldNotPlaceReplicasOnAZoneWithoutReplicasWhileTheClusterIsMigrating() {
+    // given a bare member next to the zoned ones, so that the distributor falls back to round
+    // robin
+    final var specs =
+        List.of(
+            new ZoneSpec(ZONE_A, 2, 1000),
+            new ZoneSpec(ZONE_B, 2, 500),
+            new ZoneSpec("control", 0, 1));
+    final var members =
+        union(membersOf(ZONE_A, 3), membersOf(ZONE_B, 3), membersOf("control", 1), Set.of(BARE_0));
+
+    // when
+    final var result =
+        new ZoneAwarePartitionDistributor(specs).distributePartitions(members, partitions(8), 4);
+
+    // then
+    result.forEach(
+        partition ->
+            assertThat(partition.members()).noneMatch(member -> member.isInZone("control")));
   }
 
   @Test

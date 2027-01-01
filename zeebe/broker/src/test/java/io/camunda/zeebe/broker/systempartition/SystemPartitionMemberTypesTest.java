@@ -16,6 +16,7 @@ import io.camunda.zeebe.broker.system.configuration.BrokerCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.Scheme;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneAwareCfg;
 import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneCfg;
+import io.camunda.zeebe.broker.system.configuration.partitioning.ZoneRole;
 import io.camunda.zeebe.broker.systempartition.SystemPartitionMembers.VotingZone;
 import java.util.List;
 import java.util.Map;
@@ -141,7 +142,7 @@ final class SystemPartitionMemberTypesTest {
                 new ZoneCfg("region-a", 3, 2, 2),
                 new ZoneCfg("region-b", 3, 2, 1),
                 // the control zone has no replicas of the data partitions
-                new ZoneCfg("control", 2, 0, 0)));
+                new ZoneCfg("control", 2, 0, 0, ZoneRole.CONTROL)));
 
     // when
     final var types = SystemPartitionMembers.memberTypes(brokerCfg);
