@@ -21,6 +21,8 @@ import io.camunda.optimize.service.db.repository.MappingRuleRepository;
 import io.camunda.optimize.service.db.repository.RoleRepository;
 import io.camunda.optimize.service.db.repository.TenantRepository;
 import io.camunda.optimize.service.exceptions.OptimizeConfigurationException;
+import io.camunda.optimize.service.util.configuration.ConfigurationService;
+import io.camunda.optimize.service.util.configuration.OptimizeProfile;
 import io.camunda.security.api.model.authz.AuthorizationOwnerType;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.EntityType;
@@ -43,11 +45,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
- * Initializes the access store from {@code camunda.security.initialization.*} and refuses to start
- * without an optimize-admin holder, so a fresh install always has someone who can grant access.
+ * Initializes the access store from {@code camunda.security.initialization.*}. In Self-Managed it
+ * refuses to start without an optimize-admin holder, so a fresh install always has someone who can
+ * grant access. In SaaS it does not: the organization role mapping rules and their grants come from
+ * the same configuration, set by the operator.
  *
  * <p>Initialization is insert-if-missing on every start, like the Orchestration Cluster: a role,
  * mapping rule or authorization that exists is left as an admin changed it, but a configured member
@@ -73,6 +78,7 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
   private final MappingRuleRepository mappingRuleRepository;
   private final AuthorizationRepository authorizationRepository;
   private final AccessStoreValidation validation;
+  private final boolean saas;
 
   public CslAccessStoreInitializer(
       final CamundaSecurityLibraryProperties securityProperties,
@@ -81,7 +87,8 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
       final TenantRepository tenantRepository,
       final MappingRuleRepository mappingRuleRepository,
       final AuthorizationRepository authorizationRepository,
-      final AccessStoreValidation validation) {
+      final AccessStoreValidation validation,
+      final Environment environment) {
     this.securityProperties = securityProperties;
     this.roleRepository = roleRepository;
     this.groupRepository = groupRepository;
@@ -89,13 +96,16 @@ public class CslAccessStoreInitializer implements SmartInitializingSingleton {
     this.mappingRuleRepository = mappingRuleRepository;
     this.authorizationRepository = authorizationRepository;
     this.validation = validation;
+    saas = ConfigurationService.getOptimizeProfile(environment) == OptimizeProfile.CLOUD;
   }
 
   @Override
   public void afterSingletonsInstantiated() {
     validate(securityProperties.getInitialization());
     applyInitializationConfig(securityProperties.getInitialization());
-    verifyAdminExists();
+    if (!saas) {
+      verifyAdminExists();
+    }
   }
 
   /**

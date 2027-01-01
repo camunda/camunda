@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mock.env.MockEnvironment;
 
 class CslAccessStoreInitializerTest {
 
@@ -52,6 +53,7 @@ class CslAccessStoreInitializerTest {
   private final InMemoryTenants tenants = new InMemoryTenants();
   private final InMemoryMappingRules mappingRules = new InMemoryMappingRules();
   private final InMemoryAuthorizations authorizations = new InMemoryAuthorizations();
+  private final MockEnvironment environment = new MockEnvironment();
   private CamundaSecurityLibraryProperties properties;
 
   @BeforeEach
@@ -181,7 +183,8 @@ class CslAccessStoreInitializerTest {
             new InMemoryTenants(),
             new InMemoryMappingRules(),
             otherInstanceAuthorizations,
-            new AccessStoreValidation(properties, roles, groups, mappingRules))
+            new AccessStoreValidation(properties, roles, groups, mappingRules),
+            environment)
         .afterSingletonsInstantiated();
 
     // then their writes land on the same documents rather than duplicating the grants
@@ -761,6 +764,19 @@ class CslAccessStoreInitializerTest {
         Set.of(PermissionType.ACCESS));
   }
 
+  @Test
+  void shouldStartInSaasWithoutAnAdmin() {
+    // given
+    environment.setActiveProfiles("cloud");
+
+    // when
+    start();
+
+    // then
+    assertThat(mappingRules.getAll()).isEmpty();
+    assertThat(authorizations.getAll()).isEmpty();
+  }
+
   private void adminMembers(final String kind, final Collection<String> memberIds) {
     properties
         .getInitialization()
@@ -784,7 +800,8 @@ class CslAccessStoreInitializerTest {
             tenants,
             mappingRules,
             authorizations,
-            new AccessStoreValidation(properties, roles, groups, mappingRules))
+            new AccessStoreValidation(properties, roles, groups, mappingRules),
+            environment)
         .afterSingletonsInstantiated();
   }
 }

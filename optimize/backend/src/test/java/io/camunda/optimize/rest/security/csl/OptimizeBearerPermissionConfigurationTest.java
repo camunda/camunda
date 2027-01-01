@@ -87,7 +87,24 @@ class OptimizeBearerPermissionConfigurationTest {
     // chains too, which never had this Identity check and does not go through CCSMTokenService
     runner
         .withPropertyValues("spring.profiles.active=cloud")
-        .run(context -> assertThat(context).doesNotHaveBean(SecurityHeadersCustomizer.class));
+        .run(
+            context ->
+                assertThat(context)
+                    .doesNotHaveBean(SecurityHeadersCustomizer.class)
+                    .doesNotHaveBean(OptimizeBearerPermissionConfiguration.class));
+  }
+
+  @Test
+  void shouldCheckBearerTokensAgainstTheStoreInSaasWhenTheSwitchIsOff() {
+    runner
+        .withPropertyValues(
+            "spring.profiles.active=cloud", "optimize.security.management-identity.enabled=false")
+        .withBean(AuthorizationCheckPort.class, () -> mock(AuthorizationCheckPort.class))
+        .run(
+            context ->
+                assertThat(context)
+                    .hasSingleBean(SecurityHeadersCustomizer.class)
+                    .hasBean("storeBearerAccessFilterCustomizer"));
   }
 
   @Test
