@@ -45,13 +45,13 @@ spec:
       annotations:
 
         checksum/config-identity-env: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
-        checksum/config-shared-identity-env: 512af9ee4c04dd1b0f1ba15548e5c72760ff7144817fd129feaeb5e4d1f3c9cb
+        checksum/config-shared-identity-env: 62a5e1c18036a6ce7d2c318d5b05a1b6e96c26dc8af850c3e548e45b73288a0c
     spec:
       imagePullSecrets:
         - name: harbor-registry
       initContainers:
         - name: migration
-          image: camunda/optimize:8.10.15
+          image: camunda/optimize:8.10.16
           imagePullPolicy: Always
           command: ['./upgrade/upgrade.sh', '--skip-warning']
           securityContext:
@@ -103,7 +103,7 @@ spec:
               subPath: application.yml
       containers:
         - name: optimize
-          image: camunda/optimize:8.10.15
+          image: camunda/optimize:8.10.16
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
