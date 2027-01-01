@@ -182,16 +182,6 @@ test.describe('Restore Validation API Tests', () => {
       expect(res.status()).toBe(400);
     });
     // Known failing (see known-failing-tests.json): restore request from/to format validation (added in 3621ed9d6d96) is incomplete
-    test.skip('restore - Missing body', async ({request}) => {
-      const res = await request.post(buildUrl('/restore', undefined), {
-        headers: jsonHeaders(),
-      });
-      // Conditionals are banned by eslint in qa tests. The following block can be uncommented for debugging purposes.
-      //   if (res.status() !== 400) {
-      //     try { console.error(await res.text()); } catch {}
-      //   }
-      expect(res.status()).toBe(400);
-    });
     test('restore - Param query.dryRun wrong type', async ({request}) => {
       const res = await request.post(
         buildUrl('/restore', undefined, {dryRun: 'notBoolean'}),

@@ -285,6 +285,25 @@ public class RecoveryControllerTest extends RestControllerTest {
   }
 
   @Test
+  void shouldRestoreToTheLatestPointWithoutARequestBody() {
+    // given
+    stubRestoreAccepted();
+
+    // when
+    webClient
+        .post()
+        .uri("/v2/restore")
+        .contentType(MediaType.APPLICATION_JSON)
+        .exchange()
+        .expectStatus()
+        .isAccepted();
+
+    // then - an absent body selects no backups, leaving the restore point to the tenant
+    Mockito.verify(recoveryServices)
+        .restore(eq(new RestoreParameters(List.of(), null, null)), eq(false), any());
+  }
+
+  @Test
   void shouldMapInvalidRequestErrorFromCoordinator() {
     // given
     Mockito.when(recoveryServices.restore(Mockito.any(), Mockito.anyBoolean(), Mockito.any()))

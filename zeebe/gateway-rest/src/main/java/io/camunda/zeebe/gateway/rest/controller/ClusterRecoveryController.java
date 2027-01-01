@@ -74,14 +74,15 @@ public final class ClusterRecoveryController {
   @CamundaPostMapping(path = "/restore")
   public CompletableFuture<ResponseEntity<Object>> restore(
       @RequestParam(required = false) final @Nullable String physicalTenantId,
-      @RequestBody final io.camunda.gateway.protocol.model.ClusterRestoreRequest restoreRequest,
+      @RequestBody(required = false)
+          final io.camunda.gateway.protocol.model.@Nullable ClusterRestoreRequest restoreRequest,
       @RequestParam(name = "dryRun", defaultValue = "false") final boolean dryRun) {
     final var targetPhysicalTenantId = targetPhysicalTenant(physicalTenantId);
     LOG.info(
         "Requested restore for {}: {}",
         targetPhysicalTenantId == null ? "all tenants" : targetPhysicalTenantId,
         restoreRequest);
-    final var overrides = restoreRequest.getOverrides();
+    final var overrides = restoreRequest == null ? null : restoreRequest.getOverrides();
     if (targetPhysicalTenantId != null && overrides != null && !overrides.isEmpty()) {
       throw new ServiceException(
           "Expected to restore physical tenant '%s', but the request also carries overrides for "
