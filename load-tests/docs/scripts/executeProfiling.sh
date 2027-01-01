@@ -82,7 +82,8 @@ filename="${prefix}${profiler_event}.html"
 PID=$(kubectl exec "$pod_name" -- ps -ax | awk '$5 ~ /java/ {print $1}')
 
 # Run profiling
-kubectl exec "$pod_name" -- "$containerPath/asprof" -e "$profiler_event" -d "${PROFILING_DURATION:-100}" -f "$containerPath/$filename" --libpath "$containerPath/libasyncProfiler.so" $additional_options "$PID"
+# --inverted puts the root frame at the top. Bottom-up, deep stacks make the report open on a blank screen.
+kubectl exec "$pod_name" -- "$containerPath/asprof" -e "$profiler_event" -d "${PROFILING_DURATION:-100}" -f "$containerPath/$filename" --libpath "$containerPath/libasyncProfiler.so" --inverted $additional_options "$PID"
 
 # Copy result into specified output directory.
 mkdir -p "$OUTPUT_DIR"
