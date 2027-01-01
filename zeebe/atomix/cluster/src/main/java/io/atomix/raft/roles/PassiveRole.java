@@ -20,6 +20,7 @@ import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftServer;
 import io.atomix.raft.impl.RaftContext;
+import io.atomix.raft.impl.ReconfigurationHelper;
 import io.atomix.raft.metrics.SnapshotReplicationMetrics;
 import io.atomix.raft.protocol.AppendResponse;
 import io.atomix.raft.protocol.ForceConfigureRequest;
@@ -326,9 +327,15 @@ public class PassiveRole extends InactiveRole {
   public CompletableFuture<ForceConfigureResponse> onForceConfigure(
       final ForceConfigureRequest request) {
     logRequest(request);
+    final var answerToDelayed = answerToDelayedForcedRequest(request);
+    if (answerToDelayed != null) {
+      return CompletableFuture.completedFuture(logResponse(answerToDelayed));
+    }
     updateTermAndLeader(request.term(), null);
 
     final var currentConfiguration = raft.getCluster().getConfiguration();
+
+    final boolean systemPartition = raft.isSystemPartition();
 
     // No need to overwrite if already in force configuration. This can happen due to retry.
     if (currentConfiguration == null || !currentConfiguration.force()) {
@@ -343,10 +350,17 @@ public class PassiveRole extends InactiveRole {
                   request.newMembers(),
                   List.of(), // Skip joint consensus
                   true,
-                  request.fenced(),
+                  // the fence entries of the forced configuration are added to the own ones
+                  systemPartition
+                      ? ReconfigurationHelper.withFencesOf(currentConfiguration, request.fenced())
+                      : request.fenced(),
                   request.membershipVersion()));
-    } else if (!currentConfiguration.hasMembership(
-        request.newMembers(), request.fenced(), request.membershipVersion())) {
+    } else if (!ReconfigurationHelper.sameTarget(
+        currentConfiguration,
+        request.newMembers(),
+        request.fenced(),
+        request.membershipVersion(),
+        systemPartition)) {
       // This is not expected. When force configuration is retried, we expect that they are retried
       // with the same state. If this is not the case, it is likely that there are two force
       // configuration requested at the same time.
@@ -379,6 +393,18 @@ public class PassiveRole extends InactiveRole {
                 .withTerm(raft.getTerm())
                 .build());
     return CompletableFuture.completedFuture(result);
+  }
+
+  /**
+   * Answers a delayed forced request before the role or the term changes, so that it never deposes
+   * a leader. See {@link ReconfigurationHelper#answerToDelayedForcedChange}.
+   *
+   * @return the answer to a delayed request, or null if the request is not a delayed one
+   */
+  protected ForceConfigureResponse answerToDelayedForcedRequest(
+      final ForceConfigureRequest request) {
+    return ReconfigurationHelper.answerToDelayedForcedChange(
+        raft, request.newMembers(), request.fenced(), request.membershipVersion(), request.index());
   }
 
   @Override

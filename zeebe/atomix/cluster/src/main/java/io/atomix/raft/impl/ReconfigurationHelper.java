@@ -20,6 +20,7 @@ import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
 import io.atomix.raft.impl.RaftContext.State;
 import io.atomix.raft.protocol.ForceConfigureRequest;
+import io.atomix.raft.protocol.ForceConfigureResponse;
 import io.atomix.raft.protocol.JoinRequest;
 import io.atomix.raft.protocol.LeaveRequest;
 import io.atomix.raft.protocol.RaftResponse.Status;
@@ -31,9 +32,11 @@ import io.atomix.utils.concurrent.ThreadContext;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,6 +52,12 @@ import org.slf4j.LoggerFactory;
 
 public final class ReconfigurationHelper {
   private static final Logger LOGGER = LoggerFactory.getLogger(ReconfigurationHelper.class);
+
+  /**
+   * The base of a forced target that is built from the own configuration. It is not 0, which is the
+   * index of the bootstrap configuration.
+   */
+  private static final long FROM_OWN_CONFIGURATION = -1L;
 
   private final ThreadContext threadContext;
   private final RaftContext raftContext;
@@ -406,6 +415,7 @@ public final class ReconfigurationHelper {
                   .collect(Collectors.toSet()),
               current == null ? List.of() : current.fenced(),
               current == null ? 0L : current.membershipVersion(),
+              FROM_OWN_CONFIGURATION,
               future);
         });
     return future;
@@ -413,12 +423,16 @@ public final class ReconfigurationHelper {
 
   /**
    * Forces the configuration to the given members, with their incarnations, the fence list and the
-   * membership version. See {@link #forceConfigure(Map)}.
+   * membership version. See {@link #forceConfigure(Map)}. The forced configuration comes after the
+   * configuration that the target was built from and after the own one, which can be older. A
+   * negative {@code basedOnConfigurationIndex} (-1) builds the target from the own configuration; 0
+   * is the index of the bootstrap configuration.
    */
   public CompletableFuture<Void> forceConfigure(
       final Collection<RaftMember> members,
       final Collection<FencedMember> fenced,
-      final long membershipVersion) {
+      final long membershipVersion,
+      final long basedOnConfigurationIndex) {
     final CompletableFuture<Void> future = new CompletableFuture<>();
     // A member is mutable: copy what it is now, as the task runs later
     final Set<RaftMember> newMembers =
@@ -432,8 +446,14 @@ public final class ReconfigurationHelper {
                         member.incarnation()))
             .collect(Collectors.toSet());
     final List<FencedMember> newFenced = List.copyOf(fenced);
+    if (raftContext.isSystemPartition() && newMembers.size() != members.size()) {
+      return CompletableFuture.failedFuture(
+          new IllegalArgumentException("Duplicate member in forced configuration"));
+    }
     threadContext.execute(
-        () -> triggerForceConfigure(newMembers, newFenced, membershipVersion, future));
+        () ->
+            triggerForceConfigure(
+                newMembers, newFenced, membershipVersion, basedOnConfigurationIndex, future));
     return future;
   }
 
@@ -441,8 +461,71 @@ public final class ReconfigurationHelper {
       final Set<RaftMember> newMembers,
       final Collection<FencedMember> fenced,
       final long membershipVersion,
+      final long basedOnConfigurationIndex,
       final CompletableFuture<Void> future) {
     final var currentConfiguration = raftContext.getCluster().getConfiguration();
+    final boolean systemPartition = raftContext.isSystemPartition();
+    if (raftContext.isFenced()) {
+      // a fenced member is inactive for good, its fence may not be in its configuration
+      future.completeExceptionally(
+          new IllegalStateException("Cannot force a configuration, as this member is fenced"));
+      return;
+    }
+    if (systemPartition) {
+      if (raftContext.getTerm() < 1) {
+        // the request carries the term, which must be positive: refuse before changing anything
+        future.completeExceptionally(
+            new IllegalStateException("Cannot force a configuration before the member has a term"));
+        return;
+      }
+      final var localId = raftContext.getCluster().getLocalMember().memberId();
+      if (newMembers.stream().noneMatch(member -> member.memberId().equals(localId))) {
+        // the receivers reject requests of a member outside the forced configuration, so a
+        // retry of this change could never complete
+        future.completeExceptionally(
+            new IllegalStateException(
+                "Cannot force a configuration without the member %s that forces it"
+                    .formatted(localId)));
+        return;
+      }
+      // also for a passive caller, which the receivers do not check: with another incarnation or
+      // its own one fenced, it could neither catch up nor retry the change
+      final var incarnation = raftContext.getLocalIncarnation();
+      if (newMembers.stream()
+              .anyMatch(
+                  member ->
+                      member.memberId().equals(localId) && member.incarnation() != incarnation)
+          || fenced.contains(new FencedMember(localId, incarnation))
+          // also a fence that is not committed yet, which the merged fences would carry over
+          || raftContext.getCluster().isFenced(localId, incarnation)) {
+        future.completeExceptionally(
+            new IllegalStateException(
+                "Cannot force a configuration that names another incarnation of the member %s that forces it, or fences it"
+                    .formatted(localId)));
+        return;
+      }
+      final var rejection =
+          validateForcedTarget(raftContext, newMembers, fenced, membershipVersion);
+      if (rejection != null) {
+        future.completeExceptionally(new IllegalStateException(rejection));
+        return;
+      }
+      // a target built from a configuration older than the own one is answered as the receivers
+      // answer a delayed request, so that it cannot replace a newer configuration with its version
+      final var delayed =
+          basedOnConfigurationIndex >= 0
+              ? answerToDelayedForcedChange(
+                  raftContext, newMembers, fenced, membershipVersion, basedOnConfigurationIndex + 1)
+              : null;
+      if (delayed != null) {
+        if (delayed.status() == Status.OK) {
+          future.complete(null);
+        } else {
+          future.completeExceptionally(new IllegalStateException(delayed.error().message()));
+        }
+        return;
+      }
+    }
 
     if (currentConfiguration == null || !currentConfiguration.force()) {
       // No need to overwrite if it is already in force configure and this is a retry
@@ -459,17 +542,18 @@ public final class ReconfigurationHelper {
           newMembers);
       final var newConfiguration =
           new Configuration(
-              raftContext.getCurrentConfigurationIndex() + 1,
+              Math.max(raftContext.getCurrentConfigurationIndex(), basedOnConfigurationIndex) + 1,
               raftContext.getTerm(),
               Instant.now().toEpochMilli(),
               newMembers,
               Set.of(),
               true,
-              fenced,
+              systemPartition ? withFencesOf(currentConfiguration, fenced) : fenced,
               membershipVersion);
 
       raftContext.getCluster().configure(newConfiguration);
-    } else if (!currentConfiguration.hasMembership(newMembers, fenced, membershipVersion)) {
+    } else if (!sameTarget(
+        currentConfiguration, newMembers, fenced, membershipVersion, systemPartition)) {
       // This is not expected. When force configuration is retried, we expect that they are
       // retried with the same state. If this is not the case, it is likely that there are two
       // force configuration requested at the same time.
@@ -503,6 +587,18 @@ public final class ReconfigurationHelper {
       return;
     }
 
+    // The forced change of the system partition needs the voters of the new configuration, as they
+    // are the ones that elect the leader. A passive member that is down must not stop a recovery,
+    // so it gets the request, and its answer is not waited for.
+    final var requiredMembers =
+        raftContext.isSystemPartition()
+            ? configuration.newMembers().stream()
+                .filter(member -> member.getType() == Type.ACTIVE)
+                .map(RaftMember::memberId)
+                .filter(otherMembers::contains)
+                .collect(Collectors.toSet())
+            : otherMembers;
+
     final var quorum =
         new ForceConfigureQuorum(
             success -> {
@@ -514,7 +610,7 @@ public final class ReconfigurationHelper {
                         "Failed to force configure because not all members acknowledged the request."));
               }
             },
-            otherMembers);
+            requiredMembers);
 
     final var request =
         ForceConfigureRequest.builder()
@@ -528,7 +624,153 @@ public final class ReconfigurationHelper {
             .from(raftContext.getCluster().getLocalMember().memberId())
             .build();
 
+    request.stampIncarnation(raftContext.getLocalIncarnation());
     otherMembers.forEach(memberId -> sendForceConfigurationRequest(memberId, request, quorum));
+    quorum.start();
+  }
+
+  /**
+   * The fence entries of the current configuration and of the target. A forced change adds fence
+   * entries and never removes one.
+   */
+  public static Collection<FencedMember> withFencesOf(
+      final Configuration current, final Collection<FencedMember> target) {
+    final var merged = new LinkedHashSet<FencedMember>();
+    if (current != null) {
+      merged.addAll(current.fenced());
+    }
+    merged.addAll(target);
+    return new ArrayList<>(merged);
+  }
+
+  /**
+   * Whether the forced configuration that a member already has is the target of a retry: a retry is
+   * only reported as done when what it asked for is installed. A data partition compares the
+   * membership as {@link Configuration#hasMembership} does. The system partition compares the new
+   * members, and the configuration may hold more fence entries than the target, as a forced change
+   * keeps the fence entries that it had.
+   */
+  public static boolean sameTarget(
+      final Configuration current,
+      final Collection<RaftMember> target,
+      final Collection<FencedMember> targetFenced,
+      final long targetMembershipVersion,
+      final boolean systemPartition) {
+    if (!systemPartition) {
+      return current.hasMembership(target, targetFenced, targetMembershipVersion);
+    }
+    return current.hasMembership(target, current.fenced(), targetMembershipVersion)
+        && current.fenced().containsAll(targetFenced);
+  }
+
+  /**
+   * The normal exit from a forced configuration of the system partition keeps its membership
+   * version and comes after it: a forced change with that version and an index that is not newer is
+   * a delayed one, which must not replace the configuration that left it. The exit is acknowledged
+   * only once it is committed: a configuration that a leader sent ahead of its entry is not stored,
+   * and a restart would restore the configuration from before the forced change. Nor is it answered
+   * in a joint phase, whose members of both sides can match a target that the change does not end
+   * with.
+   *
+   * @param index the index of the forced configuration, or the one that it would get from the
+   *     configuration that its target was built from
+   * @return the answer to a delayed change, or null if the change is not a delayed one
+   */
+  public static ForceConfigureResponse answerToDelayedForcedChange(
+      final RaftContext raft,
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long membershipVersion,
+      final long index) {
+    final var current = raft.getCluster().getConfiguration();
+    if (!raft.isSystemPartition()
+        || current == null
+        || current.force()
+        || current.membershipVersion() != membershipVersion
+        || index > current.index()) {
+      return null;
+    }
+    final var version = Long.toUnsignedString(membershipVersion);
+    if (!raft.getCluster().isConfigurationCommitted() || current.requiresJointConsensus()) {
+      return ForceConfigureResponse.builder()
+          .withStatus(Status.ERROR)
+          .withError(
+              RaftError.Type.UNAVAILABLE,
+              "Cannot answer the forced change to membership version %s yet, as the configuration that left it is not committed or still in its joint phase"
+                  .formatted(version))
+          .build();
+    }
+    if (!sameTarget(current, members, fenced, membershipVersion, true)) {
+      return ForceConfigureResponse.builder()
+          .withStatus(Status.ERROR)
+          .withError(
+              RaftError.Type.CONFIGURATION_ERROR,
+              "Cannot force membership version %s, which the configuration already has with other members or fences"
+                  .formatted(version))
+          .build();
+    }
+    LOGGER.debug(
+        "Acknowledging the forced change to membership version {} without reinstalling it, as it has been left",
+        version);
+    return ForceConfigureResponse.builder()
+        .withStatus(Status.OK)
+        .withIndex(current.index())
+        .withTerm(raft.getTerm())
+        .build();
+  }
+
+  /** Validate before stepping down or persisting the target, on the caller and every receiver. */
+  static String validateForcedTarget(
+      final RaftContext raft,
+      final Collection<RaftMember> members,
+      final Collection<FencedMember> fenced,
+      final long version) {
+    final var cluster = raft.getCluster();
+    final var current = cluster.getConfiguration();
+    if (current != null
+        && current.force()
+        && !sameTarget(current, members, fenced, version, true)) {
+      return "A different forced configuration is already in progress: requested members '%s', fenced members '%s' and membership version %s, but installed members '%s', fenced members '%s' and membership version %s"
+          .formatted(
+              members,
+              fenced,
+              Long.toUnsignedString(version),
+              current.allMembers(),
+              current.fenced(),
+              Long.toUnsignedString(current.membershipVersion()));
+    }
+    // the version is an unsigned 64 bit integer in the log format
+    if (current != null && Long.compareUnsigned(version, current.membershipVersion()) < 0) {
+      return "Cannot force an older membership version %s over %s"
+          .formatted(
+              Long.toUnsignedString(version), Long.toUnsignedString(current.membershipVersion()));
+    }
+    final var localId = cluster.getLocalMember().memberId();
+    if (cluster.isAwaitingConfiguration()
+        && members.stream()
+            .anyMatch(
+                member ->
+                    member.memberId().equals(localId)
+                        && member.getType().ordinal() > Type.PASSIVE.ordinal())) {
+      return "Cannot force member %s, which started without data, to be more than passive"
+          .formatted(localId);
+    }
+    boolean hasVoter = false;
+    for (final var member : members) {
+      if (member.getType() != Type.ACTIVE) {
+        continue;
+      }
+      hasVoter = true;
+      final var id = member.memberId();
+      final var incarnation = member.incarnation();
+      if (id.equals(localId) && incarnation != raft.getLocalIncarnation()) {
+        return "Cannot force a configuration with another incarnation of voter " + id;
+      }
+      if (cluster.isFenced(id, incarnation) || fenced.contains(new FencedMember(id, incarnation))) {
+        return "Cannot force a fenced voter %s with incarnation %d".formatted(id, incarnation);
+      }
+    }
+    return hasVoter ? null : "A forced configuration must have at least one voter";
   }
 
   private void sendForceConfigurationRequest(
@@ -541,7 +783,9 @@ public final class ReconfigurationHelper {
         .getProtocol()
         .forceConfigure(memberId, request)
         .whenCompleteAsync(
-            (response, error) -> {
+            (response, received) -> {
+              // only the incarnation that the configuration has counts for the member
+              final var error = raftContext.responseError(memberId, response, received);
               if (error != null) {
                 LOGGER.warn(
                     "Failed to send force configure request to member '{}'", memberId, error);

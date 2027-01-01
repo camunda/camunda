@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -106,6 +107,23 @@ final class RaftStartWithoutConfigurationTest {
     final var restarted = createServer(ID_1);
     restarted.startWithoutConfiguration().orTimeout(10, TimeUnit.SECONDS).join();
     assertThat(restarted.getContext().getLocalIncarnation()).isEqualTo(incarnation);
+  }
+
+  @Test
+  void shouldForceAConfigurationOfItselfAtTermZeroOnADataPartition() {
+    // given a server of a data partition that started without a configuration, at term 0
+    final var server = startWithoutConfiguration(INCARNATION);
+    assertThat(server.getContext().getTerm()).isZero();
+
+    // when it forces itself as the only member
+    final var forced = server.forceConfigure(Map.of(ID_1, Type.PASSIVE));
+
+    // then the data partition does not refuse it, as only the system partition needs a term
+    assertThat(forced).succeedsWithin(Duration.ofSeconds(5));
+    final var configuration =
+        onRaftThread(server, () -> server.getContext().getCluster().getConfiguration());
+    assertThat(configuration).isNotNull();
+    assertThat(configuration.force()).isTrue();
   }
 
   @Test
