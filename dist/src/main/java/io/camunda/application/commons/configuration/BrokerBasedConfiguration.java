@@ -19,6 +19,7 @@ import io.camunda.configuration.beans.BrokerBasedProperties;
 import io.camunda.configuration.physicaltenants.PhysicalTenantResolver;
 import io.camunda.zeebe.broker.ResolvedDataDirectory;
 import io.camunda.zeebe.broker.clustering.ClusterConfigFactory;
+import io.camunda.zeebe.clusterbehavior.members.MemberType;
 import io.camunda.zeebe.dynamic.nodeid.NodeIdProvider;
 import io.camunda.zeebe.gateway.RestApiCompositeFilter;
 import io.camunda.zeebe.gateway.impl.configuration.FilterCfg;
@@ -29,6 +30,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +44,7 @@ import org.springframework.context.annotation.Profile;
 
 @Configuration(proxyBeanMethods = false)
 @Profile(value = {"broker", "restore"})
+@NullMarked
 public class BrokerBasedConfiguration {
   private static final Logger LOG = LoggerFactory.getLogger(BrokerBasedConfiguration.class);
 
@@ -104,6 +107,11 @@ public class BrokerBasedConfiguration {
   @Bean
   public ActorPoolSizing actorPoolSizing(final ResolvedDataDirectory resolvedDataDirectory) {
     return new ActorPoolSizing(properties, resolvedDataDirectory, partitionCountPerTenant());
+  }
+
+  @Bean
+  public MemberType memberType() {
+    return MemberType.BROKER;
   }
 
   @Bean

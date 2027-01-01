@@ -16,3 +16,8 @@ writable by any member — or MEMBER — one value per member, written only by t
 Consumers depend on `api/`, and on `testkit/` in test scope. An implementation proves it meets the
 contract by extending `ClusterGossiperContractTest` with its own cluster. `swim/` supports MEMBER keys
 only; its GLOBAL operations throw `UnsupportedOperationException`.
+
+A process has exactly one gossiper. `AtomixClusterConfiguration` in `dist` creates a
+`SwimClusterGossiper` together with the `AtomixCluster`, and hands it out as the `ClusterGossiper`
+bean. Components use that bean rather than create their own, because a second gossiper on the same
+cluster would not see the first one's local writes, and neither could detect a key used twice.

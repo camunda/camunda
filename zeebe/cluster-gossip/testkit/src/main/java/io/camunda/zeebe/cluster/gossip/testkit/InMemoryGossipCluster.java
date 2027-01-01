@@ -382,6 +382,17 @@ public final class InMemoryGossipCluster {
       }
     }
 
+    /**
+     * Stops this gossiper but, unlike {@link InMemoryGossipCluster#removeMember}, keeps the member
+     * in the cluster.
+     */
+    @Override
+    public void close() {
+      synchronized (lock) {
+        stop();
+      }
+    }
+
     /** Ends this run: the gossiper stops working and no further callbacks reach its listeners. */
     private void stop() {
       alive = false;
@@ -393,7 +404,9 @@ public final class InMemoryGossipCluster {
     private void register(final GossipKey<?> key) {
       if (!alive) {
         throw new IllegalStateException(
-            "This gossiper belongs to a run of member " + id + " that is no longer in the cluster");
+            "This gossiper of member "
+                + id
+                + " was closed, or belongs to a run that is no longer in the cluster");
       }
       final var existing = registry.putIfAbsent(key.name(), key);
       if (existing != null && !describe(existing).equals(describe(key))) {
