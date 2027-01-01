@@ -89,6 +89,9 @@ public interface RaftMember {
    * <p>If the member is an {@link Type#ACTIVE} member then demoting it will impact the Raft quorum
    * size.
    *
+   * <p>The system partition refuses to make a member {@link Type#INACTIVE}, which would keep it in
+   * the configuration without fencing it: a member leaves it by a change that drops it.
+   *
    * @return A completable future to be completed once the member has been demoted.
    */
   CompletableFuture<Void> demote();
@@ -98,6 +101,9 @@ public interface RaftMember {
    *
    * <p>If the member is an {@link Type#ACTIVE} member then demoting it will impact the Raft quorum
    * size.
+   *
+   * <p>The system partition refuses to make a member {@link Type#INACTIVE}, which would keep it in
+   * the configuration without fencing it: a member leaves it by a change that drops it.
    *
    * @param type The type to which to demote the member.
    * @return A completable future to be completed once the member has been demoted.
@@ -109,6 +115,9 @@ public interface RaftMember {
    *
    * <p>If the member is a part of the current Raft quorum (is an {@link Type#ACTIVE} member) then
    * the quorum will be impacted by removing the member.
+   *
+   * <p>The system partition refuses this: the member would stay in the configuration as {@link
+   * Type#INACTIVE} without being fenced. A member leaves it by a change that drops it.
    *
    * @return A completable future to be completed once the member has been removed from the
    *     configuration.

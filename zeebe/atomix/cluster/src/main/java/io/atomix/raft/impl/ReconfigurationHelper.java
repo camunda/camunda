@@ -295,7 +295,13 @@ public final class ReconfigurationHelper {
   }
 
   private void leaveInternal(final CompletableFuture<Void> future) {
-    final var leaving = raftContext.getCluster().getLocalMember();
+    final var localMember = raftContext.getCluster().getLocalMember();
+    final var leaving =
+        new DefaultRaftMember(
+            localMember.memberId(),
+            localMember.getType(),
+            localMember.getLastUpdated(),
+            raftContext.getLocalIncarnation());
     final var receiver =
         Optional.ofNullable(raftContext.getLeader())
             .map(DefaultRaftMember::memberId)
