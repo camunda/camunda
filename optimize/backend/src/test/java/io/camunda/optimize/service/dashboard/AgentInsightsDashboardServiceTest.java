@@ -13,6 +13,7 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.INCIDENT_RATE_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.PROCESS_DURATION_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOKENS_BY_MODEL_OVER_TIME_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +43,7 @@ import io.camunda.optimize.dto.optimize.query.report.single.process.filter.Proce
 import io.camunda.optimize.dto.optimize.query.report.single.process.filter.ResolvedIncidentFilterDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.AgentModelGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.EndDateGroupByDto;
+import io.camunda.optimize.dto.optimize.query.report.single.process.group.FlowNodesGroupByDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.group.value.DateGroupByValueDto;
 import io.camunda.optimize.dto.optimize.query.report.single.process.view.ProcessViewEntity;
 import io.camunda.optimize.service.db.reader.DashboardReader;
@@ -133,7 +135,10 @@ class AgentInsightsDashboardServiceTest {
                 Map.of("section", "inventory", "tile", "agentInventory")),
             tuple(
                 AGENT_RUN_DURATION_REPORT_ID,
-                Map.of("section", "summary", "tile", "agentRunDuration")));
+                Map.of("section", "summary", "tile", "agentRunDuration")),
+            tuple(
+                TOOL_CALLS_HEATMAP_REPORT_ID,
+                Map.of("section", "heatmap", "tile", "toolCallsHeatmap")));
   }
 
   @Test
@@ -317,6 +322,26 @@ class AgentInsightsDashboardServiceTest {
     assertThat(data.getFilter())
         .extracting(ProcessFilterDto::getClass)
         .containsExactly(CompletedInstancesOnlyFilterDto.class);
+  }
+
+  @Test
+  void shouldSeedToolCallsHeatmapAsToolCallSumsPerElementOfCompletedAgenticInstances() {
+    // when
+    underTest.reconcile();
+
+    // then
+    final ProcessReportDataDto data = capturedReportData(TOOL_CALLS_HEATMAP_REPORT_ID);
+    assertThat(data.isAgentInsightsReport()).isTrue();
+    assertThat(data.getDefinitions()).isEmpty();
+    assertThat(data.getView().getEntity()).isEqualTo(ProcessViewEntity.FLOW_NODE);
+    assertThat(data.getView().getProperties()).containsExactly(ViewProperty.TOOL_CALLS);
+    assertThat(data.getConfiguration().getAggregationTypes())
+        .containsExactly(new AggregationDto(AggregationType.SUM));
+    assertThat(data.getGroupBy()).isInstanceOf(FlowNodesGroupByDto.class);
+    assertThat(data.getVisualization()).isEqualTo(ProcessVisualization.HEAT);
+    assertThat(data.getFilter())
+        .extracting(ProcessFilterDto::getClass)
+        .containsExactly(CompletedInstancesOnlyFilterDto.class, HasAgentInstancesFilterDto.class);
   }
 
   private ProcessReportDataDto capturedReportData(final String reportId) {
