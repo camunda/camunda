@@ -50,6 +50,11 @@ public final class Fence {
     };
   }
 
+  /** Deletes the document at the end of the run, see {@link StateStore#delete}. */
+  public void delete() {
+    store.delete();
+  }
+
   private SupersededException superseded(final @Nullable String holderJob) {
     final var same = holderJob == null || holderJob.equals(job);
     return new SupersededException(

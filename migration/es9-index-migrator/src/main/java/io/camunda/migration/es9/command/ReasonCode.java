@@ -25,6 +25,12 @@ public enum ReasonCode {
   SWAP_CONFLICT("swap_conflict"),
   FRESH_NONEMPTY_INDEX("fresh_nonempty_index"),
   COPY_NOT_VERIFIED("copy_not_verified"),
+  QUIESCENCE_TIMEOUT("quiescence_timeout"),
+  ILM_NOT_STOPPED("ilm_not_stopped"),
+  ILM_NOT_STARTED("ilm_not_started"),
+  SYSTEM_FEATURES_ERROR("system_features_error"),
+  SYSTEM_FEATURES_TIMEOUT("system_features_timeout"),
+  LEFTOVER_STATE("leftover_state"),
   SUPERSEDED("superseded");
 
   private final String code;

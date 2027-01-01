@@ -144,34 +144,16 @@ public final class IndexOperations {
    * only the parent is waited on.
    */
   public Optional<String> findReindexTask(final String source) throws IOException {
-    final var opaqueId = opaqueId(source);
-    return retrier
-        .call(
-            "list the reindex tasks of " + source,
-            () -> {
-              final var listing = client.tasks().list(l -> l.actions("*reindex").detailed(false));
-              // a listing with failures can miss the task, and a missed task means a second reindex
-              if (!listing.nodeFailures().isEmpty() || !listing.taskFailures().isEmpty()) {
-                throw new IOException(
-                    "the list of reindex tasks is incomplete, node failures: "
-                        + listing.nodeFailures()
-                        + ", task failures: "
-                        + listing.taskFailures());
-              }
-              return listing;
-            })
+    final var opaqueId = TaskLister.opaqueId(source);
+    return TaskLister.list(client, retrier, "list the reindex tasks of " + source, "*reindex")
         .nodes()
         .values()
         .stream()
         .flatMap(node -> node.tasks().values().stream())
         .filter(task -> task.parentTaskId() == null)
-        .filter(task -> opaqueId.equals(task.headers().get("X-Opaque-Id")))
+        .filter(task -> opaqueId.equals(task.headers().get(TaskLister.OPAQUE_ID_HEADER)))
         .map(task -> task.node() + ":" + task.id())
         .findFirst();
-  }
-
-  private static String opaqueId(final String source) {
-    return "es9-migration-" + source;
   }
 
   private String startReindex(
@@ -181,7 +163,9 @@ public final class IndexOperations {
       final Precondition precondition)
       throws IOException {
     final var options =
-        client._transportOptions().toBuilder().setHeader("X-Opaque-Id", opaqueId(source)).build();
+        client._transportOptions().toBuilder()
+            .setHeader(TaskLister.OPAQUE_ID_HEADER, TaskLister.opaqueId(source))
+            .build();
     final var taskId =
         retrier.callNonIdempotent(
             "start the reindex of " + source,

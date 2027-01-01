@@ -24,6 +24,15 @@ public final class MigratorSettings {
    */
   public static final int DEFAULT_REQUIRED_FREE_SHARDS = 70;
 
+  /** The apps are down while it waits, so the bound is short. */
+  public static final Duration DEFAULT_QUIESCENCE_TIMEOUT = Duration.ofMinutes(5);
+
+  /** The apps are down while ILM changes its mode, so the bound is short. */
+  public static final Duration DEFAULT_ILM_TIMEOUT = Duration.ofMinutes(1);
+
+  /** A migration of the system indices is short, and the apps are down while it runs. */
+  public static final Duration DEFAULT_SYSTEM_FEATURES_TIMEOUT = Duration.ofMinutes(10);
+
   // For the current largest index of 218 GB at the default recovery throttle of 40 MB/s is about 90
   // minutes per replica. Set it to 4 times that to account for slower recoveries and multiple
   // replicas.
@@ -48,6 +57,22 @@ public final class MigratorSettings {
 
   /** How long an index may take to turn green after it got its replicas. For example {@code 6h}. */
   public static final String GREEN_TIMEOUT_VARIABLE = VARIABLE_PREFIX + "_GREEN_TIMEOUT";
+
+  /**
+   * How long {@code migrate} waits for running snapshots and ES tasks to end. For example {@code
+   * 5m}.
+   */
+  public static final String QUIESCENCE_TIMEOUT_VARIABLE = VARIABLE_PREFIX + "_QUIESCENCE_TIMEOUT";
+
+  /** How long ILM may take to reach STOPPED or RUNNING, for each. For example {@code 1m}. */
+  public static final String ILM_TIMEOUT_VARIABLE = VARIABLE_PREFIX + "_ILM_TIMEOUT";
+
+  /**
+   * How long {@code migrate --group=optimize} waits for the migration of the system indices, both
+   * for one that runs already and for the one it starts. For example {@code 10m}.
+   */
+  public static final String SYSTEM_FEATURES_TIMEOUT_VARIABLE =
+      VARIABLE_PREFIX + "_SYSTEM_FEATURES_TIMEOUT";
 
   private final Environment environment;
 
@@ -75,6 +100,18 @@ public final class MigratorSettings {
 
   public Duration greenTimeout() {
     return duration(GREEN_TIMEOUT_VARIABLE, DEFAULT_GREEN_TIMEOUT);
+  }
+
+  public Duration quiescenceTimeout() {
+    return duration(QUIESCENCE_TIMEOUT_VARIABLE, DEFAULT_QUIESCENCE_TIMEOUT);
+  }
+
+  public Duration ilmTimeout() {
+    return duration(ILM_TIMEOUT_VARIABLE, DEFAULT_ILM_TIMEOUT);
+  }
+
+  public Duration systemFeaturesTimeout() {
+    return duration(SYSTEM_FEATURES_TIMEOUT_VARIABLE, DEFAULT_SYSTEM_FEATURES_TIMEOUT);
   }
 
   private Duration duration(final String variable, final Duration defaultValue) {
