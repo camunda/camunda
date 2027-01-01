@@ -22,6 +22,7 @@ import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutio
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_AGENT_MODEL;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_END_DATE_BY_AGENT_MODEL;
 import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_NONE;
+import static io.camunda.optimize.service.db.report.plan.process.ProcessExecutionPlan.AGENT_RUN_TOTAL_TOKENS_GROUP_BY_PROCESS_DEFINITION_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,7 +87,8 @@ class AgentRunExecutionPlanInterpreterTest {
             AGENT_RUN_INPUT_TOKENS_GROUP_BY_AGENT_MODEL,
             AGENT_RUN_OUTPUT_TOKENS_GROUP_BY_AGENT_MODEL,
             AGENT_RUN_CACHE_READ_TOKENS_GROUP_BY_AGENT_MODEL,
-            AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_AGENT_MODEL);
+            AGENT_RUN_CACHE_WRITE_TOKENS_GROUP_BY_AGENT_MODEL,
+            AGENT_RUN_TOTAL_TOKENS_GROUP_BY_PROCESS_DEFINITION_VERSION);
   }
 
   @Test

@@ -32,6 +32,9 @@ import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardServic
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOOL_CALLS_HEATMAP_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOP_MODELS_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.TOTAL_TOKENS_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_DURATION_P50_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_INCIDENT_RATE_REPORT_ID;
+import static io.camunda.optimize.service.dashboard.AgentInsightsDashboardService.VERSION_TOKENS_PER_RUN_REPORT_ID;
 import static io.camunda.optimize.service.dashboard.AgenticReportFilters.rollingEndDateFilter;
 import static io.camunda.optimize.service.util.importing.ZeebeConstants.ZEEBE_DEFAULT_TENANT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -132,7 +135,16 @@ class AgentInsightsDashboardIT extends AbstractBrokerlessZeebeCCSMIT {
                 Map.of("section", "summary", "tile", "agentRunDuration")),
             tuple(
                 TOOL_CALLS_HEATMAP_REPORT_ID,
-                Map.of("section", "heatmap", "tile", "toolCallsHeatmap")));
+                Map.of("section", "heatmap", "tile", "toolCallsHeatmap")),
+            tuple(
+                VERSION_TOKENS_PER_RUN_REPORT_ID,
+                Map.of("section", "compareVersions", "tile", "versionTokensPerRun")),
+            tuple(
+                VERSION_DURATION_P50_REPORT_ID,
+                Map.of("section", "compareVersions", "tile", "versionDurationP50")),
+            tuple(
+                VERSION_INCIDENT_RATE_REPORT_ID,
+                Map.of("section", "compareVersions", "tile", "versionIncidentRate")));
   }
 
   @Test
