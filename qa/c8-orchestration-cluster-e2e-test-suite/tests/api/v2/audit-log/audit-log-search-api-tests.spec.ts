@@ -629,7 +629,7 @@ test.describe('Search Audit Logs - Process Definition Suspension', () => {
     }).toPass(defaultAssertionOptions);
   });
 
-  test('A suspend by id over a suspended and an active version records only the version it changes', async ({
+  test('A suspend by id over a suspended and an active version records the request and only the version it changes', async ({
     request,
   }) => {
     const processDefinitionId = uniquePrefixedId('audit-pd-suspend-mixed');
@@ -652,13 +652,19 @@ test.describe('Search Audit Logs - Process Definition Suspension', () => {
         processDefinitionId,
         operationType: 'SUSPEND',
       });
+      // v1 twice: its version entry and the entry of the earlier request by its key
       expect(entries.map((entry) => entry.entityKey).sort()).toEqual(
-        [v1!.processDefinitionKey, v2!.processDefinitionKey].sort(),
+        [
+          v1!.processDefinitionKey,
+          v1!.processDefinitionKey,
+          v2!.processDefinitionKey,
+          processDefinitionId,
+        ].sort(),
       );
     }).toPass(defaultAssertionOptions);
   });
 
-  test('A suspend by id over a draining and an active version records only the active version', async ({
+  test('A suspend by id over a draining and an active version records the request and only the active version', async ({
     request,
   }) => {
     const processDefinitionId = uniquePrefixedId(
@@ -686,9 +692,14 @@ test.describe('Search Audit Logs - Process Definition Suspension', () => {
         processDefinitionId,
         operationType: 'SUSPEND',
       });
-      expect(entries.map((entry) => [entry.entityKey, entry.result])).toEqual([
-        [v2.processDefinitionKey, 'SUCCESS'],
-      ]);
+      expect(
+        entries.map((entry) => [entry.entityKey, entry.result]).sort(),
+      ).toEqual(
+        [
+          [v2.processDefinitionKey, 'SUCCESS'],
+          [processDefinitionId, 'SUCCESS'],
+        ].sort(),
+      );
     }).toPass(defaultAssertionOptions);
   });
 });
