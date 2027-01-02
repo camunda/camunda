@@ -7,7 +7,6 @@
  */
 package io.camunda.zeebe.msgpack.pojo;
 
-import io.camunda.zeebe.msgpack.pojo.annotation.MsgpackObject;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
 import io.camunda.zeebe.msgpack.value.PackedValue;
