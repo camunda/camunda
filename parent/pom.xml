@@ -206,7 +206,7 @@
          published for amd64 and arm64; the plain version tag is amd64 only. -->
     <!-- renovate: datasource=docker depName=nagyesta/lowkey-vault -->
     <version.lowkey-vault.container>8.0.0-ubi10-minimal@sha256:7b49248a97f946b1012335af2672fbb8a778b713af88273c6e99b2662f6c277c</version.lowkey-vault.container>
-    <version.awssdk>2.61.0</version.awssdk>
+    <version.awssdk>2.61.8</version.awssdk>
     <version.vault-java-driver>7.0.0</version.vault-java-driver>
     <version.toxiproxy>2.1.11</version.toxiproxy>
     <version.validation-api>3.1.1</version.validation-api>
