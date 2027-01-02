@@ -12,8 +12,6 @@ import static io.camunda.zeebe.protocol.Protocol.START_PARTITION_ID;
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.FieldValue;
-import co.elastic.clients.elasticsearch._types.Slices;
-import co.elastic.clients.elasticsearch._types.SlicesCalculation;
 import co.elastic.clients.elasticsearch._types.SortOptions;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.Time;
@@ -71,8 +69,8 @@ import org.slf4j.Logger;
 public final class ElasticsearchArchiverRepository extends ElasticsearchRepository
     implements ArchiverRepository {
   private static final Time REINDEX_SCROLL_TIMEOUT = Time.of(t -> t.time("30s"));
-  private static final Slices AUTO_SLICES =
-      Slices.of(slices -> slices.computed(SlicesCalculation.Auto));
+  // default reindex page size so a bulk write is no bigger than before slices were removed
+  private static final int MAX_REINDEX_PAGE_SIZE = 1000;
 
   private final int partitionId;
   private final HistoryConfiguration config;
@@ -146,8 +144,7 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
         .search(searchRequest, ProcessInstanceForListViewEntity.class)
         .whenCompleteAsync((ignored, error) -> metrics.measureArchiverSearch(timer), executor)
         .thenApplyAsync(
-            (response) -> createProcessInstanceBatch(response, ListViewTemplate.END_DATE),
-            executor);
+            response -> createProcessInstanceBatch(response, ListViewTemplate.END_DATE), executor);
   }
 
   @Override
@@ -159,7 +156,7 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
         .search(searchRequest, Object.class)
         .whenCompleteAsync((ignored, error) -> metrics.measureArchiverSearch(timer), executor)
         .thenApplyAsync(
-            (response) -> createBasicBatch(response, BatchOperationTemplate.END_DATE), executor);
+            response -> createBasicBatch(response, BatchOperationTemplate.END_DATE), executor);
   }
 
   @Override
@@ -417,13 +414,19 @@ public final class ElasticsearchArchiverRepository extends ElasticsearchReposito
 
     final var docIds = docs.stream().map(IdWithRouting::id).toList();
     final var query = QueryBuilders.bool(q -> q.filter(b -> b.ids(id -> id.values(docIds))));
+    // slices fanout to each N shard, so Slices.AUTO opens N*N scroll contexts. As we are now moving
+    // smaller batches, we can avoid slices and keep the page size capped so a bulk write does not
+    // grow with the batch size.
     final var request =
         new ReindexRequest.Builder()
-            .source(src -> src.index(sourceIndexName).query(query))
+            .source(
+                src ->
+                    src.index(sourceIndexName)
+                        .query(query)
+                        .size(Math.min(docs.size(), MAX_REINDEX_PAGE_SIZE)))
             .dest(dest -> dest.index(destinationIndexName))
             .conflicts(Conflicts.Proceed)
             .scroll(REINDEX_SCROLL_TIMEOUT)
-            .slices(AUTO_SLICES)
             .build();
 
     final var timer = Timer.start();
