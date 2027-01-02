@@ -345,7 +345,9 @@ public final class StreamingBackupCoordinator {
     return new PreparedBackup(
         backup,
         firstLogPosition,
-        resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS);
+        resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS,
+        snapshot == null ? 0 : snapshot.index(),
+        tail.requiredSegmentEnd(snapshot, firstLogPosition, standaloneStartIndex));
   }
 
   /**
@@ -856,6 +858,33 @@ public final class StreamingBackupCoordinator {
                   || segment.footer().indices().last() > precedingUpToIndex);
     }
 
+    private OptionalLong requiredSegmentEnd(
+        final @Nullable SnapshotManifest snapshot,
+        final long firstPosition,
+        final long standaloneStart) {
+      // An empty tail does not prove the index where restore starts its backward walk.
+      if (standaloneStart > requiredIndex) {
+        return OptionalLong.empty();
+      }
+      if (snapshot == null || snapshot.minExportedPosition() == 0) {
+        if (earliestCoveredPosition != 1) {
+          return OptionalLong.empty();
+        }
+        // Before the first record, only recordless entries can precede the verified snapshot tail.
+        // Otherwise catalog admission needs proof from index 1, even if the position walk stopped
+        // earlier. Missing proof does not imply a gap in the store.
+        final boolean beforeFirstRecord = snapshot != null && snapshot.processedPosition() == 0;
+        return coveredStart == 1 || beforeFirstRecord ? OptionalLong.of(1) : OptionalLong.empty();
+      }
+      // The verified suffix can extend much further back for a predecessor. Only the object
+      // holding the advertised first record and the tail (including recordless entries) matter
+      // for standalone replay. A crossing object is kept whole by its end index.
+      return segments.stream()
+          .filter(s -> s.footer().positions().filter(p -> p.contains(firstPosition)).isPresent())
+          .mapToLong(s -> Math.min(standaloneStart, s.footer().indices().last()))
+          .max();
+    }
+
     private List<String> segmentKeys(final Predicate<UploadedSegment> needed) {
       return segments.values().stream().filter(needed).map(UploadedSegment::key).toList();
     }
@@ -1190,11 +1219,19 @@ public final class StreamingBackupCoordinator {
    *     was verified to continue without a gap, or {@link CheckpointRecord#NOT_CONTIGUOUS}, so that
    *     confirming the backup starts a new backup range even if {@code firstLogPosition} directly
    *     follows the previous backup's checkpoint position
+   * @param snapshotIndex zero without a snapshot
+   * @param requiredSegmentEnd keep objects ending at or above this Raft index for standalone
+   *     replay; empty when preparation did not prove a safe retention boundary
    */
   public record PreparedBackup(
-      Backup backup, long firstLogPosition, long contiguousWithBackupPosition) {
+      Backup backup,
+      long firstLogPosition,
+      long contiguousWithBackupPosition,
+      long snapshotIndex,
+      OptionalLong requiredSegmentEnd) {
     public PreparedBackup {
       Objects.requireNonNull(backup, "backup");
+      Objects.requireNonNull(requiredSegmentEnd, "requiredSegmentEnd");
     }
 
     public boolean contiguous() {

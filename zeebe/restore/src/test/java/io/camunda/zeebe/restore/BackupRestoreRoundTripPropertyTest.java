@@ -26,10 +26,13 @@ import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.common.BackupMetadata.RangeEntry;
+import io.camunda.zeebe.backup.maintenance.CatalogFixture;
 import io.camunda.zeebe.backup.management.BackupConfirmationRecorder;
 import io.camunda.zeebe.backup.management.BackupService;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator;
+import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PreparedBackup;
 import io.camunda.zeebe.backup.management.StreamingBackupSupport;
+import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.DeterministicHistorySupplier;
 import io.camunda.zeebe.backup.upload.FileUploadProgress;
@@ -145,6 +148,71 @@ final class BackupRestoreRoundTripPropertyTest {
       DeterministicHistorySupplier.historyId(CLUSTER_ID, TENANT_ID);
   private static final HistorySupplier HISTORY =
       () -> Optional.of(new HistoryInfo(CLUSTER_ID, TENANT_ID, HISTORY_ID, Instant.EPOCH));
+
+  @Example
+  void shouldRestoreAfterAnEmptyProjectionSweepsPastADelayedConfirmation() throws Exception {
+    try (final var partition = new BackedUpPartition()) {
+      // given: a deleted backup and a committed successor not yet visible in the bucket
+      partition.startLogUploads();
+      final var log = new LogId(CLUSTER_ID, TENANT_ID, PARTITION_ID);
+      final var decisions = new CatalogFixture(partition.objectStore, log, HISTORY_ID);
+      final var standalone = new CatalogFixture(partition.objectStore, log, HISTORY_ID);
+      final var store = partition.backupStores.get(Layout.STREAMING);
+      partition.apply(append(1, 2));
+      partition.uploadLog();
+      partition.apply(append(1));
+      partition.takeSnapshotPastTheLatestBackup();
+      partition.apply(append(1));
+      final var first = decisions.confirm(100, partition.prepareProposal());
+      first.run();
+      final var empty = decisions.delete(200, 1);
+      empty.run();
+      partition.apply(append(1, 2, 1));
+      partition.takeSnapshotPastTheLatestBackup();
+      partition.apply(append(1, 1));
+      final var second = decisions.confirm(300, partition.prepareProposal());
+      partition.apply(append(1, 1));
+      partition.takeSnapshotPastTheLatestBackup();
+      partition.apply(append(1));
+      partition.uploadLog();
+      assertThat(partition.objectStore.list(log.snapshotManifestsPrefix(), null, 10)).hasSize(3);
+
+      // when: the aged intermediate snapshot is absent from the published backup list
+      assertThat(standalone.backups()).isEmpty();
+      final var stale = standalone.sweep(store);
+      second.run();
+      final var reclaimed = standalone.sweep(store);
+      empty.run();
+      first.run();
+
+      // then: reconstruct the restore inputs solely from a cold read, not per-backup manifests
+      assertThat(store.backups).isEmpty();
+      final var recovered = new CatalogFixture(partition.objectStore, log, HISTORY_ID).backups();
+      assertThat(recovered).extracting(b -> b.id().checkpointId()).containsExactly(2L);
+      final var backup = recovered.getFirst();
+      store.backups.put(backup.id(), backup);
+      final var descriptor = backup.descriptor();
+      partition
+          .metadata
+          .get(Layout.STREAMING)
+          .recordConfirmedBackup(
+              new CheckpointEntry(
+                  backup.id().checkpointId(),
+                  descriptor.checkpointPosition(),
+                  descriptor.checkpointTimestamp(),
+                  descriptor.checkpointType(),
+                  descriptor.firstLogPosition(),
+                  Optional.of(false)),
+              -1);
+      final var checkpoint = partition.checkpoint(2);
+      final var restore = partition.resolveTimeRange(Layout.STREAMING, checkpoint).orElseThrow();
+      assertRestoredUpTo(partition, Layout.STREAMING, restore, checkpoint);
+      assertThat(stale.snapshots()).isZero();
+      assertThat(stale.segments()).isOne();
+      assertThat(reclaimed.snapshots()).isOne();
+      assertThat(reclaimed.segments()).isPositive();
+    }
+  }
 
   /** Small scenarios with a fixed seed, so that they run the same on every build. */
   @Property(tries = 5, seed = "69091")
@@ -1581,6 +1649,31 @@ final class BackupRestoreRoundTripPropertyTest {
       final var record = journal.append(asqn, new DirectBufferWriter(new UnsafeBuffer(data)));
       written.put(record.index(), new JournalEntry(record.index(), asqn, hex(data)));
       return record.index();
+    }
+
+    private PreparedBackup prepareProposal() throws Exception {
+      final long id = ++checkpointId;
+      final long position = ++lastPosition;
+      final long index = write(position, TestRaftEntries.applicationEntry(position, 1));
+      final var proposal =
+          Objects.requireNonNull(coordinator())
+              .prepare(
+                  new BackupIdentifierImpl(NODE_ID, PARTITION_ID, id),
+                  new BackupDescriptorImpl(
+                      position,
+                      PARTITION_COUNT,
+                      "test",
+                      Instant.EPOCH.plusSeconds(id),
+                      CheckpointType.SCHEDULED_BACKUP));
+      for (int round = 0; round < MAX_PREPARATION_ROUNDS && !proposal.isDone(); round++) {
+        scheduler.workUntilDone();
+        awaitPreparationWorker();
+      }
+      final var prepared = proposal.get(5, TimeUnit.SECONDS);
+      checkpoints.add(
+          new CheckpointRecord(
+              id, index, position, prepared.firstLogPosition(), prepared.snapshotIndex()));
+      return prepared;
     }
 
     private void checkpoint(final boolean backup) {

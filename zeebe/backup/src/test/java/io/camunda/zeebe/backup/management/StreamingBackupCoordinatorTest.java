@@ -18,13 +18,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.common.BackupDescriptorImpl;
 import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BoundedVirtualThreadExecutor;
 import io.camunda.zeebe.backup.log.BackupLogException;
+import io.camunda.zeebe.backup.log.BackupLogView;
 import io.camunda.zeebe.backup.log.TestBackupLog;
+import io.camunda.zeebe.backup.maintenance.CatalogFixture;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.CommitAwaiter;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.LogFlusher;
 import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.PrepareHandle;
@@ -237,6 +240,201 @@ final class StreamingBackupCoordinatorTest {
   private void available(final PersistedSnapshot... snapshots) {
     when(snapshotStore.getAvailableSnapshots())
         .thenReturn(CompletableActorFuture.completed(Set.of(snapshots)));
+  }
+
+  @Test
+  void shouldRejectStaleCacheAndUnknownExporterEvenWhenPreparationSucceeds() {
+    // given: the bucket still has all the old dependencies
+    final var oldest = segment(1, 20, 1);
+    segment(21, 50, 21);
+    segment(51, 120, 51);
+    final var cached = archived("10-1-10-10-0", 10, 10, 10, 10);
+    archived("50-1-50-50-0", 50, 50, 50, 50);
+    final var partition = new CatalogFixture(memory, LOG_ID, HISTORY_ID);
+    final var confirmed = prepare(coordinator(70), -1, 70);
+    partition.confirm(80, confirmed).run();
+    partition.delete(81, 70).run();
+
+    // when: after the final inventory both preparations succeed, but neither can commit
+    final var backups = mock(BackupStore.class);
+    when(backups.objectStore()).thenReturn(memory);
+    new CatalogFixture(memory, LOG_ID, HISTORY_ID)
+        .sweep(
+            backups,
+            () -> {
+              when(uploader.lastArchivedSnapshot()).thenReturn(Optional.of(cached));
+              final var stale = prepare(coordinator(90), -1, 90);
+              when(uploader.lastArchivedSnapshot()).thenReturn(Optional.empty());
+              archived("50-1-55-0-0", 50, 55, 0, 55);
+              final var unknown = prepare(coordinator(100), -1, 100);
+              assertThat(stale.snapshotIndex()).isEqualTo(10);
+              assertThat(unknown.snapshotIndex()).isEqualTo(confirmed.snapshotIndex());
+              assertThat(unknown.requiredSegmentEnd()).hasValue(1);
+              assertThatThrownBy(() -> partition.confirm(110, stale))
+                  .hasMessageContaining("Regressing");
+              assertThatThrownBy(() -> partition.confirm(111, unknown))
+                  .hasMessageContaining("Regressing");
+            });
+
+    // then: the sweep really did reclaim each rejected proposal's dependency
+    assertThat(memory.head(LOG_ID.snapshotManifestKey(cached.snapshotId()))).isEmpty();
+    assertThat(memory.head(oldest)).isEmpty();
+    assertThat(partition.backups()).isEmpty();
+  }
+
+  @Test
+  void shouldExcludePredecessorReadsButKeepRecordlessTailAndExporterDependencies() {
+    // given
+    segment(1, 20, 1);
+    segment(21, 50, 21);
+    recordlessSegment(51, 60);
+    segment(61, 120, 51);
+    archived("50-1-50-40-0", 50, 50, 40, 50);
+
+    // when
+    final var spanning = prepare(coordinator(90), 10, 80);
+    final var standalone = prepare(coordinator(90), -1, 80);
+
+    // then
+    assertThat(spanning.contiguous()).isTrue();
+    assertThat(spanning.snapshotIndex()).isEqualTo(50);
+    assertThat(spanning.requiredSegmentEnd())
+        .hasValue(50)
+        .isEqualTo(standalone.requiredSegmentEnd());
+  }
+
+  @Test
+  void shouldProveReplayOnlyOnceTheUploadTargetExtendsPastTheSnapshot() {
+    // given - the exporter position is covered but restore would start its walk at index 51
+    segment(1, 50, 1);
+    archived("50-1-40-40-0", 50, 40, 40, 40);
+    uploaded(50, 50, true);
+
+    // when / then
+    assertThat(prepare(coordinator(50), -1, 50).requiredSegmentEnd()).isEmpty();
+
+    // A single replay index suffices, but the exporter still needs the segment ending at 50.
+    segment(51, 51, 51);
+    uploaded(51, 51, true);
+    assertThat(prepare(coordinator(51), -1, 51).requiredSegmentEnd()).hasValue(50);
+  }
+
+  @Test
+  void shouldKeepRecordlessTailBeforeTheFirstAvailableRecord() {
+    // given: the object containing position 50 is gone
+    recordlessSegment(51, 60);
+    segment(61, 120, 51);
+    archived("50-1-50-50-0", 50, 50, 50, 50);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 80);
+
+    // then
+    assertThat(prepared.firstLogPosition()).isEqualTo(51);
+    assertThat(prepared.requiredSegmentEnd()).hasValue(51);
+  }
+
+  @Test
+  void shouldAdmitAPreRecordSnapshotWhenUploadsStartAtItsTail() {
+    // given: there is no log object at the bootstrap snapshot's index
+    archived("1-1-0-0-0", 1, 0, 0, 0);
+    segment(2, 120, 1);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 80);
+
+    // then: restore starts at index 2, but retention still protects everything from index 1
+    assertThat(
+            new BackupLogView(memory)
+                .streamStartTowardPosition(LOG_ID, HISTORY_ID, prepared.firstLogPosition(), 2))
+        .isEqualTo(2);
+    assertThat(prepared.requiredSegmentEnd()).hasValue(1);
+    new CatalogFixture(memory, LOG_ID, HISTORY_ID).confirm(100, prepared);
+  }
+
+  @Test
+  void shouldRequirePositionOneEvenForAPreRecordSnapshot() {
+    // given
+    archived("1-1-0-0-0", 1, 0, 0, 0);
+    segment(2, 120, 2);
+
+    // when / then
+    assertThat(prepare(coordinator(90), -1, 80).requiredSegmentEnd()).isEmpty();
+  }
+
+  @Test
+  void shouldRequireTheFullIndexProofForProcessedSnapshotsWithUnknownExporters() {
+    // given: position 1 is present but there is an index gap before it
+    archived("50-1-40-0-0", 50, 40, 0, 40);
+    segment(11, 50, 1);
+    segment(51, 120, 41);
+
+    // when / then
+    assertThat(prepare(coordinator(90), -1, 80).requiredSegmentEnd()).isEmpty();
+  }
+
+  @Test
+  void shouldOnlyCreditAnIntactRecordlessPrefixIfPreparationVerifiedIt() {
+    // given: restore can stop at position 1 without reading the intact recordless prefix
+    final var prefix = recordlessSegment(1, 10);
+    segment(11, 50, 1);
+    segment(51, 120, 41);
+    archived("50-1-40-0-0", 50, 40, 0, 40);
+
+    // when
+    final var split = prepare(coordinator(90), -1, 80);
+
+    // then: presence alone isn't proof; the prefix must have participated in preparation
+    assertThat(new BackupLogView(memory).streamStartTowardPosition(LOG_ID, HISTORY_ID, 1, 51))
+        .isEqualTo(11);
+    assertThat(split.requiredSegmentEnd())
+        .isEqualTo(store.awaited.contains(prefix) ? OptionalLong.of(1) : OptionalLong.empty());
+  }
+
+  @Test
+  void shouldAdmitAProcessedSnapshotWhenCoverageIncludesTheRecordlessPrefix() {
+    // given: the segment holding position 1 also proves coverage from index 1
+    archived("50-1-49-0-0", 50, 49, 0, 49);
+    final var entries = new ArrayList<>(TestBackupLog.entries(2, 1, 49, 0));
+    entries.addFirst(TestBackupLog.entry(1, -1, 0, 0, 0));
+    final var prefix = TestBackupLog.put(memory, HISTORY_ID, entries);
+    segment(51, 120, 50);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 80);
+
+    // then
+    assertThat(store.awaited).contains(prefix);
+    assertThat(prepared.requiredSegmentEnd()).hasValue(1);
+  }
+
+  @Test
+  void shouldNotConfuseFirstIndexWithFirstRecordForUnknownExporter() {
+    // given
+    recordlessSegment(1, 10);
+    segment(11, 120, 20);
+    archived("50-1-55-0-0", 50, 55, 0, 55);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 90);
+
+    // then
+    assertThat(prepared.firstLogPosition()).isEqualTo(20);
+    assertThat(prepared.requiredSegmentEnd()).isEmpty();
+  }
+
+  @Test
+  void shouldRequireTheRecordlessPrefixForSnapshotlessReplay() {
+    // given
+    recordlessSegment(1, 10);
+    segment(11, 120, 1);
+
+    // when
+    final var prepared = prepare(coordinator(90), -1, 80);
+
+    // then
+    assertThat(prepared.snapshotIndex()).isZero();
+    assertThat(prepared.requiredSegmentEnd()).hasValue(1);
   }
 
   @Nested

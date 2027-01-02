@@ -102,7 +102,7 @@ final class SnapshotInventory {
     return true;
   }
 
-  private static @Nullable FileBasedSnapshotId parseId(final String id) {
+  static @Nullable FileBasedSnapshotId parseId(final String id) {
     if (!(FileBasedSnapshotId.ofFileName(id) instanceof final Parsed parsed)
         || !parsed.snapshotId().getSnapshotIdAsString().equals(id)) {
       return null;

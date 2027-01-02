@@ -1138,6 +1138,83 @@ final class RetentionSweepTest {
   }
 
   @Test
+  void shouldFenceReusedUploadKeysAndProtectLaterDecisionsWithAnEmptyProjection() {
+    // given: the only published backup has been deleted. A newer snapshot alone grants nothing.
+    final var log = new Log();
+    LongStream.rangeClosed(1, 8).forEach(i -> log.segment(ROOT, i));
+    log.snapshot(ROOT, 4, 8);
+    log.snapshot(ROOT, 7, 14);
+    final var abandoned = LOG_ID.snapshotPrefix(id(3)) + SST;
+    final var sameIndex = LOG_ID.snapshotPrefix("4-1-8-7-0") + SST;
+    final var eligible = LOG_ID.snapshotPrefix(id(5)) + SST;
+    log.store.put(abandoned, new byte[0]);
+    log.store.put(sameIndex, new byte[0]);
+    log.store.put(eligible, new byte[0]);
+    final var catalog = new BackupCatalog(LOG_ID, ROOT);
+    catalog.confirm(100, BackupCatalogTest.proposal(1, 4, 3));
+    catalog.delete(110, 1);
+    final var sweep =
+        new RetentionSweep(log.backups, GRACE, InstantSource.fixed(START.plus(GRACE)));
+    final var plan = sweep.plan(catalog.projection());
+    assertThat(log.keys()).contains(abandoned, sameIndex, eligible);
+
+    // when: the lower and higher uploads finish after the sweep's final inventory check
+    log.snapshot(ROOT, 3, 6);
+    log.snapshot(ROOT, 5, 10);
+    assertThatThrownBy(() -> catalog.confirm(120, BackupCatalogTest.proposal(2, 3, 3)))
+        .hasMessageContaining("Regressing");
+    catalog.confirm(121, BackupCatalogTest.proposal(2, 5, 5));
+    plan.batches().forEach(log.store::delete);
+
+    // then
+    assertThat(log.keys())
+        .contains(sameIndex, eligible, LOG_ID.snapshotManifestKey(id(4)))
+        .doesNotContain(abandoned);
+    assertThat(plan.result()).isEqualTo(new RetentionSweep.Result(2, 0, 1, 0, List.of()));
+    assertThat(sweep.plan(catalog.projection()).result().brokenBackups()).isEmpty();
+  }
+
+  @Test
+  void shouldProtectAnOlderLiveBackupWithoutRollingBackTheLastDecision() {
+    // given
+    final var log = new Log();
+    LongStream.rangeClosed(1, 8).forEach(i -> log.segment(ROOT, i));
+    log.snapshot(ROOT, 3, 6);
+    log.snapshot(ROOT, 4, 8);
+    log.snapshot(ROOT, 5, 10);
+    final var partition = new CatalogFixture(log.store, LOG_ID, ROOT);
+    partition.confirm(100, BackupCatalogTest.proposal(1, 3, 3)).run();
+    partition.confirm(110, BackupCatalogTest.proposal(2, 5, 5)).run();
+
+    // when
+    partition.delete(120, 2).run();
+    final var result = new CatalogFixture(log.store, LOG_ID, ROOT).sweep(log.backups);
+
+    // then: the live backup protects index 3 and the deleted confirmation still protects 5
+    assertThat(result).isEqualTo(new RetentionSweep.Result(2, 1, 0, 0, List.of()));
+    assertThat(log.keys())
+        .contains(LOG_ID.snapshotManifestKey(id(3)), LOG_ID.snapshotManifestKey(id(5)))
+        .doesNotContain(LOG_ID.snapshotManifestKey(id(4)));
+    assertThatThrownBy(() -> partition.confirm(130, BackupCatalogTest.proposal(3, 4, 4)))
+        .hasMessageContaining("Regressing");
+  }
+
+  @Test
+  void shouldNotPlanCatalogRetentionAcrossHistories() {
+    // given
+    final var log = new Log();
+    log.history(HistoryManifest.root(new UUID(0, 2), 1, START));
+    final var catalog = new BackupCatalog(LOG_ID, ROOT);
+    catalog.confirm(100, BackupCatalogTest.proposal(1, 4, 3));
+    final var sweep =
+        new RetentionSweep(log.backups, GRACE, InstantSource.fixed(START.plus(GRACE)));
+
+    // when / then
+    assertThatThrownBy(() -> sweep.plan(catalog.projection()))
+        .hasMessageContaining("single streaming root");
+  }
+
+  @Test
   void shouldRejectUnsafeGrace() {
     final var log = new Log();
     assertThatThrownBy(() -> log.sweep(GRACE.minusMillis(1), START))
