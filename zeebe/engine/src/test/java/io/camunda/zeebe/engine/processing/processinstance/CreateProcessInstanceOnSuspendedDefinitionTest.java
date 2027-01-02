@@ -210,14 +210,14 @@ public class CreateProcessInstanceOnSuspendedDefinitionTest {
   }
 
   @Test
-  public void shouldRejectProcessActivationWhenSuspendedAfterCreation() {
-    // given - a suspended version and the ACTIVATE_ELEMENT command a creation accepted before the
-    // suspend would have written for it
+  public void shouldActivateAcceptedInstanceWhenSuspendedAfterCreation() {
+    // given - a suspended version and the follow-up command of a creation accepted before the
+    // suspend
     final var processId = helper.getBpmnProcessId();
     final var metadata = deploy(processId, "v1");
     suspend(metadata);
 
-    final long processInstanceKey = 123L;
+    final long processInstanceKey = metadata.getProcessDefinitionKey() + 1;
     final var record =
         new ProcessInstanceRecord()
             .setBpmnProcessId(processId)
@@ -235,23 +235,13 @@ public class CreateProcessInstanceOnSuspendedDefinitionTest {
             .processInstance(ProcessInstanceIntent.ACTIVATE_ELEMENT, record));
 
     // then
-    final var rejection =
-        RecordingExporter.processInstanceRecords()
-            .withIntent(ProcessInstanceIntent.ACTIVATE_ELEMENT)
-            .onlyCommandRejections()
-            .withProcessDefinitionKey(metadata.getProcessDefinitionKey())
-            .getFirst();
-    assertThat(rejection)
-        .hasRejectionType(RejectionType.INVALID_STATE)
-        .hasRejectionReason(suspendedReason(metadata));
     assertThat(
-            RecordingExporter.records()
-                .limit(r -> r.getPosition() >= rejection.getPosition())
-                .processInstanceRecords()
-                .withIntent(ProcessInstanceIntent.ELEMENT_ACTIVATING)
+            RecordingExporter.processInstanceRecords(ProcessInstanceIntent.ELEMENT_ACTIVATED)
                 .withProcessInstanceKey(processInstanceKey)
+                .withElementType(BpmnElementType.PROCESS)
                 .exists())
-        .isFalse();
+        .describedAs("an instance accepted before the suspend is activated")
+        .isTrue();
   }
 
   @Test

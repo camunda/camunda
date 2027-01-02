@@ -12,7 +12,6 @@ import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.common.Failure;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowNode;
-import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceCreationHelper;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.engine.state.instance.ElementInstance;
 import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
@@ -60,8 +59,7 @@ public final class ProcessInstanceStateTransitionGuard {
 
     return switch (context.getIntent()) {
       case ACTIVATE_ELEMENT ->
-          canActivateDefinition(context)
-              .flatMap(ok -> hasActiveFlowScopeInstance(context))
+          hasActiveFlowScopeInstance(context)
               .flatMap(flowScopeInstance -> hasActiveProcessInstance(context, flowScopeInstance))
               .flatMap(ok -> canActivateParallelGateway(context, element))
               .flatMap(ok -> canActivateInclusiveGateway(context, element));
@@ -269,40 +267,6 @@ public final class ProcessInstanceStateTransitionGuard {
     } else {
       return Either.right(processInstance);
     }
-  }
-
-  /**
-   * A delete or suspend can be processed between an accepted creation and the activation of its
-   * process. Resolving an incident raised while the process was activating retries the activation
-   * of an existing instance, which must still be possible.
-   *
-   * <p>A draining version is accepted: every creation path rejects new instances of a draining
-   * version, so only an instance accepted before the drain started gets here. Its caller already
-   * got the instance's key, and the drain ends once the instance ends. See
-   * https://github.com/camunda/camunda/issues/70761
-   *
-   * <p>A suspended version is still rejected. Rejecting the activation sends no response: the
-   * caller of a plain creation already got the new instance's key, and the caller of a creation
-   * with result waits until its request times out.
-   */
-  private Either<String, ?> canActivateDefinition(final BpmnElementContext context) {
-    if (context.getBpmnElementType() != BpmnElementType.PROCESS || isElementActivating(context)) {
-      return Either.right(null);
-    }
-    final long processDefinitionKey = context.getProcessDefinitionKey();
-    if (!stateBehavior.isSuspended(processDefinitionKey)) {
-      return Either.right(null);
-    }
-    return stateBehavior
-        .getProcess(processDefinitionKey, context.getTenantId())
-        .<Either<String, ?>>map(
-            process ->
-                Either.left(
-                    ProcessInstanceCreationHelper.ERROR_MESSAGE_PROCESS_IS_SUSPENDED.formatted(
-                        BufferUtil.bufferAsString(process.getBpmnProcessId()),
-                        process.getVersion(),
-                        process.getKey())))
-        .orElseGet(() -> Either.right(null));
   }
 
   private Either<String, ?> canActivateParallelGateway(
