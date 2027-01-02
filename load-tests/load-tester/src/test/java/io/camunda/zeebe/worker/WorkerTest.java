@@ -20,8 +20,10 @@ import static org.mockito.Mockito.when;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.annotation.customizer.JobWorkerValueCustomizer;
 import io.camunda.client.api.CamundaFuture;
+import io.camunda.client.api.ProblemDetail;
 import io.camunda.client.api.command.ClientHttpException;
 import io.camunda.client.api.command.CompleteJobCommandStep1;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.command.PublishMessageCommandStep1;
 import io.camunda.client.api.command.PublishMessageCommandStep1.PublishMessageCommandStep2;
 import io.camunda.client.api.command.PublishMessageCommandStep1.PublishMessageCommandStep3;
@@ -37,15 +39,23 @@ import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.WorkerProperties;
 import io.camunda.zeebe.metrics.ConnectionMonitor;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc;
+import io.camunda.zeebe.util.LogRecorder;
 import io.camunda.zeebe.util.PayloadReader;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.ConnectException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.apache.logging.log4j.Level;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 class WorkerTest {
 
@@ -213,6 +223,73 @@ class WorkerTest {
         .isZero();
   }
 
+  @TestFactory
+  Stream<DynamicTest> shouldWarnOnceAboutRepeatedlyFailingJobCompletions() {
+    return DynamicTest.stream(
+        failures(),
+        Throwable::toString,
+        failure -> {
+          try (final var logs = LogRecorder.of(Worker.class)) {
+            // given
+            final var worker = newWorkerWithoutDelay();
+            final var jobClient = mockFailingCompleteJob(failure);
+
+            // when
+            worker.handleJob(jobClient, mockJob());
+            worker.handleJob(jobClient, mockJob());
+
+            // then
+            assertThat(logs.events())
+                .singleElement()
+                .satisfies(
+                    event -> {
+                      assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                      assertThat(event.getThrown()).isSameAs(failure);
+                    });
+          }
+        });
+  }
+
+  @TestFactory
+  Stream<DynamicTest> shouldNotWarnAboutJobCompletionsRejectedByBackpressure() {
+    return DynamicTest.stream(
+        backpressure(),
+        Throwable::toString,
+        rejection -> {
+          try (final var logs = LogRecorder.of(Worker.class)) {
+            // given
+            final var worker = newWorkerWithoutDelay();
+            final var jobClient = mockFailingCompleteJob(rejection);
+
+            // when
+            worker.handleJob(jobClient, mockJob());
+
+            // then
+            assertThat(logs.events()).isEmpty();
+          }
+        });
+  }
+
+  static Stream<Throwable> failures() {
+    return Stream.of(
+        new StatusRuntimeException(Status.NOT_FOUND),
+        problem(404, "NOT_FOUND"),
+        problem(503, "UNAVAILABLE"),
+        new ClientHttpException(401, "Unauthorized"),
+        new ConnectException("Connection refused"));
+  }
+
+  static Stream<Throwable> backpressure() {
+    return Stream.of(
+        new StatusRuntimeException(Status.RESOURCE_EXHAUSTED),
+        new ClientHttpException(429, "Too Many Requests"),
+        problem(503, "RESOURCE_EXHAUSTED"));
+  }
+
+  private static ProblemException problem(final int status, final String title) {
+    return new ProblemException(status, title, new ProblemDetail().setTitle(title));
+  }
+
   @Test
   void shouldExposeClientInfoWithStaticConfiguration() {
     // given
@@ -321,6 +398,14 @@ class WorkerTest {
     when(step3.send()).thenReturn(future);
     when(future.get(anyLong(), org.mockito.ArgumentMatchers.any(TimeUnit.class)))
         .thenReturn(mock(PublishMessageResponse.class));
+  }
+
+  private static JobClient mockFailingCompleteJob(final Throwable failure) {
+    final var jobClient = mock(JobClient.class);
+    final var completion = new HttpCamundaFuture<CompleteJobResponse>();
+    completion.completeExceptionally(failure);
+    when(mockCompleteJob(jobClient).send()).thenReturn(completion);
+    return jobClient;
   }
 
   private static CompleteJobCommandStep1 mockCompleteJob(final JobClient jobClient) {

@@ -17,33 +17,33 @@ import io.camunda.client.api.worker.JobClient;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.WorkerProperties;
 import io.camunda.zeebe.metrics.ConnectionMonitor;
+import io.camunda.zeebe.metrics.ErrorType;
 import io.camunda.zeebe.metrics.StarterMetricsDoc.StarterMetricKeyNames;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc;
 import io.camunda.zeebe.metrics.WorkerMetricsDoc.WorkerMetricKeyNames;
 import io.camunda.zeebe.util.PayloadReader;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
-import io.grpc.Status.Code;
-import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+@NullMarked
 @Component
 @Profile("worker")
 public class Worker {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(Worker.class);
   private static final Logger THROTTLED_LOGGER = new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
-  private static final Logger COMPLETION_FAILURE_LOGGER =
-      new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
 
+  private final Logger completionFailureLogger = new ThrottledLogger(LOGGER, Duration.ofSeconds(5));
   private final CamundaClient client;
   private final WorkerProperties workerCfg;
   private final String variables;
@@ -139,9 +139,8 @@ public class Worker {
     completion.whenComplete(
         (ignored, error) -> {
           resultMetrics.recordJobCompletion(error);
-          if (error instanceof final StatusRuntimeException status
-              && status.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
-            COMPLETION_FAILURE_LOGGER.warn("Request failed", error);
+          if (error != null && !ErrorType.isBackpressure(error)) {
+            completionFailureLogger.warn("Request failed", error);
           }
         });
   }

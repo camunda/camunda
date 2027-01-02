@@ -361,8 +361,6 @@
             <dependency>org.springframework.boot:spring-boot-starter-test</dependency>
             <dependency>com.fasterxml.jackson.datatype:jackson-datatype-jsr310</dependency>
             <!-- Log4j2 runtime deps loaded via SPI / log4j2.xml, not direct imports -->
-            <dependency>org.apache.logging.log4j:log4j-api</dependency>
-            <dependency>org.apache.logging.log4j:log4j-core</dependency>
             <dependency>org.apache.logging.log4j:log4j-slf4j2-impl</dependency>
             <dependency>org.apache.logging.log4j:log4j-layout-template-json</dependency>
           </usedDependencies>

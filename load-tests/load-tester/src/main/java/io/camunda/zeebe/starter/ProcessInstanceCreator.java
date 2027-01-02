@@ -14,14 +14,13 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.response.ProcessInstanceEvent;
 import io.camunda.zeebe.config.LoadTesterProperties;
 import io.camunda.zeebe.config.StarterProperties;
+import io.camunda.zeebe.metrics.ErrorType;
 import io.camunda.zeebe.metrics.ResultMetricKeyNames;
 import io.camunda.zeebe.metrics.StarterLatencyMetricsDoc;
 import io.camunda.zeebe.metrics.StarterMetricsDoc;
 import io.camunda.zeebe.util.PayloadReader;
 import io.camunda.zeebe.util.logging.ThrottledLogger;
 import io.camunda.zeebe.util.micrometer.MicrometerUtil;
-import io.grpc.Status.Code;
-import io.grpc.StatusRuntimeException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -38,6 +37,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -45,19 +45,21 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+@NullMarked
 @Component
 @Profile("starter")
 public class ProcessInstanceCreator implements AutoCloseable {
 
-  private static final Logger THROTTLED_LOGGER =
-      new ThrottledLogger(
-          LoggerFactory.getLogger(ProcessInstanceCreator.class), Duration.ofSeconds(5));
   private static final Logger LOG = LoggerFactory.getLogger(ProcessInstanceCreator.class);
   private static final long NANOS_PER_SECOND = Duration.ofSeconds(1).toNanos();
   private static final TypeReference<HashMap<String, Object>> VARIABLES_TYPE_REF =
       new TypeReference<>() {};
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
+  private final Logger failureLogger = new ThrottledLogger(LOG, Duration.ofSeconds(5));
+  // Separate, so that the messages about skipped requests cannot suppress the failures of the
+  // requests they are waiting for.
+  private final Logger skippedLogger = new ThrottledLogger(LOG, Duration.ofSeconds(5));
   private final CamundaClient loaderClient;
   private final ScheduledThreadPoolExecutor executor;
   private final StarterProperties starterCfg;
@@ -123,7 +125,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
         () -> {
           if (!inFlight.tryAcquire()) {
             processInstancesSkippedCounter.increment();
-            THROTTLED_LOGGER.debug(
+            skippedLogger.debug(
                 "Skipping process instance creation, {} requests are already in flight",
                 starterCfg.getMaxInFlightRequests());
             return;
@@ -145,7 +147,7 @@ public class ProcessInstanceCreator implements AutoCloseable {
             processInstancesSubmittedCounter.increment();
           } catch (final Exception e) {
             inFlight.release();
-            THROTTLED_LOGGER.error("Error on creating new process instance", e);
+            failureLogger.error("Error on creating new process instance", e);
             return;
           } catch (final Error e) {
             // An Error escaping a scheduleAtFixedRate task silently cancels
@@ -163,13 +165,11 @@ public class ProcessInstanceCreator implements AutoCloseable {
                 final long durationNanos = System.nanoTime() - startTime;
                 responseLatencyTimer.record(durationNanos, TimeUnit.NANOSECONDS);
                 resultMetrics.record(error);
-                if (error instanceof final StatusRuntimeException statusRuntimeException) {
-                  if (statusRuntimeException.getStatus().getCode() != Code.RESOURCE_EXHAUSTED) {
-                    THROTTLED_LOGGER.warn(
-                        "Error on creating new process instance with business key {}",
-                        businessKey.get(),
-                        error);
-                  }
+                if (error != null && !ErrorType.isBackpressure(error)) {
+                  failureLogger.warn(
+                      "Error on creating new process instance with business key {}",
+                      businessKey.get(),
+                      error);
                 }
               });
         },
