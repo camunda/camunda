@@ -76,18 +76,34 @@ final class DbJobStateActivationScanTest {
   }
 
   @Test
-  void shouldUseOneSeekForDrainedIdlePoll() {
-    // given: a type with no jobs at all; the first poll drains (and sets) the flag
+  void shouldSkipSeekForKnownEmptyPriorityFamily() {
+    // given: the first poll establishes that both job indexes are empty
     final DirectBuffer type = wrapString("idle");
     poll(type, 10);
+    final double seeksBefore = ticker(RocksDbTickerMetricsDoc.NUMBER_DB_SEEK);
 
     // when
-    final double seeksBefore = ticker(RocksDbTickerMetricsDoc.NUMBER_DB_SEEK);
-    poll(type, 10);
-    final double seekDelta = ticker(RocksDbTickerMetricsDoc.NUMBER_DB_SEEK) - seeksBefore;
+    final var keys = poll(type, 10);
 
-    // then: one scan instead of the pre-fix two (Phase 1 + Phase 3)
-    assertThat(seekDelta).isEqualTo(1);
+    // then
+    assertThat(keys).isEmpty();
+    assertThat(ticker(RocksDbTickerMetricsDoc.NUMBER_DB_SEEK) - seeksBefore).isZero();
+  }
+
+  @Test
+  void shouldUseOneSeekForDrainedIdlePoll() {
+    // given: the legacy index is drained, but the priority index now contains another type
+    final DirectBuffer type = wrapString("idle");
+    poll(type, 10);
+    createJob(1L, wrapString("other"), 0);
+    final double seeksBefore = ticker(RocksDbTickerMetricsDoc.NUMBER_DB_SEEK);
+
+    // when
+    final var keys = poll(type, 10);
+
+    // then
+    assertThat(keys).isEmpty();
+    assertThat(ticker(RocksDbTickerMetricsDoc.NUMBER_DB_SEEK) - seeksBefore).isEqualTo(1);
   }
 
   @Test
