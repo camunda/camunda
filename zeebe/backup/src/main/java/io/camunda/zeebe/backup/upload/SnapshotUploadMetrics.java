@@ -15,17 +15,19 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Micrometer metrics for background and on-demand {@link SnapshotArchive} uploads.
  *
- * <p>Tracks the age of the newest archived snapshot alongside error, byte, snapshot count, and
- * duration meters. Before any snapshot has succeeded on the current leader, the age reference is
- * anchored at the first admitted upload attempt, so broken snapshot archiving (including an attempt
- * that never runs, stalls, fails, or waits for cluster history that never becomes available)
- * surfaces as monotonically increasing staleness rather than remaining silently at {@code 0}.
+ * <p>Tracks the age of the newest archived snapshot alongside error, byte, snapshot count,
+ * duration, and background outage meters. Before any snapshot has succeeded on the current leader,
+ * the age reference is anchored at the first admitted upload attempt, so broken snapshot archiving
+ * (including an attempt that never runs, stalls, fails, or waits for cluster history that never
+ * becomes available) surfaces as monotonically increasing staleness rather than remaining silently
+ * at {@code 0}.
  */
 public final class SnapshotUploadMetrics implements AutoCloseable {
 
@@ -36,7 +38,9 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
   private final Counter uploadedSnapshots;
   private final Timer uploadDuration;
   private final Gauge uploadedAgeSeconds;
+  private final Gauge outageGauge;
   private final AtomicReference<@Nullable Instant> ageReference = new AtomicReference<>();
+  private final AtomicLong outage = new AtomicLong();
 
   public SnapshotUploadMetrics(final MeterRegistry registry, final InstantSource clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
@@ -60,6 +64,11 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
     uploadedAgeSeconds =
         Gauge.builder("zeebe.backup.snapshot.uploaded.age.seconds", this::uploadedAgeSeconds)
             .description("Seconds elapsed since the last snapshot was archived to the object store")
+            .register(registry);
+    outageGauge =
+        Gauge.builder("zeebe.backup.snapshot.upload.outage", outage::get)
+            .description(
+                "1 while a background snapshot upload failure remains unresolved, 0 otherwise")
             .register(registry);
   }
 
@@ -89,6 +98,10 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
     ageReference.compareAndSet(null, clock.instant());
   }
 
+  void setOutage(final boolean active) {
+    outage.set(active ? 1L : 0L);
+  }
+
   private double uploadedAgeSeconds() {
     final var reference = ageReference.get();
     return reference == null
@@ -103,5 +116,6 @@ public final class SnapshotUploadMetrics implements AutoCloseable {
     registry.remove(uploadedSnapshots);
     registry.remove(uploadDuration);
     registry.remove(uploadedAgeSeconds);
+    registry.remove(outageGauge);
   }
 }

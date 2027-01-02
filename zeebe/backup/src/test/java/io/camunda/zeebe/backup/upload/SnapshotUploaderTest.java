@@ -89,6 +89,7 @@ final class SnapshotUploaderTest {
         .map(SnapshotManifest::snapshotId)
         .contains(snapshot.getId());
     assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
     assertThat(registry.get("zeebe.backup.snapshot.upload.snapshots").counter().count()).isOne();
   }
 
@@ -164,6 +165,7 @@ final class SnapshotUploaderTest {
     executor.runAll();
     assertThat(older.isReserved()).isTrue();
     assertThat(uploader.isHealthy()).isFalse();
+    assertThat(outageGauge()).isEqualTo(1.0);
     assertThat(registry.get("zeebe.backup.snapshot.upload.errors").counter().count()).isOne();
 
     // when - a newer snapshot is attempted right away and fails as well
@@ -176,6 +178,7 @@ final class SnapshotUploaderTest {
     assertThat(retries.delays.get(1)).isBetween(Duration.ofMillis(1600), Duration.ofMillis(2400));
     assertThat(older.isReserved()).isTrue();
     assertThat(newer.isReserved()).isTrue();
+    assertThat(outageGauge()).isEqualTo(1.0);
 
     // when - the store recovers and the retry is due
     store.failPutFile = false;
@@ -188,6 +191,7 @@ final class SnapshotUploaderTest {
     assertThat(older.isReserved()).isFalse();
     assertThat(newer.isReserved()).isFalse();
     assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
   }
 
   @Test
@@ -204,6 +208,7 @@ final class SnapshotUploaderTest {
     assertThat(isArchived(snapshot)).isFalse();
     assertThat(snapshot.isReserved()).isTrue();
     assertThat(uploader.isHealthy()).isFalse();
+    assertThat(outageGauge()).isEqualTo(1.0);
     assertThat(retries.delays).hasSize(1);
 
     // when
@@ -215,6 +220,7 @@ final class SnapshotUploaderTest {
     assertThat(isArchived(snapshot)).isTrue();
     assertThat(snapshot.isReserved()).isFalse();
     assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
   }
 
   @Test
@@ -317,11 +323,13 @@ final class SnapshotUploaderTest {
     assertThat(upload).isCompletedExceptionally();
     assertThat(store.putFiles).hasValue(1);
     assertThat(snapshot.isReserved()).isTrue();
+    assertThat(outageGauge()).isEqualTo(1.0);
     store.failPutFile = false;
     retries.fireAll();
     executor.runAll();
     assertThat(isArchived(snapshot)).isTrue();
     assertThat(snapshot.isReserved()).isFalse();
+    assertThat(outageGauge()).isZero();
     assertThat(uploader.closeAsync()).isCompleted();
   }
 
@@ -455,6 +463,7 @@ final class SnapshotUploaderTest {
     // then - snapshot stays reserved, uploader marks unhealthy and schedules a retry
     assertThat(snapshot.isReserved()).isTrue();
     assertThat(resilientUploader.isHealthy()).isFalse();
+    assertThat(outageGauge()).isEqualTo(1.0);
     assertThat(retries.due).hasSize(1);
 
     // when - executor recovers and retry fires
@@ -466,6 +475,7 @@ final class SnapshotUploaderTest {
     assertThat(isArchived(snapshot)).isTrue();
     assertThat(snapshot.isReserved()).isFalse();
     assertThat(resilientUploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
   }
 
   @Test
@@ -477,6 +487,7 @@ final class SnapshotUploaderTest {
     executor.runAll();
     assertThat(older.isReserved()).isTrue();
     assertThat(uploader.isHealthy()).isFalse();
+    assertThat(outageGauge()).isEqualTo(1.0);
     assertThat(retries.due).hasSize(1);
 
     // when - store recovers and uploadNow archives a newer snapshot directly
@@ -490,11 +501,108 @@ final class SnapshotUploaderTest {
     assertThat(older.isReserved()).isFalse();
     assertThat(newer.isReserved()).isFalse();
     assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
     final int putsAfterOnDemand = store.putFiles.get();
     retries.fireAll();
     executor.runAll();
     assertThat(store.putFiles.get()).isEqualTo(putsAfterOnDemand);
     assertThat(isArchived(older)).isFalse();
+  }
+
+  @Test
+  void shouldNotReportOutageWhenOnlyOnDemandUploadFails() {
+    // given - policy declines background upload, or only uploadNow is called
+    policyAllows.set(false);
+    store.failPutFile = true;
+    final var snapshot = snapshot(10);
+
+    // when
+    final var onDemand = uploader.uploadNow(snapshot);
+    executor.runAll();
+
+    // then - error counter increments, but background outage stays 0
+    assertThat(onDemand).isCompletedExceptionally();
+    assertThat(registry.get("zeebe.backup.snapshot.upload.errors").counter().count()).isOne();
+    assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
+    assertThat(retries.delays).isEmpty();
+  }
+
+  @Test
+  void shouldNotReportOutageWhenBackgroundUploadIsCancelledOnClose() throws Exception {
+    // given
+    final var snapshot = snapshot(10);
+    store.blockPutFile = true;
+    try (final var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      try {
+        final var blockingUploader = newUploader(threads);
+        blockingUploader.onNewSnapshot(snapshot);
+        assertThat(store.blocked.await(10, TimeUnit.SECONDS)).isTrue();
+
+        // when
+        blockingUploader.closeAsync().get(30, TimeUnit.SECONDS);
+
+        // then - shutdown cancellation neither counts as an error nor enters outage
+        assertThat(registry.get("zeebe.backup.snapshot.upload.errors").counter().count()).isZero();
+        assertThat(blockingUploader.isHealthy()).isTrue();
+        assertThat(outageGauge()).isZero();
+        assertThat(snapshot.isReserved()).isFalse();
+        assertThat(isArchived(snapshot)).isFalse();
+      } finally {
+        threads.shutdownNow();
+      }
+    }
+  }
+
+  @Test
+  void shouldNotReportOutageWhenFailingBackgroundUploadWasSupersededByArchivedSnapshot() {
+    // given - background slot joins older's in-flight upload before older executes
+    final var older = snapshot(10);
+    final var newer = snapshot(20);
+    final var olderUpload = uploader.uploadNow(older);
+    uploader.onNewSnapshot(older);
+    executor.runLast();
+
+    // when - a newer upload completes first, then older fails
+    final var newerUpload = uploader.uploadNow(newer);
+    executor.runLast();
+    assertThat(newerUpload).isCompleted();
+    assertThat(isArchived(newer)).isTrue();
+
+    store.failPutFile = true;
+    executor.runAll();
+
+    // then - superseded failure counts as an error but does not enter outage
+    assertThat(olderUpload).isCompletedExceptionally();
+    assertThat(registry.get("zeebe.backup.snapshot.upload.errors").counter().count()).isOne();
+    assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
+    assertThat(older.isReserved()).isFalse();
+    assertThat(newer.isReserved()).isFalse();
+  }
+
+  @Test
+  void shouldRecoverOutageWhenNewerBackgroundSnapshotSupersedesFailedAttempt() {
+    // given - older background snapshot fails and enters outage
+    store.failPutFile = true;
+    final var older = snapshot(10);
+    uploader.onNewSnapshot(older);
+    executor.runAll();
+    assertThat(uploader.isHealthy()).isFalse();
+    assertThat(outageGauge()).isEqualTo(1.0);
+
+    // when - store recovers and a newer background snapshot supersedes older
+    store.failPutFile = false;
+    final var newer = snapshot(20);
+    uploader.onNewSnapshot(newer);
+    executor.runAll();
+
+    // then - outage clears once newer archives
+    assertThat(isArchived(newer)).isTrue();
+    assertThat(older.isReserved()).isFalse();
+    assertThat(newer.isReserved()).isFalse();
+    assertThat(uploader.isHealthy()).isTrue();
+    assertThat(outageGauge()).isZero();
   }
 
   @Test
@@ -537,6 +645,10 @@ final class SnapshotUploaderTest {
 
   private TestPersistedSnapshot snapshot(final long index) {
     return TestPersistedSnapshot.create(tempDir, index);
+  }
+
+  private double outageGauge() {
+    return registry.get("zeebe.backup.snapshot.upload.outage").gauge().value();
   }
 
   private boolean isArchived(final PersistedSnapshot snapshot) {
