@@ -79,6 +79,12 @@ import org.slf4j.event.Level;
  * secret_id still counts as an attempt. That is kept per store and per node: a role shared by N
  * stores on M nodes is still tried N x M times per round, and a restart forgets it.
  *
+ * <p>{@link #close()} revokes the token in use with {@code auth/token/revoke-self}, except one
+ * given with the token method, which the store did not create. That is best effort, bounded by the
+ * call timeout, and a failure is only logged at DEBUG. A token is left to its TTL if it is a batch
+ * token, came from a sign-in under way at close, was replaced by a later sign-in, or the closing
+ * thread was interrupted.
+ *
  * <p>The credential is read on every attempt, so a file that appears late or is replaced is picked
  * up, and an environment variable never changes while the process runs. Logs hold no credential,
  * token or role, nor any part of Vault's answer: only HTTP statuses and the names of files and
@@ -281,17 +287,37 @@ final class HashiCorpVaultSession implements AutoCloseable {
     return vault;
   }
 
-  /** Stops signing in and drops the client. */
+  /**
+   * Stops signing in, releases the callers that wait for a sign-in, and revokes the token the store
+   * signed in with, except one given with the token method. Revoking is best effort: it is bounded
+   * by the call timeout, and what fails is only logged at DEBUG. Closing again does nothing.
+   */
   @Override
   public void close() {
     closed = true;
-    metrics.markClosed();
+    metrics.close();
     firstSignIn.complete(false);
     scheduler.shutdownNow();
-    current.set(null);
     // a request still queued was dropped by shutdownNow: its caller must not wait for it
     for (final var request : requests) {
       request.completeExceptionally(new SecretStoreUnavailableException(CLOSED));
+    }
+    // taken, not read: a second or concurrent close finds nothing and revokes nothing
+    final var vault = current.getAndSet(null);
+    if (vault != null && config.authMethod() != AuthMethod.TOKEN) {
+      revoke(vault);
+    }
+  }
+
+  private void revoke(final Vault vault) {
+    try {
+      clients.revokeSelf(vault);
+      LOG.debug("{} revoked its token", store);
+    } catch (final VaultException e) {
+      LOG.debug("{} could not revoke its token: {}", store, clients.describe(Context.REVOKE, e));
+    } catch (final RuntimeException e) {
+      // the call timeout, an interrupted caller or closed clients: close goes on, as for Vault's no
+      LOG.debug("{} could not revoke its token: {}", store, reason(e));
     }
   }
 

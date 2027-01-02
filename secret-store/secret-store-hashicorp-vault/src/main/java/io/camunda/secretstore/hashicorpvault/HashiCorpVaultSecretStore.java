@@ -147,9 +147,14 @@ public final class HashiCorpVaultSecretStore implements SecretStore {
     return resolver.namesPerCall();
   }
 
+  /** Synchronized, so a second caller cannot shut the clients down while the first revokes. */
   @Override
-  public void close() {
-    session.close();
-    clients.close();
+  public synchronized void close() {
+    try {
+      // before the clients: revoking the token is a call through them
+      session.close();
+    } finally {
+      clients.close();
+    }
   }
 }

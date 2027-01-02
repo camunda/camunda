@@ -18,7 +18,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The meters of one HashiCorp Vault store, tagged with its id and type. The physical tenant tag
- * comes from the registry the store is given, see {@link SecretStoreMetricsDoc}.
+ * comes from the registry the store is given, see {@link SecretStoreMetricsDoc}. {@link #close()}
+ * removes them from that registry.
  */
 final class HashiCorpVaultMetrics {
 
@@ -29,8 +30,10 @@ final class HashiCorpVaultMetrics {
   private static final double NANOS_PER_SECOND = 1_000_000_000d;
 
   private final LongSupplier nanoTime;
+  private final MeterRegistry registry;
   private final Counter signInFailures;
   private final Counter renewalFailures;
+  private final Gauge tokenRemaining;
 
   // the end of the token's lease on the System.nanoTime() clock, none before the first token, after
   // one that does not expire, and once closed. Immutable, so the scrape thread reads it whole
@@ -47,6 +50,7 @@ final class HashiCorpVaultMetrics {
   HashiCorpVaultMetrics(
       final MeterRegistry registry, final String storeId, final LongSupplier nanoTime) {
     this.nanoTime = nanoTime;
+    this.registry = registry;
     final var meter = SecretStoreMetricsDoc.SIGNIN_FAILURES;
     signInFailures =
         Counter.builder(meter.getName())
@@ -63,12 +67,13 @@ final class HashiCorpVaultMetrics {
             .register(registry);
     final var remaining = SecretStoreMetricsDoc.TOKEN_REMAINING;
     // the session holds this object, so the registry's weak reference lives as long as the store
-    Gauge.builder(remaining.getName(), this, HashiCorpVaultMetrics::remainingSeconds)
-        .description(remaining.getDescription())
-        .baseUnit(remaining.getBaseUnit())
-        .tag(SecretStoreKeyNames.STORE.asString(), storeId)
-        .tag(SecretStoreKeyNames.STORE_TYPE.asString(), STORE_TYPE)
-        .register(registry);
+    tokenRemaining =
+        Gauge.builder(remaining.getName(), this, HashiCorpVaultMetrics::remainingSeconds)
+            .description(remaining.getDescription())
+            .baseUnit(remaining.getBaseUnit())
+            .tag(SecretStoreKeyNames.STORE.asString(), storeId)
+            .tag(SecretStoreKeyNames.STORE_TYPE.asString(), STORE_TYPE)
+            .register(registry);
   }
 
   /** For a session that nobody scrapes: the meters exist, in a registry that is thrown away. */
@@ -100,9 +105,20 @@ final class HashiCorpVaultMetrics {
                 startedNanos + Math.min(leaseSeconds, MAX_LEASE_SECONDS) * 1_000_000_000L);
   }
 
-  /** The store is closed: it holds no token any more. */
-  void markClosed() {
+  /**
+   * The store is closed: it holds no token any more, and its meters are removed from the registry,
+   * so that no series is left behind. Counting afterwards is harmless, as a removed meter only
+   * keeps its own count. Closing again does nothing: a store registered under the same ids since
+   * then would lose its meters to a second removal.
+   */
+  synchronized void close() {
+    if (closed) {
+      return;
+    }
     closed = true;
+    registry.remove(signInFailures);
+    registry.remove(renewalFailures);
+    registry.remove(tokenRemaining);
   }
 
   private double remainingSeconds() {

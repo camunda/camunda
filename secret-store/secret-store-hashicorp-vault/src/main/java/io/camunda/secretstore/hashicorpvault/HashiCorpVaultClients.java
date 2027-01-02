@@ -267,6 +267,23 @@ final class HashiCorpVaultClients implements AutoCloseable {
   }
 
   /**
+   * Asks Vault to revoke the token of {@code vault}, which ends it before its TTL.
+   *
+   * @throws VaultException if Vault answers anything but 204. The message is the driver's for an
+   *     HTTP error and embeds Vault's answer, so a caller must not log or wrap it.
+   * @throws SecretStoreUnavailableException past the call timeout, if the caller is interrupted, or
+   *     if the clients are closed
+   */
+  void revokeSelf(final Vault vault) throws VaultException {
+    bounded(
+        "revoke the token",
+        () -> {
+          vault.auth().revokeSelf();
+          return Boolean.TRUE;
+        });
+  }
+
+  /**
    * The exception for a call that failed for {@code reason}, which must hold no part of Vault's
    * answer: only a status or the kind of I/O failure, as {@link #describe} gives.
    */
@@ -336,6 +353,14 @@ final class HashiCorpVaultClients implements AutoCloseable {
             case 503 -> SEALED_OR_NOT_READY;
             default -> null;
           };
+      case REVOKE ->
+          switch (status) {
+            case 403 ->
+                "Vault no longer accepts the token (already revoked or ended), or its policy lacks"
+                    + " update on auth/token/revoke-self";
+            case 503 -> SEALED_OR_NOT_READY;
+            default -> null;
+          };
       case LOOKUP ->
           switch (status) {
             case 403 ->
@@ -371,6 +396,7 @@ final class HashiCorpVaultClients implements AutoCloseable {
   enum Context {
     SIGN_IN,
     RENEW,
+    REVOKE,
     LOOKUP
   }
 

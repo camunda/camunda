@@ -1279,6 +1279,13 @@ public class Secrets {
    * {@code camunda.secret.store.signin.failures}, {@code
    * camunda.secret.store.token.renewal.failures} and {@code camunda.secret.store.token.remaining}.
    *
+   * <p>When the store is closed it asks Vault to revoke its token ({@code auth/token/revoke-self},
+   * which the {@code default} policy allows), waiting at most the call timeout for each store, and
+   * removes its meters. A token given with the {@code token} method is never revoked. Revoking is
+   * best effort: a failure is only logged at DEBUG, and that token then lasts until its TTL, as
+   * does a batch token, one issued to a sign-in that was under way, one that a later sign-in
+   * replaced, and any token when the thread that closes the store is interrupted.
+   *
    * <p>Do not use a token limited in its uses ({@code token_num_uses}): the check and every 403 use
    * it up. A store that signs in with AppRole or Kubernetes passes a 403 on as access denied for
    * the first 30 seconds of a token, then signs in again; a store that reads its token from a file

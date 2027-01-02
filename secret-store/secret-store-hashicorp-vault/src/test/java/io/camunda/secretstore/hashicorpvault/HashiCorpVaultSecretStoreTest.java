@@ -14,11 +14,15 @@ import static org.awaitility.Awaitility.await;
 
 import io.camunda.secretstore.SecretStoreUnavailableException;
 import io.camunda.zeebe.test.util.logging.LogCapturer;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.logging.log4j.Level;
 import org.jspecify.annotations.Nullable;
@@ -26,6 +30,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class HashiCorpVaultSecretStoreTest {
+
+  private static final String REVOKE = "/v1/auth/token/revoke-self";
 
   @TempDir private Path tempDir;
 
@@ -206,7 +212,7 @@ final class HashiCorpVaultSecretStoreTest {
           .hasMessageContaining("closed");
       assertThatThrownBy(() -> clients.get().bounded("check", () -> "unused"))
           .isInstanceOf(SecretStoreUnavailableException.class);
-      assertThat(registry.get("camunda.secret.store.token.remaining").gauge().value()).isNaN();
+      assertThat(registry.getMeters()).as("meters of a store that was never returned").isEmpty();
       await()
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(
@@ -215,6 +221,72 @@ final class HashiCorpVaultSecretStoreTest {
                       .extracting(Thread::getName)
                       .noneMatch(name -> name.contains("tenant-x-store-y")));
     }
+  }
+
+  @Test
+  void shouldRevokeItsTokenAndRemoveItsMetersWhenClosed() throws Exception {
+    // given: a store that signed in, so it holds a token and has registered its meters
+    final var registry = new SimpleMeterRegistry();
+    try (final var vault = StubVault.http().answering(REVOKE, 204, "");
+        final var store = signedInStoreAt(vault, registry)) {
+      assertThat(registry.getMeters()).as("meters while open").hasSize(3);
+
+      // when
+      store.close();
+
+      // then
+      assertThat(revocations(vault)).as("requests to revoke the token").hasSize(1);
+      assertThat(registry.getMeters()).as("meters left after close").isEmpty();
+    }
+  }
+
+  @Test
+  void shouldFinishRevokingWhenClosedAgainWhileItRuns() throws Exception {
+    // given: a slow revocation that the first close is waiting for
+    try (final var vault =
+            StubVault.http()
+                .answering(REVOKE, 204, "")
+                .delayingAnswers(REVOKE, Duration.ofSeconds(1));
+        final var store = signedInStoreAt(vault, new SimpleMeterRegistry());
+        final var log = LogCapturer.capturing(HashiCorpVaultSession.class, Level.DEBUG)) {
+      final var first = CompletableFuture.runAsync(store::close);
+      await().atMost(Duration.ofSeconds(10)).until(() -> !revocations(vault).isEmpty());
+
+      // when: a second close, which must not shut the clients down under the revocation
+      store.close();
+
+      // then
+      first.get(10, TimeUnit.SECONDS);
+      assertThat(log.messagesAt(Level.DEBUG))
+          .anyMatch(message -> message.contains("revoked its token"))
+          .noneMatch(message -> message.contains("could not revoke its token"));
+    }
+  }
+
+  private static List<StubVault.Request> revocations(final StubVault vault) {
+    return vault.requests().stream().filter(r -> r.rawPath().startsWith(REVOKE)).toList();
+  }
+
+  /** A store that has signed in, with an identity no other test's threads share. */
+  private static HashiCorpVaultSecretStore signedInStoreAt(
+      final StubVault vault, final MeterRegistry registry) {
+    final var store =
+        HashiCorpVaultSecretStore.fromConfig(
+            new StoreIdentity("tenant-r", "store-r"),
+            TestConfig.at(vault.address("http")).appRole("r", null, "SECRET_ID").build(),
+            name -> "the-secret-id",
+            registry,
+            StartupCheck.NONE);
+    try {
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .ignoreException(SecretStoreUnavailableException.class)
+          .untilAsserted(() -> store.resolve(Set.of()));
+    } catch (final Throwable e) {
+      store.close();
+      throw e;
+    }
+    return store;
   }
 
   private static HashiCorpVaultSecretStore fromConfigAt(
