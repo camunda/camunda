@@ -42,4 +42,6 @@ public interface ScheduledTaskState {
   HubEventState getHubEventState();
 
   PolicyUpdateState getPolicyUpdateState();
+
+  StorageOrdinalManagementState getStorageOrdinalManagementState();
 }

@@ -127,4 +127,8 @@ public interface ProcessingState extends StreamProcessorLifecycleAware {
   ProbeState getProbeState();
 
   CaseState getCaseState();
+
+  StorageOrdinalManagementState getStorageOrdinalManagementState();
+
+  StorageOrdinalPartitionState getStorageOrdinalPartitionState();
 }

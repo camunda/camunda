@@ -165,6 +165,9 @@ final class TestSupport {
             // no templates yet, they come with the probe export (#68870)
             ValueType.PROBE,
             ValueType.PROBE_BATCH,
+            // no template yet, the storage ordinal export comes later
+            ValueType.STORAGE_ORDINAL_MANAGEMENT,
+            ValueType.STORAGE_ORDINAL_PARTITION,
             // the behavior version commit, exporting it is not part of 8.11
             ValueType.CLUSTER_BEHAVIOR);
     return EnumSet.complementOf(excludedValueTypes).stream();
