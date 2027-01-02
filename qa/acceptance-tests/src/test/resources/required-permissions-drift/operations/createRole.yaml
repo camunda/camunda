@@ -1,0 +1,6 @@
+request:
+  method: POST
+  path: /v2/roles
+  body:
+    roleId: drift-{uuid}
+    name: r

@@ -1,0 +1,4 @@
+request:
+  method: POST
+  path: /v2/users/search
+  body: {}

@@ -1,0 +1,3 @@
+request:
+  method: DELETE
+  path: /v2/roles/{fresh.role.id}
