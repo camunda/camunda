@@ -51,14 +51,21 @@ class ProcessInstancesSelection {
   init() {
     this.autorunDisposer = autorun(() => {
       const {selectionMode, selectedProcessInstanceIds} = this.state;
-      const {totalProcessInstancesCount} = this.runtime;
+      const {
+        totalProcessInstancesCount,
+        visibleIds,
+        hasMoreTotalProcessInstances,
+      } = this.runtime;
+      const visibleIdSet = new Set(visibleIds);
 
       if (
         (selectionMode === 'EXCLUDE' &&
           selectedProcessInstanceIds.length === 0) ||
         (selectionMode === 'INCLUDE' &&
           selectedProcessInstanceIds.length === totalProcessInstancesCount &&
-          totalProcessInstancesCount !== 0)
+          totalProcessInstancesCount !== 0 &&
+          !hasMoreTotalProcessInstances &&
+          selectedProcessInstanceIds.every((id) => visibleIdSet.has(id)))
       ) {
         this.#setMode('ALL');
         this.#setSelectedProcessInstanceIds([]);

@@ -151,3 +151,70 @@ describe('ProcessInstancesSelection - isSelectedProcessInstanceCountTruncated', 
     ).toBe(false);
   });
 });
+
+describe('ProcessInstancesSelection - auto-switch to ALL mode', () => {
+  beforeEach(() => {
+    processInstancesSelectionStore.reset();
+    processInstancesSelectionStore.init();
+  });
+
+  afterEach(() => {
+    processInstancesSelectionStore.reset();
+  });
+
+  it('should not switch to ALL mode when ticked instances finish and remaining row count equals ticked count', () => {
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 4,
+      hasMoreTotalProcessInstances: false,
+      visibleIds: ['1', '2', '3', '4'],
+      visibleRunningIds: ['1', '2', '3', '4'],
+    });
+    processInstancesSelectionStore.selectProcessInstance('1');
+    processInstancesSelectionStore.selectProcessInstance('2');
+
+    // Ticked instances 1 and 2 finish while the batch dialog is open, leaving 2 unticked rows
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 2,
+      hasMoreTotalProcessInstances: false,
+      visibleIds: ['3', '4'],
+      visibleRunningIds: ['3', '4'],
+    });
+
+    expect(processInstancesSelectionStore.state.selectionMode).toBe('INCLUDE');
+    expect(
+      processInstancesSelectionStore.state.selectedProcessInstanceIds,
+    ).toEqual(['1', '2']);
+  });
+
+  it('should switch to ALL mode when every visible instance is individually selected', () => {
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 2,
+      hasMoreTotalProcessInstances: false,
+      visibleIds: ['1', '2'],
+      visibleRunningIds: ['1', '2'],
+    });
+    processInstancesSelectionStore.selectProcessInstance('1');
+    processInstancesSelectionStore.selectProcessInstance('2');
+
+    expect(processInstancesSelectionStore.state.selectionMode).toBe('ALL');
+    expect(
+      processInstancesSelectionStore.state.selectedProcessInstanceIds,
+    ).toEqual([]);
+  });
+
+  it('should not switch to ALL mode when total count is truncated even if all selected instances are visible', () => {
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 2,
+      hasMoreTotalProcessInstances: true,
+      visibleIds: ['1', '2'],
+      visibleRunningIds: ['1', '2'],
+    });
+    processInstancesSelectionStore.selectProcessInstance('1');
+    processInstancesSelectionStore.selectProcessInstance('2');
+
+    expect(processInstancesSelectionStore.state.selectionMode).toBe('INCLUDE');
+    expect(
+      processInstancesSelectionStore.state.selectedProcessInstanceIds,
+    ).toEqual(['1', '2']);
+  });
+});
