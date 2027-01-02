@@ -353,6 +353,55 @@ class SegmentsManagerTest {
   }
 
   @Test
+  void shouldNotIncludeSegmentsCreatedAfterGettingTailSegments() {
+    // given
+    final var segmentsManager = journalFactory.segmentsManager(directory);
+    try (final var journal = journalFactory.journal(segmentsManager)) {
+      journal.append(journalFactory.entry());
+      final var tailSegments = segmentsManager.getTailSegments(1);
+
+      // when - the next record does not fit and rolls over into a new segment
+      journal.append(journalFactory.entry());
+
+      // then - e.g. a flush iterating the tail segments does not reach the new segment, which may
+      // hold records appended after the flush already flushed the previous segment
+      assertThat(tailSegments.keySet()).containsExactly(1L);
+      assertThat(segmentsManager.getTailSegments(1).keySet()).containsExactly(1L, 2L);
+    }
+  }
+
+  @Test
+  void shouldNotSkipTheFirstUnflushedSegmentWhenRollingOverDuringLookup() {
+    // given - roll over between checking the current segment's index and returning it
+    final var factory = new TestJournalFactory(2);
+    final var loader = Mockito.spy(factory.segmentLoader());
+    Mockito.doAnswer(call -> Mockito.spy((Segment) call.callRealMethod()))
+        .when(loader)
+        .createSegment(Mockito.any(), Mockito.any(), Mockito.anyLong(), Mockito.any());
+    segments = factory.segmentsManager(directory, loader);
+    try (final var journal = factory.journal(segments)) {
+      journal.append(factory.entry());
+      journal.append(factory.entry());
+      final var first = Objects.requireNonNull(segments.getCurrentSegment());
+      Mockito.doAnswer(
+              call -> {
+                journal.append(factory.entry());
+                return call.callRealMethod();
+              })
+          .doCallRealMethod()
+          .when(first)
+          .index();
+
+      // when
+      final var tail = segments.getTailSegments(2);
+
+      // then
+      assertThat(segments.getCurrentSegment()).isNotSameAs(first);
+      assertThat(tail.get(tail.firstKey())).isSameAs(first);
+    }
+  }
+
+  @Test
   void shouldForceNewFirstSegmentBeforeDeletingOldSegmentsOnReset() {
     // given - a journal whose segments are spied on, including the one the reset creates
     final var loader = Mockito.spy(journalFactory.segmentLoader());

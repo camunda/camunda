@@ -50,7 +50,6 @@ public final class SegmentedJournal implements Journal {
   private final SegmentedJournalWriter writer;
   private final StampedLock rwlock = new StampedLock();
   private final SegmentsManager segments;
-  private final JournalMetaStore metaStore;
 
   SegmentedJournal(
       final JournalIndex journalIndex,
@@ -60,7 +59,7 @@ public final class SegmentedJournal implements Journal {
     this.journalMetrics = Objects.requireNonNull(journalMetrics, "must specify journal metrics");
     this.journalIndex = Objects.requireNonNull(journalIndex, "must specify a journal index");
     this.segments = Objects.requireNonNull(segments, "must specify a journal segments manager");
-    this.metaStore = Objects.requireNonNull(metaStore, "must specify a journal meta store");
+    Objects.requireNonNull(metaStore, "must specify a journal meta store");
     this.segments.open();
     writer = new SegmentedJournalWriter(segments, metaStore, journalMetrics);
   }
@@ -155,6 +154,13 @@ public final class SegmentedJournal implements Journal {
   }
 
   @Override
+  public long getLastFlushedIndex() {
+    // Only records in this journal count. A reset clears the stored index, so on restart
+    // the empty prefix still ends immediately before the first record.
+    return Math.max(writer.getLastFlushedIndex(), getFirstIndex() - 1);
+  }
+
+  @Override
   public boolean isEmpty() {
     return writer.getNextIndex() - getFirstIndex() == 0;
   }
@@ -170,18 +176,13 @@ public final class SegmentedJournal implements Journal {
       // grabbing the read lock here will prevent write-exclusive operations such as deleteAfter and
       // reset from modifying the segments, allowing us to properly determine which segments must be
       // flushed. contention is quite low as it only contends with deleteAfter, deleteUntil, and
-      // reset, all operations which do not run often, and not on the hot path. in the case where
-      // flushing is synchronous on the raft thread (the default), then all these operations run
-      // sequentially anyway, meaning there is virtually no contention
+      // reset, all operations which do not run often, and not on the hot path.
       final var stamp = rwlock.readLock();
       try {
+        // also stores the last flushed index, which must happen under the lock as well
         writer.flush();
       } finally {
         rwlock.unlockRead(stamp);
-      }
-    } finally {
-      if (writer.getLastFlushedIndex() > 0) {
-        metaStore.storeLastFlushedIndex((writer.getLastFlushedIndex()));
       }
     }
   }
