@@ -420,6 +420,26 @@ final class MarkerIndexTest {
         .hasMessageContaining("corrupt");
   }
 
+  @Test
+  void shouldReadIndexedMarkersWithoutTouchingCorruptBody() throws IOException {
+    // given - an indexed segment whose compressed body is corrupted
+    checkpoint(
+        10,
+        CheckpointIntent.CREATE,
+        new CheckpointRecord().setCheckpointId(42).setCheckpointType(CheckpointType.MARKER));
+    checkpoint(11, CheckpointIntent.CREATED, marker(42, 100));
+    final var segment = upload(10, 11);
+    assertThat(segment.metadata().unknown()).containsKey(MARKER_INDEX);
+    final var key = store.list(LOG.segmentsPrefix(HISTORY), null, 10).getFirst().key();
+    final var bytes = store.get(key).orElseThrow();
+    bytes[0] ^= 1;
+    store.put(key, bytes);
+
+    // when / then - reads only from the marker index without falling back to the corrupt body
+    assertThat(markers(10, 11)).containsExactly(new Marker(11, 42, 100, 1234, 3));
+    assertThat(store.bodyReads).isZero();
+  }
+
   private List<Marker> markers(final long from, final long to) {
     final var result = new ArrayList<Marker>();
     new BackupLogView(store).streamMarkers(LOG, HISTORY, from, to, result::add);

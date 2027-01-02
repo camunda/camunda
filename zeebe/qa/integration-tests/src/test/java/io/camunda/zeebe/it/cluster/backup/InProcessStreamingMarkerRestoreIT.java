@@ -28,6 +28,7 @@ import io.camunda.zeebe.backup.api.BackupStore;
 import io.camunda.zeebe.backup.common.BackupMetadata.CheckpointEntry;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupConfig;
 import io.camunda.zeebe.backup.filesystem.FilesystemBackupStore;
+import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.management.cluster.BrokerState;
 import io.camunda.zeebe.management.cluster.PartitionState;
 import io.camunda.zeebe.management.cluster.PartitionStateCode;
@@ -116,6 +117,8 @@ final class InProcessStreamingMarkerRestoreIT {
 
     // then - new instances on every partition are processed after the restored ones
     assertOnlyInstancesRestored(broker, restore.restored(), restore.discarded());
+    MarkerRestoreSupport.assertRestoredJournalsEndedAtMarkerCommand(
+        broker, restore.markerEvidence());
   }
 
   @Test
@@ -172,9 +175,12 @@ final class InProcessStreamingMarkerRestoreIT {
     assertThat(backupActuator.list())
         .describedAs("no backup is taken after the first one")
         .hasSize(1);
+    final var markerEvidence =
+        MarkerRestoreSupport.awaitAndAssertSegmentMarkerParity(
+            broker, store, PARTITION_COUNT, marker.checkpointId());
 
     restoreInRecoveryMode(from, marker.checkpointTimestamp());
-    return new MarkerRestore(from, createdUntilMarker, createdAfterMarker);
+    return new MarkerRestore(from, createdUntilMarker, createdAfterMarker, markerEvidence);
   }
 
   /** Restores the time range {@code [from, to]} in recovery mode and waits for the partitions. */
@@ -274,5 +280,9 @@ final class InProcessStreamingMarkerRestoreIT {
    * A restore up to a marker after the last backup: the time range it restored from, and the
    * instances created up to the marker it keeps and after the marker it discards.
    */
-  private record MarkerRestore(Instant from, List<String> restored, List<String> discarded) {}
+  private record MarkerRestore(
+      Instant from,
+      List<String> restored,
+      List<String> discarded,
+      Map<Integer, BackupSegmentEntry> markerEvidence) {}
 }

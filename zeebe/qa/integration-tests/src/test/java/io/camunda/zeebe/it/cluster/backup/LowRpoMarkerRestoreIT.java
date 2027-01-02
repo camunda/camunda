@@ -88,6 +88,9 @@ final class LowRpoMarkerRestoreIT {
   void shouldRestoreToAMarkerAfterTheLastBackupWithTheRestoreApp() throws Exception {
     // given
     final var history = takeBackupAndMarkerAfterIt();
+    final var markerEvidence =
+        MarkerRestoreSupport.awaitAndAssertSegmentMarkerParity(
+            broker, store, PARTITION_COUNT, history.marker().checkpointId());
 
     // when
     MarkerRestoreSupport.restoreWithRestoreApp(
@@ -95,6 +98,7 @@ final class LowRpoMarkerRestoreIT {
 
     // then
     assertOnlyInstancesRestored(broker, history.createdUntilMarker(), history.createdAfterMarker());
+    MarkerRestoreSupport.assertRestoredJournalsEndedAtMarkerCommand(broker, markerEvidence);
   }
 
   @Test
