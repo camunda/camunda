@@ -54,9 +54,14 @@ import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.agrona.DirectBuffer;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class BackupLogViewTest {
 
@@ -1550,6 +1555,170 @@ final class BackupLogViewTest {
     }
   }
 
+  /**
+   * Both contiguity walks through objects that hold some of the same entries. They read footers
+   * only, however the objects overlap.
+   */
+  @Nested
+  final class OverlappingObjects {
+
+    @BeforeEach
+    void setUp() {
+      putRoot(memory, H0);
+    }
+
+    @AfterEach
+    void shouldHaveReadNoBody() {
+      assertThat(store.partialReads()).isZero();
+      assertThat(store.bodyReads()).isZero();
+    }
+
+    @Test
+    void shouldContinueThroughUploadsResumedFromAnOlderIndex() {
+      // given - after a failover, entries 3 and 4 were uploaded again together with entry 5
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log.subList(0, 2));
+      put(memory, H0, log.subList(2, 4));
+      put(memory, H0, log.subList(2, 5));
+      put(memory, H0, log.subList(5, 10));
+
+      // when / then
+      assertReaches(2, 10, 10);
+    }
+
+    @Test
+    void shouldContinueThroughRollupMixedWithObjectsItReplaces() {
+      // given - some objects a rollup of [1, 90] replaced are still listed, and an object resumed
+      // from an older index overlaps the rollup's end
+      final var log = entries(1, 1, 120, 0);
+      put(memory, H0, log.subList(50, 60));
+      put(memory, H0, log.subList(60, 80));
+      put(memory, H0, log.subList(0, 90));
+      put(memory, H0, log.subList(85, 100));
+      put(memory, H0, log.subList(100, 120));
+
+      // when / then - for each position, the walks start in and pass different objects
+      for (final long position : List.of(1L, 55L, 79L, 88L, 95L)) {
+        assertReaches(position, 120, 120);
+      }
+    }
+
+    @Test
+    void shouldContinueWhenAnEarlierWindowEndsWithAnObjectHoldingLaterOnes() {
+      // given - the walk back finds [9, 10] and [7, 8] before the rollup, which holds [7, 8] too
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log.subList(6, 8));
+      put(memory, H0, log.subList(0, 9));
+      put(memory, H0, log.subList(8, 10));
+
+      // when / then
+      assertReaches(2, 10, 10);
+    }
+
+    @Test
+    void shouldNotNeedTheBodyOfAnObjectHoldingAllOfTheOneBefore() {
+      // given - only the body of [7, 8] is damaged, which streaming does not read, as it reads the
+      // rollup instead
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log.subList(6, 7));
+      final var damaged = put(memory, H0, log.subList(6, 8));
+      final var bytes = memory.get(damaged).orElseThrow();
+      bytes[20] ^= 0x01;
+      memory.put(damaged, bytes);
+      put(memory, H0, log.subList(8, 10), FIRST);
+      put(memory, H0, log, LAST);
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, 10, 7)).isTrue();
+      final List<BackupSegmentEntry> streamed = new ArrayList<>();
+      new BackupLogView(memory).streamIndexRange(LOG_ID, H0, 1, 10, collectInto(streamed));
+      assertThat(streamed).containsExactlyElementsOf(log);
+    }
+
+    @Test
+    void shouldStopAtAMissingEntryAfterAnOverlap() {
+      // given - entry 6 was never uploaded
+      final var log = entries(1, 1, 10, 0);
+      put(memory, H0, log.subList(0, 4));
+      put(memory, H0, log.subList(2, 5));
+      put(memory, H0, log.subList(6, 10));
+
+      // when / then
+      assertStopsAt(2, 10, 5);
+    }
+
+    @ParameterizedTest(name = "position {0} after {1} recordless entries both objects hold")
+    @CsvSource({"7, 0", "5, 0", "7, 1", "5, 1"})
+    void shouldStopWherePositionsDoNotContinueAfterAnOverlap(
+        final int position, final int recordless) {
+      // given - every entry is uploaded, but position 6 is skipped, or position 5 repeated
+      final var log = new ArrayList<>(entries(1, 1, 5, 0));
+      log.addAll(recordless(6, 5 + recordless));
+      final int next = log.size() + 1;
+      put(memory, H0, log.subList(0, 4));
+      put(memory, H0, log.subList(2, log.size()));
+      if (recordless > 0) {
+        put(memory, H0, recordless(6, 5 + recordless));
+      }
+      put(memory, H0, entries(next, position, 5, 0));
+
+      // when / then
+      assertStopsAt(2, next + 4, 5);
+    }
+
+    @Test
+    void shouldStopAtAnOverlappingObjectEndingBeforeThePositionReached() {
+      // given - the footers tell that the objects contradict each other
+      put(memory, H0, entries(1, 1, 4, 0));
+      put(memory, H0, entries(3, 1, 3, 0));
+
+      // when / then
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, 2, 5)).hasValue(4);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldNotTakeARepeatedPositionForTheAnchor(final boolean gap) {
+      // given - an entry after the anchor at position 2, or after a gap following it, repeats it
+      final int next = gap ? 4 : 3;
+      final var log = entries(next, 2, 9, 0);
+      put(memory, H0, entries(1, 1, 2, 0));
+      put(memory, H0, log.subList(0, 2));
+      put(memory, H0, log.subList(1, 3));
+      put(memory, H0, log.subList(3, 9));
+
+      // when / then
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, next + 8, 2)).isFalse();
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, 2, next + 8)).isEmpty();
+    }
+
+    @Test
+    void shouldPassARepeatedPositionBeforeTheAnchor() {
+      // given - entry 3 repeats position 2, but the anchor at position 4 follows at entry 5
+      put(memory, H0, entries(1, 1, 2, 0));
+      put(memory, H0, entries(3, 2, 2, 0));
+      put(memory, H0, entries(5, 4, 4, 0));
+      put(memory, H0, entries(9, 8, 8, 0));
+
+      // when / then
+      assertReaches(4, 16, 15);
+    }
+
+    private void assertReaches(
+        final long position, final long maxIndex, final long expectedPosition) {
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, maxIndex, position)).isTrue();
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, position, maxIndex))
+          .hasValue(expectedPosition);
+    }
+
+    private void assertStopsAt(
+        final long position, final long maxIndex, final long expectedPosition) {
+      assertThat(view().hasContiguousCoverageBackTo(LOG_ID, H0, 1, maxIndex, position)).isFalse();
+      assertThat(view().contiguousPositionFrom(LOG_ID, H0, 1, position, maxIndex))
+          .hasValue(expectedPosition);
+    }
+  }
+
   /** Records reads of the backing store and injects failures or pauses into them. */
   private static final class RecordingStore extends ForwardingObjectStore {
 
@@ -1559,6 +1728,7 @@ final class BackupLogViewTest {
     private final Map<String, BodyFailure> bodyFailures = new ConcurrentHashMap<>();
     private final List<String> listCursors = new CopyOnWriteArrayList<>();
     private final AtomicInteger listCalls = new AtomicInteger();
+    private final AtomicInteger partialReads = new AtomicInteger();
     private volatile Runnable beforeGetRange = () -> {};
 
     private RecordingStore(final ObjectStore delegate) {
@@ -1571,12 +1741,21 @@ final class BackupLogViewTest {
       return counts;
     }
 
+    int bodyReads() {
+      return bodyReads.values().stream().mapToInt(AtomicInteger::get).sum();
+    }
+
     int bodyReads(final String key) {
       return bodyReads.getOrDefault(key, new AtomicInteger()).get();
     }
 
     List<String> listCursors() {
       return List.copyOf(listCursors);
+    }
+
+    /** Range reads ending before the footer, which every read of an object's tail includes. */
+    int partialReads() {
+      return partialReads.get();
     }
 
     int listCalls() {
@@ -1609,6 +1788,9 @@ final class BackupLogViewTest {
       }
       getRanges.computeIfAbsent(key, ignored -> new AtomicInteger()).incrementAndGet();
       beforeGetRange.run();
+      if (offset + length < super.get(key).map(bytes -> bytes.length).orElse(0)) {
+        partialReads.incrementAndGet();
+      }
       final var failures = getRangeFailures.get(key);
       if (failures != null && failures.getAndDecrement() > 0) {
         throw new IllegalStateException("503 Service Unavailable");

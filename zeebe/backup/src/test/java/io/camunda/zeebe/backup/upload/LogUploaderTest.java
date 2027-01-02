@@ -32,6 +32,7 @@ import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.IndexRange;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.LogUploader.InitialUploadStart;
@@ -39,6 +40,7 @@ import io.camunda.zeebe.backup.upload.LogUploader.Options;
 import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
 import io.camunda.zeebe.journal.JournalReader;
 import io.camunda.zeebe.journal.JournalRecord;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
@@ -79,6 +81,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.LongStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -1088,6 +1091,44 @@ final class LogUploaderTest {
     assertThat(recovered.position().index()).isEqualTo(6L);
     assertThat(metrics.lagBytes()).isZero();
     assertThat(metrics.lagSeconds()).isZero();
+  }
+
+  @Test
+  void shouldKeepLogContiguousWhenANewLeaderMissedTheLastProgress() throws IOException {
+    // given - the follower last saw progress through 2, but the old leader uploaded through 4
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 10);
+    final var followerProgress = newProgress();
+    final var oldLeader = uploader(store, journal).build();
+    followerProgress.applyReplicated(upload(oldLeader, 2L).position(), -1L);
+    upload(oldLeader, 4L);
+
+    // when - the follower becomes leader and uploads the rest
+    final var newLeader = uploader(store, journal).progress(followerProgress).build();
+    upload(newLeader, 5L);
+    upload(newLeader, 10L);
+
+    // then - entries 3 and 4 were uploaded twice, and the log is contiguous as it streams
+    assertThat(footers(store))
+        .extracting(BackupSegmentFooter::indices)
+        .containsExactly(
+            new IndexRange(1, 2),
+            new IndexRange(3, 4),
+            new IndexRange(3, 5),
+            new IndexRange(6, 10));
+    final var view = new io.camunda.zeebe.backup.log.BackupLogView(store);
+    assertThat(view.hasContiguousCoverageBackTo(LOG_ID, HISTORY_ID, 1, 10, 2)).isTrue();
+    assertThat(view.contiguousPositionFrom(LOG_ID, HISTORY_ID, 1, 2, 10)).hasValue(10L);
+    final var streamed = new ArrayList<DirectBuffer>();
+    view.streamIndexRange(
+        LOG_ID,
+        HISTORY_ID,
+        1,
+        10,
+        entry -> streamed.add(BufferUtil.cloneBuffer(entry.copy().serializedRecord())));
+    assertThat(streamed)
+        .containsExactlyElementsOf(
+            LongStream.rangeClosed(1, 10).mapToObj(journal::serializedRecord).toList());
   }
 
   @Test
