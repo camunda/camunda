@@ -7,6 +7,15 @@
  */
 
 import {renderWithRouter} from '#/vitest-modules/render-with-router';
+import {
+	Outlet,
+	RouterProvider,
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+} from '@tanstack/react-router';
+import {render} from 'vitest-browser-react';
 import {describe, expect, vi} from 'vitest';
 import {userEvent} from 'vitest/browser';
 import {it} from '#/vitest-modules/test-extend';
@@ -29,18 +38,46 @@ describe('<TaskDetailsTaskErrorPage />', () => {
 		await expect.element(screen.getByRole('button', {name: 'Try again'})).toBeVisible();
 	});
 
-	it('should reset the error boundary and invalidate the router when clicking Try again', async () => {
-		const reset = vi.fn();
-		const screen = await renderWithRouter(
-			() => <TaskDetailsTaskErrorPage error={networkError()} info={{componentStack: ''}} reset={reset} />,
-			{path: '/tasklist/$userTaskKey', initialEntry: '/tasklist/2251799813685281'},
-		);
-		const invalidateSpy = vi.spyOn(screen.router, 'invalidate');
+	it('should re-run the failed route loader and render task content after clicking Try again', async () => {
+		let attempts = 0;
+		const fetchVariables = vi.fn(async () => {
+			attempts += 1;
+			if (attempts === 1) {
+				throw {
+					variant: 'failed-response',
+					response: new Response(null, {status: 500}),
+					networkError: null,
+				};
+			}
+			return {items: [{name: 'orderId', value: '"42"'}]};
+		});
+
+		const rootRoute = createRootRoute({
+			component: () => <Outlet />,
+		});
+		const taskRoute = createRoute({
+			getParentRoute: () => rootRoute,
+			path: '/tasklist/$userTaskKey',
+			loader: fetchVariables,
+			errorComponent: TaskDetailsTaskErrorPage,
+			component: () => <div data-testid="task-content">Task loaded</div>,
+		});
+		const router = createRouter({
+			routeTree: rootRoute.addChildren([taskRoute]),
+			history: createMemoryHistory({initialEntries: ['/tasklist/2251799813685281']}),
+			defaultPendingMinMs: 0,
+		});
+
+		await router.load();
+		const screen = await render(<RouterProvider router={router} />);
+
+		await expect.element(screen.getByText(/couldn't fetch the task variables/i)).toBeVisible();
+		expect(fetchVariables).toHaveBeenCalledTimes(1);
 
 		await userEvent.click(screen.getByRole('button', {name: 'Try again'}));
 
-		expect(reset).toHaveBeenCalledOnce();
-		expect(invalidateSpy).toHaveBeenCalledOnce();
+		await expect.element(screen.getByTestId('task-content')).toBeVisible();
+		expect(fetchVariables).toHaveBeenCalledTimes(2);
 	});
 
 	it('should hide Try again when variables are truncated', async () => {
