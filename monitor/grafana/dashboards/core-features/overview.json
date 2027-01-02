@@ -49,7 +49,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "max by (listener) (\n  sum by (listener, partition) (\n    zeebe_stream_processor_on_recovered_listener_duration_seconds_sum{\n      namespace=~\"$namespace\",\n      camunda_region=~\"$region\"\n    }\n  )\n  /\n  sum by (listener, partition) (\n    zeebe_stream_processor_on_recovered_listener_duration_seconds_count{\n      namespace=~\"$namespace\",\n      camunda_region=~\"$region\"\n    }\n  )\n)\n",
+                        "expr": "max by (listener) (\n  sum by (listener, physicalTenant, partition) (\n    zeebe_stream_processor_on_recovered_listener_duration_seconds_sum{\n      namespace=~\"$namespace\",\n      physicalTenant=~\"$physicalTenant\",\n      camunda_region=~\"$region\"\n    }\n  )\n  /\n  sum by (listener, physicalTenant, partition) (\n    zeebe_stream_processor_on_recovered_listener_duration_seconds_count{\n      namespace=~\"$namespace\",\n      physicalTenant=~\"$physicalTenant\",\n      camunda_region=~\"$region\"\n    }\n  )\n)\n",
                         "instant": false,
                         "legendFormat": "{{listener}}",
                         "range": true
@@ -1554,7 +1554,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    max (\n        zeebe_log_appender_last_committed_position{\n            cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n            }\n    ) by (partition, namespace, physicalTenant)\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    -\n    max (\n        zeebe_exporter_last_exported_position{\n            exporter=\"analytics\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n            }\n    ) by (partition, namespace, physicalTenant)\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n)",
+                        "expr": "topk(10,\n    max (\n        zeebe_log_appender_last_committed_position{\n            cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n            }\n    ) by (partition, namespace, physicalTenant)\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    -\n    max (\n        zeebe_exporter_last_exported_position{\n            exporter=\"analytics\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n            }\n    ) by (partition, namespace, physicalTenant)\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n)",
                         "legendFormat": "{{namespace}} p{{partition}} {{physicalTenant}}",
                         "range": true
                       },
@@ -1666,7 +1666,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    sum by (namespace, pod, partition, physicalTenant) (\n        rate(\n            otel_sdk_log_total{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
+                        "expr": "topk(10,\n    sum by (namespace, pod, partition, physicalTenant) (\n        rate(\n            otel_sdk_log_total{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
                         "legendFormat": "{{namespace}} p{{partition}} {{physicalTenant}} {{pod}}",
                         "range": true
                       },
@@ -1779,7 +1779,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    sum by (namespace, otel_component_type, physicalTenant) (\n        rate(\n            {\n                __name__=~\"otel_sdk_exporter_(log|metric_data_point)_exported_total\",\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", error_type=\"\"\n                }[$__rate_interval]\n        )\n        * on(namespace)\n        group_left(\n            label_cloud_camunda_io_generation,\n            label_cloud_camunda_io_sales_plan_type\n        )\n        max(\n            kube_namespace_labels{\n            namespace=~\"$namespace\",\n            label_cloud_camunda_io_generation=~\"$generation\",\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n        ) by (\n            namespace\n        )\n    )\n)",
+                        "expr": "topk(10,\n    sum by (namespace, otel_component_type, physicalTenant) (\n        rate(\n            {\n                __name__=~\"otel_sdk_exporter_(log|metric_data_point)_exported_total\",\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", error_type=\"\"\n                }[$__rate_interval]\n        )\n        * on(namespace)\n        group_left(\n            label_cloud_camunda_io_generation,\n            label_cloud_camunda_io_sales_plan_type\n        )\n        max(\n            kube_namespace_labels{\n            namespace=~\"$namespace\",\n            label_cloud_camunda_io_generation=~\"$generation\",\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n        ) by (\n            namespace\n        )\n    )\n)",
                         "legendFormat": "delivered {{otel_component_type}} {{physicalTenant}} [{{namespace}}]",
                         "range": true
                       },
@@ -1800,7 +1800,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    sum by (namespace, otel_component_type, error_type, physicalTenant) (\n        rate(\n            {\n                __name__=~\"otel_sdk_exporter_(log|metric_data_point)_exported_total\",\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", error_type!=\"\"\n                }[$__rate_interval]\n        )\n        * on(namespace)\n        group_left(\n            label_cloud_camunda_io_generation,\n            label_cloud_camunda_io_sales_plan_type\n        )\n        max(\n            kube_namespace_labels{\n            namespace=~\"$namespace\",\n            label_cloud_camunda_io_generation=~\"$generation\",\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n        ) by (\n            namespace\n        )\n    )\n)",
+                        "expr": "topk(10,\n    sum by (namespace, otel_component_type, error_type, physicalTenant) (\n        rate(\n            {\n                __name__=~\"otel_sdk_exporter_(log|metric_data_point)_exported_total\",\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", error_type!=\"\"\n                }[$__rate_interval]\n        )\n        * on(namespace)\n        group_left(\n            label_cloud_camunda_io_generation,\n            label_cloud_camunda_io_sales_plan_type\n        )\n        max(\n            kube_namespace_labels{\n            namespace=~\"$namespace\",\n            label_cloud_camunda_io_generation=~\"$generation\",\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n        ) by (\n            namespace\n        )\n    )\n)",
                         "legendFormat": "failed {{otel_component_type}} {{error_type}} {{physicalTenant}} [{{namespace}}]",
                         "range": true
                       },
@@ -1913,7 +1913,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    sum by (namespace, otel_component_type, http_response_status_code, physicalTenant) (\n        rate(\n            otel_sdk_exporter_operation_duration_seconds_sum{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n    /\n    sum by (namespace, otel_component_type, http_response_status_code, physicalTenant) (\n        rate(\n            otel_sdk_exporter_operation_duration_seconds_count{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
+                        "expr": "topk(10,\n    sum by (namespace, otel_component_type, http_response_status_code, physicalTenant) (\n        rate(\n            otel_sdk_exporter_operation_duration_seconds_sum{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n    /\n    sum by (namespace, otel_component_type, http_response_status_code, physicalTenant) (\n        rate(\n            otel_sdk_exporter_operation_duration_seconds_count{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
                         "legendFormat": "{{otel_component_type}} {{http_response_status_code}} {{physicalTenant}} [{{namespace}}]",
                         "range": true
                       },
@@ -2026,7 +2026,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    max by (namespace, pod, partition, physicalTenant) (\n        (\n            otel_sdk_processor_log_queue_size{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", otel_component_name!=\"\"\n                }\n            /\n            otel_sdk_processor_log_queue_capacity{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", otel_component_name!=\"\"\n                }\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
+                        "expr": "topk(10,\n    max by (namespace, pod, partition, physicalTenant) (\n        (\n            otel_sdk_processor_log_queue_size{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", otel_component_name!=\"\"\n                }\n            /\n            otel_sdk_processor_log_queue_capacity{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", otel_component_name!=\"\"\n                }\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
                         "legendFormat": "{{namespace}} p{{partition}} {{physicalTenant}} {{pod}}",
                         "range": true
                       },
@@ -2140,7 +2140,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    sum by (namespace, partition, error_type, physicalTenant) (\n        rate(\n            otel_sdk_processor_log_processed_total{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", error_type!=\"\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
+                        "expr": "topk(10,\n    sum by (namespace, partition, error_type, physicalTenant) (\n        rate(\n            otel_sdk_processor_log_processed_total{\n                otel_component_origin=\"analytics_exporter\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\", error_type!=\"\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
                         "legendFormat": "{{error_type}} p{{partition}} {{physicalTenant}} [{{namespace}}]",
                         "range": true
                       },
@@ -2253,7 +2253,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n    sum by (namespace, pod, partition, physicalTenant) (\n        rate(\n            zeebe_exporter_exporting_duration_seconds_sum{\n                exporter=\"analytics\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n    /\n    sum by (namespace, pod, partition, physicalTenant) (\n        rate(\n            zeebe_exporter_exporting_duration_seconds_count{\n                exporter=\"analytics\", cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
+                        "expr": "topk(10,\n    sum by (namespace, pod, partition, physicalTenant) (\n        rate(\n            zeebe_exporter_exporting_duration_seconds_sum{\n                exporter=\"analytics\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n    /\n    sum by (namespace, pod, partition, physicalTenant) (\n        rate(\n            zeebe_exporter_exporting_duration_seconds_count{\n                exporter=\"analytics\", cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\n                }[$__rate_interval]\n        )\n    * on(namespace)\n    group_left(\n        label_cloud_camunda_io_generation,\n        label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n        kube_namespace_labels{\n        namespace=~\"$namespace\",\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n    ) by (\n        namespace\n    )\n    )\n)",
                         "legendFormat": "{{namespace}} p{{partition}} {{physicalTenant}} {{pod}}",
                         "range": true
                       },
@@ -3266,8 +3266,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by(namespace, action) (rate(zeebe_process_instance_suspension_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
-                        "legendFormat": "{{namespace}} {{action}}",
+                        "expr": "sum by(namespace, physicalTenant, action) (rate(zeebe_process_instance_suspension_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{action}}",
                         "range": true
                       },
                       "version": "v0"
@@ -3378,8 +3378,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by(namespace, action) (rate(zeebe_job_suspension_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
-                        "legendFormat": "{{namespace}} {{action}}",
+                        "expr": "sum by(namespace, physicalTenant, action) (rate(zeebe_job_suspension_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{action}}",
                         "range": true
                       },
                       "version": "v0"
@@ -3490,8 +3490,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by(namespace, action) (increase(zeebe_process_definition_suspension_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
-                        "legendFormat": "{{namespace}} {{action}}",
+                        "expr": "sum by(namespace, physicalTenant, action) (increase(zeebe_process_definition_suspension_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{action}}",
                         "range": true
                       },
                       "version": "v0"
@@ -3602,8 +3602,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by(namespace, action) (rate(zeebe_buffered_commands_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
-                        "legendFormat": "{{namespace}} {{action}}",
+                        "expr": "sum by(namespace, physicalTenant, action) (rate(zeebe_buffered_commands_events_total{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]))",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{action}}",
                         "range": true
                       },
                       "version": "v0"
@@ -3714,7 +3714,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(zeebe_process_instance_resume_duration_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])) by (le)",
+                        "expr": "sum(increase(zeebe_process_instance_resume_duration_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])) by (le)",
                         "format": "heatmap",
                         "legendFormat": "{{le}}",
                         "range": true
@@ -4713,7 +4713,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "min by (namespace) (\n  zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\"}\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n)",
+                        "expr": "min by (namespace) (\n  zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n)",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "Partition {{partition}}",
@@ -4737,7 +4737,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "count(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\"}) \nby (namespace)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n)",
+                        "expr": "count(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}) \nby (namespace)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n)",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -5101,7 +5101,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "count(\n(\n  avg(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\"})\n  by (namespace)\n  == 1\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n))",
+                        "expr": "count(\n(\n  avg(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"})\n  by (namespace)\n  == 1\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n))",
                         "format": "time_series",
                         "instant": true,
                         "legendFormat": "Healthy",
@@ -5125,7 +5125,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "count(\n(\n  avg(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\"})\n  by (namespace)\n  \u003c 1\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n))",
+                        "expr": "count(\n(\n  avg(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"})\n  by (namespace)\n  \u003c 1\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n))",
                         "format": "time_series",
                         "instant": true,
                         "legendFormat": "Unhealthy",
@@ -5149,7 +5149,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "count(\n(\n  min(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\"})\n  by (namespace)\n  == 2\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n))",
+                        "expr": "count(\n(\n  min(zeebe_health{camunda_region=~\"$region\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"})\n  by (namespace)\n  == 2\n)\n* on(namespace)\ngroup_left(\n  label_cloud_camunda_io_generation,\n  label_cloud_camunda_io_sales_plan_type\n)\nmax(\n  kube_namespace_labels{\n    label_cloud_camunda_io_generation=~\"$generation\",\n    label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n  }\n) by (\n  namespace\n))",
                         "format": "time_series",
                         "instant": true,
                         "legendFormat": "Recovering",
@@ -5500,7 +5500,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\n  avg by ($group_by) (\n    (\n      sum(\n        rate(\n          zeebe_stream_processor_records_total{\n            camunda_region=~\"$region\",\n            namespace=~\"$namespace\",\n            action=~\"skipped|processed\"\n          }[$__rate_interval]\n        )\n      ) by ($group_by, pod, partition, processor, namespace)\n      * on(namespace)\n      group_left()\n      max(\n        kube_namespace_labels{\n          label_cloud_camunda_io_generation=~\"$generation\",\n          label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n      ) by (namespace)\n    )\n  )\n)\n",
+                        "expr": "topk(10,\n  avg by ($group_by) (\n    (\n      sum(\n        rate(\n          zeebe_stream_processor_records_total{\n            camunda_region=~\"$region\",\n            namespace=~\"$namespace\",\n            physicalTenant=~\"$physicalTenant\",\n            action=~\"skipped|processed\"\n          }[$__rate_interval]\n        )\n      ) by ($group_by, pod, physicalTenant, partition, processor, namespace)\n      * on(namespace)\n      group_left()\n      max(\n        kube_namespace_labels{\n          label_cloud_camunda_io_generation=~\"$generation\",\n          label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n        }\n      ) by (namespace)\n    )\n  )\n)\n",
                         "legendFormat": "__auto",
                         "range": true
                       },
@@ -5615,7 +5615,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "sum by (namespace, pod, partition, processor) (\n  (\n    rate(\n      zeebe_stream_processor_records_total{\n        camunda_region=~\"$region\",\n        namespace=~\"$namespace\",\n        action=~\"processed\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n      }\n    ) by (\n      namespace,\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n  )\n)\n",
+                        "expr": "sum by (namespace, pod, physicalTenant, partition, processor) (\n  (\n    rate(\n      zeebe_stream_processor_records_total{\n        camunda_region=~\"$region\",\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\",\n        action=~\"processed\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n      }\n    ) by (\n      namespace,\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n  )\n)\n",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -5671,6 +5671,10 @@
                         "namespace": {
                           "aggregations": [],
                           "operation": "groupby"
+                        },
+                        "physicalTenant": {
+                          "aggregations": [],
+                          "operation": "groupby"
                         }
                       }
                     }
@@ -5715,7 +5719,8 @@
                     "footer": {
                       "reducers": []
                     },
-                    "inspect": false
+                    "inspect": false,
+                    "minWidth": 70
                   },
                   "thresholds": {
                     "mode": "absolute",
@@ -5776,7 +5781,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, action, eventType) (\n  (\n    rate(\n      zeebe_element_instance_events_total{\n        camunda_region=~\"$region\",\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "sum by (type, action, eventType) (\n  (\n    rate(\n      zeebe_element_instance_events_total{\n        camunda_region=~\"$region\",\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "format": "time_series",
                         "intervalFactor": 1,
                         "legendFormat": "{{type}} {{action}} {{eventType}}",
@@ -5894,7 +5899,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(\n  10,\n  (\n    (\n      sum by ( $group_by ) (\n        (\n          sum by (namespace, $group_by) (\n            rate(\n              zeebe_dropped_request_count_total{\n                camunda_region=~\"$region\",\n                namespace=~\"$namespace\"\n              }[$__rate_interval]\n            )\n          )\n          * on(namespace) group_left()\n          max(\n            kube_namespace_labels{\n              label_cloud_camunda_io_generation=~\"$generation\",\n              label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n          ) by (namespace)\n        )\n      )\n      /\n      sum by ( $group_by ) (\n        (\n          sum by (namespace, $group_by) (\n            rate(\n              zeebe_received_request_count_total{\n                camunda_region=~\"$region\",\n                namespace=~\"$namespace\"\n              }[$__rate_interval]\n            )\n          )\n          * on(namespace) group_left()\n          max(\n            kube_namespace_labels{\n              label_cloud_camunda_io_generation=~\"$generation\",\n              label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n          ) by (namespace)\n        )\n      )\n    )\n    * 100\n  )\n)\n",
+                        "expr": "topk(\n  10,\n  (\n    (\n      sum by ( $group_by ) (\n        (\n          sum by (namespace, $group_by) (\n            rate(\n              zeebe_dropped_request_count_total{\n                camunda_region=~\"$region\",\n                namespace=~\"$namespace\",\n                physicalTenant=~\"$physicalTenant\"\n              }[$__rate_interval]\n            )\n          )\n          * on(namespace) group_left()\n          max(\n            kube_namespace_labels{\n              label_cloud_camunda_io_generation=~\"$generation\",\n              label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n          ) by (namespace)\n        )\n      )\n      /\n      sum by ( $group_by ) (\n        (\n          sum by (namespace, $group_by) (\n            rate(\n              zeebe_received_request_count_total{\n                camunda_region=~\"$region\",\n                namespace=~\"$namespace\",\n                physicalTenant=~\"$physicalTenant\"\n              }[$__rate_interval]\n            )\n          )\n          * on(namespace) group_left()\n          max(\n            kube_namespace_labels{\n              label_cloud_camunda_io_generation=~\"$generation\",\n              label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n            }\n          ) by (namespace)\n        )\n      )\n    )\n    * 100\n  )\n)\n",
                         "interval": "",
                         "legendFormat": "__auto",
                         "range": true
@@ -6046,7 +6051,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "topk(\n  10,\n  avg by ($group_by) (\n    avg_over_time(\n      zeebe_flow_control_partition_load{namespace=~\"$namespace\"}[5m]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "topk(\n  10,\n  avg by ($group_by) (\n    avg_over_time(\n      zeebe_flow_control_partition_load{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}[5m]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "instant": false,
                         "legendFormat": "__auto",
                         "range": true
@@ -6313,7 +6318,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_bucket{\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "histogram_quantile(0.50,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_bucket{\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "format": "heatmap",
                         "interval": "30s",
                         "intervalFactor": 1,
@@ -6337,7 +6342,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.99,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_bucket{\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "histogram_quantile(0.99,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_bucket{\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "interval": "",
                         "legendFormat": "quantile-99th",
                         "range": true
@@ -6359,7 +6364,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.50,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_seconds_bucket{\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "histogram_quantile(0.50,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_seconds_bucket{\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "instant": false,
                         "legendFormat": "quantile-50th",
                         "range": true
@@ -6381,7 +6386,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.99,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_seconds_bucket{\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "histogram_quantile(0.99,\n  sum by (le) (\n    rate(\n      zeebe_process_instance_execution_time_seconds_bucket{\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace) group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "instant": false,
                         "legendFormat": "quantile-99th",
                         "range": true
@@ -6497,7 +6502,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (le) (\n  increase(\n    zeebe_job_activation_time_bucket{\n      namespace=~\"$namespace\"\n    }[$__rate_interval]\n  )\n  * on(namespace) group_left(\n    label_cloud_camunda_io_generation,\n    label_cloud_camunda_io_sales_plan_type\n  )\n  max(\n    kube_namespace_labels{\n      label_cloud_camunda_io_generation=~\"$generation\",\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n      namespace=~\"$namespace\"\n    }\n  ) by (\n    namespace\n  )\n)\n",
+                        "expr": "sum by (le) (\n  increase(\n    zeebe_job_activation_time_bucket{\n      namespace=~\"$namespace\",\n      physicalTenant=~\"$physicalTenant\"\n    }[$__rate_interval]\n  )\n  * on(namespace) group_left(\n    label_cloud_camunda_io_generation,\n    label_cloud_camunda_io_sales_plan_type\n  )\n  max(\n    kube_namespace_labels{\n      label_cloud_camunda_io_generation=~\"$generation\",\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n      namespace=~\"$namespace\"\n    }\n  ) by (\n    namespace\n  )\n)\n",
                         "format": "heatmap",
                         "interval": "30s",
                         "intervalFactor": 1,
@@ -6521,7 +6526,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (le) (\n  increase(\n    zeebe_job_activation_time_seconds_bucket{\n      namespace=~\"$namespace\"\n    }[$__rate_interval]\n  )\n  * on(namespace) group_left(\n    label_cloud_camunda_io_generation,\n    label_cloud_camunda_io_sales_plan_type\n  )\n  max(\n    kube_namespace_labels{\n      label_cloud_camunda_io_generation=~\"$generation\",\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n      namespace=~\"$namespace\"\n    }\n  ) by (\n    namespace\n  )\n)\n",
+                        "expr": "sum by (le) (\n  increase(\n    zeebe_job_activation_time_seconds_bucket{\n      namespace=~\"$namespace\",\n      physicalTenant=~\"$physicalTenant\"\n    }[$__rate_interval]\n  )\n  * on(namespace) group_left(\n    label_cloud_camunda_io_generation,\n    label_cloud_camunda_io_sales_plan_type\n  )\n  max(\n    kube_namespace_labels{\n      label_cloud_camunda_io_generation=~\"$generation\",\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n      namespace=~\"$namespace\"\n    }\n  ) by (\n    namespace\n  )\n)\n",
                         "format": "heatmap",
                         "instant": false,
                         "legendFormat": "{{le}}",
@@ -6622,7 +6627,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (le) (\n  (\n    increase(\n      zeebe_stream_processor_latency_bucket{\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n  or\n  (\n    increase(\n      zeebe_stream_processor_latency_seconds_bucket{\n        namespace=~\"$namespace\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
+                        "expr": "sum by (le) (\n  (\n    increase(\n      zeebe_stream_processor_latency_bucket{\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n  or\n  (\n    increase(\n      zeebe_stream_processor_latency_seconds_bucket{\n        namespace=~\"$namespace\",\n        physicalTenant=~\"$physicalTenant\"\n      }[$__rate_interval]\n    )\n    * on(namespace)\n    group_left(\n      label_cloud_camunda_io_generation,\n      label_cloud_camunda_io_sales_plan_type\n    )\n    max(\n      kube_namespace_labels{\n        label_cloud_camunda_io_generation=~\"$generation\",\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\",\n        namespace=~\"$namespace\"\n      }\n    ) by (\n      namespace\n    )\n  )\n)\n",
                         "format": "heatmap",
                         "interval": "30s",
                         "intervalFactor": 1,
@@ -8425,8 +8430,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(20,\r\n    sum(\r\n        rate(zeebe_camunda_exporter_archiver_process_instances_total{namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])\r\n        * on(namespace)\r\n        group_left(\r\n            label_cloud_camunda_io_generation,\r\n            label_cloud_camunda_io_sales_plan_type\r\n        )\r\n        max(\r\n            kube_namespace_labels{\r\n            namespace=~\"$namespace\",\r\n            label_cloud_camunda_io_generation=~\"$generation\",\r\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n            }\r\n        ) by (\r\n            namespace\r\n        )\r\n    )\r\n    by (namespace, partition, state)\r\n )",
-                        "legendFormat": "{{state}} process instances [p{{partition}}] [{{namespace}}]",
+                        "expr": "topk(20,\r\n    sum(\r\n        rate(zeebe_camunda_exporter_archiver_process_instances_total{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])\r\n        * on(namespace)\r\n        group_left(\r\n            label_cloud_camunda_io_generation,\r\n            label_cloud_camunda_io_sales_plan_type\r\n        )\r\n        max(\r\n            kube_namespace_labels{\r\n            namespace=~\"$namespace\",\r\n            label_cloud_camunda_io_generation=~\"$generation\",\r\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n            }\r\n        ) by (\r\n            namespace\r\n        )\r\n    )\r\n    by (namespace, physicalTenant, partition, state)\r\n )",
+                        "legendFormat": "{{state}} process instances [{{physicalTenant}} p{{partition}}] [{{namespace}}]",
                         "range": true
                       },
                       "version": "v0"
@@ -8446,9 +8451,9 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(20,\r\n    sum(\r\n        rate(zeebe_camunda_exporter_archiver_batch_operations_total{namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])\r\n    * on(namespace)\r\n    group_left(\r\n        label_cloud_camunda_io_generation,\r\n        label_cloud_camunda_io_sales_plan_type\r\n    )\r\n    max(\r\n        kube_namespace_labels{\r\n        namespace=~\"$namespace\",\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n    ) by (\r\n        namespace\r\n    )\r\n    ) by (namespace, partition, state)\r\n)",
+                        "expr": "topk(20,\r\n    sum(\r\n        rate(zeebe_camunda_exporter_archiver_batch_operations_total{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])\r\n    * on(namespace)\r\n    group_left(\r\n        label_cloud_camunda_io_generation,\r\n        label_cloud_camunda_io_sales_plan_type\r\n    )\r\n    max(\r\n        kube_namespace_labels{\r\n        namespace=~\"$namespace\",\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n    ) by (\r\n        namespace\r\n    )\r\n    ) by (namespace, physicalTenant, partition, state)\r\n)",
                         "instant": false,
-                        "legendFormat": "{{state}} batch operations [p{{partition}}] [{{namespace}}]",
+                        "legendFormat": "{{state}} batch operations [{{physicalTenant}} p{{partition}}] [{{namespace}}]",
                         "range": true
                       },
                       "version": "v0"
@@ -8566,7 +8571,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "sum(\r\n    increase(\r\n        zeebe_elasticsearch_exporter_flush_duration_seconds_bucket{namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]\r\n    )\r\n    * on(namespace)\r\n    group_left(\r\n        label_cloud_camunda_io_generation,\r\n        label_cloud_camunda_io_sales_plan_type\r\n    )\r\n    max(\r\n        kube_namespace_labels{\r\n        namespace=~\"$namespace\",\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n    ) by (\r\n        namespace\r\n    )\r\n) by (le)",
+                        "expr": "sum(\r\n    increase(\r\n        zeebe_elasticsearch_exporter_flush_duration_seconds_bucket{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval]\r\n    )\r\n    * on(namespace)\r\n    group_left(\r\n        label_cloud_camunda_io_generation,\r\n        label_cloud_camunda_io_sales_plan_type\r\n    )\r\n    max(\r\n        kube_namespace_labels{\r\n        namespace=~\"$namespace\",\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n    ) by (\r\n        namespace\r\n    )\r\n) by (le)",
                         "format": "heatmap",
                         "instant": false,
                         "interval": "30s",
@@ -8670,7 +8675,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "count by (namespace) (zeebe_health{namespace=~\"$namespace\", cluster=~\"$cluster\"} \u003c 1)",
+                        "expr": "count by (namespace) (zeebe_health{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", cluster=~\"$cluster\"} \u003c 1)",
                         "format": "time_series",
                         "instant": false,
                         "legendFormat": "{{namespace}}",
@@ -8788,9 +8793,9 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "atomix_role{namespace=~\"$namespace\", cluster=~\"$cluster\"}",
+                        "expr": "atomix_role{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", cluster=~\"$cluster\"}",
                         "instant": false,
-                        "legendFormat": "{{namespace}} {{pod}} p{{partition}} ",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{pod}} p{{partition}} ",
                         "range": true
                       },
                       "version": "v0"
@@ -8907,7 +8912,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(zeebe_log_appender_record_appended_total{namespace=~\"$namespace\", recordType=\"COMMAND\"}[$__rate_interval])) by (valueType, intent)",
+                        "expr": "sum(rate(zeebe_log_appender_record_appended_total{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", recordType=\"COMMAND\"}[$__rate_interval])) by (valueType, intent)",
                         "legendFormat": "{{valueType}}.{{intent}}",
                         "range": true
                       },
@@ -9021,7 +9026,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(zeebe_log_appender_record_appended_total{namespace=~\"$namespace\", recordType=\"EVENT\"}[$__rate_interval])) by (valueType, intent)",
+                        "expr": "sum(rate(zeebe_log_appender_record_appended_total{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", recordType=\"EVENT\"}[$__rate_interval])) by (valueType, intent)",
                         "legendFormat": "{{valueType}}.{{intent}}",
                         "range": true
                       },
@@ -9135,7 +9140,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(zeebe_log_appender_record_appended_total{namespace=~\"$namespace\", recordType=\"COMMAND_REJECTION\"}[$__rate_interval])) by (valueType, intent)",
+                        "expr": "sum(rate(zeebe_log_appender_record_appended_total{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", recordType=\"COMMAND_REJECTION\"}[$__rate_interval])) by (valueType, intent)",
                         "legendFormat": "{{valueType}}.{{intent}}",
                         "range": true
                       },
@@ -9249,8 +9254,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (zeebe_command_distributions_pending{namespace=~\"$namespace\", cluster=~\"$cluster\"}) by (partition, targetPartition, namespace)",
-                        "legendFormat": "{{namespace}} p{{partition}} tp{{targetPartition}}",
+                        "expr": "sum (zeebe_command_distributions_pending{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", cluster=~\"$cluster\"}) by (physicalTenant, partition, targetPartition, namespace)",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} p{{partition}} tp{{targetPartition}}",
                         "range": true
                       },
                       "version": "v0"
@@ -9363,7 +9368,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\r\n    (\r\n        max by (partition) (\r\n            zeebe_log_appender_last_appended_position{cluster=~\"$cluster\", namespace=~\"$namespace\"}\r\n            * on(namespace) group_left()\r\n            max(\r\n                kube_namespace_labels{\r\n                label_cloud_camunda_io_generation=~\"$generation\",\r\n                label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n                }\r\n            ) by (namespace)\r\n        )\r\n    )\r\n    -\r\n    (\r\n        max by (partition) (\r\n            zeebe_stream_processor_last_processed_position{cluster=~\"$cluster\", namespace=~\"$namespace\"}\r\n            * on(namespace) group_left()\r\n            max(\r\n                kube_namespace_labels{\r\n                label_cloud_camunda_io_generation=~\"$generation\",\r\n                label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n                }\r\n            ) by (namespace)\r\n        )\r\n    )\r\n)",
+                        "expr": "topk(10,\r\n    (\r\n        max by (physicalTenant, partition) (\r\n            zeebe_log_appender_last_appended_position{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}\r\n            * on(namespace) group_left()\r\n            max(\r\n                kube_namespace_labels{\r\n                label_cloud_camunda_io_generation=~\"$generation\",\r\n                label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n                }\r\n            ) by (namespace)\r\n        )\r\n    )\r\n    -\r\n    (\r\n        max by (physicalTenant, partition) (\r\n            zeebe_stream_processor_last_processed_position{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}\r\n            * on(namespace) group_left()\r\n            max(\r\n                kube_namespace_labels{\r\n                label_cloud_camunda_io_generation=~\"$generation\",\r\n                label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n                }\r\n            ) by (namespace)\r\n        )\r\n    )\r\n)",
                         "legendFormat": "__auto",
                         "range": true
                       },
@@ -9483,11 +9488,11 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "max(\r\n    increase(zeebe_command_distributions_inflight_retries_total{namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__interval])\r\n    * on(namespace)\r\n    group_left(\r\n        label_cloud_camunda_io_generation,\r\n        label_cloud_camunda_io_sales_plan_type\r\n    )\r\n    max(\r\n        kube_namespace_labels{\r\n        namespace=~\"$namespace\",\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n    ) by (\r\n        namespace\r\n    )\r\n) by (namespace, pod, partition, targetPartition)",
+                        "expr": "max(\r\n    increase(zeebe_command_distributions_inflight_retries_total{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__interval])\r\n    * on(namespace)\r\n    group_left(\r\n        label_cloud_camunda_io_generation,\r\n        label_cloud_camunda_io_sales_plan_type\r\n    )\r\n    max(\r\n        kube_namespace_labels{\r\n        namespace=~\"$namespace\",\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n    ) by (\r\n        namespace\r\n    )\r\n) by (namespace, pod, physicalTenant, partition, targetPartition)",
                         "format": "time_series",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "{{namespace}} {{pod}} p{{partition}} tp{{targetPartition}}",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{pod}} p{{partition}} tp{{targetPartition}}",
                         "range": true
                       },
                       "version": "v0"
@@ -9607,12 +9612,12 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "atomix_role{cluster=~\"$cluster\", namespace=~\"$namespace\"}",
+                        "expr": "atomix_role{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}",
                         "format": "time_series",
                         "instant": true,
                         "interval": "",
                         "intervalFactor": 1,
-                        "legendFormat": "{{pod}} p{{partition}} ",
+                        "legendFormat": "{{physicalTenant}} {{pod}} p{{partition}} ",
                         "range": false
                       },
                       "version": "v0"
@@ -9631,7 +9636,8 @@
                   "spec": {
                     "options": {
                       "join": [
-                        "pod"
+                        "pod",
+                        "physicalTenant"
                       ],
                       "value": "partition"
                     }
@@ -9669,7 +9675,8 @@
                     "footer": {
                       "reducers": []
                     },
-                    "inspect": false
+                    "inspect": false,
+                    "minWidth": 70
                   },
                   "mappings": [
                     {
@@ -9720,6 +9727,24 @@
                         "value": {
                           "type": "auto"
                         }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "physicalTenant"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "auto"
+                        }
+                      },
+                      {
+                        "id": "mappings",
+                        "value": []
                       }
                     ]
                   }
@@ -10022,8 +10047,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\r\n    avg by (namespace, pod, partition) ( \r\n        rate(zeebe_camunda_exporter_flush_latency_seconds_sum{cluster=~\"$cluster\", namespace=~\"$namespace\"}[$__rate_interval])\r\n        * on(namespace)\r\n        group_left(\r\n            label_cloud_camunda_io_generation,\r\n            label_cloud_camunda_io_sales_plan_type\r\n        )\r\n        max(\r\n            kube_namespace_labels{\r\n            namespace=~\"$namespace\",\r\n            label_cloud_camunda_io_generation=~\"$generation\",\r\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n            }\r\n        ) by (\r\n            namespace\r\n        )\r\n        /\r\n        rate(zeebe_camunda_exporter_flush_latency_seconds_count{cluster=~\"$cluster\", namespace=~\"$namespace\"}[$__rate_interval])\r\n        * on(namespace)\r\n        group_left(\r\n            label_cloud_camunda_io_generation,\r\n            label_cloud_camunda_io_sales_plan_type\r\n        )\r\n        max(\r\n            kube_namespace_labels{\r\n            namespace=~\"$namespace\",\r\n            label_cloud_camunda_io_generation=~\"$generation\",\r\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n            }\r\n        ) by (\r\n            namespace\r\n        )\r\n    )\r\n)",
-                        "legendFormat": "{{namespace}} {{pod}} p{{partition}}",
+                        "expr": "topk(10,\r\n    avg by (namespace, pod, physicalTenant, partition) ( \r\n        rate(zeebe_camunda_exporter_flush_latency_seconds_sum{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])\r\n        * on(namespace)\r\n        group_left(\r\n            label_cloud_camunda_io_generation,\r\n            label_cloud_camunda_io_sales_plan_type\r\n        )\r\n        max(\r\n            kube_namespace_labels{\r\n            namespace=~\"$namespace\",\r\n            label_cloud_camunda_io_generation=~\"$generation\",\r\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n            }\r\n        ) by (\r\n            namespace\r\n        )\r\n        /\r\n        rate(zeebe_camunda_exporter_flush_latency_seconds_count{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval])\r\n        * on(namespace)\r\n        group_left(\r\n            label_cloud_camunda_io_generation,\r\n            label_cloud_camunda_io_sales_plan_type\r\n        )\r\n        max(\r\n            kube_namespace_labels{\r\n            namespace=~\"$namespace\",\r\n            label_cloud_camunda_io_generation=~\"$generation\",\r\n            label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n            }\r\n        ) by (\r\n            namespace\r\n        )\r\n    )\r\n)",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{pod}} p{{partition}}",
                         "range": true
                       },
                       "version": "v0"
@@ -10137,7 +10162,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(\r\n    rate(zeebe_camunda_exporter_archiver_duration_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])\r\n    * on(namespace)\r\n  group_left(\r\n    label_cloud_camunda_io_generation,\r\n    label_cloud_camunda_io_sales_plan_type\r\n  )\r\n  max(\r\n    kube_namespace_labels{\r\n      namespace=~\"$namespace\",\r\n      label_cloud_camunda_io_generation=~\"$generation\",\r\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n    }\r\n  ) by (\r\n    namespace\r\n  )\r\n    )\r\n     by (le)",
+                        "expr": "sum(\r\n    rate(zeebe_camunda_exporter_archiver_duration_seconds_bucket{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}[$__rate_interval])\r\n    * on(namespace)\r\n  group_left(\r\n    label_cloud_camunda_io_generation,\r\n    label_cloud_camunda_io_sales_plan_type\r\n  )\r\n  max(\r\n    kube_namespace_labels{\r\n      namespace=~\"$namespace\",\r\n      label_cloud_camunda_io_generation=~\"$generation\",\r\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n    }\r\n  ) by (\r\n    namespace\r\n  )\r\n    )\r\n     by (le)",
                         "format": "heatmap",
                         "interval": "30",
                         "legendFormat": "{{le}}",
@@ -10236,9 +10261,9 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(zeebe_rdbms_exporter_flush_latency_seconds_sum{cluster=~\"$cluster\", namespace=~\"$namespace\"}[$__rate_interval]) / rate(zeebe_rdbms_exporter_flush_latency_seconds_count{cluster=~\"$cluster\", namespace=~\"$namespace\"}[$__rate_interval]) \u003e 0",
+                        "expr": "rate(zeebe_rdbms_exporter_flush_latency_seconds_sum{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval]) / rate(zeebe_rdbms_exporter_flush_latency_seconds_count{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\"}[$__rate_interval]) \u003e 0",
                         "interval": "1",
-                        "legendFormat": "{{namespace}} {{pod}} Exporter {{partition}}",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} {{pod}} Exporter {{partition}}",
                         "range": true
                       },
                       "version": "v0"
@@ -10345,8 +10370,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (partition, pod, namespace, camund) (\r\n    zeebe_camunda_exporter_record_export_duration_seconds_max{namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}\r\n    )\r\n* on(namespace) group_left() \r\nmax by (namespace)\r\n(\r\n    kube_namespace_labels{\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n)",
-                        "legendFormat": "{{namespace}} p{{partition}} {{pod}}",
+                        "expr": "max by (physicalTenant, partition, pod, namespace, camund) (\r\n    zeebe_camunda_exporter_record_export_duration_seconds_max{namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"}\r\n    )\r\n* on(namespace) group_left() \r\nmax by (namespace)\r\n(\r\n    kube_namespace_labels{\r\n        label_cloud_camunda_io_generation=~\"$generation\",\r\n        label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n        }\r\n)",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} p{{partition}} {{pod}}",
                         "range": true
                       },
                       "version": "v0"
@@ -10460,8 +10485,8 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10,\r\n    max (\r\n        zeebe_log_appender_last_committed_position{\r\n            cluster=~\"$cluster\", namespace=~\"$namespace\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\r\n            }\r\n    ) by (partition, namespace)\r\n    * on(namespace)\r\n  group_left(\r\n    label_cloud_camunda_io_generation,\r\n    label_cloud_camunda_io_sales_plan_type\r\n  )\r\n  max(\r\n    kube_namespace_labels{\r\n      namespace=~\"$namespace\",\r\n      label_cloud_camunda_io_generation=~\"$generation\",\r\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n    }\r\n  ) by (\r\n    namespace\r\n  )\r\n    -\r\n    max (\r\n        zeebe_exporter_last_exported_position{\r\n            cluster=~\"$cluster\", namespace=~\"$namespace\", exporter=\"camundaexporter\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\r\n            }\r\n    ) by (partition, namespace)\r\n    * on(namespace)\r\n  group_left(\r\n    label_cloud_camunda_io_generation,\r\n    label_cloud_camunda_io_sales_plan_type\r\n  )\r\n  max(\r\n    kube_namespace_labels{\r\n      namespace=~\"$namespace\",\r\n      label_cloud_camunda_io_generation=~\"$generation\",\r\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n    }\r\n  ) by (\r\n    namespace\r\n  )\r\n)",
-                        "legendFormat": "{{namespace}} p{{partition}}",
+                        "expr": "topk(10,\r\n    max (\r\n        zeebe_log_appender_last_committed_position{\r\n            cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\r\n            }\r\n    ) by (physicalTenant, partition, namespace)\r\n    * on(namespace)\r\n  group_left(\r\n    label_cloud_camunda_io_generation,\r\n    label_cloud_camunda_io_sales_plan_type\r\n  )\r\n  max(\r\n    kube_namespace_labels{\r\n      namespace=~\"$namespace\",\r\n      label_cloud_camunda_io_generation=~\"$generation\",\r\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n    }\r\n  ) by (\r\n    namespace\r\n  )\r\n    -\r\n    max (\r\n        zeebe_exporter_last_exported_position{\r\n            cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant=~\"$physicalTenant\", exporter=\"camundaexporter\", camunda_geo_area=~\"$geo_area\", camunda_provider=~\"$cloud_provider\"\r\n            }\r\n    ) by (physicalTenant, partition, namespace)\r\n    * on(namespace)\r\n  group_left(\r\n    label_cloud_camunda_io_generation,\r\n    label_cloud_camunda_io_sales_plan_type\r\n  )\r\n  max(\r\n    kube_namespace_labels{\r\n      namespace=~\"$namespace\",\r\n      label_cloud_camunda_io_generation=~\"$generation\",\r\n      label_cloud_camunda_io_sales_plan_type=~\"$sales_plan_type\"\r\n    }\r\n  ) by (\r\n    namespace\r\n  )\r\n)",
+                        "legendFormat": "{{namespace}} {{physicalTenant}} p{{partition}}",
                         "range": true
                       },
                       "version": "v0"
@@ -12037,7 +12062,7 @@
                           "name": "panel-79"
                         },
                         "height": 9,
-                        "width": 6,
+                        "width": 8,
                         "x": 0,
                         "y": 0
                       }
@@ -12050,8 +12075,8 @@
                           "name": "panel-71"
                         },
                         "height": 9,
-                        "width": 9,
-                        "x": 6,
+                        "width": 8,
+                        "x": 8,
                         "y": 0
                       }
                     },
@@ -12063,8 +12088,8 @@
                           "name": "panel-70"
                         },
                         "height": 9,
-                        "width": 9,
-                        "x": 15,
+                        "width": 8,
+                        "x": 16,
                         "y": 0
                       }
                     },
@@ -12775,9 +12800,14 @@
               "selected": false,
               "text": "camunda_cloud_project",
               "value": "camunda_cloud_project"
+            },
+            {
+              "selected": false,
+              "text": "physicalTenant",
+              "value": "physicalTenant"
             }
           ],
-          "query": "namespace,container,node,pod,camunda_provider,camunda_geo_area,camunda_cloud_project",
+          "query": "namespace,container,node,pod,camunda_provider,camunda_geo_area,camunda_cloud_project,physicalTenant",
           "skipUrlSync": false,
           "valuesFormat": "csv"
         }
@@ -12847,6 +12877,41 @@
             "version": "v0"
           },
           "refresh": "onDashboardLoad",
+          "regex": "",
+          "regexApplyTo": "value",
+          "skipUrlSync": false,
+          "sort": "alphabeticalAsc"
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "allValue": "|[^_].*",
+          "allowCustomValue": true,
+          "current": {
+            "text": "All",
+            "value": "$__all"
+          },
+          "definition": "label_values(zeebe_health{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant!=\"_system\"}, physicalTenant)",
+          "hide": "dontHide",
+          "includeAll": true,
+          "label": "Physical tenant",
+          "multi": true,
+          "name": "physicalTenant",
+          "options": [],
+          "query": {
+            "datasource": {
+              "name": "${DS_PROMETHEUS}"
+            },
+            "group": "prometheus",
+            "kind": "DataQuery",
+            "spec": {
+              "query": "label_values(zeebe_health{cluster=~\"$cluster\", namespace=~\"$namespace\", physicalTenant!=\"_system\"}, physicalTenant)",
+              "refId": "Prometheus-physicalTenant-Variable-Query"
+            },
+            "version": "v0"
+          },
+          "refresh": "onTimeRangeChanged",
           "regex": "",
           "regexApplyTo": "value",
           "skipUrlSync": false,
