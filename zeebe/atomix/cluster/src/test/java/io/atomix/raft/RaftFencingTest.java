@@ -709,7 +709,7 @@ final class RaftFencingTest {
               term,
               new ConfigurationEntry(
                   System.currentTimeMillis(), members, List.of(), List.of(fence), 1L)));
-      log.flush();
+      log.flushSync(log.getLastIndex());
     }
 
     // when it restarts with its data
