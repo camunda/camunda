@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -112,28 +113,34 @@ public final class BrokerAdminServiceImpl extends Actor implements BrokerAdminSe
     for (final var partition : zeebePartitions()) {
       final var status = new CompletableFuture<PartitionStatus>();
       actor.call(() -> getPartitionStatus(partition, status));
-      statuses.put(partition.getPartitionId(), orUnknownStatus(partition.getPartitionId(), status));
+      statuses.put(partition.getPartitionId(), status);
     }
 
+    final long deadline = System.nanoTime() + partitionStatusTimeout.toNanos();
     final Map<Integer, PartitionStatus> partitionStatuses = new LinkedHashMap<>();
-    statuses.forEach((partitionId, status) -> partitionStatuses.put(partitionId, status.join()));
+    statuses.forEach(
+        (partitionId, status) ->
+            partitionStatuses.put(partitionId, awaitStatus(partitionId, status, deadline)));
     return partitionStatuses;
   }
 
-  /** Completes with an unknown status if the given one fails or takes too long. */
-  private CompletableFuture<PartitionStatus> orUnknownStatus(
-      final int partitionId, final CompletableFuture<PartitionStatus> status) {
-    return status
-        .orTimeout(partitionStatusTimeout.toMillis(), TimeUnit.MILLISECONDS)
-        .exceptionally(
-            error -> {
-              LOG.warn("Failed to query the status of partition {}", partitionId, error);
-              return PartitionStatus.unknown(
-                  error instanceof TimeoutException
-                      ? "The partition did not respond within %d ms"
-                          .formatted(partitionStatusTimeout.toMillis())
-                      : error.toString());
-            });
+  /** Returns an unknown status if the given one fails or is not available before the deadline. */
+  private PartitionStatus awaitStatus(
+      final int partitionId, final CompletableFuture<PartitionStatus> status, final long deadline) {
+    try {
+      return status.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+    } catch (final TimeoutException e) {
+      LOG.warn("Partition {} did not report its status in time", partitionId);
+      return PartitionStatus.unknown(
+          "The partition did not respond within %d ms"
+              .formatted(partitionStatusTimeout.toMillis()));
+    } catch (final ExecutionException e) {
+      LOG.warn("Failed to query the status of partition {}", partitionId, e.getCause());
+      return PartitionStatus.unknown(e.getCause().toString());
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return PartitionStatus.unknown("Interrupted while waiting for the partition");
+    }
   }
 
   private static UnsupportedOperationException exportingControlRemoved() {
