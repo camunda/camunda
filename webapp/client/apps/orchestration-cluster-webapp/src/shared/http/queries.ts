@@ -86,12 +86,22 @@ import type {
 	QueryGroupsRequestBody,
 	QueryGroupsResponseBody,
 } from '@camunda/camunda-api-zod-schemas/8.11';
-import {request} from './request';
+import {request, requestErrorSchema} from './request';
 import {endpoints} from './endpoints';
 import {mapQueryError} from './mapQueryError';
 import {parseAdminClientConfig, type AdminClientConfig} from './adminClientConfig';
 
 const DEFAULT_MAX_ITEM_PER_PAGE = 50;
+const USER_TASK_VARIABLES_NOT_FOUND_MAX_RETRIES = 5;
+const USER_TASK_VARIABLES_NOT_FOUND_RETRY_DELAY_MS = 500;
+
+function retryUserTaskVariablesNotFound(failureCount: number, error: unknown): boolean {
+	if (failureCount >= USER_TASK_VARIABLES_NOT_FOUND_MAX_RETRIES) {
+		return false;
+	}
+	const result = requestErrorSchema.safeParse(error);
+	return result.success && result.data.response?.status === 404;
+}
 
 type OffsetPage = {from?: number; limit?: number; after?: never; before?: never};
 type OffsetPagedRequestBody<T extends {page?: unknown}> = Omit<T, 'page'> & {page?: OffsetPage};
@@ -313,6 +323,8 @@ const queries = {
 				}
 				return response.json();
 			},
+			retry: retryUserTaskVariablesNotFound,
+			retryDelay: USER_TASK_VARIABLES_NOT_FOUND_RETRY_DELAY_MS,
 		}),
 
 	queryAllVariablesByUserTask: (userTaskKey: string) =>
@@ -335,6 +347,8 @@ const queries = {
 				const nextPage = lastPageParam + DEFAULT_MAX_ITEM_PER_PAGE;
 				return nextPage >= lastPage.page.totalItems ? undefined : nextPage;
 			},
+			retry: retryUserTaskVariablesNotFound,
+			retryDelay: USER_TASK_VARIABLES_NOT_FOUND_RETRY_DELAY_MS,
 		}),
 
 	getVariable: (variableKey: string) =>
