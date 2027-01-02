@@ -11,6 +11,7 @@ import io.camunda.exporter.index.TargetIndex;
 import io.camunda.exporter.store.BatchRequest;
 import io.camunda.webapps.schema.entities.post.PostImporterActionType;
 import io.camunda.webapps.schema.entities.post.PostImporterQueueEntity;
+import io.camunda.zeebe.exporter.common.utils.StorageOrdinalUtil;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.IncidentIntent;
@@ -77,7 +78,8 @@ public class PostImporterQueueFromIncidentHandler
         .setPosition(record.getPosition())
         .setCreationTime(OffsetDateTime.now())
         .setPartitionId(record.getPartitionId())
-        .setProcessInstanceKey(recordValue.getProcessInstanceKey());
+        .setProcessInstanceKey(recordValue.getProcessInstanceKey())
+        .setStorageOrdinal(StorageOrdinalUtil.ordinalIfOrdinalControlled(recordValue));
     final long rootProcessInstanceKey = recordValue.getRootProcessInstanceKey();
     if (rootProcessInstanceKey > 0) {
       entity.setRootProcessInstanceKey(rootProcessInstanceKey);

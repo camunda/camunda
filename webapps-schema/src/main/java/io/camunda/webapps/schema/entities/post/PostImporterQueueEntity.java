@@ -7,6 +7,7 @@
  */
 package io.camunda.webapps.schema.entities.post;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.camunda.webapps.schema.entities.BeforeVersion880;
 import io.camunda.webapps.schema.entities.ExporterEntity;
 import io.camunda.webapps.schema.entities.SinceVersion;
@@ -34,6 +35,10 @@ public class PostImporterQueueEntity implements ExporterEntity<PostImporterQueue
   /** Attention! This field will be filled in only for data imported after v. 8.9.0. */
   @SinceVersion(value = "8.9.0", requireDefault = false)
   private Long rootProcessInstanceKey;
+
+  @SinceVersion(value = "8.11.0", requireDefault = false)
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private Integer storageOrdinal;
 
   @Override
   public String getId() {
@@ -118,6 +123,15 @@ public class PostImporterQueueEntity implements ExporterEntity<PostImporterQueue
     return this;
   }
 
+  public Integer getStorageOrdinal() {
+    return storageOrdinal;
+  }
+
+  public PostImporterQueueEntity setStorageOrdinal(final Integer storageOrdinal) {
+    this.storageOrdinal = storageOrdinal;
+    return this;
+  }
+
   @Override
   public int hashCode() {
     return Objects.hash(
@@ -129,7 +143,8 @@ public class PostImporterQueueEntity implements ExporterEntity<PostImporterQueue
         partitionId,
         processInstanceKey,
         position,
-        rootProcessInstanceKey);
+        rootProcessInstanceKey,
+        storageOrdinal);
   }
 
   @Override
@@ -149,6 +164,7 @@ public class PostImporterQueueEntity implements ExporterEntity<PostImporterQueue
         && Objects.equals(partitionId, that.partitionId)
         && Objects.equals(processInstanceKey, that.processInstanceKey)
         && Objects.equals(position, that.position)
-        && Objects.equals(rootProcessInstanceKey, that.rootProcessInstanceKey);
+        && Objects.equals(rootProcessInstanceKey, that.rootProcessInstanceKey)
+        && Objects.equals(storageOrdinal, that.storageOrdinal);
   }
 }

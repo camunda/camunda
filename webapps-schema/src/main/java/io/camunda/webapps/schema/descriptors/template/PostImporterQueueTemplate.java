@@ -27,6 +27,7 @@ public class PostImporterQueueTemplate extends AbstractTemplateDescriptor
   public static final String INTENT = "intent";
   public static final String PARTITION_ID = "partitionId";
   public static final String ROOT_PROCESS_INSTANCE_KEY = "rootProcessInstanceKey";
+  public static final String STORAGE_ORDINAL = "storageOrdinal";
 
   public PostImporterQueueTemplate(final String indexPrefix, final boolean isElasticsearch) {
     super(indexPrefix, isElasticsearch);
