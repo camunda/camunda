@@ -131,6 +131,13 @@ dependencyResolutionManagement {
         maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
 
+        maven("https://artifacts.camunda.com/artifactory/zeebe-io-snapshots") {
+            content {
+                onlyForConfigurations("msgpackBaseline")
+                includeModule("io.camunda", "camunda-zeebe")
+            }
+        }
+
         ivy {
             name = "NodeJsDist"
             url = uri("https://nodejs.org/dist")

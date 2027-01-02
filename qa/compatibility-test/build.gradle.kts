@@ -21,3 +21,5 @@ dependencies {
 }
 
 description = "Camunda QA Compatibility Tests"
+
+apply(from = "msgpack.gradle.kts")
