@@ -33,6 +33,7 @@ const Roles: FC<RolesProps> = ({ tenantId }) => {
     data: roles,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -90,7 +91,7 @@ const Roles: FC<RolesProps> = ({ tenantId }) => {
       />
     );
 
-  if (success && isAssignedRolesListEmpty)
+  if (success && !isPlaceholderData && isAssignedRolesListEmpty)
     return (
       <>
         <TabEmptyState
@@ -112,7 +113,7 @@ const Roles: FC<RolesProps> = ({ tenantId }) => {
           { header: t("roleId"), key: "roleId", isSortable: true },
           { header: t("roleName"), key: "name", isSortable: true },
         ]}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isAssignedRolesListEmpty)}
         addEntityLabel={t("assignRole")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByRoleId")}

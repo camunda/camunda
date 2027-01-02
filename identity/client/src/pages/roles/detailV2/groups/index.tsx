@@ -30,15 +30,22 @@ type GroupsProps = {
 const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
   const { t } = useTranslate("roles");
 
-  const { groups, loading, success, reload, paginationProps, isFetching } =
-    useEnrichedGroups(
-      "roles",
-      getGroupsByRoleId,
-      {
-        roleId,
-      },
-      isCamundaGroupsEnabled,
-    );
+  const {
+    groups,
+    loading,
+    success,
+    reload,
+    paginationProps,
+    isFetching,
+    isPlaceholderData,
+  } = useEnrichedGroups(
+    "roles",
+    getGroupsByRoleId,
+    {
+      roleId,
+    },
+    isCamundaGroupsEnabled,
+  );
 
   useClampPageNumber(
     paginationProps.page,
@@ -87,7 +94,7 @@ const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
       />
     );
 
-  if (success && isGroupsEmpty)
+  if (success && !isPlaceholderData && isGroupsEmpty)
     return (
       <>
         <TabEmptyState
@@ -118,7 +125,7 @@ const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
       <EntityList
         data={groups}
         headers={groupsListHeaders}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isGroupsEmpty)}
         addEntityLabel={t("assignGroup")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByGroupId")}

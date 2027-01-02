@@ -30,15 +30,22 @@ type MembersProps = {
 const Members: FC<MembersProps> = ({ groupId, isOIDC }) => {
   const { t } = useTranslate("groups");
 
-  const { users, loading, success, reload, paginationProps, isFetching } =
-    useEnrichedUsers(
-      "groups",
-      searchMembersByGroup,
-      {
-        groupId,
-      },
-      isOIDC,
-    );
+  const {
+    users,
+    loading,
+    success,
+    reload,
+    paginationProps,
+    isFetching,
+    isPlaceholderData,
+  } = useEnrichedUsers(
+    "groups",
+    searchMembersByGroup,
+    {
+      groupId,
+    },
+    isOIDC,
+  );
 
   useClampPageNumber(
     paginationProps.page,
@@ -84,7 +91,7 @@ const Members: FC<MembersProps> = ({ groupId, isOIDC }) => {
       />
     );
 
-  if (success && isUsersListEmpty)
+  if (success && !isPlaceholderData && isUsersListEmpty)
     return (
       <>
         <TabEmptyState
@@ -116,7 +123,7 @@ const Members: FC<MembersProps> = ({ groupId, isOIDC }) => {
       <EntityList
         data={users}
         headers={membersListHeaders}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isUsersListEmpty)}
         addEntityLabel={t("assignUser")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByUsername")}

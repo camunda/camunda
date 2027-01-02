@@ -39,6 +39,7 @@ const List: FC<ListProps> = ({ isOIDC }) => {
     data: tenantSearchResults,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -78,7 +79,10 @@ const List: FC<ListProps> = ({ isOIDC }) => {
   );
 
   const shouldShowEmptyState =
-    success && !search && !tenantSearchResults?.page?.totalItems;
+    success &&
+    !isPlaceholderData &&
+    !search &&
+    !tenantSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -115,7 +119,10 @@ const List: FC<ListProps> = ({ isOIDC }) => {
         onEntityClick={showDetails}
         addEntityLabel={t("createTenant")}
         onAddEntity={addTenant}
-        loading={loading}
+        loading={
+          loading ||
+          (isPlaceholderData && !tenantSearchResults?.page?.totalItems)
+        }
         menuItems={[
           {
             label: t("edit"),

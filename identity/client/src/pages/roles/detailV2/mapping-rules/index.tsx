@@ -32,6 +32,7 @@ const MappingRules: FC<MappingRulesProps> = ({ roleId }) => {
     data: mappingRules,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -91,7 +92,7 @@ const MappingRules: FC<MappingRulesProps> = ({ roleId }) => {
       />
     );
 
-  if (success && isMappingRulesListEmpty)
+  if (success && !isPlaceholderData && isMappingRulesListEmpty)
     return (
       <>
         <TabEmptyState
@@ -118,7 +119,7 @@ const MappingRules: FC<MappingRulesProps> = ({ roleId }) => {
           { header: t("claimName"), key: "claimName", isSortable: true },
           { header: t("claimValue"), key: "claimValue", isSortable: true },
         ]}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isMappingRulesListEmpty)}
         addEntityLabel={t("assignMappingRule")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByMappingRuleId")}

@@ -32,6 +32,7 @@ const List: FC = () => {
     data: userSearchResults,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -65,7 +66,10 @@ const List: FC = () => {
   );
 
   const shouldShowEmptyState =
-    success && !search && !userSearchResults?.page?.totalItems;
+    success &&
+    !isPlaceholderData &&
+    !search &&
+    !userSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -120,7 +124,9 @@ const List: FC = () => {
         onEntityClick={showDetails}
         addEntityLabel={t("createUser")}
         onAddEntity={addUser}
-        loading={loading}
+        loading={
+          loading || (isPlaceholderData && !userSearchResults?.page?.totalItems)
+        }
         searchPlaceholder={t("searchByUsername")}
         searchKey="username"
         page={{ ...page, ...userSearchResults?.page }}

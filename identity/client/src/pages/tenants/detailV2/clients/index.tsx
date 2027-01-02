@@ -34,6 +34,7 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
     data: clients,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -88,7 +89,7 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
       />
     );
 
-  if (success && !clients?.page?.totalItems)
+  if (success && !isPlaceholderData && !clients?.page?.totalItems)
     return (
       <>
         <TabEmptyState
@@ -107,7 +108,7 @@ const Clients: FC<ClientsProps> = ({ tenantId }) => {
       <EntityList
         data={clients?.items}
         headers={[{ header: t("clientId"), key: "clientId", isSortable: true }]}
-        loading={loading}
+        loading={loading || (isPlaceholderData && !clients?.page?.totalItems)}
         addEntityLabel={t("assignClient")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByClientId")}

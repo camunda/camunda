@@ -28,7 +28,14 @@ type MembersProps = {
 const Members: FC<MembersProps> = ({ tenantId, isOIDC }) => {
   const { t } = useTranslate("tenants");
 
-  const { users, loading, success, reload, paginationProps } = useEnrichedUsers(
+  const {
+    users,
+    loading,
+    success,
+    reload,
+    paginationProps,
+    isPlaceholderData,
+  } = useEnrichedUsers(
     "tenants",
     getMembersByTenantId,
     {
@@ -64,7 +71,7 @@ const Members: FC<MembersProps> = ({ tenantId, isOIDC }) => {
       />
     );
 
-  if (success && isAssignedUsersListEmpty)
+  if (success && !isPlaceholderData && isAssignedUsersListEmpty)
     return (
       <>
         <TabEmptyState
@@ -97,7 +104,7 @@ const Members: FC<MembersProps> = ({ tenantId, isOIDC }) => {
       <EntityList
         data={users}
         headers={membersListHeaders}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isAssignedUsersListEmpty)}
         addEntityLabel={t("assignUser")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByUsername")}

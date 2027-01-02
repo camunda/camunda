@@ -31,6 +31,7 @@ const List: FC = () => {
     data: mappingRuleSearchResults,
     isLoading: loading,
     isSuccess: success,
+    isPlaceholderData,
     refetch: reload,
     isFetching,
   } = useQuery({
@@ -68,7 +69,10 @@ const List: FC = () => {
   );
 
   const shouldShowEmptyState =
-    success && !search && !mappingRuleSearchResults?.page?.totalItems;
+    success &&
+    !isPlaceholderData &&
+    !search &&
+    !mappingRuleSearchResults?.page?.totalItems;
 
   const pageHeader = (
     <PageHeader
@@ -110,7 +114,10 @@ const List: FC = () => {
         ]}
         addEntityLabel={t("createMappingRule")}
         onAddEntity={addMappingRule}
-        loading={loading}
+        loading={
+          loading ||
+          (isPlaceholderData && !mappingRuleSearchResults?.page?.totalItems)
+        }
         menuItems={[
           {
             label: t("edit"),

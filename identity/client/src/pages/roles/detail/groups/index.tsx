@@ -29,15 +29,21 @@ type GroupsProps = {
 const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
   const { t } = useTranslate("roles");
 
-  const { groups, loading, success, reload, paginationProps } =
-    useEnrichedGroups(
-      "roles",
-      getGroupsByRoleId,
-      {
-        roleId,
-      },
-      isCamundaGroupsEnabled,
-    );
+  const {
+    groups,
+    loading,
+    success,
+    reload,
+    paginationProps,
+    isPlaceholderData,
+  } = useEnrichedGroups(
+    "roles",
+    getGroupsByRoleId,
+    {
+      roleId,
+    },
+    isCamundaGroupsEnabled,
+  );
 
   const isGroupsEmpty = !groups || groups.length === 0;
   const { startPolling } = useListPollingReload(
@@ -74,7 +80,7 @@ const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
       />
     );
 
-  if (success && isGroupsEmpty)
+  if (success && !isPlaceholderData && isGroupsEmpty)
     return (
       <>
         <TabEmptyState
@@ -105,7 +111,7 @@ const Groups: FC<GroupsProps> = ({ roleId, isCamundaGroupsEnabled }) => {
       <EntityList
         data={groups}
         headers={groupsListHeaders}
-        loading={loading}
+        loading={loading || (isPlaceholderData && isGroupsEmpty)}
         addEntityLabel={t("assignGroup")}
         onAddEntity={openAssignModal}
         searchPlaceholder={t("searchByGroupId")}
