@@ -147,7 +147,9 @@ public interface PartitionsActuator {
       Long exportedPosition,
       String exporterPhase,
       ClockStatus clock,
-      Long exportedPositionInSnapshot) {}
+      Long exportedPositionInSnapshot,
+      String status,
+      String reason) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record ClockStatus(Instant instant, String modificationType, Map<String, Object> modification) {}

@@ -152,6 +152,9 @@ final class ZeroedCommittedJournalRangeIT {
   private static long processedPosition(final PartitionsActuator partitions) {
     final var status = partitions.query().get(PARTITION_ID);
     assertThat(status).describedAs("status of partition %d", PARTITION_ID).isNotNull();
+    assertThat(status.processedPosition())
+        .describedAs("processed position of partition %d, %s", PARTITION_ID, status)
+        .isNotNull();
     return status.processedPosition();
   }
 
