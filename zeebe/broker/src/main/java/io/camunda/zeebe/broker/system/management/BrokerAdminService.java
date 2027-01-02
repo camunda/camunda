@@ -55,7 +55,9 @@ public interface BrokerAdminService {
   CompletableFuture<Void> restartExporter(String exporterId, Map<String, Object> args);
 
   /**
-   * Returns {@link PartitionStatus} of all partitions running on this broker.
+   * Returns {@link PartitionStatus} of all partitions running on this broker. A partition whose
+   * status cannot be determined, or not in time, is reported as {@link PartitionStatus#UNKNOWN}
+   * instead of being left out.
    *
    * @return a map of partition id and partition status
    */

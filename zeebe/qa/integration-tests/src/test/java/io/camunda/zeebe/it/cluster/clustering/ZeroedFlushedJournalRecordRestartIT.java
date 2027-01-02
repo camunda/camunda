@@ -95,7 +95,11 @@ final class ZeroedFlushedJournalRecordRestartIT {
           .untilAsserted(
               () -> {
                 BrokerHealthActuator.of(follower).startup();
-                assertThat(followerPartitions.query()).doesNotContainKey(PARTITION_ID);
+                // the partition is either not known yet, or has no stream processor
+                assertThat(followerPartitions.query().get(PARTITION_ID))
+                    .satisfiesAnyOf(
+                        status -> assertThat(status).isNull(),
+                        status -> assertThat(status.status()).isEqualTo("UNKNOWN"));
               });
       publishMessages(client, 1);
     }

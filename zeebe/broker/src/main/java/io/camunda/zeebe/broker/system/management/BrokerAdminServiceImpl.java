@@ -22,13 +22,15 @@ import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotId;
 import io.camunda.zeebe.stream.api.StreamClock;
 import io.camunda.zeebe.stream.impl.StreamProcessor;
 import io.camunda.zeebe.util.health.HealthReport;
+import java.time.Duration;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -42,10 +44,18 @@ import org.slf4j.Logger;
 public final class BrokerAdminServiceImpl extends Actor implements BrokerAdminService {
 
   private static final Logger LOG = Loggers.SYSTEM_LOGGER;
+  private static final Duration DEFAULT_PARTITION_STATUS_TIMEOUT = Duration.ofSeconds(5);
   private final Supplier<PartitionManager> partitionManager;
+  private final Duration partitionStatusTimeout;
 
   public BrokerAdminServiceImpl(final Supplier<PartitionManager> partitionManager) {
+    this(partitionManager, DEFAULT_PARTITION_STATUS_TIMEOUT);
+  }
+
+  BrokerAdminServiceImpl(
+      final Supplier<PartitionManager> partitionManager, final Duration partitionStatusTimeout) {
     this.partitionManager = partitionManager;
+    this.partitionStatusTimeout = partitionStatusTimeout;
   }
 
   private Collection<ZeebePartition> zeebePartitions() {
@@ -98,39 +108,32 @@ public final class BrokerAdminServiceImpl extends Actor implements BrokerAdminSe
 
   @Override
   public Map<Integer, PartitionStatus> getPartitionStatus() {
-    final CompletableFuture<Map<Integer, PartitionStatus>> future = new CompletableFuture<>();
-    final Map<Integer, PartitionStatus> partitionStatuses = new ConcurrentHashMap<>();
-    final var partitions = zeebePartitions();
-    actor.call(
-        () -> {
-          if (partitions.isEmpty()) {
-            // can happen before partitions are injected
-            future.complete(partitionStatuses);
-          } else {
-            final var statusFutures =
-                partitions.stream()
-                    .map(
-                        partition ->
-                            getPartitionStatus(partition)
-                                .whenCompleteAsync(
-                                    (ps, error) -> {
-                                      if (error == null) {
-                                        partitionStatuses.put(partition.getPartitionId(), ps);
-                                      }
-                                    },
-                                    actor))
-                    .toList();
-            CompletableFuture.allOf(statusFutures.toArray(CompletableFuture[]::new))
-                .thenAcceptAsync(r -> future.complete(partitionStatuses), actor);
-          }
-        });
-
-    try {
-      return future.get(5, TimeUnit.SECONDS);
-    } catch (final Exception e) {
-      LOG.warn("Error when querying partition status", e);
-      return Map.of();
+    final Map<Integer, CompletableFuture<PartitionStatus>> statuses = new LinkedHashMap<>();
+    for (final var partition : zeebePartitions()) {
+      final var status = new CompletableFuture<PartitionStatus>();
+      actor.call(() -> getPartitionStatus(partition, status));
+      statuses.put(partition.getPartitionId(), orUnknownStatus(partition.getPartitionId(), status));
     }
+
+    final Map<Integer, PartitionStatus> partitionStatuses = new LinkedHashMap<>();
+    statuses.forEach((partitionId, status) -> partitionStatuses.put(partitionId, status.join()));
+    return partitionStatuses;
+  }
+
+  /** Completes with an unknown status if the given one fails or takes too long. */
+  private CompletableFuture<PartitionStatus> orUnknownStatus(
+      final int partitionId, final CompletableFuture<PartitionStatus> status) {
+    return status
+        .orTimeout(partitionStatusTimeout.toMillis(), TimeUnit.MILLISECONDS)
+        .exceptionally(
+            error -> {
+              LOG.warn("Failed to query the status of partition {}", partitionId, error);
+              return PartitionStatus.unknown(
+                  error instanceof TimeoutException
+                      ? "The partition did not respond within %d ms"
+                          .formatted(partitionStatusTimeout.toMillis())
+                      : error.toString());
+            });
   }
 
   private static UnsupportedOperationException exportingControlRemoved() {
@@ -139,8 +142,8 @@ public final class BrokerAdminServiceImpl extends Actor implements BrokerAdminSe
             + " /v2/exporting and /cluster/v2/exporting REST endpoints instead");
   }
 
-  private CompletableFuture<PartitionStatus> getPartitionStatus(final ZeebePartition partition) {
-    final CompletableFuture<PartitionStatus> partitionStatus = new CompletableFuture<>();
+  private void getPartitionStatus(
+      final ZeebePartition partition, final CompletableFuture<PartitionStatus> partitionStatus) {
     final var currentRoleFuture = partition.getCurrentRole();
     final var streamProcessorFuture = partition.getStreamProcessor();
     final var exporterDirectorFuture = partition.getExporterDirector();
@@ -169,7 +172,6 @@ public final class BrokerAdminServiceImpl extends Actor implements BrokerAdminSe
                 role, partition, streamProcessor.get(), exporterDirector.get(), partitionStatus);
           }
         });
-    return partitionStatus;
   }
 
   private Map<Integer, HealthReport> getPartitionHealth() {
