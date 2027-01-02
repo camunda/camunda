@@ -74,6 +74,7 @@ const translationResources: Resource = Object.entries(localeDefinitions).reduce<
 	{},
 );
 
-const getCurrentDateLocale = () => localeDefinitions[i18n.language]?.dateLocale ?? dateLocaleEnUS;
+const getCurrentDateLocale = () =>
+	localeDefinitions[i18n.resolvedLanguage ?? i18n.language]?.dateLocale ?? dateLocaleEnUS;
 
 export {languageItems, translationResources, getCurrentDateLocale};

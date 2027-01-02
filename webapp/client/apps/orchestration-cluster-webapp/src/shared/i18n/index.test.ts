@@ -80,6 +80,11 @@ describe('i18n module', () => {
 		expect(getCurrentDateLocale()).toBe(es);
 	});
 
+	it('should return de locale for a regional German language', async () => {
+		await i18n.changeLanguage('de-DE');
+		expect(getCurrentDateLocale()).toBe(de);
+	});
+
 	it('should fall back to enUS for unknown language', async () => {
 		await i18n.changeLanguage('unknown');
 		expect(getCurrentDateLocale()).toBe(enUS);
