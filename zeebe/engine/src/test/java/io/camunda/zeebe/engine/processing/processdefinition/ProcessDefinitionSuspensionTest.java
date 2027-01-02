@@ -75,6 +75,62 @@ public class ProcessDefinitionSuspensionTest {
   }
 
   @Test
+  public void shouldNameBpmnProcessIdOfVersionSuspendedByKey() {
+    // given
+    final var processId = helper.getBpmnProcessId();
+    final var v1 = deploy(processModel(processId, "v1"));
+
+    // when
+    final var suspended =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+            .suspend();
+
+    // then - the request event names the definition by its key and by its BPMN process ID
+    assertThat(suspended.getValue().getProcessDefinitionKey())
+        .isEqualTo(v1.getProcessDefinitionKey());
+    assertThat(suspended.getValue().getBpmnProcessId()).isEqualTo(processId);
+  }
+
+  @Test
+  public void shouldNameBpmnProcessIdOfDrainingVersionRejectedByKey() {
+    // given
+    final var processId = helper.getBpmnProcessId();
+    final var v1 = deploy(processModel(processId, "v1"));
+    drain(processId, v1);
+
+    // when
+    final var rejection =
+        engine
+            .processDefinitionSuspension()
+            .withProcessDefinitionKey(v1.getProcessDefinitionKey())
+            .expectRejection()
+            .resume();
+
+    // then
+    assertThat(rejection.getValue().getBpmnProcessId()).isEqualTo(processId);
+  }
+
+  @Test
+  public void shouldNameKeyOfVersionRequestedByBpmnProcessIdAndVersionThatChangesNothing() {
+    // given
+    final var processId = helper.getBpmnProcessId();
+    deploy(processModel(processId, "v1"));
+    final var v2 = deploy(processModel(processId, "v2"));
+    engine.processDefinitionSuspension().withBpmnProcessId(processId).withVersion(2).suspend();
+
+    // when
+    final var suspended =
+        engine.processDefinitionSuspension().withBpmnProcessId(processId).withVersion(2).suspend();
+
+    // then - the request event names the version by its key, as no version event does
+    assertThat(suspended.getValue().getProcessDefinitionKey())
+        .isEqualTo(v2.getProcessDefinitionKey());
+    assertThat(processEventsOf(suspended)).isEmpty();
+  }
+
+  @Test
   public void shouldSuspendVersionByBpmnProcessIdAndVersion() {
     // given
     final var processId = helper.getBpmnProcessId();

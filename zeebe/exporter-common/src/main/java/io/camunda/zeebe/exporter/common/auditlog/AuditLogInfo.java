@@ -137,7 +137,9 @@ public record AuditLogInfo(
           Map.entry(ProcessInstanceIntent.RESUME, AuditLogOperationType.RESUME),
 
           // ProcessDefinitionSuspension
+          Map.entry(ProcessDefinitionSuspensionIntent.SUSPENDED, AuditLogOperationType.SUSPEND),
           Map.entry(ProcessDefinitionSuspensionIntent.SUSPEND, AuditLogOperationType.SUSPEND),
+          Map.entry(ProcessDefinitionSuspensionIntent.RESUMED, AuditLogOperationType.RESUME),
           Map.entry(ProcessDefinitionSuspensionIntent.RESUME, AuditLogOperationType.RESUME),
 
           // ProcessInstanceMigration

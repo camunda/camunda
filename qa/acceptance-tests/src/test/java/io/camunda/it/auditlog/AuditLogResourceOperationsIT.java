@@ -592,6 +592,18 @@ public class AuditLogResourceOperationsIT {
           processDefinitionKey,
           version.getResourceName());
     }
+
+    // then - one audit log entry for the request, addressed by the BPMN process ID
+    final var requestItems =
+        awaitAuditLogEntry(
+            client, AuditLogEntityTypeEnum.RESOURCE, AuditLogOperationTypeEnum.SUSPEND, processId);
+    assertThat(requestItems).hasSize(1);
+    assertCommonAuditLogFields(
+        requestItems.getFirst(),
+        AuditLogEntityTypeEnum.RESOURCE,
+        AuditLogOperationTypeEnum.SUSPEND);
+    assertThat(requestItems.getFirst().getEntityDescription()).isNull();
+    assertThat(requestItems.getFirst().getBatchOperationKey()).isNull();
   }
 
   @Test
@@ -613,20 +625,89 @@ public class AuditLogResourceOperationsIT {
         .send()
         .join();
 
-    // then - wait for audit log entry and verify
+    // then - one entry for the resumed version and one for the request, both under its key
     final var auditLogItems =
-        awaitAuditLogEntry(
+        awaitAuditLogEntries(
             client,
             AuditLogEntityTypeEnum.RESOURCE,
             AuditLogOperationTypeEnum.RESUME,
-            String.valueOf(processDefinitionKey));
+            String.valueOf(processDefinitionKey),
+            2);
 
-    assertThat(auditLogItems).hasSize(1);
+    assertThat(auditLogItems).hasSize(2);
+    final var versionEntry =
+        auditLogItems.stream()
+            .filter(al -> al.getEntityDescription() != null)
+            .findFirst()
+            .orElseThrow();
     assertResourceAuditLog(
-        auditLogItems.getFirst(),
+        versionEntry,
         AuditLogOperationTypeEnum.RESUME,
         String.valueOf(processDefinitionKey),
         process.getResourceName());
+    final var requestEntry =
+        auditLogItems.stream()
+            .filter(al -> al.getEntityDescription() == null)
+            .findFirst()
+            .orElseThrow();
+    assertCommonAuditLogFields(
+        requestEntry, AuditLogEntityTypeEnum.RESOURCE, AuditLogOperationTypeEnum.RESUME);
+    assertThat(requestEntry.getProcessDefinitionKey())
+        .isEqualTo(String.valueOf(processDefinitionKey));
+    assertThat(requestEntry.getProcessDefinitionId()).isEqualTo("process-definition-resume-test");
+  }
+
+  @Test
+  void shouldTrackProcessDefinitionSuspensionRequestThatChangesNoVersion(
+      @Authenticated(DEFAULT_USERNAME) final CamundaClient client) {
+    // given - a suspended process with a running instance
+    final var processId = "process-definition-suspend-again-test";
+    final var process = deployProcessVersion(client, processId, "running");
+    final var processDefinitionKey = String.valueOf(process.getProcessDefinitionKey());
+    client
+        .newCreateInstanceCommand()
+        .processDefinitionKey(process.getProcessDefinitionKey())
+        .tenantId(TENANT_A)
+        .send()
+        .join();
+    client
+        .newSuspendProcessDefinitionCommand()
+        .processDefinitionId(processId)
+        .tenantId(TENANT_A)
+        .send()
+        .join();
+
+    // when - suspend its version again, now including its process instances
+    final var response =
+        client
+            .newSuspendProcessDefinitionCommand()
+            .processDefinitionId(processId)
+            .version(process.getVersion())
+            .tenantId(TENANT_A)
+            .includeProcessInstances(true)
+            .send()
+            .join();
+
+    // then - the second request is audited under the key of the version it addressed, with the
+    // batch operation that suspends the instances
+    final var items =
+        awaitAuditLogEntries(
+            client,
+            AuditLogEntityTypeEnum.RESOURCE,
+            AuditLogOperationTypeEnum.SUSPEND,
+            processDefinitionKey,
+            2);
+    assertThat(items).hasSize(2);
+    final var secondRequest =
+        items.stream().filter(al -> al.getBatchOperationKey() != null).findFirst().orElseThrow();
+    assertCommonAuditLogFields(
+        secondRequest, AuditLogEntityTypeEnum.RESOURCE, AuditLogOperationTypeEnum.SUSPEND);
+    assertThat(secondRequest.getProcessDefinitionKey()).isEqualTo(processDefinitionKey);
+    assertThat(secondRequest.getProcessDefinitionId()).isEqualTo(processId);
+    assertThat(secondRequest.getBatchOperationKey()).isEqualTo(response.getBatchOperationKey());
+
+    // and the version, suspended only by the first request, keeps its single entry
+    assertThat(items).filteredOn(al -> al.getEntityDescription() != null).hasSize(1);
   }
 
   // ========================================================================================
@@ -731,6 +812,30 @@ public class AuditLogResourceOperationsIT {
               }
             },
             Objects::nonNull);
+  }
+
+  private List<AuditLogResult> awaitAuditLogEntries(
+      final CamundaClient client,
+      final AuditLogEntityTypeEnum entityType,
+      final AuditLogOperationTypeEnum operationType,
+      final String entityKey,
+      final int expectedCount) {
+    return Awaitility.await("Audit log entries are created")
+        .ignoreExceptionsInstanceOf(ProblemException.class)
+        .atMost(CamundaMultiDBExtension.TIMEOUT_DATA_AVAILABILITY)
+        .until(
+            () ->
+                client
+                    .newAuditLogSearchRequest()
+                    .filter(
+                        f ->
+                            f.entityType(entityType)
+                                .operationType(operationType)
+                                .entityKey(entityKey))
+                    .send()
+                    .join()
+                    .items(),
+            items -> items.size() >= expectedCount);
   }
 
   private Process deployProcessVersion(

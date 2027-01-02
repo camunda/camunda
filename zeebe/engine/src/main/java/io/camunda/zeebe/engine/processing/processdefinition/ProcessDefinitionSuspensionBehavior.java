@@ -220,7 +220,8 @@ public final class ProcessDefinitionSuspensionBehavior {
   /**
    * Requests by key carry no tenant, so the key is looked up in the tenants the caller is
    * authorized for, like resource deletion does. The definition's tenant then goes on the record,
-   * so the events and the response carry it.
+   * so the events and the response carry it. Once the caller is authorized, so does its BPMN
+   * process ID, so that the events can be found by it like those of a request by BPMN process ID.
    *
    * <p>The BPMN process ID to authorize against is only known after the lookup, so a caller without
    * the permission gets {@code FORBIDDEN} for an existing key and {@code NOT_FOUND} for an unknown
@@ -248,7 +249,11 @@ public final class ProcessDefinitionSuspensionBehavior {
             forbidden(),
             process.getTenantId(),
             notFound)
-        .flatMap(authorized -> rejectIfDraining(authorized))
+        .flatMap(
+            authorized -> {
+              value.setBpmnProcessId(bufferAsString(authorized.getBpmnProcessId()));
+              return rejectIfDraining(authorized);
+            })
         .map(found -> List.of(found).iterator());
   }
 
@@ -311,14 +316,9 @@ public final class ProcessDefinitionSuspensionBehavior {
       if (process == null) {
         return Either.left(notFoundById(value));
       }
-      // the rejection carries the key, so the audit log can name the version
-      return rejectIfDraining(process)
-          .mapLeft(
-              rejection -> {
-                value.setProcessDefinitionKey(process.getKey());
-                return rejection;
-              })
-          .map(found -> List.of(found).iterator());
+      // the events and the rejection carry the key, so the audit log can name the version
+      value.setProcessDefinitionKey(process.getKey());
+      return rejectIfDraining(process).map(found -> List.of(found).iterator());
     }
 
     final Iterator<DeployedProcess> versions =
