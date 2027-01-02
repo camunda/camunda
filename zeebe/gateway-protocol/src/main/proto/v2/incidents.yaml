@@ -265,7 +265,8 @@ components:
             matching is case-insensitive and matches if the incident's error message
             contains the given value as a phrase, not necessarily the entire error
             message. `$like` matches on individual words of the error message and does
-            not support multi-word patterns.
+            not support multi-word patterns. Matching on this field is always
+            case-insensitive, so `$likeIgnoreCase` behaves exactly like `$like`.
           allOf:
             - $ref: 'filters.yaml#/components/schemas/StringFilterProperty'
         elementId:

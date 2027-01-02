@@ -81,8 +81,7 @@
       <if
         test="filter.decisionInstanceIdOperations != null and !filter.decisionInstanceIdOperations.isEmpty()">
         <foreach collection="filter.decisionInstanceIdOperations" item="operation">
-          AND di.DECISION_INSTANCE_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="di.DECISION_INSTANCE_ID"/></include>
         </foreach>
       </if>
       <if
@@ -109,8 +108,7 @@
       </if>
       <if test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
         <foreach collection="filter.stateOperations" item="operation">
-          AND di.STATE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="di.STATE"/></include>
         </foreach>
       </if>
       <if test="filter.evaluationFailures != null and !filter.evaluationFailures.isEmpty()">
@@ -199,8 +197,7 @@
       </if>
       <if test="filter.businessIdOperations != null and !filter.businessIdOperations.isEmpty()">
         <foreach collection="filter.businessIdOperations" item="operation">
-          AND di.BUSINESS_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="di.BUSINESS_ID"/></include>
         </foreach>
       </if>
       <if test="filter.partitionId != null">

@@ -108,6 +108,9 @@ public class IncidentSpecificFilterIT {
         new IncidentFilter.Builder()
             .errorMessageOperations(Operation.like("*MESSAGE-5000*"))
             .build(),
+        new IncidentFilter.Builder()
+            .errorMessageOperations(Operation.likeIgnoreCase("*MESSAGE-5000*"))
+            .build(),
         new IncidentFilter.Builder().states(IncidentState.ACTIVE.name()).build(),
         new IncidentFilter.Builder().jobKeys(6000L).build(),
         new IncidentFilter.Builder()

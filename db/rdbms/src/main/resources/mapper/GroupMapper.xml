@@ -103,14 +103,12 @@ SELECT
   <sql id="searchFilter">
     <if test="filter.groupIdOperations != null and !filter.groupIdOperations.isEmpty()">
       <foreach collection="filter.groupIdOperations" item="operation">
-        AND g.GROUP_ID
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="g.GROUP_ID"/></include>
       </foreach>
     </if>
     <if test="filter.nameOperations != null and !filter.nameOperations.isEmpty()">
       <foreach collection="filter.nameOperations" item="operation">
-        AND g.NAME
-        <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+        AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="g.NAME"/></include>
       </foreach>
     </if>
     <if test="filter.description != null">AND g.DESCRIPTION = #{filter.description}</if>

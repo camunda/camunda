@@ -187,6 +187,27 @@ public final class IncidentQueryTransformerTest extends AbstractTransformerTest 
   }
 
   @Test
+  public void shouldQueryByErrorMessageLikeIgnoreCaseFilter() {
+    // given
+    // errorMessage is an analyzed text field, so a case-insensitive like behaves like $like
+    final var filter =
+        FilterBuilders.incident(
+            f -> f.errorMessageOperations(Operation.likeIgnoreCase("*Failed*")));
+
+    // when
+    final var searchRequest = transformQuery(filter);
+
+    // then
+    assertThat(searchRequest.queryOption())
+        .isInstanceOfSatisfying(
+            SearchWildcardQuery.class,
+            t -> {
+              assertThat(t.field()).isEqualTo("errorMessage");
+              assertThat(t.value()).isEqualTo("*failed*");
+            });
+  }
+
+  @Test
   public void shouldQueryByAdvancedErrorMessageInFilter() {
     final var filter =
         FilterBuilders.incident(

@@ -90,33 +90,28 @@
       </if>
       <if test="filter.typeOperations != null and !filter.typeOperations.isEmpty()">
         <foreach collection="filter.typeOperations" item="operation">
-          AND TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="TYPE"/></include>
         </foreach>
       </if>
       <if test="filter.workerOperations != null and !filter.workerOperations.isEmpty()">
         <foreach collection="filter.workerOperations" item="operation">
-          AND WORKER
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="WORKER"/></include>
         </foreach>
       </if>
       <if test="filter.stateOperations != null and !filter.stateOperations.isEmpty()">
         <foreach collection="filter.stateOperations" item="operation">
-          AND STATE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="STATE"/></include>
         </foreach>
       </if>
       <if test="filter.kindOperations != null and !filter.kindOperations.isEmpty()">
         <foreach collection="filter.kindOperations" item="operation">
-          AND KIND
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="KIND"/></include>
         </foreach>
       </if>
       <if
         test="filter.listenerEventTypeOperations != null and !filter.listenerEventTypeOperations.isEmpty()">
         <foreach collection="filter.listenerEventTypeOperations" item="operation">
-          AND LISTENER_EVENT_TYPE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="LISTENER_EVENT_TYPE"/></include>
         </foreach>
       </if>
       <if
@@ -136,14 +131,12 @@
       <if
         test="filter.processDefinitionIdOperations != null and !filter.processDefinitionIdOperations.isEmpty()">
         <foreach collection="filter.processDefinitionIdOperations" item="operation">
-          AND PROCESS_DEFINITION_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="PROCESS_DEFINITION_ID"/></include>
         </foreach>
       </if>
       <if test="filter.elementIdOperations != null and !filter.elementIdOperations.isEmpty()">
         <foreach collection="filter.elementIdOperations" item="operation">
-          AND ELEMENT_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ELEMENT_ID"/></include>
         </foreach>
       </if>
       <if
@@ -155,8 +148,7 @@
       </if>
       <if test="filter.tenantIdOperations != null and !filter.tenantIdOperations.isEmpty()">
         <foreach collection="filter.tenantIdOperations" item="operation">
-          AND TENANT_ID
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="TENANT_ID"/></include>
         </foreach>
       </if>
       <if test="filter.deadlineOperations != null and !filter.deadlineOperations.isEmpty()">
@@ -167,8 +159,7 @@
       </if>
       <if test="filter.deniedReasonOperations != null and !filter.deniedReasonOperations.isEmpty()">
         <foreach collection="filter.deniedReasonOperations" item="operation">
-          AND DENIED_REASON
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="DENIED_REASON"/></include>
         </foreach>
       </if>
       <if test="filter.endTimeOperations != null and !filter.endTimeOperations.isEmpty()">
@@ -179,14 +170,12 @@
       </if>
       <if test="filter.errorCodeOperations != null and !filter.errorCodeOperations.isEmpty()">
         <foreach collection="filter.errorCodeOperations" item="operation">
-          AND ERROR_CODE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ERROR_CODE"/></include>
         </foreach>
       </if>
       <if test="filter.errorMessageOperations != null and !filter.errorMessageOperations.isEmpty()">
         <foreach collection="filter.errorMessageOperations" item="operation">
-          AND ERROR_MESSAGE
-          <include refid="io.camunda.db.rdbms.sql.Commons.operationCondition"/>
+          AND <include refid="io.camunda.db.rdbms.sql.Commons.stringOperationCondition"><property name="column" value="ERROR_MESSAGE"/></include>
         </foreach>
       </if>
       <if test="filter.hasFailedWithRetriesLeft == true">
