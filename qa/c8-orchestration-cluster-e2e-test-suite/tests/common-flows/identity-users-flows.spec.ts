@@ -303,11 +303,14 @@ test.describe('Identity User Flows', () => {
       await waitForItemInList(page, item, {
         clickNext: true,
         timeout: 60000,
+        emptyStateLocator: identityGroupsPage.emptyStateLocator,
         onAfterReload: async () => {
           await identityGroupsPage.navigateToGroups();
-          await expect(identityGroupsPage.groupsList).toBeVisible({
-            timeout: 60000,
-          });
+          await expect(
+            identityGroupsPage.groupsList.or(
+              identityGroupsPage.emptyStateLocator,
+            ),
+          ).toBeVisible();
         },
       });
     });
