@@ -8,6 +8,9 @@
 package io.camunda.zeebe.engine.processing.variable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import io.camunda.zeebe.el.ExpressionLanguage;
 import io.camunda.zeebe.el.ExpressionLanguageFactory;
@@ -62,6 +65,11 @@ final class VariableBehaviorTest {
 
   @BeforeEach
   void beforeEach() {
+    state = processingState.getVariableState();
+    behavior = createBehavior(state);
+  }
+
+  private VariableBehavior createBehavior(final VariableState variableState) {
     final var eventAppliers = new EventAppliers();
     eventAppliers.registerEventAppliers(processingState);
     final var stateWriter = new EventApplyingStateWriter(eventWriter, eventAppliers);
@@ -75,10 +83,8 @@ final class VariableBehaviorTest {
         new BpmnConditionalBehavior(
             processingState, null, expressionProcessor, EXPRESSION_LANGUAGE);
 
-    state = processingState.getVariableState();
-    behavior =
-        new VariableBehavior(
-            state, stateWriter, conditionalBehavior, processingState.getKeyGenerator());
+    return new VariableBehavior(
+        variableState, stateWriter, conditionalBehavior, processingState.getKeyGenerator());
   }
 
   @Test
@@ -337,9 +343,11 @@ final class VariableBehaviorTest {
     state.createScope(childScopeKey, parentScopeKey);
     setVariable(childFooKey, childScopeKey, processDefinitionKey, "foo", "qux");
     setVariable(4, parentScopeKey, processDefinitionKey, "foo", "biz");
+    final var reads = spy(state);
+    final var merger = createBehavior(reads);
 
     // when
-    behavior.mergeDocument(
+    merger.mergeDocument(
         childScopeKey,
         processDefinitionKey,
         parentScopeKey,
@@ -367,6 +375,7 @@ final class VariableBehaviorTest {
                   .hasBpmnProcessId("process")
                   .hasTenantId(tenantId);
             });
+    verify(reads, never()).getParentScopeKey(parentScopeKey);
   }
 
   @Test
