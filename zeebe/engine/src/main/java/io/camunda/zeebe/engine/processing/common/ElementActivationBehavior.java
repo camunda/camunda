@@ -8,9 +8,11 @@
 package io.camunda.zeebe.engine.processing.common;
 
 import io.camunda.zeebe.engine.processing.bpmn.BpmnElementContextImpl;
+import io.camunda.zeebe.engine.processing.bpmn.behavior.AdHocSubProcessOutputCollectionBehavior;
 import io.camunda.zeebe.engine.processing.bpmn.behavior.BpmnStateBehavior;
 import io.camunda.zeebe.engine.processing.cases.CaseBehavior;
 import io.camunda.zeebe.engine.processing.deployment.model.element.AbstractFlowElement;
+import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableAdHocSubProcess;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableCatchEventSupplier;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableFlowElement;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.StateWriter;
@@ -46,6 +48,7 @@ public final class ElementActivationBehavior {
 
   private final ElementInstanceState elementInstanceState;
   private final CaseBehavior caseBehavior;
+  private final AdHocSubProcessOutputCollectionBehavior adHocSubProcessOutputCollectionBehavior;
 
   public ElementActivationBehavior(
       final KeyGenerator keyGenerator,
@@ -61,6 +64,8 @@ public final class ElementActivationBehavior {
     stateWriter = writers.state();
     this.stateBehavior = stateBehavior;
     this.caseBehavior = caseBehavior;
+    adHocSubProcessOutputCollectionBehavior =
+        new AdHocSubProcessOutputCollectionBehavior(stateBehavior);
   }
 
   /**
@@ -393,12 +398,36 @@ public final class ElementActivationBehavior {
 
     stateWriter.appendFollowUpEvent(
         elementInstanceKey, ProcessInstanceIntent.ELEMENT_ACTIVATING, elementRecord);
+    if (element instanceof final ExecutableAdHocSubProcess adHocSubProcess) {
+      initializeOutputCollection(adHocSubProcess, elementRecord, elementInstanceKey);
+    }
     createVariablesCallback.accept(element.getId(), elementInstanceKey);
     stateWriter.appendFollowUpEvent(
         elementInstanceKey, ProcessInstanceIntent.ELEMENT_ACTIVATED, elementRecord);
     caseBehavior.activateStageIfMarked(element, elementRecord);
 
     createEventSubscriptions(element, elementRecord, elementInstanceKey);
+  }
+
+  /**
+   * Initializes the output collection of an ad-hoc sub-process that is activated by events. The
+   * regular activation initializes it in the ad-hoc sub-process processor, which is bypassed here.
+   * Without it, completing an inner element fails because the collection to append to is missing.
+   */
+  private void initializeOutputCollection(
+      final ExecutableAdHocSubProcess adHocSubProcess,
+      final ProcessInstanceRecord elementRecord,
+      final long elementInstanceKey) {
+    adHocSubProcess
+        .getOutputCollection()
+        .ifPresent(
+            outputCollectionVariableName -> {
+              final var context = new BpmnElementContextImpl();
+              context.init(
+                  elementInstanceKey, elementRecord, ProcessInstanceIntent.ELEMENT_ACTIVATING);
+              adHocSubProcessOutputCollectionBehavior.initializeOutputCollection(
+                  context, outputCollectionVariableName);
+            });
   }
 
   private long activateElementByCommand(
