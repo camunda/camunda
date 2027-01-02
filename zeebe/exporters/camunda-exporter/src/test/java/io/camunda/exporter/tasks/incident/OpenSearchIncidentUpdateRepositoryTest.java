@@ -71,7 +71,7 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
         .thenReturn(CompletableFuture.completedFuture(buildMinimalSearchResponse()));
 
     // when
-    final var result = repository.getPendingIncidentsBatch(-1L, 100);
+    final var result = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 100);
 
     // then - the queue write index is refreshed before the batch search runs, so a lagging shard
     // exposes its writes and no pending entry is skipped by the forward-only cursor
@@ -91,7 +91,7 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("refresh failed")));
 
     // when
-    final var result = repository.getPendingIncidentsBatch(-1L, 100);
+    final var result = repository.getPendingIncidentsBatch(IncidentQueueState.none(), 100);
 
     // then - a failed refresh must abort the batch (and let it retry) rather than search a
     // potentially stale, partially-refreshed index and advance the cursor past unseen entries
@@ -113,7 +113,10 @@ public final class OpenSearchIncidentUpdateRepositoryTest {
         .thenReturn(CompletableFuture.completedFuture(buildMinimalSearchResponse()));
 
     // when
-    repository.getPendingIncidentsBatch(-1L, 100).toCompletableFuture().join();
+    repository
+        .getPendingIncidentsBatch(IncidentQueueState.none(), 100)
+        .toCompletableFuture()
+        .join();
 
     // then - an unavailable shard must fail the search (triggering a retry) instead of silently
     // returning partial hits and letting the cursor skip the entries on the missing shard
