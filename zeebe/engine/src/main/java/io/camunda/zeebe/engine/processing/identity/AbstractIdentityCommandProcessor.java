@@ -12,7 +12,7 @@ import io.camunda.zeebe.engine.processing.streamprocessor.DistributedTypedRecord
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedRejectionWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.TypedResponseWriter;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.RejectionType;
 import io.camunda.zeebe.stream.api.records.ExceededBatchRecordSizeException;
 import io.camunda.zeebe.stream.api.records.TypedRecord;
@@ -40,7 +40,7 @@ import org.jspecify.annotations.NullMarked;
  * #processDistributedCommand} is not affected.
  */
 @NullMarked
-public abstract class AbstractIdentityCommandProcessor<T extends UnifiedRecordValue>
+public abstract class AbstractIdentityCommandProcessor<T extends MsgpackRecordValue>
     implements DistributedTypedRecordProcessor<T> {
 
   private final PolicyUpdateBehavior policyUpdateBehavior;

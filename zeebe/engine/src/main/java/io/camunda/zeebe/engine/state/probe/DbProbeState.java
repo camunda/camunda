@@ -194,7 +194,12 @@ public final class DbProbeState implements MutableProbeState {
   public @Nullable ProbeRecord getProbe(final long key) {
     probeKey.wrapLong(key);
     final var probe = probesColumnFamily.get(probeKey);
-    return probe == null ? null : new ProbeRecord().copyFrom(probe.getRecord());
+    if (probe == null) {
+      return null;
+    }
+    final var record = new ProbeRecord();
+    record.copyFrom(probe.getRecord());
+    return record;
   }
 
   @Override

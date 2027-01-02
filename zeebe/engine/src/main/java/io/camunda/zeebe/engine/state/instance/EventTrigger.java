@@ -8,30 +8,27 @@
 package io.camunda.zeebe.engine.state.instance;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.BinaryProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Objects;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public final class EventTrigger extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class EventTrigger extends MsgpackBufferValue<EventTrigger> implements DbValue {
 
-  private final StringProperty elementIdProp = new StringProperty("elementId");
-  private final BinaryProperty variablesProp = new BinaryProperty("variables");
-  private final LongProperty eventKeyProp = new LongProperty("eventKey");
-  private final LongProperty processInstanceKeyProp = new LongProperty("processInstanceKey", -1L);
+  final RequiredBuffer elementId = new RequiredBuffer();
 
-  public EventTrigger() {
-    super(4);
-    declareProperty(elementIdProp)
-        .declareProperty(variablesProp)
-        .declareProperty(eventKeyProp)
-        .declareProperty(processInstanceKeyProp);
-  }
+  @Binary final RequiredBuffer variables = new RequiredBuffer();
+
+  final RequiredLong eventKey = new RequiredLong();
+  long processInstanceKey = -1L;
+  final UnknownProperties unknownProperties = new UnknownProperties();
+
+  public EventTrigger() {}
 
   // Copies over the previous event
   public EventTrigger(final EventTrigger other) {
@@ -44,38 +41,38 @@ public final class EventTrigger extends UnpackedObject implements DbValue {
   }
 
   public DirectBuffer getElementId() {
-    return elementIdProp.getValue();
+    return elementId.get();
   }
 
   public EventTrigger setElementId(final DirectBuffer elementId) {
-    elementIdProp.setValue(elementId);
+    this.elementId.set(elementId);
     return this;
   }
 
   public DirectBuffer getVariables() {
-    return variablesProp.getValue();
+    return variables.get();
   }
 
   public EventTrigger setVariables(final DirectBuffer variables) {
-    variablesProp.setValue(variables);
+    this.variables.set(variables);
     return this;
   }
 
   public long getEventKey() {
-    return eventKeyProp.getValue();
+    return eventKey.get();
   }
 
   public EventTrigger setEventKey(final long eventKey) {
-    eventKeyProp.setValue(eventKey);
+    this.eventKey.set(eventKey);
     return this;
   }
 
   public long getProcessInstanceKey() {
-    return processInstanceKeyProp.getValue();
+    return processInstanceKey;
   }
 
   public EventTrigger setProcessInstanceKey(final long processInstanceKey) {
-    processInstanceKeyProp.setValue(processInstanceKey);
+    this.processInstanceKey = processInstanceKey;
     return this;
   }
 
@@ -95,5 +92,15 @@ public final class EventTrigger extends UnpackedObject implements DbValue {
     final var that = (EventTrigger) o;
     return BufferUtil.equals(getElementId(), that.getElementId())
         && BufferUtil.equals(getVariables(), that.getVariables());
+  }
+
+  @Override
+  protected MsgpackCodec<EventTrigger> codec() {
+    return EventTriggerCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<EventTrigger> ops() {
+    return EventTriggerOps.INSTANCE;
   }
 }

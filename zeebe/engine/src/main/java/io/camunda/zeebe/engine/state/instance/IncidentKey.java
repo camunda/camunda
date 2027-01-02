@@ -8,23 +8,33 @@
 package io.camunda.zeebe.engine.state.instance;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.LongProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
+import org.jspecify.annotations.NullMarked;
 
-public class IncidentKey extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class IncidentKey extends MsgpackBufferValue<IncidentKey> implements DbValue {
 
-  private final LongProperty keyProp = new LongProperty("key");
+  @Key("key")
+  final RequiredLong keyProp = new RequiredLong();
 
-  public IncidentKey() {
-    super(1);
-    declareProperty(keyProp);
-  }
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public long get() {
-    return keyProp.getValue();
+    return keyProp.get();
   }
 
   public void set(final long key) {
-    keyProp.setValue(key);
+    keyProp.set(key);
+  }
+
+  @Override
+  protected MsgpackCodec<IncidentKey> codec() {
+    return IncidentKeyCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<IncidentKey> ops() {
+    return IncidentKeyOps.INSTANCE;
   }
 }

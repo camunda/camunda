@@ -23,8 +23,8 @@ import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.engine.util.MockTypedRecord;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.engine.util.stream.FakeProcessingResultBuilder;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.deployment.DeploymentRecord;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
@@ -71,7 +71,7 @@ final class CommandDistributionHookTest {
           new DeploymentRecord());
 
   private final InterPartitionCommandSender commandSender = mock(InterPartitionCommandSender.class);
-  private FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder;
+  private FakeProcessingResultBuilder<MsgpackRecordValue> resultBuilder;
   private CommandDistributionBehavior behavior;
 
   @BeforeEach
@@ -187,7 +187,7 @@ final class CommandDistributionHookTest {
 
   private void acknowledgeAndFinish(
       final CommandDistributionBehavior behavior,
-      final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder,
+      final FakeProcessingResultBuilder<MsgpackRecordValue> resultBuilder,
       final long key) {
     for (int partition = 2; partition <= PARTITION_COUNT; partition++) {
       assertThat(hookCommands(resultBuilder.getFollowupRecords())).isEmpty();
@@ -209,7 +209,7 @@ final class CommandDistributionHookTest {
   }
 
   private void assertHooksTriggeredOnce(
-      final List<Record<UnifiedRecordValue>> records, final long key) {
+      final List<Record<MsgpackRecordValue>> records, final long key) {
     assertThat(records)
         .extracting(Record::getKey, Record::getRecordType, Record::getIntent)
         .endsWith(
@@ -222,8 +222,8 @@ final class CommandDistributionHookTest {
         .containsExactly(hookValue, completedHookValue);
   }
 
-  private List<Record<UnifiedRecordValue>> hookCommands(
-      final List<Record<UnifiedRecordValue>> records) {
+  private List<Record<MsgpackRecordValue>> hookCommands(
+      final List<Record<MsgpackRecordValue>> records) {
     return records.stream()
         .filter(record -> record.getIntent() == ProcessDefinitionSuspensionIntent.SUSPEND)
         .toList();
@@ -243,13 +243,13 @@ final class CommandDistributionHookTest {
 
   private CommandDistributionBehavior createBehavior(
       final MutableProcessingState state,
-      final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder) {
+      final FakeProcessingResultBuilder<MsgpackRecordValue> resultBuilder) {
     return createBehavior(state, resultBuilder, PARTITION_COUNT);
   }
 
   private CommandDistributionBehavior createBehavior(
       final MutableProcessingState state,
-      final FakeProcessingResultBuilder<UnifiedRecordValue> resultBuilder,
+      final FakeProcessingResultBuilder<MsgpackRecordValue> resultBuilder,
       final int partitionCount) {
     final var writers =
         new Writers(() -> resultBuilder, new EventAppliers().registerEventAppliers(state));

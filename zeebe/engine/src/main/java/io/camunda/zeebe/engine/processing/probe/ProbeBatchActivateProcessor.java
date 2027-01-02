@@ -219,7 +219,7 @@ public final class ProbeBatchActivateProcessor implements TypedRecordProcessor<P
     final long now = clock.millis();
 
     for (final String probeId : value.getProbeIds()) {
-      if (value.probeKeys().size() >= maxProbes || value.isTruncated()) {
+      if (value.probeCount() >= maxProbes || value.isTruncated()) {
         return;
       }
       if (!mayAnswer.test(probeId)) {
@@ -263,11 +263,11 @@ public final class ProbeBatchActivateProcessor implements TypedRecordProcessor<P
               return false;
             }
             if (injectedInput != null) {
-              injectedInputs.put(value.probeKeys().size(), injectedInput);
+              injectedInputs.put(value.probeCount(), injectedInput);
               responseGrowth += growth;
             }
             value.addProbe(probeKey, probe);
-            return value.probeKeys().size() < maxProbes;
+            return value.probeCount() < maxProbes;
           });
     }
   }

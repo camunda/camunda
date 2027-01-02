@@ -1,12 +1,4 @@
 {
-  "TransformerVersion.slotId" : {
-    "type" : "int",
-    "hasDefault" : false
-  },
-  "TransformerVersion.version" : {
-    "type" : "int",
-    "hasDefault" : false
-  },
   "bpmnProcessId" : {
     "type" : "string",
     "hasDefault" : false

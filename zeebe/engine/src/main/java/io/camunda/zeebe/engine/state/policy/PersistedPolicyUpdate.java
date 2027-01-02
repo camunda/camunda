@@ -8,11 +8,7 @@
 package io.camunda.zeebe.engine.state.policy;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.BooleanProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import org.jspecify.annotations.NullMarked;
 
@@ -20,32 +16,24 @@ import org.jspecify.annotations.NullMarked;
  * A policy update: its identifiers, without policy data, and how many chunks are buffered. It is
  * either open, or the update the engine discarded last.
  */
+@MsgpackObject
 @NullMarked
-public final class PersistedPolicyUpdate extends UnpackedObject implements DbValue {
+public final class PersistedPolicyUpdate extends MsgpackBufferValue<PersistedPolicyUpdate>
+    implements DbValue {
 
-  private final ObjectProperty<PolicyUpdateRecord> updateProp =
-      new ObjectProperty<>("update", new PolicyUpdateRecord());
-  private final IntegerProperty bufferedChunkCountProp =
-      new IntegerProperty("bufferedChunkCount", 0);
-  private final LongProperty updateKeyProp = new LongProperty("updateKey", -1L);
-  private final BooleanProperty discardedProp = new BooleanProperty("discarded", false);
-
-  public PersistedPolicyUpdate() {
-    super(4);
-    declareProperty(updateProp)
-        .declareProperty(bufferedChunkCountProp)
-        .declareProperty(updateKeyProp)
-        .declareProperty(discardedProp);
-  }
+  final PolicyUpdateRecord update = new PolicyUpdateRecord();
+  int bufferedChunkCount = 0;
+  long updateKey = -1L;
+  boolean discarded = false;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   /** The identifiers of the update; its sections are empty. */
   public PolicyUpdateRecord getUpdate() {
-    return updateProp.getValue();
+    return update;
   }
 
   public PersistedPolicyUpdate setUpdate(final PolicyUpdateRecord chunk) {
-    updateProp
-        .getValue()
+    update
         .setPolicyId(chunk.getPolicyId())
         .setPolicyVersion(chunk.getPolicyVersion())
         .setBasePolicyVersion(chunk.getBasePolicyVersion())
@@ -61,30 +49,30 @@ public final class PersistedPolicyUpdate extends UnpackedObject implements DbVal
    * update.
    */
   public long getUpdateKey() {
-    return updateKeyProp.getValue();
+    return updateKey;
   }
 
   public PersistedPolicyUpdate setUpdateKey(final long updateKey) {
-    updateKeyProp.setValue(updateKey);
+    this.updateKey = updateKey;
     return this;
   }
 
   public int getBufferedChunkCount() {
-    return bufferedChunkCountProp.getValue();
+    return bufferedChunkCount;
   }
 
   public PersistedPolicyUpdate setBufferedChunkCount(final int bufferedChunkCount) {
-    bufferedChunkCountProp.setValue(bufferedChunkCount);
+    this.bufferedChunkCount = bufferedChunkCount;
     return this;
   }
 
   /** Whether the engine failed or canceled the update, rather than buffering it. */
   public boolean isDiscarded() {
-    return discardedProp.getValue();
+    return discarded;
   }
 
   public PersistedPolicyUpdate setDiscarded(final boolean discarded) {
-    discardedProp.setValue(discarded);
+    this.discarded = discarded;
     return this;
   }
 
@@ -101,5 +89,15 @@ public final class PersistedPolicyUpdate extends UnpackedObject implements DbVal
    */
   public boolean isApplying() {
     return hasAllChunksBuffered();
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedPolicyUpdate> codec() {
+    return PersistedPolicyUpdateCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedPolicyUpdate> ops() {
+    return PersistedPolicyUpdateOps.INSTANCE;
   }
 }

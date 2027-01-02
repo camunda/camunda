@@ -332,13 +332,13 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
     }
     // the engine truncates an empty batch when its first probe cannot fit beside the poll: asking
     // again would get the same answer, so only a batch with probes is asked for more
-    poll.pollSamePartition = batch.isTruncated() && batch.probeKeys().size() > 0;
+    poll.pollSamePartition = batch.isTruncated() && batch.probeCount() > 0;
   }
 
   private void onPartitionsTried(final Poll poll) {
     poll.trying = false;
     if (poll.responseObserver.isCancelled()
-        || poll.collected.probeKeys().size() > 0
+        || poll.collected.probeCount() > 0
         // a full poll collects nothing more, even if it holds no probe
         || poll.full) {
       deliver(poll);
@@ -543,7 +543,7 @@ public final class LongPollingActivateProbesHandler implements Consumer<ActorCon
     }
 
     private int remaining() {
-      return maxProbes - collected.probeKeys().size();
+      return maxProbes - collected.probeCount();
     }
   }
 }

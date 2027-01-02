@@ -27,8 +27,8 @@ import io.camunda.zeebe.logstreams.log.LogAppendEntry;
 import io.camunda.zeebe.logstreams.util.TestEntry;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.variable.VariableRecord;
 import io.camunda.zeebe.protocol.record.Record;
 import io.camunda.zeebe.protocol.record.RecordType;
@@ -117,7 +117,7 @@ final class LogRecordReaderSerializerCompatibilityTest {
   private static CopiedRecord<?> decodeIndependently(final LoggedEventImpl event) {
     final var metadata = new RecordMetadata();
     event.readMetadata(metadata);
-    final var value = UnifiedRecordValue.fromValueType(metadata.getValueType());
+    final var value = MsgpackRecordValue.fromValueType(metadata.getValueType());
     event.readValue(value);
     return new CopiedRecord<>(
         value,

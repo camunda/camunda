@@ -17,7 +17,7 @@ import static org.mockito.Mockito.verify;
 import io.camunda.zeebe.engine.util.EngineRule;
 import io.camunda.zeebe.engine.util.RecordingProbeNotifier;
 import io.camunda.zeebe.engine.util.SecretStoreRegistries;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeBatchRecord;
 import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeRecord;
 import io.camunda.zeebe.protocol.record.intent.ProbeIntent;
@@ -63,7 +63,7 @@ public final class ProbeSecretTest {
       new RecordingExporterTestWatcher();
 
   /** Every value the engine wrote to a response: the activation response among them. */
-  private final List<UnifiedRecordValue> responses = new CopyOnWriteArrayList<>();
+  private final List<MsgpackRecordValue> responses = new CopyOnWriteArrayList<>();
 
   private String probeId;
 
@@ -80,7 +80,9 @@ public final class ProbeSecretTest {
                     copy.copyFrom(batch);
                     responses.add(copy);
                   } else if (invocation.getArgument(0) instanceof final ProbeRecord probe) {
-                    responses.add(new ProbeRecord().copyFrom(probe));
+                    final var copy = new ProbeRecord();
+                    copy.copyFrom(probe);
+                    responses.add(copy);
                   }
                   return responseWriter;
                 })

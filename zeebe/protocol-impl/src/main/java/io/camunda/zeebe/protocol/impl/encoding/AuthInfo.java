@@ -16,6 +16,7 @@ import static io.camunda.zeebe.auth.Authorization.USER_TOKEN_CLAIMS;
 
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
+import io.camunda.zeebe.msgpack.pojo.MsgpackValue;
 import io.camunda.zeebe.msgpack.spec.MsgPackCodes;
 import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
@@ -53,6 +54,7 @@ import org.jspecify.annotations.Nullable;
  */
 @NullMarked
 @JsonIncludeProperties({"format", "claims"})
+@MsgpackValue
 public final class AuthInfo implements BufferWriter {
 
   /** With {@link AuthDataFormat#UNKNOWN} format and no claims. */

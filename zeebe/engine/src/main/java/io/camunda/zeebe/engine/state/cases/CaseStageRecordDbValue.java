@@ -8,29 +8,35 @@
 package io.camunda.zeebe.engine.state.cases;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.cases.CaseStageRecord;
 import org.jspecify.annotations.NullMarked;
 
 /** The stored form of a case stage: wraps the case stage record. */
+@MsgpackObject
 @NullMarked
-public final class CaseStageRecordDbValue extends UnpackedObject implements DbValue {
+public final class CaseStageRecordDbValue extends MsgpackBufferValue<CaseStageRecordDbValue>
+    implements DbValue {
 
-  private final ObjectProperty<CaseStageRecord> recordProp =
-      new ObjectProperty<>("caseStageRecord", new CaseStageRecord());
-
-  public CaseStageRecordDbValue() {
-    super(1);
-    declareProperty(recordProp);
-  }
+  final CaseStageRecord caseStageRecord = new CaseStageRecord();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public CaseStageRecord getRecord() {
-    return recordProp.getValue();
+    return caseStageRecord;
   }
 
   public CaseStageRecordDbValue setRecord(final CaseStageRecord record) {
-    recordProp.getValue().copyFrom(record);
+    caseStageRecord.copyFrom(record);
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<CaseStageRecordDbValue> codec() {
+    return CaseStageRecordDbValueCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<CaseStageRecordDbValue> ops() {
+    return CaseStageRecordDbValueOps.INSTANCE;
   }
 }

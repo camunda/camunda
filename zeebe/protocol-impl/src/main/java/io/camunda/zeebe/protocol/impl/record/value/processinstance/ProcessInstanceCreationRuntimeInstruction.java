@@ -9,37 +9,33 @@ package io.camunda.zeebe.protocol.impl.record.value.processinstance;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import io.camunda.zeebe.msgpack.property.ArrayProperty;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.msgpack.value.ObjectValue;
-import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.record.value.ProcessInstanceCreationRecordValue.ProcessInstanceCreationRuntimeInstructionValue;
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.ArrayList;
 import java.util.List;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 @JsonIgnoreProperties({
-  /* These fields are inherited from ObjectValue; there have no purpose in exported JSON records*/
+  /* encodedLength and empty were inherited from ObjectValue, length is inherited from
+  MsgpackBufferValue; they have no purpose in exported JSON records*/
   "encodedLength",
-  "empty"
+  "empty",
+  "length"
 })
-public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
+@MsgpackObject
+@NullMarked
+public final class ProcessInstanceCreationRuntimeInstruction
+    extends MsgpackBufferValue<ProcessInstanceCreationRuntimeInstruction>
     implements ProcessInstanceCreationRuntimeInstructionValue {
 
-  private final EnumProperty<RuntimeInstructionType> typeProp =
-      new EnumProperty<>("type", RuntimeInstructionType.class);
-  private final StringProperty afterElementIdProp = new StringProperty("afterElementId", "");
-  private final ArrayProperty<StringValue> bpmnProcessIdsProp =
-      new ArrayProperty<>("bpmnProcessIds", StringValue::new);
-
-  public ProcessInstanceCreationRuntimeInstruction() {
-    super(3);
-    declareProperty(typeProp);
-    declareProperty(afterElementIdProp);
-    declareProperty(bpmnProcessIdsProp);
-  }
+  @Nullable RuntimeInstructionType type;
+  DirectBuffer afterElementId = Decoding.EMPTY;
+  final List<DirectBuffer> bpmnProcessIds = new ArrayList<>();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   /**
    * Gets the type of this instruction as an enum.
@@ -48,43 +44,39 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
    */
   @Override
   public RuntimeInstructionType getType() {
-    return typeProp.getValue();
+    return Decoding.required(type, "type");
   }
 
   public ProcessInstanceCreationRuntimeInstruction setType(final RuntimeInstructionType type) {
-    typeProp.setValue(type);
+    this.type = type;
     return this;
   }
 
   @Override
   public String getAfterElementId() {
-    return BufferUtil.bufferAsString(afterElementIdProp.getValue());
+    return BufferUtil.bufferAsString(afterElementId);
   }
 
   public ProcessInstanceCreationRuntimeInstruction setAfterElementId(final String afterElementId) {
-    afterElementIdProp.setValue(afterElementId);
+    this.afterElementId = BufferUtil.wrapString(afterElementId);
     return this;
   }
 
   @Override
   public List<String> getBpmnProcessIds() {
-    return bpmnProcessIdsProp.stream()
-        .map(StringValue::getValue)
-        .map(BufferUtil::bufferAsString)
-        .toList();
+    return bpmnProcessIds.stream().map(BufferUtil::bufferAsString).toList();
   }
 
   public ProcessInstanceCreationRuntimeInstruction setBpmnProcessIds(
       final List<String> bpmnProcessIds) {
-    bpmnProcessIdsProp.reset();
-    bpmnProcessIds.forEach(
-        processId -> bpmnProcessIdsProp.add().wrap(BufferUtil.wrapString(processId)));
+    this.bpmnProcessIds.clear();
+    bpmnProcessIds.forEach(processId -> this.bpmnProcessIds.add(BufferUtil.wrapString(processId)));
     return this;
   }
 
   @JsonIgnore
   public DirectBuffer getAfterElementIdBuffer() {
-    return afterElementIdProp.getValue();
+    return afterElementId;
   }
 
   public static ProcessInstanceCreationRuntimeInstruction createInstruction() {
@@ -95,5 +87,15 @@ public class ProcessInstanceCreationRuntimeInstruction extends ObjectValue
     setType(instruction.getType());
     setAfterElementId(instruction.getAfterElementId());
     setBpmnProcessIds(instruction.getBpmnProcessIds());
+  }
+
+  @Override
+  protected MsgpackCodec<ProcessInstanceCreationRuntimeInstruction> codec() {
+    return ProcessInstanceCreationRuntimeInstructionCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<ProcessInstanceCreationRuntimeInstruction> ops() {
+    return ProcessInstanceCreationRuntimeInstructionOps.INSTANCE;
   }
 }

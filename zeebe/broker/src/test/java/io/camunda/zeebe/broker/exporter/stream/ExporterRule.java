@@ -24,8 +24,8 @@ import io.camunda.zeebe.logstreams.util.ListLogStorage;
 import io.camunda.zeebe.logstreams.util.TestLogStream;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.protocol.record.RecordType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
@@ -184,27 +184,27 @@ public final class ExporterRule implements TestRule {
     return new ExportersState(capturedZeebeDb, capturedZeebeDb.createContext());
   }
 
-  public long writeEvent(final Intent intent, final UnifiedRecordValue value) {
+  public long writeEvent(final Intent intent, final MsgpackRecordValue value) {
     return writeRecord(RecordType.EVENT, intent, value);
   }
 
-  public long writeCommand(final Intent intent, final UnifiedRecordValue value) {
+  public long writeCommand(final Intent intent, final MsgpackRecordValue value) {
     return writeRecord(RecordType.COMMAND, intent, value);
   }
 
   public long writeRecord(
-      final RecordType recordType, final Intent intent, final UnifiedRecordValue value) {
+      final RecordType recordType, final Intent intent, final MsgpackRecordValue value) {
     return append(newMetadata(recordType, intent, value), value);
   }
 
   /** Writes an event as though it had been written by a broker running {@code brokerVersion}. */
   public long writeEventWithBrokerVersion(
-      final Intent intent, final UnifiedRecordValue value, final VersionInfo brokerVersion) {
+      final Intent intent, final MsgpackRecordValue value, final VersionInfo brokerVersion) {
     return append(newMetadata(RecordType.EVENT, intent, value).brokerVersion(brokerVersion), value);
   }
 
   private static RecordMetadata newMetadata(
-      final RecordType recordType, final Intent intent, final UnifiedRecordValue value) {
+      final RecordType recordType, final Intent intent, final MsgpackRecordValue value) {
     return new RecordMetadata()
         .protocolVersion(Protocol.PROTOCOL_VERSION)
         .recordType(recordType)
@@ -212,7 +212,7 @@ public final class ExporterRule implements TestRule {
         .valueType(value.valueType());
   }
 
-  private long append(final RecordMetadata metadata, final UnifiedRecordValue value) {
+  private long append(final RecordMetadata metadata, final MsgpackRecordValue value) {
     return logStream
         .newBlockingLogStreamWriter()
         .tryWrite(WriteContext.internal(), LogAppendEntry.of(metadata, value))

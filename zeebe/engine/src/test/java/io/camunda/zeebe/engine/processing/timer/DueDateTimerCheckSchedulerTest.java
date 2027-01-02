@@ -32,7 +32,6 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 class DueDateTimerCheckSchedulerTest {
 
@@ -51,18 +50,17 @@ class DueDateTimerCheckSchedulerTest {
       final var mockTaskResultBuilder = mock(TaskResultBuilder.class);
       when(mockTaskResultBuilder.appendCommandRecord(anyLong(), any(), any())).thenReturn(true);
 
-      final var mockTimer = mock(TimerInstance.class, Mockito.RETURNS_DEEP_STUBS);
       final var timerKey = 42L;
-      when(mockTimer.getKey()).thenReturn(timerKey);
-      when(mockTimer.getTenantId()).thenReturn(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-      when(mockTimer.getBpmnProcessId()).thenReturn("bpmnProcessId");
-      when(mockTimer.getElementType()).thenReturn(BpmnElementType.INTERMEDIATE_CATCH_EVENT);
+      final var timer = new TimerInstance();
+      timer.setKey(timerKey);
+      timer.setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+      timer.setBpmnProcessId("bpmnProcessId");
+      timer.setElementType(BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
       final var testActorClock = new TestActorClock();
 
       final var testTimerInstanceState =
-          new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(
-              mockTimer, testActorClock);
+          new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(timer, testActorClock);
 
       final var sut = new TriggerTimersSideEffect(testTimerInstanceState, testActorClock, true);
 
@@ -95,18 +93,17 @@ class DueDateTimerCheckSchedulerTest {
           .thenReturn(true)
           .thenReturn(false);
 
-      final var mockTimer = mock(TimerInstance.class, Mockito.RETURNS_DEEP_STUBS);
       final var timerKey = 42L;
-      when(mockTimer.getKey()).thenReturn(timerKey);
-      when(mockTimer.getTenantId()).thenReturn(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
-      when(mockTimer.getBpmnProcessId()).thenReturn("bpmnProcessId");
-      when(mockTimer.getElementType()).thenReturn(BpmnElementType.INTERMEDIATE_CATCH_EVENT);
+      final var timer = new TimerInstance();
+      timer.setKey(timerKey);
+      timer.setTenantId(TenantOwned.DEFAULT_TENANT_IDENTIFIER);
+      timer.setBpmnProcessId("bpmnProcessId");
+      timer.setElementType(BpmnElementType.INTERMEDIATE_CATCH_EVENT);
 
       final var testActorClock = new TestActorClock();
 
       final var testTimerInstanceState =
-          new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(
-              mockTimer, testActorClock);
+          new TestTimerInstanceStateThatSimulatesAnEndlessListOfDueTimers(timer, testActorClock);
 
       final var sut = new TriggerTimersSideEffect(testTimerInstanceState, testActorClock, true);
 

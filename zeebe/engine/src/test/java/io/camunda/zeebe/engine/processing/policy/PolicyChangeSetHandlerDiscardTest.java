@@ -26,7 +26,7 @@ import io.camunda.zeebe.engine.state.appliers.PolicyUpdateFailedApplier;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
 import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
 import io.camunda.zeebe.engine.util.ProcessingStateExtension;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.policyupdate.PolicyUpdateRecord;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.intent.PolicyUpdateIntent;
@@ -133,7 +133,7 @@ final class PolicyChangeSetHandlerDiscardTest {
     public boolean appendCommandRecord(
         final long key,
         final Intent intent,
-        final UnifiedRecordValue value,
+        final MsgpackRecordValue value,
         final FollowUpCommandMetadata metadata) {
       assertThat(intent).isEqualTo(PolicyUpdateIntent.APPEND_CHUNK);
       written.add((PolicyUpdateRecord) value);
@@ -142,7 +142,7 @@ final class PolicyChangeSetHandlerDiscardTest {
 
     @Override
     public boolean canAppendRecords(
-        final List<? extends UnifiedRecordValue> value, final FollowUpCommandMetadata metadata) {
+        final List<? extends MsgpackRecordValue> value, final FollowUpCommandMetadata metadata) {
       return true;
     }
 

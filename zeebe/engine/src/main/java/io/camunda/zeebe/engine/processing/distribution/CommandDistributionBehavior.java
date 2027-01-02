@@ -20,7 +20,7 @@ import io.camunda.zeebe.engine.state.immutable.DistributionState.PendingDistribu
 import io.camunda.zeebe.engine.state.routing.RoutingInfo;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionHook.Trigger;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
@@ -178,7 +178,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    *     partitions to check authorizations. May be null to not distribute any auth info.
    * @param options how to distribute the command
    */
-  private <T extends UnifiedRecordValue> void distributeCommand(
+  private <T extends MsgpackRecordValue> void distributeCommand(
       final long distributionKey,
       final ValueType valueType,
       final Intent intent,
@@ -220,7 +220,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         .collect(Collectors.toSet());
   }
 
-  private <T extends UnifiedRecordValue> CommandDistributionRecord startDistribution(
+  private <T extends MsgpackRecordValue> CommandDistributionRecord startDistribution(
       final long distributionKey,
       final ValueType valueType,
       final Intent intent,
@@ -363,7 +363,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    *
    * @param command the command that was distributed
    */
-  public <T extends UnifiedRecordValue> void acknowledgeCommand(final TypedRecord<T> command) {
+  public <T extends MsgpackRecordValue> void acknowledgeCommand(final TypedRecord<T> command) {
     acknowledgeCommand(command, Deferral.none());
   }
 
@@ -394,7 +394,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
    *     defer
    * @throws IllegalStateException if it defers but the command is not a distributed one
    */
-  public <T extends UnifiedRecordValue> void acknowledgeCommand(
+  public <T extends MsgpackRecordValue> void acknowledgeCommand(
       final TypedRecord<T> command, final Deferral deferral) {
     final long distributionKey = command.getKey();
     if (!deferral.isNone()) {
@@ -558,7 +558,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
         .setReferenceKey(reference.referenceKey());
   }
 
-  private <T extends UnifiedRecordValue> void requestContinuation(
+  private <T extends MsgpackRecordValue> void requestContinuation(
       final String queue,
       final long key,
       final ValueType valueType,
@@ -767,7 +767,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
      *
      * @throws IllegalStateException if the distribution already has such a command
      */
-    <T extends UnifiedRecordValue> DistributionRequestBuilder onAllAcknowledged(
+    <T extends MsgpackRecordValue> DistributionRequestBuilder onAllAcknowledged(
         Intent intent, T value);
 
     /**
@@ -778,7 +778,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
      *
      * @throws IllegalStateException if the distribution already has such a command
      */
-    <T extends UnifiedRecordValue> DistributionRequestBuilder onAllCompleted(
+    <T extends MsgpackRecordValue> DistributionRequestBuilder onAllCompleted(
         Intent intent, T value);
 
     /**
@@ -804,10 +804,10 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     DistributionRequestBuilder deferCompletion(long referenceKey);
 
     /** Distributes the command as specified. */
-    <T extends UnifiedRecordValue> void distribute(TypedRecord<T> command);
+    <T extends MsgpackRecordValue> void distribute(TypedRecord<T> command);
 
     /** Distributes the command as specified. */
-    <T extends UnifiedRecordValue> void distribute(
+    <T extends MsgpackRecordValue> void distribute(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo);
   }
 
@@ -817,13 +817,13 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
      * Write this command once the queue is empty. If the queue is already empty, the command will
      * be written immediately.
      */
-    <T extends UnifiedRecordValue> void continueWith(TypedRecord<T> command);
+    <T extends MsgpackRecordValue> void continueWith(TypedRecord<T> command);
 
     /**
      * Write this command once the queue is empty. If the queue is already empty, the command will
      * be written immediately.
      */
-    <T extends UnifiedRecordValue> void continueWith(
+    <T extends MsgpackRecordValue> void continueWith(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo);
   }
 
@@ -876,14 +876,14 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     @Override
-    public <T extends UnifiedRecordValue> DistributionRequestBuilder onAllAcknowledged(
+    public <T extends MsgpackRecordValue> DistributionRequestBuilder onAllAcknowledged(
         final Intent intent, final T value) {
       hooks = hooks.withOnAllAcknowledged(hook(Trigger.ALL_ACKNOWLEDGED, intent, value));
       return this;
     }
 
     @Override
-    public <T extends UnifiedRecordValue> DistributionRequestBuilder onAllCompleted(
+    public <T extends MsgpackRecordValue> DistributionRequestBuilder onAllCompleted(
         final Intent intent, final T value) {
       hooks = hooks.withOnAllCompleted(hook(Trigger.ALL_COMPLETED, intent, value));
       return this;
@@ -904,14 +904,14 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     private static CommandDistributionHook hook(
-        final Trigger trigger, final Intent intent, final UnifiedRecordValue value) {
+        final Trigger trigger, final Intent intent, final MsgpackRecordValue value) {
       return new CommandDistributionHook()
           .setTrigger(trigger)
           .setCommand(Objects.requireNonNull(intent), Objects.requireNonNull(value));
     }
 
     @Override
-    public <T extends UnifiedRecordValue> void distribute(final TypedRecord<T> command) {
+    public <T extends MsgpackRecordValue> void distribute(final TypedRecord<T> command) {
       distributeCommand(
           key,
           command.getValueType(),
@@ -922,7 +922,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     @Override
-    public <T extends UnifiedRecordValue> void distribute(
+    public <T extends MsgpackRecordValue> void distribute(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo) {
       distributeCommand(
           key,
@@ -934,7 +934,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     @Override
-    public <T extends UnifiedRecordValue> void continueWith(final TypedRecord<T> command) {
+    public <T extends MsgpackRecordValue> void continueWith(final TypedRecord<T> command) {
       requestContinuation(
           queue,
           key,
@@ -945,7 +945,7 @@ public final class CommandDistributionBehavior implements StreamProcessorLifecyc
     }
 
     @Override
-    public <T extends UnifiedRecordValue> void continueWith(
+    public <T extends MsgpackRecordValue> void continueWith(
         final ValueType valueType, final Intent intent, final T value, final AuthInfo authInfo) {
       requestContinuation(queue, key, valueType, intent, value, authInfo);
     }

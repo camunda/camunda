@@ -14,8 +14,8 @@ import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.msgpack.value.UnknownEnumValueException;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
 import io.camunda.zeebe.protocol.impl.record.CopiedRecord;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.RecordMetadata;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.VersionInfo;
 import io.camunda.zeebe.protocol.record.MessageHeaderDecoder;
 import io.camunda.zeebe.protocol.record.RecordMetadataDecoder;
@@ -205,7 +205,7 @@ public final class LogRecordReader<E extends Exception> implements AutoCloseable
     final var metadata = decodeMetadata(record);
     final var value = new UnsafeBuffer(new byte[record.valueLength()]);
     value.putBytes(0, record.valueBuffer(), record.valueOffset(), record.valueLength());
-    final var recordValue = UnifiedRecordValue.fromValueType(metadata.getValueType());
+    final var recordValue = MsgpackRecordValue.fromValueType(metadata.getValueType());
     if (recordValue == null) {
       return toUnknown(
           partitionId, record, metadataDecoder, value, LogRecord.Unknown.Reason.UNKNOWN_VALUE_TYPE);

@@ -9,24 +9,32 @@ package io.camunda.zeebe.engine.state.instance;
 
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.engine.state.immutable.JobState;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
-public class JobStateValue extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class JobStateValue extends MsgpackBufferValue<JobStateValue> implements DbValue {
 
-  private final EnumProperty<JobState.State> stateProp =
-      new EnumProperty<>("jobState", JobState.State.class);
-
-  public JobStateValue() {
-    super(1);
-    declareProperty(stateProp);
-  }
+  JobState.@Nullable State jobState;
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public JobState.State getState() {
-    return stateProp.getValue();
+    return Decoding.required(jobState, "jobState");
   }
 
   public void setState(final JobState.State state) {
-    stateProp.setValue(state);
+    jobState = state;
+  }
+
+  @Override
+  protected MsgpackCodec<JobStateValue> codec() {
+    return JobStateValueCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<JobStateValue> ops() {
+    return JobStateValueOps.INSTANCE;
   }
 }

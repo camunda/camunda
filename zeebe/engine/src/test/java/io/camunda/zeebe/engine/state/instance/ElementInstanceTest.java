@@ -10,17 +10,23 @@ package io.camunda.zeebe.engine.state.instance;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
 class ElementInstanceTest {
 
   @Test
-  void shouldReturnActiveSequenceFlowIds() {
+  void shouldKeepActiveSequenceFlowIdsWhenCallerReusesWrapper() {
+    // given
     final var elementInstance = new ElementInstance();
+    final var id = new UnsafeBuffer(BufferUtil.wrapString("A"));
+    elementInstance.addActiveSequenceFlowId(id);
 
-    elementInstance.addActiveSequenceFlowId(BufferUtil.wrapString("A"));
-    elementInstance.addActiveSequenceFlowId(BufferUtil.wrapString("B"));
+    // when
+    id.wrap(BufferUtil.wrapString("B"));
+    elementInstance.addActiveSequenceFlowId(id);
 
+    // then
     assertThat(elementInstance.getActiveSequenceFlowIds())
         .map(BufferUtil::bufferAsString)
         .containsExactly("A", "B");

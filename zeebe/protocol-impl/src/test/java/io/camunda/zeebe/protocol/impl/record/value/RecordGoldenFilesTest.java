@@ -19,6 +19,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import io.camunda.zeebe.msgpack.pojo.MsgpackBufferValue;
 import io.camunda.zeebe.msgpack.value.BaseValue;
 import java.io.File;
 import java.io.IOException;
@@ -68,9 +69,7 @@ public class RecordGoldenFilesTest {
   @MethodSource("recordSources")
   void recordsShouldMatchGoldenFiles(final RegisteredRecord record) throws IOException {
     final Path goldenFile = GOLDEN_FILES_FOLDER.resolve(record.simpleName() + ".json");
-    final String sourceContent = Files.readString(record.sourcePath());
-    final Map<String, PropertySchema> sourceProps =
-        extractSchema(sourceContent, record.simpleName(), RecordGoldenFilesTest::readSource);
+    final var sourceProps = currentSchema(record);
 
     assertGoldenFileExists(record, goldenFile, sourceProps);
 
@@ -78,6 +77,21 @@ public class RecordGoldenFilesTest {
 
     validateGoldenProperties(goldenProps, sourceProps);
     validateNewProperties(record, goldenProps, sourceProps, goldenFile);
+  }
+
+  private static Map<String, PropertySchema> currentSchema(final RegisteredRecord record)
+      throws IOException {
+    final var source = Files.readString(record.sourcePath());
+    if (source.lines().noneMatch(line -> line.startsWith("@MsgpackObject"))) {
+      return extractSchema(source, record.simpleName(), RecordGoldenFilesTest::readSource);
+    }
+
+    final var generated =
+        Path.of(
+            System.getProperty("msgpack.generatedSources", "target/generated-sources/annotations"));
+    final var pkg = Path.of("src/main/java").relativize(record.sourcePath().getParent());
+    final var schema = generated.resolve(pkg).resolve(record.simpleName() + ".json");
+    return fromJson(Files.readString(schema));
   }
 
   @Test
@@ -113,11 +127,13 @@ public class RecordGoldenFilesTest {
   }
 
   /**
-   * MsgPack records are subclasses of {@link BaseValue}; checking the compiled class follows the
-   * hierarchy through intermediate base classes and ignores type-parameter bounds.
+   * Checking the compiled class follows the hierarchy through intermediate base classes and ignores
+   * type-parameter bounds.
    */
   private static boolean isMsgpackRecord(final Path path) {
-    return BaseValue.class.isAssignableFrom(loadRecordClass(path));
+    final var type = loadRecordClass(path);
+    return BaseValue.class.isAssignableFrom(type)
+        || MsgpackBufferValue.class.isAssignableFrom(type);
   }
 
   private static Class<?> loadRecordClass(final Path path) {

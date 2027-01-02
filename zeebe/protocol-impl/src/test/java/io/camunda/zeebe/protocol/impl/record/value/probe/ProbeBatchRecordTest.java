@@ -35,6 +35,7 @@ final class ProbeBatchRecordTest {
         .setWorker("other-worker");
 
     // then
+    assertThat(batch.probeCount()).isOne();
     assertThat(batch.getProbeKeys()).containsExactly(1L);
     assertThat(batch.getProbes())
         .singleElement()
@@ -64,6 +65,7 @@ final class ProbeBatchRecordTest {
     batch.reset();
 
     // then
+    assertThat(batch.probeCount()).isZero();
     assertThat(collected.getProbeId())
         .isEqualTo("validate-configuration/io.camunda:aws-credential:1");
   }

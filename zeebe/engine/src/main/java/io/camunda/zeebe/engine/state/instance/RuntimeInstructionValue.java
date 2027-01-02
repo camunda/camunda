@@ -8,57 +8,56 @@
 package io.camunda.zeebe.engine.state.instance;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.ArrayProperty;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
-import io.camunda.zeebe.msgpack.value.StringValue;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.record.value.RuntimeInstructionType;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import java.util.ArrayList;
 import java.util.List;
+import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public final class RuntimeInstructionValue extends UnpackedObject implements DbValue {
+@MsgpackObject
+@NullMarked
+public final class RuntimeInstructionValue extends MsgpackBufferValue<RuntimeInstructionValue>
+    implements DbValue {
 
-  private final StringProperty afterElementIdProp = new StringProperty("afterElementId", "");
-  private final EnumProperty<RuntimeInstructionType> typeProp =
-      new EnumProperty<>(
-          "type", RuntimeInstructionType.class, RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE);
-  private final ArrayProperty<StringValue> bpmnProcessIdsProp =
-      new ArrayProperty<>("bpmnProcessIds", StringValue::new);
-
-  public RuntimeInstructionValue() {
-    super(3);
-    declareProperty(afterElementIdProp);
-    declareProperty(typeProp);
-    declareProperty(bpmnProcessIdsProp);
-  }
+  DirectBuffer afterElementId = Decoding.EMPTY;
+  RuntimeInstructionType type = RuntimeInstructionType.TERMINATE_PROCESS_INSTANCE;
+  final List<DirectBuffer> bpmnProcessIds = new ArrayList<>();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public String getAfterElementId() {
-    return BufferUtil.bufferAsString(afterElementIdProp.getValue());
+    return BufferUtil.bufferAsString(afterElementId);
   }
 
   public void setAfterElementId(final String afterElementId) {
-    afterElementIdProp.setValue(afterElementId);
+    this.afterElementId = BufferUtil.wrapString(afterElementId);
   }
 
   public RuntimeInstructionType getType() {
-    return typeProp.getValue();
+    return type;
   }
 
   public void setType(final RuntimeInstructionType type) {
-    typeProp.setValue(type);
+    this.type = type;
   }
 
   public List<String> getBpmnProcessIds() {
-    return bpmnProcessIdsProp.stream()
-        .map(StringValue::getValue)
-        .map(BufferUtil::bufferAsString)
-        .toList();
+    return bpmnProcessIds.stream().map(BufferUtil::bufferAsString).toList();
   }
 
   public void setBpmnProcessIds(final List<String> bpmnProcessIds) {
-    bpmnProcessIdsProp.reset();
-    bpmnProcessIds.forEach(
-        processId -> bpmnProcessIdsProp.add().wrap(BufferUtil.wrapString(processId)));
+    this.bpmnProcessIds.clear();
+    bpmnProcessIds.forEach(processId -> this.bpmnProcessIds.add(BufferUtil.wrapString(processId)));
+  }
+
+  @Override
+  protected MsgpackCodec<RuntimeInstructionValue> codec() {
+    return RuntimeInstructionValueCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<RuntimeInstructionValue> ops() {
+    return RuntimeInstructionValueOps.INSTANCE;
   }
 }

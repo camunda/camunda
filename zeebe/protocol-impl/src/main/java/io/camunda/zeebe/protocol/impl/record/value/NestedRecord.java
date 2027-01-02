@@ -8,59 +8,34 @@
 package io.camunda.zeebe.protocol.impl.record.value;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
-import io.camunda.zeebe.msgpack.spec.MsgPackReader;
-import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
-import io.camunda.zeebe.msgpack.value.ObjectValue;
-import io.camunda.zeebe.msgpack.value.StringValue;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.protocol.record.value.NestedRecordValue;
-import org.agrona.concurrent.UnsafeBuffer;
+import org.agrona.DirectBuffer;
 
-@JsonIgnoreProperties({
-  /* These fields are inherited from ObjectValue; they have no purpose in exported JSON records*/
-  "encodedLength",
-  "empty"
-})
-public final class NestedRecord extends ObjectValue implements NestedRecordValue {
-  private static final StringValue VALUE_TYPE_KEY = new StringValue("valueType");
-  private static final StringValue INTENT_KEY = new StringValue("intent");
-  private static final StringValue RECORD_VALUE_KEY = new StringValue("recordValue");
+@JsonIgnoreProperties("length")
+@MsgpackObject
+public final class NestedRecord extends MsgpackBufferValue<NestedRecord>
+    implements NestedRecordValue {
+  ValueType valueType = ValueType.NULL_VAL;
+  int intent = Intent.NULL_VAL;
 
-  /**
-   * NOTE! When adding a new property here it must also be added to the ProtocolFactor! This class
-   * contains a randomizer implementation which is used to generate a random NestedRecord. The new
-   * property must be added there. Without it we won't generate a complete record.
-   */
-  private final EnumProperty<ValueType> valueTypeProperty =
-      new EnumProperty<>(VALUE_TYPE_KEY, ValueType.class, ValueType.NULL_VAL);
+  @Raw(map = true)
+  DirectBuffer recordValue = EmbeddedRecordValues.EMPTY_MAP;
 
-  private final IntegerProperty intentProperty = new IntegerProperty(INTENT_KEY, Intent.NULL_VAL);
-  private final ObjectProperty<UnifiedRecordValue> recordValueProperty =
-      new ObjectProperty<>(RECORD_VALUE_KEY, new UnifiedRecordValue(10));
-
-  private final MsgPackWriter recordValueWriter = new MsgPackWriter();
-  private final MsgPackReader recordValueReader = new MsgPackReader();
-
-  public NestedRecord() {
-    super(3);
-    declareProperty(valueTypeProperty)
-        .declareProperty(intentProperty)
-        .declareProperty(recordValueProperty);
-  }
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public ValueType getValueType() {
-    return valueTypeProperty.getValue();
+    return valueType;
   }
 
   @Override
   public Intent getIntent() {
-    final int intentValue = intentProperty.getValue();
+    final int intentValue = intent;
     if (intentValue < 0 || intentValue > Short.MAX_VALUE) {
       throw new IllegalStateException(
           String.format(
@@ -71,60 +46,22 @@ public final class NestedRecord extends ObjectValue implements NestedRecordValue
   }
 
   @Override
-  public UnifiedRecordValue getRecordValue() {
-    // fetch a concrete instance of the record value by type
-    final var valueType = getValueType();
-    if (valueType == ValueType.NULL_VAL) {
-      return null;
-    }
-
-    final var storedRecordValue = recordValueProperty.getValue();
-    if (storedRecordValue.isEmpty()) {
-      return storedRecordValue;
-    }
-
-    final var recordValue = UnifiedRecordValue.fromValueType(valueType);
-    if (recordValue == null) {
-      throw new IllegalStateException(
-          "Expected to read the record value, but it's type `"
-              + valueType.name()
-              + "` is unknown. Please add it to UnifiedRecordValue#fromValueType.");
-    }
-
-    // write the record value property's content into a buffer
-    final var recordValueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = storedRecordValue.getEncodedLength();
-    recordValueBuffer.wrap(new byte[encodedLength]);
-    storedRecordValue.write(recordValueWriter.wrap(recordValueBuffer, 0));
-
-    // read the value back from the buffer into the concrete record value
-    recordValue.wrap(recordValueBuffer);
-    return recordValue;
+  public MsgpackRecordValue getRecordValue() {
+    return EmbeddedRecordValues.decode(valueType, recordValue);
   }
 
-  public NestedRecord setRecordValue(final UnifiedRecordValue recordValue) {
-    if (recordValue == null) {
-      recordValueProperty.reset();
-      return this;
-    }
-
-    // inspired by IndexedRecord.setValue
-    final var valueBuffer = new UnsafeBuffer(0, 0);
-    final int encodedLength = recordValue.getLength();
-    valueBuffer.wrap(new byte[encodedLength]);
-
-    recordValue.write(valueBuffer, 0);
-    recordValueProperty.getValue().read(recordValueReader.wrap(valueBuffer, 0, encodedLength));
+  public NestedRecord setRecordValue(final MsgpackRecordValue recordValue) {
+    this.recordValue = EmbeddedRecordValues.encode(recordValue);
     return this;
   }
 
   public NestedRecord setIntent(final Intent intent) {
-    intentProperty.setValue(intent.value());
+    this.intent = intent.value();
     return this;
   }
 
   public NestedRecord setValueType(final ValueType valueType) {
-    valueTypeProperty.setValue(valueType);
+    this.valueType = valueType;
     return this;
   }
 
@@ -133,5 +70,15 @@ public final class NestedRecord extends ObjectValue implements NestedRecordValue
     setIntent(nestedRecord.getIntent());
     setRecordValue(nestedRecord.getRecordValue());
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<NestedRecord> codec() {
+    return NestedRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<NestedRecord> ops() {
+    return NestedRecordOps.INSTANCE;
   }
 }

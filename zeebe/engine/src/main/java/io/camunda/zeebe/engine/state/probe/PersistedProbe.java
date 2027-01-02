@@ -9,43 +9,45 @@ package io.camunda.zeebe.engine.state.probe;
 
 import io.camunda.zeebe.db.DbValue;
 import io.camunda.zeebe.engine.state.immutable.ProbeState.State;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.probe.ProbeRecord;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 
 /** A probe in the state: its record and its lifecycle state. */
+@MsgpackObject
 @NullMarked
-public final class PersistedProbe extends UnpackedObject implements DbValue {
+public final class PersistedProbe extends MsgpackBufferValue<PersistedProbe> implements DbValue {
 
-  private final EnumProperty<State> stateProp =
-      new EnumProperty<>("state", State.class, State.ACTIVATABLE);
-  private final ObjectProperty<ProbeRecord> recordProp =
-      new ObjectProperty<>("record", new ProbeRecord());
-
-  public PersistedProbe() {
-    super(2);
-    declareProperty(stateProp).declareProperty(recordProp);
-  }
+  State state = State.ACTIVATABLE;
+  final ProbeRecord record = new ProbeRecord();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   public State getState() {
-    // never null: the property has a default
-    return Objects.requireNonNull(stateProp.getValue());
+    return Objects.requireNonNull(state);
   }
 
   public PersistedProbe setState(final State state) {
-    stateProp.setValue(state);
+    this.state = state;
     return this;
   }
 
   public ProbeRecord getRecord() {
-    return recordProp.getValue();
+    return record;
   }
 
   public PersistedProbe setRecord(final ProbeRecord record) {
-    recordProp.getValue().copyFrom(record);
+    this.record.copyFrom(record);
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedProbe> codec() {
+    return PersistedProbeCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedProbe> ops() {
+    return PersistedProbeOps.INSTANCE;
   }
 }

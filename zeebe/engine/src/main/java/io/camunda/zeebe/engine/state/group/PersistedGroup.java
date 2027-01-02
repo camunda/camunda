@@ -8,71 +8,75 @@
 package io.camunda.zeebe.engine.state.group;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.LongProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.record.value.group.GroupRecord;
 import io.camunda.zeebe.util.ProjectionOf;
 import io.camunda.zeebe.util.buffer.BufferUtil;
+import org.jspecify.annotations.NullMarked;
 
-public class PersistedGroup extends UnpackedObject
+@MsgpackObject
+@NullMarked
+public final class PersistedGroup extends MsgpackBufferValue<PersistedGroup>
     implements DbValue, ProjectionOf<GroupRecord, PersistedGroup> {
 
-  private final LongProperty groupKeyProp = new LongProperty("groupKey");
-  private final StringProperty groupIdProp = new StringProperty("groupId");
-  private final StringProperty descriptionProp = new StringProperty("description");
-  private final StringProperty nameProp = new StringProperty("name");
-
-  public PersistedGroup() {
-    super(4);
-    declareProperty(groupKeyProp)
-        .declareProperty(groupIdProp)
-        .declareProperty(descriptionProp)
-        .declareProperty(nameProp);
-  }
+  final RequiredLong groupKey = new RequiredLong();
+  final RequiredBuffer groupId = new RequiredBuffer();
+  final RequiredBuffer description = new RequiredBuffer();
+  final RequiredBuffer name = new RequiredBuffer();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public PersistedGroup wrap(final GroupRecord group) {
-    groupKeyProp.setValue(group.getGroupKey());
-    groupIdProp.setValue(group.getGroupId());
-    descriptionProp.setValue(group.getDescription());
-    nameProp.setValue(group.getNameBuffer());
+    groupKey.set(group.getGroupKey());
+    groupId.set(BufferUtil.wrapString(group.getGroupId()));
+    description.set(BufferUtil.wrapString(group.getDescription()));
+    name.set(group.getNameBuffer());
     return this;
   }
 
   public long getGroupKey() {
-    return groupKeyProp.getValue();
+    return groupKey.get();
   }
 
   public PersistedGroup setGroupKey(final long groupKey) {
-    groupKeyProp.setValue(groupKey);
+    this.groupKey.set(groupKey);
     return this;
   }
 
   public String getGroupId() {
-    return BufferUtil.bufferAsString(groupIdProp.getValue());
+    return BufferUtil.bufferAsString(groupId.get());
   }
 
   public PersistedGroup setGroupId(final String groupId) {
-    groupIdProp.setValue(groupId);
+    this.groupId.set(BufferUtil.wrapString(groupId));
     return this;
   }
 
   public String getDescription() {
-    return BufferUtil.bufferAsString(descriptionProp.getValue());
+    return BufferUtil.bufferAsString(description.get());
   }
 
   public PersistedGroup setDescription(final String description) {
-    descriptionProp.setValue(description);
+    this.description.set(BufferUtil.wrapString(description));
     return this;
   }
 
   public String getName() {
-    return BufferUtil.bufferAsString(nameProp.getValue());
+    return BufferUtil.bufferAsString(name.get());
   }
 
   public PersistedGroup setName(final String name) {
-    nameProp.setValue(name);
+    this.name.set(BufferUtil.wrapString(name));
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedGroup> codec() {
+    return PersistedGroupCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedGroup> ops() {
+    return PersistedGroupOps.INSTANCE;
   }
 }

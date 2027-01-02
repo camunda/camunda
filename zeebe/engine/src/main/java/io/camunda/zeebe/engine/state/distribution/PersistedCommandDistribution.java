@@ -8,13 +8,10 @@
 package io.camunda.zeebe.engine.state.distribution;
 
 import io.camunda.zeebe.db.DbValue;
-import io.camunda.zeebe.msgpack.UnpackedObject;
-import io.camunda.zeebe.msgpack.property.EnumProperty;
-import io.camunda.zeebe.msgpack.property.IntegerProperty;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.encoding.AuthInfo;
-import io.camunda.zeebe.protocol.impl.encoding.AuthInfoProperty;
+import io.camunda.zeebe.protocol.impl.encoding.EmbeddedRecordValues;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
 import io.camunda.zeebe.protocol.impl.record.value.distribution.CommandDistributionRecord;
 import io.camunda.zeebe.protocol.record.ValueType;
@@ -22,60 +19,63 @@ import io.camunda.zeebe.protocol.record.intent.Intent;
 import io.camunda.zeebe.util.ProjectionOf;
 import io.camunda.zeebe.util.buffer.BufferUtil;
 import java.util.Optional;
+import org.agrona.DirectBuffer;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
-public class PersistedCommandDistribution extends UnpackedObject
+@MsgpackObject
+@NullMarked
+public final class PersistedCommandDistribution
+    extends MsgpackBufferValue<PersistedCommandDistribution>
     implements DbValue, ProjectionOf<CommandDistributionRecord, PersistedCommandDistribution> {
 
-  private final StringProperty queueIdProperty = new StringProperty("queueId", "");
-  private final EnumProperty<ValueType> valueTypeProperty =
-      new EnumProperty<>("valueType", ValueType.class);
-  private final IntegerProperty intentProperty = new IntegerProperty("intent", Intent.NULL_VAL);
-  private final ObjectProperty<UnifiedRecordValue> commandValueProperty =
-      new ObjectProperty<>("commandValue", new UnifiedRecordValue(10));
-  private final AuthInfoProperty authInfoProperty = new AuthInfoProperty("authInfo");
+  /** The empty msgpack map, the stored command value while there is none. */
+  private static final DirectBuffer EMPTY_MAP = new UnsafeBuffer(new byte[] {(byte) 0x80});
 
-  public PersistedCommandDistribution() {
-    super(5);
-    declareProperty(queueIdProperty)
-        .declareProperty(valueTypeProperty)
-        .declareProperty(intentProperty)
-        .declareProperty(commandValueProperty)
-        .declareProperty(authInfoProperty);
-  }
+  DirectBuffer queueId = Decoding.EMPTY;
+  @Nullable ValueType valueType;
+  int intent = Intent.NULL_VAL;
+
+  @Raw(map = true)
+  DirectBuffer commandValue = EMPTY_MAP;
+
+  AuthInfo authInfo = AuthInfo.EMPTY;
+
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public PersistedCommandDistribution wrap(
       final CommandDistributionRecord commandDistributionRecord) {
     if (commandDistributionRecord.getQueueId() != null) {
-      queueIdProperty.setValue(commandDistributionRecord.getQueueId());
+      setQueueId(commandDistributionRecord.getQueueId());
     } else {
-      queueIdProperty.reset();
+      queueId = Decoding.EMPTY;
     }
-    valueTypeProperty.setValue(commandDistributionRecord.getValueType());
-    intentProperty.setValue(commandDistributionRecord.getIntent().value());
-
-    commandValueProperty.getValue().copyFrom(commandDistributionRecord.getCommandValue());
-    authInfoProperty.setValue(commandDistributionRecord.getAuthInfo());
+    valueType = commandDistributionRecord.getValueType();
+    intent = commandDistributionRecord.getIntent().value();
+    commandValue = EmbeddedRecordValues.encode(commandDistributionRecord.getCommandValue());
+    authInfo = commandDistributionRecord.getAuthInfo();
 
     return this;
   }
 
   public Optional<String> getQueueId() {
-    final var value = BufferUtil.bufferAsString(queueIdProperty.getValue());
+    final var value = BufferUtil.bufferAsString(queueId);
     return value.isEmpty() ? Optional.empty() : Optional.of(value);
   }
 
   public PersistedCommandDistribution setQueueId(final String queueId) {
-    queueIdProperty.setValue(queueId);
+    this.queueId = BufferUtil.wrapString(queueId);
     return this;
   }
 
   public ValueType getValueType() {
-    return valueTypeProperty.getValue();
+    return Decoding.required(valueType, "valueType");
   }
 
   public Intent getIntent() {
-    final int intentValue = intentProperty.getValue();
+    final int intentValue = intent;
     if (intentValue < 0 || intentValue > Short.MAX_VALUE) {
       throw new IllegalStateException(
           String.format(
@@ -85,11 +85,36 @@ public class PersistedCommandDistribution extends UnpackedObject
     return Intent.fromProtocolValue(getValueType(), (short) intentValue);
   }
 
-  public UnifiedRecordValue getCommandValue() {
-    return commandValueProperty.getValue();
+  public MsgpackRecordValue getCommandValue() {
+    if (EMPTY_MAP.equals(commandValue)) {
+      return new UnifiedRecordValue(0);
+    }
+
+    final var type = getValueType();
+    final var concreteCommandValue = MsgpackRecordValue.fromValueType(type);
+    if (concreteCommandValue == null) {
+      throw new IllegalStateException(
+          "Expected to read the command value, but its value type `"
+              + type.name()
+              + "` has no known record value class");
+    }
+
+    // the stored bytes are a view on the buffer they were read from, so the record gets a copy
+    concreteCommandValue.wrap(BufferUtil.cloneBuffer(commandValue));
+    return concreteCommandValue;
   }
 
   public AuthInfo getAuthInfo() {
-    return authInfoProperty.getValue();
+    return authInfo;
+  }
+
+  @Override
+  protected MsgpackCodec<PersistedCommandDistribution> codec() {
+    return PersistedCommandDistributionCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<PersistedCommandDistribution> ops() {
+    return PersistedCommandDistributionOps.INSTANCE;
   }
 }

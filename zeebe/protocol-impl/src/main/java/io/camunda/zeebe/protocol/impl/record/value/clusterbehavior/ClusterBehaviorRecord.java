@@ -9,8 +9,8 @@ package io.camunda.zeebe.protocol.impl.record.value.clusterbehavior;
 
 import io.camunda.zeebe.clusterbehavior.ClusterBehavior;
 import io.camunda.zeebe.clusterbehavior.encoding.ClusterBehaviorValue;
-import io.camunda.zeebe.msgpack.property.ObjectProperty;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.msgpack.pojo.*;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.value.ClusterBehaviorRecordValue;
 import org.jspecify.annotations.NullMarked;
 
@@ -22,21 +22,17 @@ import org.jspecify.annotations.NullMarked;
  * is copied as a whole. Decoding it with {@link #toClusterBehavior()} and setting it again with
  * {@link #setClusterBehavior(ClusterBehavior)} drops them.
  */
+@MsgpackObject
 @NullMarked
-public final class ClusterBehaviorRecord extends UnifiedRecordValue
-    implements ClusterBehaviorRecordValue {
+public final class ClusterBehaviorRecord extends MsgpackBufferValue<ClusterBehaviorRecord>
+    implements MsgpackRecordValue, ClusterBehaviorRecordValue {
 
-  private final ObjectProperty<ClusterBehaviorValue> clusterBehaviorProp =
-      new ObjectProperty<>("clusterBehavior", new ClusterBehaviorValue());
-
-  public ClusterBehaviorRecord() {
-    super(1);
-    declareProperty(clusterBehaviorProp);
-  }
+  final ClusterBehaviorValue clusterBehavior = new ClusterBehaviorValue();
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public ClusterBehaviorValue getClusterBehavior() {
-    return clusterBehaviorProp.getValue();
+    return clusterBehavior;
   }
 
   /**
@@ -45,12 +41,22 @@ public final class ClusterBehaviorRecord extends UnifiedRecordValue
    * the result on a new record.
    */
   public ClusterBehavior toClusterBehavior() {
-    return clusterBehaviorProp.getValue().toClusterBehavior();
+    return clusterBehavior.toClusterBehavior();
   }
 
   /** Sets the cluster behavior of the commit, replacing the previous one. */
   public ClusterBehaviorRecord setClusterBehavior(final ClusterBehavior clusterBehavior) {
-    clusterBehaviorProp.getValue().setClusterBehavior(clusterBehavior);
+    this.clusterBehavior.setClusterBehavior(clusterBehavior);
     return this;
+  }
+
+  @Override
+  protected MsgpackCodec<ClusterBehaviorRecord> codec() {
+    return ClusterBehaviorRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<ClusterBehaviorRecord> ops() {
+    return ClusterBehaviorRecordOps.INSTANCE;
   }
 }

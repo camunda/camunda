@@ -10,66 +10,78 @@ package io.camunda.zeebe.protocol.impl.record.value.decision;
 import static io.camunda.zeebe.util.buffer.BufferUtil.bufferAsString;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import io.camunda.zeebe.msgpack.property.BinaryProperty;
-import io.camunda.zeebe.msgpack.property.StringProperty;
+import io.camunda.zeebe.msgpack.pojo.*;
 import io.camunda.zeebe.protocol.impl.encoding.MsgPackConverter;
-import io.camunda.zeebe.protocol.impl.record.UnifiedRecordValue;
+import io.camunda.zeebe.protocol.impl.record.MsgpackRecordValue;
 import io.camunda.zeebe.protocol.record.value.EvaluatedInputValue;
+import io.camunda.zeebe.util.buffer.BufferUtil;
 import org.agrona.DirectBuffer;
+import org.jspecify.annotations.NullMarked;
 
-public final class EvaluatedInputRecord extends UnifiedRecordValue implements EvaluatedInputValue {
+@MsgpackObject
+@NullMarked
+public final class EvaluatedInputRecord extends MsgpackBufferValue<EvaluatedInputRecord>
+    implements MsgpackRecordValue, EvaluatedInputValue {
 
-  private final StringProperty inputIdProp = new StringProperty("inputId");
-  private final StringProperty inputNameProp = new StringProperty("inputName", "");
-  private final BinaryProperty inputValueProp = new BinaryProperty("inputValue");
+  final RequiredBuffer inputId = new RequiredBuffer();
+  DirectBuffer inputName = Decoding.EMPTY;
 
-  public EvaluatedInputRecord() {
-    super(3);
-    declareProperty(inputIdProp).declareProperty(inputNameProp).declareProperty(inputValueProp);
-  }
+  @Binary final RequiredBuffer inputValue = new RequiredBuffer();
+
+  final UnknownProperties unknownProperties = new UnknownProperties();
 
   @Override
   public String getInputId() {
-    return bufferAsString(inputIdProp.getValue());
+    return bufferAsString(inputId.get());
   }
 
   public EvaluatedInputRecord setInputId(final String inputId) {
-    inputIdProp.setValue(inputId);
+    this.inputId.set(BufferUtil.wrapString(inputId));
     return this;
   }
 
   @Override
   public String getInputName() {
-    return bufferAsString(inputNameProp.getValue());
+    return bufferAsString(inputName);
   }
 
   public EvaluatedInputRecord setInputName(final String inputName) {
-    inputNameProp.setValue(inputName);
+    this.inputName = BufferUtil.wrapString(inputName);
     return this;
   }
 
   @Override
   public String getInputValue() {
-    return MsgPackConverter.convertToJson(inputValueProp.getValue());
+    return MsgPackConverter.convertToJson(inputValue.get());
   }
 
   public EvaluatedInputRecord setInputValue(final DirectBuffer inputValue) {
-    inputValueProp.setValue(inputValue);
+    this.inputValue.set(inputValue);
     return this;
   }
 
   @JsonIgnore
   public DirectBuffer getInputValueBuffer() {
-    return inputValueProp.getValue();
+    return inputValue.get();
   }
 
   @JsonIgnore
   public DirectBuffer getInputIdBuffer() {
-    return inputIdProp.getValue();
+    return inputId.get();
   }
 
   @JsonIgnore
   public DirectBuffer getInputNameBuffer() {
-    return inputNameProp.getValue();
+    return inputName;
+  }
+
+  @Override
+  protected MsgpackCodec<EvaluatedInputRecord> codec() {
+    return EvaluatedInputRecordCodec.INSTANCE;
+  }
+
+  @Override
+  protected MsgpackOps<EvaluatedInputRecord> ops() {
+    return EvaluatedInputRecordOps.INSTANCE;
   }
 }
