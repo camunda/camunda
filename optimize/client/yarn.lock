@@ -1345,12 +1345,12 @@
     tabbable "^6.5.0"
     tailwind-merge "3.7.3"
 
-"@camunda8/orchestration-cluster-api@10.4.5":
-  version "10.4.5"
-  resolved "https://registry.yarnpkg.com/@camunda8/orchestration-cluster-api/-/orchestration-cluster-api-10.4.5.tgz#b2e604c935f834328e75f44a6df068bba9e64fb6"
-  integrity sha512-+keY95Y7iVgUuCxNqqM3d5QQ6s6/rACjsC1KSoxLq+WHJF07df3In9cIVYEYhgm8UdXYGwUedTicPPQO8kcOGg==
+"@camunda8/orchestration-cluster-api@10.5.0":
+  version "10.5.0"
+  resolved "https://registry.yarnpkg.com/@camunda8/orchestration-cluster-api/-/orchestration-cluster-api-10.5.0.tgz#37925a0ffb7ffd2fd2ee990ae939a4818f87137c"
+  integrity sha512-Gg5OGIsDEoExyWIDL0Ofqu18bgl/LwrHcEqx4Mu8LP7kGY6nilpGE0EfQWDWTgEoY8NTBEDB4vdkHJqD2o/oLA==
   dependencies:
-    typed-env "^2.0.0"
+    undici "^6.29.2"
     zod "^4"
 
 "@carbon/colors@^11.30.0":
@@ -16050,11 +16050,6 @@ typed-array-length@^1.0.6:
     is-typed-array "^1.1.13"
     possible-typed-array-names "^1.0.0"
 
-typed-env@^2.0.0:
-  version "2.0.0"
-  resolved "https://registry.yarnpkg.com/typed-env/-/typed-env-2.0.0.tgz#77563b01376aaffc0ec884107c52dc493d6bdff6"
-  integrity sha512-9nP+7+pctDlpFNKS4nkXPVkCOdAj7Ax8QeHhQkQ0hEGzsJ5ClgfhjwGN89q6s/EukHqyq9rDRzZ2yctCIEJGxA==
-
 typedarray-to-buffer@^3.1.5:
   version "3.1.5"
   resolved "https://registry.npmjs.org/typedarray-to-buffer/-/typedarray-to-buffer-3.1.5.tgz"
@@ -16106,6 +16101,11 @@ undici@^6.19.5:
   version "6.20.1"
   resolved "https://registry.npmjs.org/undici/-/undici-6.20.1.tgz"
   integrity sha512-AjQF1QsmqfJys+LXfGTNum+qw4S88CojRInG/6t31W/1fk6G59s92bnAvGz5Cmur+kQv2SURXEvvudLmbrE8QA==
+
+undici@^6.29.2:
+  version "6.29.2"
+  resolved "https://registry.yarnpkg.com/undici/-/undici-6.29.2.tgz#231467f3c8053147ed486b9724b28f142528fad2"
+  integrity sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==
 
 unicode-canonical-property-names-ecmascript@^2.0.0:
   version "2.0.1"
