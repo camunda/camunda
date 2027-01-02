@@ -51,9 +51,13 @@ class ProcessInstancesSelection {
   init() {
     this.autorunDisposer = autorun(() => {
       const {selectionMode, selectedProcessInstanceIds} = this.state;
-      const {totalProcessInstancesCount, visibleIds, hasMoreTotalProcessInstances} = this.runtime;
+      const {
+        totalProcessInstancesCount,
+        visibleIds,
+        hasMoreTotalProcessInstances,
+      } = this.runtime;
       const visibleIdSet = new Set(visibleIds);
-      
+
       if (
         (selectionMode === 'EXCLUDE' &&
           selectedProcessInstanceIds.length === 0) ||
