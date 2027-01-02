@@ -19,6 +19,7 @@ import io.camunda.optimize.dto.optimize.ProcessDefinitionOptimizeDto;
 import io.camunda.optimize.dto.optimize.ProcessInstanceDto;
 import io.camunda.optimize.dto.optimize.TenantDto;
 import io.camunda.optimize.dto.optimize.query.definition.DefinitionResponseDto;
+import io.camunda.optimize.dto.optimize.rest.DefinitionVersionResponseDto;
 import io.camunda.optimize.service.db.reader.AgentDefinitionReader;
 import io.camunda.optimize.service.db.reader.DefinitionReader;
 import io.camunda.optimize.service.security.util.definition.DataSourceDefinitionAuthorizationService;
@@ -200,6 +201,36 @@ class DefinitionServiceTest {
 
     // then
     assertThat(result).containsExactly(agentic);
+  }
+
+  @Test
+  void shouldReturnEmptyDefinitionVersionsWithoutQueryingReaderWhenKeyIsNull() {
+    // when
+    final List<DefinitionVersionResponseDto> result =
+        underTest.getDefinitionVersions(DefinitionType.PROCESS, null, (List<String>) null);
+
+    // then
+    assertThat(result).isEmpty();
+    verifyNoInteractions(definitionReader);
+  }
+
+  @Test
+  void shouldNotFailWhenGettingDefinitionVersionsWithNullTenantIds() {
+    // given
+    final Set<String> sharedTenantOnly = new HashSet<>();
+    sharedTenantOnly.add(null);
+    when(definitionReader.getDefinitionVersions(
+            DefinitionType.PROCESS, "my-process", sharedTenantOnly))
+        .thenReturn(Collections.emptyList());
+
+    // when
+    final List<DefinitionVersionResponseDto> result =
+        underTest.getDefinitionVersions(DefinitionType.PROCESS, "my-process", (List<String>) null);
+
+    // then
+    assertThat(result).isEmpty();
+    verify(definitionReader)
+        .getDefinitionVersions(DefinitionType.PROCESS, "my-process", sharedTenantOnly);
   }
 
   private static DefinitionResponseDto processDefinition(
