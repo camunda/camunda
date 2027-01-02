@@ -11,6 +11,7 @@ import {expect} from '@playwright/test';
 import {deploy} from 'utils/zeebeClient';
 import {captureScreenshot, captureFailureVideo} from '@setup';
 import {navigateToAppHome} from '@pages/UtilitiesPage';
+import {BatchFinishedBeforeSuspendError} from '@pages/OperateOperationsDetailsPage';
 import {
   createCancellationBatch,
   expectBatchState,
@@ -219,16 +220,31 @@ test.describe('Batch Operations', () => {
     operateOperationsDetailsPage,
   }) => {
     test.slow();
-    const batchKey = await createCancellationBatch(
-      request,
-      2000,
-      'batch_suspension_long_process',
-    );
-    await operateOperationsDetailsPage.goto(batchKey);
-
-    await test.step('Suspend the batch once the command is accepted', async () => {
-      await operateOperationsDetailsPage.suspendUntilCommandAccepted();
-    });
+    const batchKey =
+      await test.step('Suspend the batch once the command is accepted', async () => {
+        // The engine can finish a 2000-item cancellation before the UI's first
+        // click lands, and a finished batch cannot be suspended, so a new batch is
+        // started in that case.
+        for (let batchAttempt = 1; ; batchAttempt++) {
+          const key = await createCancellationBatch(
+            request,
+            2000,
+            'batch_suspension_long_process',
+          );
+          await operateOperationsDetailsPage.goto(key);
+          try {
+            await operateOperationsDetailsPage.suspendUntilCommandAccepted();
+            return key;
+          } catch (error) {
+            if (
+              batchAttempt >= 3 ||
+              !(error instanceof BatchFinishedBeforeSuspendError)
+            ) {
+              throw error;
+            }
+          }
+        }
+      });
 
     await test.step('Verify the suspend reached the engine and persists', async () => {
       // Cross-check the backend directly, not just the UI: the command must have
