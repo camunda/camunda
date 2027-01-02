@@ -52,7 +52,7 @@
     <zeebe.docker.version>8.9</zeebe.docker.version>
 
     <!-- maven plugins -->
-    <surefire-plugin.version>3.6.1</surefire-plugin.version>
+    <surefire-plugin.version>3.7.0</surefire-plugin.version>
 
     <!-- maven dependency plugin -->
     <dependencyAnalyzeFailOnWarning>false</dependencyAnalyzeFailOnWarning>
