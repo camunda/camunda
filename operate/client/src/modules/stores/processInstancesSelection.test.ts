@@ -157,7 +157,7 @@ describe('ProcessInstancesSelection - auto-switch to ALL mode', () => {
     processInstancesSelectionStore.reset();
     processInstancesSelectionStore.init();
   });
-  
+
   afterEach(() => {
     processInstancesSelectionStore.reset();
   });
@@ -200,5 +200,21 @@ describe('ProcessInstancesSelection - auto-switch to ALL mode', () => {
     expect(
       processInstancesSelectionStore.state.selectedProcessInstanceIds,
     ).toEqual([]);
+  });
+
+  it('should not switch to ALL mode when total count is truncated even if all selected instances are visible', () => {
+    processInstancesSelectionStore.setRuntime({
+      totalProcessInstancesCount: 2,
+      hasMoreTotalProcessInstances: true,
+      visibleIds: ['1', '2'],
+      visibleRunningIds: ['1', '2'],
+    });
+    processInstancesSelectionStore.selectProcessInstance('1');
+    processInstancesSelectionStore.selectProcessInstance('2');
+
+    expect(processInstancesSelectionStore.state.selectionMode).toBe('INCLUDE');
+    expect(
+      processInstancesSelectionStore.state.selectedProcessInstanceIds,
+    ).toEqual(['1', '2']);
   });
 });
