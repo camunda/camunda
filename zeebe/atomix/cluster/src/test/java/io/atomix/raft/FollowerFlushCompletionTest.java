@@ -32,17 +32,27 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class FollowerFlushCompletionTest {
   private static final MemberId FOLLOWER = MemberId.from("1");
   private final ControllableRaftContexts raft = new ControllableRaftContexts(2);
+  private final CompletableFuture<Void> flush = new CompletableFuture<>();
   private RaftContext follower;
-  private CompletableFuture<AppendResponse> response;
+  private boolean flushRequested;
 
   @BeforeEach
-  void queueFlushCallback(@TempDir final Path directory) throws Exception {
-    final var flush = new CompletableFuture<Void>();
-    raft.setFlusherFactory(FOLLOWER, ignored -> (journal, index) -> flush);
+  void setUp(@TempDir final Path directory) throws Exception {
+    raft.setFlusherFactory(
+        FOLLOWER,
+        ignored ->
+            (journal, index) -> {
+              flushRequested = true;
+              return flush;
+            });
     raft.setup(directory, new Random(1));
     follower = raft.getRaftContext(FOLLOWER);
+    follower.getLog().append(new RaftLogEntry(1, new InitialEntry()));
+  }
+
+  private CompletableFuture<AppendResponse> queueFlushCallback() throws Exception {
     // A heartbeat covers a previously appended but not yet durable entry.
-    final var entry = follower.getLog().append(new RaftLogEntry(1, new InitialEntry()));
+    final var entry = follower.getLog().getLastEntry();
     final var heartbeat =
         new InternalAppendRequest(
             entry.term(),
@@ -51,10 +61,11 @@ final class FollowerFlushCompletionTest {
             entry.term(),
             entry.index(),
             List.of());
-    response = follower.getRaftRole().onAppend(heartbeat);
+    final var response = follower.getRaftRole().onAppend(heartbeat);
     follower.getLog().forceFlush();
     flush.complete(null);
     assertThat(response).isNotDone();
+    return response;
   }
 
   @AfterEach
@@ -64,8 +75,59 @@ final class FollowerFlushCompletionTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void shouldCancelTheQueuedResponseOnDeactivationOrClose(final boolean close) {
+  void shouldFailSnapshotFlushOnCloseWhetherQueuedOrAlreadyStarted(final boolean started) {
+    // given
+    final var snapshot = follower.flushLog();
+    if (started) {
+      raft.runUntilDone(FOLLOWER);
+    }
+    assertThat(flushRequested).isEqualTo(started);
+    assertThat(snapshot).isNotDone();
+
+    // when - shutdown can discard any queued work
+    raft.getRaftServers().remove(FOLLOWER).close();
+
+    // then - neither this request nor a late one needs the Raft executor to finish
+    assertThat(snapshot).isCompletedExceptionally();
+    assertThat(follower.flushLog()).isCompletedExceptionally();
+    raft.runUntilDone(FOLLOWER);
+    assertThat(flushRequested).isEqualTo(started);
+  }
+
+  @Test
+  void shouldWaitForDurabilityBeforeCompletingASnapshotFlush() throws Exception {
+    // given
+    final var snapshot = follower.flushLog();
+    raft.runUntilDone(FOLLOWER);
+    assertThat(snapshot).isNotDone();
+
+    // when
+    follower.getLog().forceFlush();
+    flush.complete(null);
+
+    // then
+    assertThat(snapshot).isCompleted();
+  }
+
+  @Test
+  void shouldFailTheSnapshotWhenTheForceFails() {
+    // given
+    final var snapshot = follower.flushLog();
+    raft.runUntilDone(FOLLOWER);
+    final var failure = new IOException("force failed");
+
+    // when
+    flush.completeExceptionally(failure);
+
+    // then
+    assertThat(snapshot.exceptionNow()).isSameAs(failure);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldCancelTheQueuedResponseOnDeactivationOrClose(final boolean close) throws Exception {
     // given - the force succeeded but its callback has not run yet
+    final var response = queueFlushCallback();
     final long before = follower.getCommitIndex();
 
     // when - exercise close independently of the normal transition to inactive
@@ -82,8 +144,9 @@ final class FollowerFlushCompletionTest {
   }
 
   @Test
-  void shouldFailTheResponseAndPropagateACommitFailureToTheRaftThread() {
+  void shouldFailTheResponseAndPropagateACommitFailureToTheRaftThread() throws Exception {
     // given
+    final var response = queueFlushCallback();
     final var failure = new IllegalStateException("injected commit failure");
     follower.addCommitListener(
         index -> {

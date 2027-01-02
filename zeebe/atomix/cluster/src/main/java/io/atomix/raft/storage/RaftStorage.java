@@ -209,18 +209,24 @@ public final class RaftStorage {
    */
   public RaftLog openLog(final MetaStore metaStore, final ThreadContextFactory threadFactory) {
 
-    return RaftLog.builder(meterRegistry)
-        .withName(prefix)
-        .withPartitionId(partitionId)
-        .withDirectory(directory)
-        .withMaxSegmentSize(maxSegmentSize)
-        .withFreeDiskSpace(freeDiskSpace)
-        .withJournalIndexDensity(journalIndexDensity)
-        .withSegmentAllocator(segmentAllocator)
-        .withSlowFlushThreshold(slowFlushThreshold)
-        .withMetaStore(metaStore)
-        .withFlusher(flusherFactory.createFlusher(threadFactory))
-        .build();
+    final var builder =
+        RaftLog.builder(meterRegistry)
+            .withName(prefix)
+            .withPartitionId(partitionId)
+            .withDirectory(directory)
+            .withMaxSegmentSize(maxSegmentSize)
+            .withFreeDiskSpace(freeDiskSpace)
+            .withJournalIndexDensity(journalIndexDensity)
+            .withSegmentAllocator(segmentAllocator)
+            .withSlowFlushThreshold(slowFlushThreshold)
+            .withMetaStore(metaStore);
+    final var flusher = flusherFactory.createFlusher(threadFactory);
+    try {
+      return builder.withFlusher(flusher).build();
+    } catch (final Throwable error) {
+      flusher.close();
+      throw error;
+    }
   }
 
   /**

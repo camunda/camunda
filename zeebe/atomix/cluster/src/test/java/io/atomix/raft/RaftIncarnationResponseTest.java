@@ -304,6 +304,34 @@ final class RaftIncarnationResponseTest {
   }
 
   @Test
+  void shouldKeepTheHigherMatchIndexWhenTheSameIncarnationRepliesOutOfOrder() {
+    // given - the follower has appended the first entry but its reply is delayed
+    final var leader = electLeader();
+    final var follower = followers(leader).getFirst();
+    deliver(follower);
+    append(leader);
+    raft.runUntilDone(leader);
+    deliver(leader); // acknowledge any preceding heartbeat while the first append is in flight
+    deliver(follower);
+    assertThat(context(follower).getLog().getLastIndex())
+        .isEqualTo(context(leader).getLog().getLastIndex());
+    final var firstResponses = raft.holdResponses(Integer.parseInt(leader.id()));
+
+    // when - the second acknowledgement arrives first
+    append(leader);
+    raft.runUntilDone(leader);
+    deliver(follower);
+    deliver(leader);
+    final long lastIndex = context(leader).getLog().getLastIndex();
+    assertThat(memberContext(leader, follower).getMatchIndex()).isEqualTo(lastIndex);
+    firstResponses.run();
+    raft.runUntilDone(leader);
+
+    // then
+    assertThat(memberContext(leader, follower).getMatchIndex()).isEqualTo(lastIndex);
+  }
+
+  @Test
   void shouldNotTakeAnAnswerToARequestToThePreviousIncarnationForTheNewOne() {
     // given a leader that sent an entry to a follower, which did not receive it yet
     final var leader = electLeader();

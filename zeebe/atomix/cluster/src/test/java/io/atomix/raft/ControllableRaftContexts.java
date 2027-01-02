@@ -63,6 +63,7 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.NavigableMap;
@@ -371,6 +372,15 @@ public final class ControllableRaftContexts {
   // Submit the next message from the incoming queue to the scheduler of memberId.
   public void processNextMessage(final MemberId memberId) {
     getServerProtocol(memberId).receiveNextMessage();
+  }
+
+  /** Delay a batch of replies, including any heartbeats preceding the append response. */
+  Runnable holdResponses(final int memberId) {
+    final var messages = messageQueue.get(MemberId.from(String.valueOf(memberId)));
+    final var replies = List.copyOf(messages);
+    assertThat(replies).isNotEmpty().allMatch(message -> message.getRight() == null);
+    messages.clear();
+    return () -> replies.forEach(reply -> reply.getLeft().run());
   }
 
   public void tickElectionTimeout(final int memberId) {
