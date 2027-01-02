@@ -19,6 +19,6 @@
 	},
 	"devDependencies": {
 		"@camunda/camunda-api-zod-schemas": "0.0.98",
-		"typescript": "7.0.2"
+		"typescript": "7.1.2"
 	}
 }
