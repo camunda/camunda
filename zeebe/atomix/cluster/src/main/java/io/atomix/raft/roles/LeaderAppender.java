@@ -466,7 +466,7 @@ final class LeaderAppender {
   }
 
   /** Publishes the follower's current replication lag (floored at 0) to the metric. */
-  private void observeReplicationLag(final RaftMemberContext member) {
+  void observeReplicationLag(final RaftMemberContext member) {
     metrics.observeReplicationLagBytes(
         member.getMember().memberId().id(), member.getReplicationLagBytes());
   }

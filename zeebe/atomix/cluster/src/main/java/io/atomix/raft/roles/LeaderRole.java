@@ -1126,7 +1126,11 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     final int entryBytes = indexedEntry.size();
     raft.getCluster()
         .getReplicationTargets()
-        .forEach(member -> member.recordAppendedBytes(entryBytes));
+        .forEach(
+            member -> {
+              member.recordAppendedBytes(entryBytes);
+              appender.observeReplicationLag(member);
+            });
     appender.observeNonCommittedEntries(raft.getCommitIndex());
     return indexedEntry;
   }
