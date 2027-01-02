@@ -92,9 +92,9 @@ load-tester:
     rate-duration: ${LOAD_TESTER_STARTER_RATE_DURATION:1s}
     threads: ${LOAD_TESTER_STARTER_THREADS:2}
     bpmn-xml-path: ${LOAD_TESTER_STARTER_BPMN_XML_PATH:bpmn/one_task.bpmn}
-    # Extra BPMN models: set via indexed env vars, e.g.
-    # LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS_0_=bpmn/realistic/refundingProcess.bpmn
-    extra-bpmn-models: []
+    # Extra BPMN/DMN resources to deploy, comma-separated, e.g.
+    # LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS=bpmn/a.bpmn,bpmn/b.dmn
+    extra-bpmn-models: ${LOAD_TESTER_STARTER_EXTRA_BPMN_MODELS:}
     business-key: ${LOAD_TESTER_STARTER_BUSINESS_KEY:businessKey}
     payload-path: ${LOAD_TESTER_STARTER_PAYLOAD_PATH:bpmn/big_payload.json}
     with-results: false
