@@ -22,8 +22,8 @@ import org.junit.jupiter.api.Test;
  * A class that holds a value whose type is only known at runtime, like a command that is buffered
  * or distributed together with its value type. The legacy class keeps it in an untyped {@link
  * UnpackedObject} that reads whatever map it is given; the generated class keeps the encoded map in
- * a {@code raw} field. Both store the same bytes, as long as the default of the raw field is an
- * empty map, which is what the legacy empty object writes.
+ * a {@code @Raw(map = true)} field. Both store the same bytes, as long as the default of the raw
+ * field is an empty map, which is what the legacy empty object writes.
  */
 final class RawCommandValueTest {
 

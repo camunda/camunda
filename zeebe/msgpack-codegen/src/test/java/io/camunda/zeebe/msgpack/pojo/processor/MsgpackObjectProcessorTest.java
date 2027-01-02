@@ -648,6 +648,58 @@ final class MsgpackObjectProcessorTest {
   }
 
   @Test
+  void shouldKeepEmbeddedMapsEncodedWithAllBufferTypes() throws Exception {
+    // given
+    final var codec =
+        codecOf(
+            """
+                @Raw(map = true) DirectBuffer a = Decoding.EMPTY;
+                @Raw(map = true) final UnsafeBuffer b = new UnsafeBuffer(0, 0);
+                @Raw(map = true) final RequiredBuffer c = new RequiredBuffer();
+                """);
+    final var value = codec.newInstance();
+    final var message =
+        encoded(
+            w -> {
+              w.writeMapHeader(3);
+              for (final var key : List.of("a", "b", "c")) {
+                w.writeString(utf8(key));
+                w.writeRaw(new UnsafeBuffer(itemsMessage(1, 2)));
+              }
+            });
+
+    // when
+    codec.read(value, message);
+
+    // then
+    assertThat(codec.codec().getLength(value)).isEqualTo(message.length);
+    assertThat(codec.write(value)).isEqualTo(message);
+  }
+
+  @Test
+  void shouldRejectNonMapsAndNonStringKeysWhenReadingEmbeddedRecords() throws Exception {
+    // given
+    final var codec = codecOf("@Raw(map = true) DirectBuffer record = Decoding.EMPTY;");
+    final var value = codec.newInstance();
+    final var integerKey =
+        encoded(
+            w -> {
+              w.writeMapHeader(1);
+              w.writeString(utf8("record"));
+              w.writeMapHeader(1);
+              w.writeInteger(1);
+              w.writeNil();
+            });
+
+    // when / then
+    for (final var message : List.of(mapWithOneEntry("record", 42), integerKey)) {
+      assertThatThrownBy(() -> codec.read(value, message))
+          .hasMessageContaining("'record'")
+          .hasCauseInstanceOf(MsgpackReaderException.class);
+    }
+  }
+
+  @Test
   void shouldStoreADocumentAsABinaryAndReadItBack() throws Exception {
     // given
     final var codec = documentCodec();

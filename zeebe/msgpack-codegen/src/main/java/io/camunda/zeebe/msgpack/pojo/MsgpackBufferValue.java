@@ -8,6 +8,7 @@
 package io.camunda.zeebe.msgpack.pojo;
 
 import io.camunda.zeebe.msgpack.Recyclable;
+import io.camunda.zeebe.msgpack.spec.MsgPackReader;
 import io.camunda.zeebe.util.buffer.BufferReader;
 import io.camunda.zeebe.util.buffer.BufferWriter;
 import org.agrona.DirectBuffer;
@@ -47,6 +48,11 @@ public abstract class MsgpackBufferValue<T extends MsgpackBufferValue<T>>
     }
   }
 
+  /** Reads from the caller's reader. The caller must reset the value before reading. */
+  public void read(final MsgPackReader reader) {
+    codec().read(reader, self());
+  }
+
   /** Reads the whole buffer, like {@code UnpackedObject#wrap(DirectBuffer)}. */
   public void wrap(final DirectBuffer buffer) {
     wrap(buffer, 0, buffer.capacity());
@@ -58,7 +64,7 @@ public abstract class MsgpackBufferValue<T extends MsgpackBufferValue<T>>
     try (final var scratch = MsgpackScratch.acquire()) {
       final var reader = scratch.reader(buffer, offset, length);
       try {
-        codec().read(reader, self());
+        read(reader);
       } catch (final RuntimeException e) {
         // the same context as UnpackedObject, which this replaces
         throw new RuntimeException(
