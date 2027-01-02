@@ -233,6 +233,11 @@ components:
           $ref: 'search-models.yaml#/components/schemas/SortOrderEnum'
       required:
         - field
+      x-properties-added-in-version:
+        - propertyName: "field"
+          addedInVersion: "8.8"
+        - propertyName: "order"
+          addedInVersion: "8.8"
 
     VariableSearchQuery:
       description: Variable search query request.
@@ -305,6 +310,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VariableSearchResult'
+      x-properties-added-in-version:
+        - propertyName: "items"
+          addedInVersion: "8.8"
 
     VariableSearchResult:
       required:

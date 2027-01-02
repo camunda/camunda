@@ -17,6 +17,7 @@ import static io.camunda.gateway.mapping.http.validator.RequestValidator.validat
 
 import io.camunda.gateway.mapping.http.validator.RequestValidator;
 import io.camunda.gateway.protocol.model.*;
+import io.camunda.gateway.protocol.model.ElementInstanceEffectiveVariableSearchQueryRequest;
 import io.camunda.search.entities.ProcessInstanceEntity.ProcessInstanceState;
 import io.camunda.search.filter.ClusterVariableFilter;
 import io.camunda.search.filter.FilterBase;
@@ -731,6 +732,35 @@ public final class SearchQueryRequestMapper {
                 request.getSort()),
             SortOptionBuilders::variable,
             SearchQuerySortRequestMapper::applyUserTaskVariableSortField);
+
+    return buildSearchQuery(filter, sort, page, SearchQueryBuilders::variableSearchQuery);
+  }
+
+  public static Either<ProblemDetail, VariableQuery> toElementInstanceEffectiveVariableQuery(
+      final io.camunda.gateway.protocol.model.simple.ElementInstanceVariableFilter filter,
+      final io.camunda.gateway.protocol.model.simple.OffsetPagination page,
+      final List<VariableSearchQuerySortRequest> sort) {
+    return toElementInstanceEffectiveVariableQuery(
+        ElementInstanceEffectiveVariableSearchQueryRequest.Builder.create()
+            .filter(SimpleSearchQueryMapper.toElementInstanceVariableFilter(filter))
+            .page(SimpleSearchQueryMapper.toOffsetPagination(page))
+            .sort(sort == null ? List.of() : sort)
+            .build());
+  }
+
+  public static Either<ProblemDetail, VariableQuery> toElementInstanceEffectiveVariableQuery(
+      final @Nullable ElementInstanceEffectiveVariableSearchQueryRequest request) {
+    if (request == null) {
+      return Either.right(SearchQueryBuilders.variableSearchQuery().build());
+    }
+
+    final var filter = SearchQueryFilterMapper.toElementInstanceVariableFilter(request.getFilter());
+    final var page = toOffsetPagination(request.getPage());
+    final var sort =
+        SearchQuerySortRequestMapper.toSearchQuerySort(
+            SearchQuerySortRequestMapper.fromVariableSearchQuerySortRequest(request.getSort()),
+            SortOptionBuilders::variable,
+            SearchQuerySortRequestMapper::applyVariableSortField);
 
     return buildSearchQuery(filter, sort, page, SearchQueryBuilders::variableSearchQuery);
   }

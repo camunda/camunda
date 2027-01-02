@@ -41,6 +41,7 @@ import io.camunda.gateway.mapping.http.validator.TagsValidator;
 import io.camunda.gateway.protocol.model.BaseProcessInstanceFilterFields;
 import io.camunda.gateway.protocol.model.ClusterVariableSearchQueryFilterRequest;
 import io.camunda.gateway.protocol.model.ElementInstanceFilterFields;
+import io.camunda.gateway.protocol.model.ElementInstanceVariableFilter;
 import io.camunda.gateway.protocol.model.GlobalTaskListenerSearchQueryFilterRequest;
 import io.camunda.gateway.protocol.model.GroupFilterFields;
 import io.camunda.gateway.protocol.model.IncidentProcessInstanceStatisticsByDefinitionFilter;
@@ -1750,6 +1751,18 @@ public class SearchQueryFilterMapper {
     return validationErrors.isEmpty()
         ? Either.right(builder.build())
         : Either.left(validationErrors);
+  }
+
+  static VariableFilter toElementInstanceVariableFilter(
+      final @Nullable ElementInstanceVariableFilter filter) {
+    if (filter == null) {
+      return FilterBuilders.variable().build();
+    }
+
+    final var builder = FilterBuilders.variable();
+    ofNullable(filter.getName()).map(mapToStringOperations()).ifPresent(builder::nameOperations);
+
+    return builder.build();
   }
 
   static VariableFilter toUserTaskVariableFilter(final @Nullable UserTaskVariableFilter filter) {
