@@ -54,6 +54,7 @@ When a skill exists for a recurring operation, use it rather than improvising st
 | `heap-dump-analysis`           | Analyze broker heap dumps (.hprof) with headless MAT: heap fill, owners per component and partition, no PII   |
 | `maven-run-build`              | Compile, test, format, and package with `./mvnw`: module scoping, `-Dquickly`, single tests, pre-commit steps   |
 | `mutation-testing`             | Run and scope PIT mutation tests on Distributed Systems code, read `mutations.xml`, judge survivors            |
+| `load-test-gcp-logs`           | Fetch container, audit and node preemption logs of a load test namespace from Google Cloud Logging              |
 | `new-k6-load-test`             | Add or extend a k6 load test in the `load-test-setup` chart (`load-tests/setup/charts/load-test-setup/k6/`)     |
 | `noisy-neighbour-report`       | Per physical tenant report of a load test for the noisy neighbour work: load sharing, tenants served, latency, storage latency, export queue |
 | `physical-tenants-load-test`   | Size and measure a physical tenants run: broker memory per partition, PG connections, offered load, broker counters |
