@@ -10,8 +10,11 @@ package io.camunda.gateway.mcp.tool.element.instance;
 import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
 import static io.camunda.gateway.mcp.tool.CallToolResultAssertions.assertTextContentFallback;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,15 +24,18 @@ import io.camunda.gateway.mcp.OperationalToolsTest;
 import io.camunda.gateway.protocol.model.ElementInstanceSearchQueryResult;
 import io.camunda.gateway.protocol.model.ElementInstanceWaitStateQueryResult;
 import io.camunda.gateway.protocol.model.MessageWaitStateDetails;
+import io.camunda.gateway.protocol.model.VariableSearchQueryResult;
 import io.camunda.search.entities.FlowNodeInstanceEntity;
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeState;
 import io.camunda.search.entities.FlowNodeInstanceEntity.FlowNodeType;
+import io.camunda.search.entities.VariableEntity;
 import io.camunda.search.entities.WaitStateEntity;
 import io.camunda.search.entities.WaitStateMessageDetails;
 import io.camunda.search.filter.Operation;
 import io.camunda.search.query.ElementInstanceWaitStateQuery;
 import io.camunda.search.query.FlowNodeInstanceQuery;
 import io.camunda.search.query.SearchQueryResult;
+import io.camunda.search.query.VariableQuery;
 import io.camunda.search.sort.SortOption.FieldSorting;
 import io.camunda.search.sort.SortOrder;
 import io.camunda.service.ElementInstanceServices;
@@ -396,6 +402,135 @@ class ElementInstanceToolsTest extends OperationalToolsTest {
           .containsExactly(new FieldSorting("startDate", SortOrder.DESC));
       assertThat(query.page().size()).isEqualTo(5);
       assertThat(query.page().after()).isEqualTo("WzEwMjRd");
+    }
+  }
+
+  @Nested
+  class SearchElementInstanceVariables {
+
+    private static final VariableEntity VARIABLE =
+        new VariableEntity(
+            10L, "city", "\\\"Ber", "\\\"Berlin\\\"", true, 3L, 1L, 1L, "process", "tenant");
+
+    @Captor private ArgumentCaptor<VariableQuery> variableQueryCaptor;
+
+    @Test
+    void shouldSearchTheEffectiveVariablesWithFilterSortAndPaging() {
+      // given
+      when(elementInstanceServices.searchEffectiveVariables(anyLong(), any(), any()))
+          .thenReturn(SearchQueryResult.of(VARIABLE));
+
+      // when
+      final var result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchElementInstanceVariables")
+                  .arguments(
+                      Map.of(
+                          "elementInstanceKey",
+                          3L,
+                          "filter",
+                          Map.of("name", "city"),
+                          "sort",
+                          List.of(Map.of("field", "name", "order", "ASC")),
+                          "page",
+                          Map.of("limit", 10, "from", 5)))
+                  .build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      assertTextContentFallback(result);
+      final var searchResult =
+          objectMapper.convertValue(result.structuredContent(), VariableSearchQueryResult.class);
+      assertThat(searchResult.getItems())
+          .singleElement()
+          .satisfies(
+              variable -> {
+                assertThat(variable.getName()).isEqualTo("city");
+                assertThat(variable.getScopeKey()).isEqualTo("3");
+                assertThat(variable.getIsTruncated()).isTrue();
+              });
+
+      verify(elementInstanceServices)
+          .searchEffectiveVariables(eq(3L), variableQueryCaptor.capture(), any());
+      final var query = variableQueryCaptor.getValue();
+      assertThat(query.filter().nameOperations()).containsExactly(Operation.eq("city"));
+      assertThat(query.sort().orderings())
+          .extracting(FieldSorting::field, FieldSorting::order)
+          .containsExactly(tuple("name", SortOrder.ASC));
+      assertThat(query.page().size()).isEqualTo(10);
+      assertThat(query.page().from()).isEqualTo(5);
+    }
+
+    @Test
+    void shouldReturnFullValuesWhenNotTruncated() {
+      // given
+      when(elementInstanceServices.searchEffectiveVariables(anyLong(), any(), any()))
+          .thenReturn(SearchQueryResult.of(VARIABLE));
+
+      // when
+      final var result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchElementInstanceVariables")
+                  .arguments(Map.of("elementInstanceKey", 3L, "truncateValues", false))
+                  .build());
+
+      // then
+      assertThat(result.isError()).isFalse();
+      final var searchResult =
+          objectMapper.convertValue(result.structuredContent(), VariableSearchQueryResult.class);
+      assertThat(searchResult.getItems())
+          .singleElement()
+          .satisfies(
+              variable -> {
+                assertThat(variable.getIsTruncated()).isFalse();
+                assertThat(variable.getValue()).isEqualTo(VARIABLE.fullValue());
+              });
+    }
+
+    @Test
+    void shouldSearchWithTheServicesOfTheRequestedPhysicalTenant() {
+      // given
+      final var tenantAServices = mock(ElementInstanceServices.class);
+      when(physicalTenantIds.known()).thenReturn(Set.of("tenanta"));
+      when(serviceRegistry.elementInstanceServices("tenanta")).thenReturn(tenantAServices);
+      when(tenantAServices.searchEffectiveVariables(eq(3L), any(), any()))
+          .thenReturn(SearchQueryResult.of(VARIABLE));
+
+      // when
+      try (final var client = createMcpClient("/physical-tenants/tenanta/mcp/cluster")) {
+        final var result =
+            client.callTool(
+                CallToolRequest.builder("searchElementInstanceVariables")
+                    .arguments(Map.of("elementInstanceKey", 3L))
+                    .build());
+
+        // then
+        assertThat(result.isError()).isFalse();
+        verify(tenantAServices).searchEffectiveVariables(eq(3L), any(), any());
+        verifyNoInteractions(elementInstanceServices);
+      }
+    }
+
+    @Test
+    void shouldRejectANonPositiveElementInstanceKey() {
+      // when
+      final var result =
+          mcpClient.callTool(
+              CallToolRequest.builder("searchElementInstanceVariables")
+                  .arguments(Map.of("elementInstanceKey", -3L))
+                  .build());
+
+      // then
+      assertThat(result.isError()).isTrue();
+      assertThat(result.content())
+          .singleElement()
+          .isInstanceOfSatisfying(
+              TextContent.class,
+              text ->
+                  assertThat(text.text())
+                      .isEqualTo(
+                          "elementInstanceKey: Element instance key must be a positive number."));
+      verifyNoInteractions(elementInstanceServices);
     }
   }
 }
