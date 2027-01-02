@@ -30,6 +30,7 @@ import io.camunda.client.api.search.filter.DecisionDefinitionFilter;
 import io.camunda.client.api.search.filter.DecisionInstanceFilter;
 import io.camunda.client.api.search.filter.DecisionRequirementsFilter;
 import io.camunda.client.api.search.filter.ElementInstanceFilter;
+import io.camunda.client.api.search.filter.ElementInstanceVariableFilter;
 import io.camunda.client.api.search.filter.GlobalTaskListenerFilter;
 import io.camunda.client.api.search.filter.GroupFilter;
 import io.camunda.client.api.search.filter.IncidentFilter;
@@ -104,6 +105,7 @@ import io.camunda.client.impl.search.filter.DecisionDefinitionFilterImpl;
 import io.camunda.client.impl.search.filter.DecisionInstanceFilterImpl;
 import io.camunda.client.impl.search.filter.DecisionRequirementsFilterImpl;
 import io.camunda.client.impl.search.filter.ElementInstanceFilterImpl;
+import io.camunda.client.impl.search.filter.ElementInstanceVariableFilterImpl;
 import io.camunda.client.impl.search.filter.GlobalTaskListenerFilterImpl;
 import io.camunda.client.impl.search.filter.GroupFilterImpl;
 import io.camunda.client.impl.search.filter.IncidentFilterImpl;
@@ -342,6 +344,13 @@ public final class SearchRequestBuilders {
     final ClusterVariableSort sort = new ClusterVariableSortImpl();
     fn.accept(sort);
     return sort;
+  }
+
+  public static ElementInstanceVariableFilter elementInstanceVariableFilter(
+      final Consumer<ElementInstanceVariableFilter> fn) {
+    final ElementInstanceVariableFilter filter = new ElementInstanceVariableFilterImpl();
+    fn.accept(filter);
+    return filter;
   }
 
   public static UserTaskVariableFilter userTaskVariableFilter(

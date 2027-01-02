@@ -182,6 +182,7 @@ import io.camunda.client.api.search.request.CorrelatedMessageSubscriptionSearchR
 import io.camunda.client.api.search.request.DecisionDefinitionSearchRequest;
 import io.camunda.client.api.search.request.DecisionInstanceSearchRequest;
 import io.camunda.client.api.search.request.DecisionRequirementsSearchRequest;
+import io.camunda.client.api.search.request.ElementInstanceEffectiveVariableSearchRequest;
 import io.camunda.client.api.search.request.ElementInstanceSearchRequest;
 import io.camunda.client.api.search.request.ElementInstanceWaitStateSearchRequest;
 import io.camunda.client.api.search.request.GlobalTaskListenerSearchRequest;
@@ -386,6 +387,7 @@ import io.camunda.client.impl.search.request.CorrelatedMessageSubscriptionSearch
 import io.camunda.client.impl.search.request.DecisionDefinitionSearchRequestImpl;
 import io.camunda.client.impl.search.request.DecisionInstanceSearchRequestImpl;
 import io.camunda.client.impl.search.request.DecisionRequirementsSearchRequestImpl;
+import io.camunda.client.impl.search.request.ElementInstanceEffectiveVariableSearchRequestImpl;
 import io.camunda.client.impl.search.request.ElementInstanceSearchRequestImpl;
 import io.camunda.client.impl.search.request.ElementInstanceWaitStateSearchRequestImpl;
 import io.camunda.client.impl.search.request.GlobalTaskListenerSearchRequestImpl;
@@ -1793,6 +1795,13 @@ public final class CamundaClientImpl implements CamundaClient {
   public IncidentsByElementInstanceSearchRequest newIncidentsByElementInstanceSearchRequest(
       final long elementInstanceKey) {
     return new IncidentsByElementInstanceSearchRequestImpl(
+        httpClient, jsonMapper, elementInstanceKey);
+  }
+
+  @Override
+  public ElementInstanceEffectiveVariableSearchRequest
+      newElementInstanceEffectiveVariableSearchRequest(final long elementInstanceKey) {
+    return new ElementInstanceEffectiveVariableSearchRequestImpl(
         httpClient, jsonMapper, elementInstanceKey);
   }
 

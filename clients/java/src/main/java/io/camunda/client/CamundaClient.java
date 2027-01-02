@@ -171,6 +171,7 @@ import io.camunda.client.api.search.request.CorrelatedMessageSubscriptionSearchR
 import io.camunda.client.api.search.request.DecisionDefinitionSearchRequest;
 import io.camunda.client.api.search.request.DecisionInstanceSearchRequest;
 import io.camunda.client.api.search.request.DecisionRequirementsSearchRequest;
+import io.camunda.client.api.search.request.ElementInstanceEffectiveVariableSearchRequest;
 import io.camunda.client.api.search.request.ElementInstanceSearchRequest;
 import io.camunda.client.api.search.request.ElementInstanceWaitStateSearchRequest;
 import io.camunda.client.api.search.request.GlobalTaskListenerSearchRequest;
@@ -3467,6 +3468,30 @@ public interface CamundaClient extends AutoCloseable, JobClient {
    * @return a builder for the incidents by element instance search request
    */
   IncidentsByElementInstanceSearchRequest newIncidentsByElementInstanceSearchRequest(
+      long elementInstanceKey);
+
+  /**
+   * Executes a search request to query the effective variables of an element instance: the
+   * variables visible from its scope. Returns deduplicated variables where the innermost scope wins
+   * when the same variable name exists at multiple scope levels (the element instance, its
+   * enclosing sub-processes and the process instance).
+   *
+   * <pre>
+   *   long elementInstanceKey = ...;
+   *
+   *  camundaClient
+   *   .newElementInstanceEffectiveVariableSearchRequest(elementInstanceKey)
+   *   .filter((f) -> f.name("city"))
+   *   .sort((s) -> s.name().asc())
+   *   .page((p) -> p.limit(100))
+   *   .withFullValues()
+   *   .send();
+   * </pre>
+   *
+   * @param elementInstanceKey the key of the element instance
+   * @return a builder for the element instance effective variable search request
+   */
+  ElementInstanceEffectiveVariableSearchRequest newElementInstanceEffectiveVariableSearchRequest(
       long elementInstanceKey);
 
   /**
