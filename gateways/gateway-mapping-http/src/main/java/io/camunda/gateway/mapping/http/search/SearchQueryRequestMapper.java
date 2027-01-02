@@ -15,6 +15,8 @@ import static io.camunda.gateway.mapping.http.validator.ErrorMessages.*;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validate;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateDate;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.camunda.gateway.mapping.http.validator.RequestValidator;
 import io.camunda.gateway.protocol.model.*;
 import io.camunda.search.entities.ProcessInstanceEntity.ProcessInstanceState;
@@ -67,6 +69,7 @@ import io.camunda.search.sort.SortOptionBuilders;
 import io.camunda.zeebe.util.Either;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -76,7 +79,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.ProblemDetail;
 
 public final class SearchQueryRequestMapper {
-
+  private static final JsonMapper CURSOR_MAPPER =
+      JsonMapper.builder().enable(DeserializationFeature.USE_LONG_FOR_INTS).build();
+  
   public static final AdvancedStringFilter EMPTY_ADVANCED_STRING_FILTER =
       AdvancedStringFilter.Builder.create().build();
   public static final BasicStringFilter EMPTY_BASIC_STRING_FILTER =
@@ -1152,6 +1157,26 @@ public final class SearchQueryRequestMapper {
             ERROR_MESSAGE_INVALID_ATTRIBUTE_VALUE.formatted(
                 "page.from", from, "a non-negative number"));
       }
+    } else if (requestedPage instanceof final CursorForwardPagination req) {
+      validatePaginationCursor(req.getAfter(), violations);
+    } else if (requestedPage instanceof final CursorBackwardPagination req) {
+      validatePaginationCursor(req.getBefore(), violations);
+    }
+  }
+
+  private static void validatePaginationCursor(
+      final @Nullable String cursor, final List<String> violations) {
+    if (cursor == null || cursor.isEmpty()) {
+      return;
+    }
+    try {
+      final var decodedCursor = Base64.getDecoder().decode(cursor);
+      final var values = CURSOR_MAPPER.readValue(decodedCursor, Object[].class);
+      if (values == null || values.length == 0) {
+        violations.add(ERROR_MESSAGE_INVALID_PAGINATION_CURSOR.formatted(cursor));
+      }
+    } catch (final Exception e) {
+      violations.add(ERROR_MESSAGE_INVALID_PAGINATION_CURSOR.formatted(cursor));
     }
   }
 
