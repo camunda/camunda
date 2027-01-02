@@ -41,7 +41,7 @@
 		"@camunda/design-system": "2.0.0",
 		"@types/react": "19.3.4",
 		"@types/react-dom": "19.3.0",
-		"typescript": "7.0.2"
+		"typescript": "7.1.2"
 	},
 	"peerDependencies": {
 		"@camunda/camunda-composite-components": "0.26.0",
