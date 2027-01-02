@@ -14,6 +14,8 @@ import io.atomix.raft.storage.serializer.RaftLogEntryEncoder;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntryView;
+import io.camunda.zeebe.backup.segment.BackupSegmentException;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
@@ -54,6 +56,8 @@ public final class TestBackupLog {
 
   private static final int FOOTER_LENGTH = 79;
   private static final int FOOTER_TIMESTAMP_OFFSET = 48;
+  private static final int FOOTER_BODY_LENGTH_OFFSET = 56;
+  private static final int FOOTER_BODY_VERSION_OFFSET = 69;
   private static final int FOOTER_CRC_OFFSET = 70;
 
   private TestBackupLog() {}
@@ -221,18 +225,61 @@ public final class TestBackupLog {
     return withFooterField(segment, FOOTER_TIMESTAMP_OFFSET, latestRecordTimestamp);
   }
 
+  /**
+   * Builds a segment carrying {@code secretBody} with a v1-shaped footer whose trailing {@code
+   * formatVersion} byte is bumped to {@code 2}.
+   */
+  public static byte[] withUnsupportedFormatVersion(
+      final byte[] validSegment, final byte[] secretBody) {
+    final var result = new byte[secretBody.length + FOOTER_LENGTH];
+    System.arraycopy(secretBody, 0, result, 0, secretBody.length);
+    System.arraycopy(
+        validSegment,
+        validSegment.length - FOOTER_LENGTH,
+        result,
+        secretBody.length,
+        FOOTER_LENGTH);
+    result[result.length - 1] = 2;
+    return result;
+  }
+
+  /**
+   * Builds a segment carrying {@code secretBody} with a valid v1 tail and CRC32Cs whose {@code
+   * bodyFormatVersion} is bumped to {@code 2}.
+   */
+  public static byte[] withUnsupportedBodyVersion(
+      final byte[] validSegment, final byte[] secretBody) throws BackupSegmentException {
+    final var footer = BackupSegmentFooter.decode(validSegment);
+    final int oldBodyLength = Math.toIntExact(footer.bodyLength());
+    final int tailLength = validSegment.length - oldBodyLength;
+    final var result = new byte[secretBody.length + tailLength];
+    System.arraycopy(secretBody, 0, result, 0, secretBody.length);
+    System.arraycopy(validSegment, oldBodyLength, result, secretBody.length, tailLength);
+    final int footerStart = result.length - FOOTER_LENGTH;
+    ByteBuffer.wrap(result, footerStart + FOOTER_BODY_LENGTH_OFFSET, Long.BYTES)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .putLong(secretBody.length);
+    result[footerStart + FOOTER_BODY_VERSION_OFFSET] = 2;
+    updateFooterCrc(result, footerStart);
+    return result;
+  }
+
   private static byte[] withFooterField(final byte[] segment, final int offset, final long value) {
     final var bytes = segment.clone();
     final int footerStart = bytes.length - FOOTER_LENGTH;
     ByteBuffer.wrap(bytes, footerStart + offset, Long.BYTES)
         .order(ByteOrder.LITTLE_ENDIAN)
         .putLong(value);
+    updateFooterCrc(bytes, footerStart);
+    return bytes;
+  }
+
+  private static void updateFooterCrc(final byte[] segment, final int footerStart) {
     final var crc = new CRC32C();
-    crc.update(bytes, footerStart, FOOTER_CRC_OFFSET);
-    ByteBuffer.wrap(bytes, footerStart + FOOTER_CRC_OFFSET, Integer.BYTES)
+    crc.update(segment, footerStart, FOOTER_CRC_OFFSET);
+    ByteBuffer.wrap(segment, footerStart + FOOTER_CRC_OFFSET, Integer.BYTES)
         .order(ByteOrder.LITTLE_ENDIAN)
         .putInt((int) crc.getValue());
-    return bytes;
   }
 
   /** Returns a consumer collecting copies of the streamed entries into {@code target}. */

@@ -19,20 +19,26 @@ import static io.camunda.zeebe.backup.log.TestBackupLog.segment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.camunda.zeebe.backup.api.ForwardingObjectStore;
 import io.camunda.zeebe.backup.api.InMemoryObjectStore;
 import io.camunda.zeebe.backup.api.ObjectStore;
 import io.camunda.zeebe.backup.api.StoredObject;
 import io.camunda.zeebe.backup.log.BackupLogView.UploadedSegment;
+import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentException;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
+import io.camunda.zeebe.backup.segment.HistoryManifest;
 import io.camunda.zeebe.backup.segment.LogId;
 import io.camunda.zeebe.backup.segment.ManifestCodec;
 import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -272,6 +278,68 @@ final class BackupLogViewTest {
       assertThat(view().isEligibleSnapshot(LOG_ID, H1, offLineage, 1_000)).isFalse();
       assertThat(view().isEligibleSnapshot(LOG_ID, H1, untaggedOnFork, 1_000)).isFalse();
       assertThat(view().isEligibleSnapshot(LOG_ID, H0, untaggedOnFork, 1_000)).isTrue();
+    }
+
+    @Test
+    void shouldSelectSnapshotWithUnknownManifestFieldsIgnoringUnrecognizedKeys()
+        throws IOException {
+      // given
+      final var rootJson =
+          (ObjectNode)
+              BackupMetadataSyncer.MAPPER.readTree(
+                  HistoryManifest.root(H0, LOG_ID.partitionId(), TestBackupLog.HISTORY_CREATED_AT)
+                      .toJson());
+      rootJson.put("futureRootField", "v2");
+      memory.put(
+          LOG_ID.historyManifestKey(H0), BackupMetadataSyncer.MAPPER.writeValueAsBytes(rootJson));
+
+      final var forkJson =
+          (ObjectNode)
+              BackupMetadataSyncer.MAPPER.readTree(
+                  HistoryManifest.fork(
+                          H1,
+                          LOG_ID.partitionId(),
+                          H0,
+                          100,
+                          100,
+                          TestBackupLog.HISTORY_CREATED_AT.plusSeconds(1))
+                      .toJson());
+      forkJson.put("futureForkField", 42);
+      memory.put(
+          LOG_ID.historyManifestKey(H1), BackupMetadataSyncer.MAPPER.writeValueAsBytes(forkJson));
+
+      final var snapshotManifest =
+          new SnapshotManifest(
+              "99-1-99-99",
+              99,
+              1,
+              99,
+              99,
+              99,
+              99,
+              Optional.of(H1),
+              Instant.EPOCH,
+              List.of(new SnapshotManifest.FileEntry("000001.sst", 128)));
+      final var snapshotJson =
+          (ObjectNode) BackupMetadataSyncer.MAPPER.readTree(snapshotManifest.toJson());
+      snapshotJson.put("futureSnapshotField", true);
+      ((ObjectNode) snapshotJson.withArray("files").get(0)).put("sha256", "abc123");
+      memory.put(
+          LOG_ID.snapshotManifestKey("99-1-99-99"),
+          BackupMetadataSyncer.MAPPER.writeValueAsBytes(snapshotJson));
+
+      memory.put(
+          LOG_ID.snapshotManifestsPrefix() + "future-manifest.v2",
+          "not-json".getBytes(StandardCharsets.UTF_8));
+      memory.put(
+          LogId.historiesPrefix(LOG_ID.clusterId(), LOG_ID.tenantId()) + "future-index.bin",
+          new byte[] {(byte) 0xFF, 0x01});
+
+      // when
+      final var selected = view().selectSnapshot(LOG_ID, H1, 150);
+
+      // then
+      assertThat(selected).contains(snapshotManifest);
     }
 
     private static SnapshotManifest manifest(
@@ -1126,6 +1194,72 @@ final class BackupLogViewTest {
       assertThatThrownBy(() -> view().latestCoveredPosition(LOG_ID, H0, 0))
           .isInstanceOf(BackupLogException.class)
           .hasMessageContaining("is corrupt");
+    }
+
+    @Test
+    void shouldFailExplicitlyWithoutPayloadLeakageOnUnsupportedFormatVersion() {
+      // given
+      putRoot(memory, H0);
+      final var secret = "secret-reader-format-v2-payload";
+      final var key = new BackupSegmentKey(LOG_ID, H0, 10, FIRST).key();
+      final var valid = segment(H0, entries(1, 1, 10, 0));
+      memory.put(
+          key,
+          TestBackupLog.withUnsupportedFormatVersion(
+              valid, secret.getBytes(StandardCharsets.UTF_8)));
+
+      // when / then
+      assertThatThrownBy(() -> view().latestCoveredPosition(LOG_ID, H0, 0))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .hasMessageContaining("Unsupported .seg format version 2")
+          .hasCauseInstanceOf(BackupSegmentException.UnsupportedVersion.class)
+          .satisfies(error -> assertNoMessageInChainContains(error, secret));
+      assertThatThrownBy(() -> streamRange(H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .hasMessageContaining("Unsupported .seg format version 2")
+          .hasRootCauseInstanceOf(BackupSegmentException.UnsupportedVersion.class)
+          .satisfies(error -> assertNoMessageInChainContains(error, secret));
+    }
+
+    @Test
+    void shouldInspectTailOfUnsupportedBodyVersionButFailExplicitlyOnStream()
+        throws BackupSegmentException {
+      // given - valid v1 tail with bodyFormatVersion = 2 and non-zstd secret body bytes
+      putRoot(memory, H0);
+      final var secret = "secret-reader-body-v2-payload";
+      final var key = new BackupSegmentKey(LOG_ID, H0, 10, FIRST).key();
+      final var valid = segment(H0, entries(1, 1, 10, 0));
+      memory.put(
+          key,
+          TestBackupLog.withUnsupportedBodyVersion(valid, secret.getBytes(StandardCharsets.UTF_8)));
+
+      // when / then - tail inspection works across body-only format evolution
+      assertThat(view().latestCoveredPosition(LOG_ID, H0, 0)).hasValue(10L);
+      // streaming the body fails fast with UnsupportedVersion(BODY, 2, 1) and no payload leakage
+      assertThatThrownBy(() -> streamRange(H0, 1, 10))
+          .isInstanceOf(BackupLogException.class)
+          .hasMessageContaining(key)
+          .hasCauseInstanceOf(BackupSegmentException.UnsupportedVersion.class)
+          .satisfies(
+              error -> {
+                assertNoMessageInChainContains(error, secret);
+                final var cause = (BackupSegmentException.UnsupportedVersion) error.getCause();
+                assertThat(cause.scope())
+                    .isEqualTo(BackupSegmentException.UnsupportedVersion.Scope.BODY);
+                assertThat(cause.foundVersion()).isEqualTo(2);
+                assertThat(cause.supportedVersion())
+                    .isEqualTo(BackupSegmentFooter.BODY_FORMAT_VERSION);
+              });
+    }
+
+    private static void assertNoMessageInChainContains(final Throwable error, final String secret) {
+      Throwable current = error;
+      for (int depth = 0; current != null && depth < 32; depth++) {
+        assertThat(current.getMessage()).doesNotContain(secret);
+        current = current.getCause();
+      }
     }
 
     @Test

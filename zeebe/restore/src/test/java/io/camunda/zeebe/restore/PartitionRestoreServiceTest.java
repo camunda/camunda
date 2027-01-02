@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.atomix.cluster.BrokerMemberId;
 import io.atomix.cluster.MemberId;
 import io.atomix.primitive.partition.PartitionMetadata;
@@ -35,9 +36,13 @@ import io.camunda.zeebe.backup.common.BackupIdentifierImpl;
 import io.camunda.zeebe.backup.common.BackupImpl;
 import io.camunda.zeebe.backup.common.BackupMetadata;
 import io.camunda.zeebe.backup.common.NamedFileSetImpl;
+import io.camunda.zeebe.backup.log.TestBackupLog;
 import io.camunda.zeebe.backup.management.BackupMetadataSyncer;
 import io.camunda.zeebe.backup.management.BackupService;
+import io.camunda.zeebe.backup.segment.BackupSegment;
 import io.camunda.zeebe.backup.segment.BackupSegmentEntry;
+import io.camunda.zeebe.backup.segment.BackupSegmentException;
+import io.camunda.zeebe.backup.segment.BackupSegmentFooter;
 import io.camunda.zeebe.backup.segment.BackupSegmentKey;
 import io.camunda.zeebe.backup.segment.BackupSegmentLevel;
 import io.camunda.zeebe.backup.segment.BackupSegmentWriter;
@@ -73,11 +78,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -732,11 +739,21 @@ class PartitionRestoreServiceTest {
       final BackupSegmentLevel level)
       throws IOException {
     putRootHistory(historyId);
+    objectStore.put(
+        BackupSegmentKey.random(LOG_ID, historyId, toIndex).key(),
+        segmentBytes(
+            historyId, fromIndex, toIndex, BackupSegmentWriter.Options.DEFAULT.withLevel(level)));
+  }
+
+  private byte[] segmentBytes(
+      final UUID historyId,
+      final long fromIndex,
+      final long toIndex,
+      final BackupSegmentWriter.Options options)
+      throws IOException {
     final var out = new ByteArrayOutputStream();
     try (final var reader = journal.openReader();
-        final var writer =
-            BackupSegmentWriter.open(
-                out, LOG_ID, historyId, BackupSegmentWriter.Options.DEFAULT.withLevel(level))) {
+        final var writer = BackupSegmentWriter.open(out, LOG_ID, historyId, options)) {
       reader.seek(fromIndex);
       for (long index = fromIndex; index <= toIndex; index++) {
         final var record = reader.next();
@@ -746,7 +763,7 @@ class PartitionRestoreServiceTest {
       }
       writer.finish();
     }
-    objectStore.put(BackupSegmentKey.random(LOG_ID, historyId, toIndex).key(), out.toByteArray());
+    return out.toByteArray();
   }
 
   private void putFork(
@@ -1913,6 +1930,291 @@ class PartitionRestoreServiceTest {
               () -> restoreService.restore(restoreUpTo(8, 1L, 2L), BackupValidator.none()))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("Cannot find a record at checkpoint position 4");
+    }
+  }
+
+  @Nested
+  final class ForwardCompatibility {
+
+    @Test
+    void shouldRestoreStreamingBackupWithForwardCompatibleExtensionsAndUnrecognizedStoreKeys()
+        throws Exception {
+      // given - root + fork history manifests, snapshot manifest with additive JSON fields,
+      // segments with optional metadata (both inside and exceeding tail guess) and unknown level,
+      // alongside unrecognized object-store keys
+      appendRecords(1, 3);
+      appendConfiguration();
+      appendRecords(4, 9);
+      final var snapshot = takeSnapshot(2, 2, 1, 2);
+      final var archivedManifest = archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      objectStore.put(
+          LOG_ID.snapshotManifestKey(snapshot.getId()),
+          withUnknownFields(
+              archivedManifest.toJson(),
+              root -> {
+                root.put("futureSnapshotVersion", 2);
+                root.putObject("futureSnapshotMetadata").put("tier", "warm");
+                for (final var fileNode : root.withArray("files")) {
+                  if (fileNode instanceof final ObjectNode fileObject) {
+                    fileObject.put("sha256", "deadbeef");
+                    fileObject.put("futureFileFlag", true);
+                  }
+                }
+              }));
+
+      objectStore.put(
+          LOG_ID.historyManifestKey(HISTORY_ID),
+          withUnknownFields(
+              HistoryManifest.root(HISTORY_ID, partitionId, ROOT_HISTORY_CREATED_AT).toJson(),
+              root -> {
+                root.put("futureRootField", "v2");
+                root.putObject("futureRetentionHint").put("days", 30);
+              }));
+      objectStore.put(
+          LOG_ID.historyManifestKey(FORK_ID),
+          withUnknownFields(
+              HistoryManifest.fork(
+                      FORK_ID,
+                      partitionId,
+                      HISTORY_ID,
+                      5,
+                      4,
+                      ROOT_HISTORY_CREATED_AT.plusSeconds(1))
+                  .toJson(),
+              root -> root.put("futureForkReason", "failover")));
+
+      final var largeUnknownMetadata = new byte[20 * 1024];
+      Arrays.fill(largeUnknownMetadata, (byte) 0x5A);
+      objectStore.put(
+          BackupSegmentKey.random(LOG_ID, HISTORY_ID, 5).key(),
+          segmentBytes(
+              HISTORY_ID,
+              1,
+              5,
+              BackupSegmentWriter.Options.DEFAULT
+                  .withLevel(BackupSegmentLevel.of(2))
+                  .withExtraMetadata(Map.of(900, new byte[] {1, 2, 3}, 0xFFFF, new byte[0]))));
+      objectStore.put(
+          BackupSegmentKey.random(LOG_ID, FORK_ID, 10).key(),
+          segmentBytes(
+              FORK_ID,
+              6,
+              10,
+              BackupSegmentWriter.Options.DEFAULT.withExtraMetadata(
+                  Map.of(0x9000, largeUnknownMetadata))));
+
+      final var unrecognizedObjects =
+          Map.of(
+              LOG_ID.segmentsPrefix(HISTORY_ID) + "00000000000000000005-000000000000.v2",
+              "unrecognized-segment-v2".getBytes(StandardCharsets.UTF_8),
+              LOG_ID.segmentsPrefix(FORK_ID) + "future-segment-index.idx",
+              new byte[] {(byte) 0xFF, 0x00, 0x42},
+              LOG_ID.snapshotManifestsPrefix() + "future-manifest.v2",
+              "not-json-manifest".getBytes(StandardCharsets.UTF_8),
+              LOG_ID.snapshotPrefix(snapshot.getId()) + "future-sidecar.bin",
+              "unrecognized-snapshot-sidecar".getBytes(StandardCharsets.UTF_8),
+              LogId.historiesPrefix(CLUSTER_ID, TENANT_ID) + "future-catalog.bin",
+              "unrecognized-history-catalog".getBytes(StandardCharsets.UTF_8),
+              CLUSTER_ID + "/" + TENANT_ID + "/" + partitionId + "/future-layer/state.bin",
+              "unrecognized-partition-object".getBytes(StandardCharsets.UTF_8),
+              "unrecognized-root-artifact.bin",
+              "unrecognized-root-data".getBytes(StandardCharsets.UTF_8));
+      unrecognizedObjects.forEach(objectStore::put);
+
+      saveStreamingBackup(1, 8, Optional.of(snapshot.getId()), OptionalLong.of(2), FORK_ID);
+
+      // when
+      restoreService.restore(1, BackupValidator.none());
+
+      // then
+      assertThat(restoredRecords())
+          .describedAs("all journal entries from the rewind segment through the checkpoint")
+          .containsExactlyElementsOf(sourceRecords(1, 9));
+
+      final var snapshotsDirectory = dataDirectoryToRestore.resolve("snapshots");
+      assertThat(snapshotsDirectory.toFile())
+          .exists()
+          .isDirectoryContaining("regex:.*/" + snapshot.getId())
+          .isDirectoryContaining("regex:.*/" + snapshot.getId() + ".checksum");
+      final var restoredSnapshotDir = snapshotsDirectory.resolve(snapshot.getId());
+      assertThat(getRegularFiles(restoredSnapshotDir))
+          .containsExactlyInAnyOrderElementsOf(getRegularFiles(snapshot.getPath()));
+      assertThat(restoredSnapshotDir.resolve(SNAPSHOT_FILE_NAME))
+          .hasSameBinaryContentAs(snapshot.getPath().resolve(SNAPSHOT_FILE_NAME));
+
+      final var lastRestoredRecord = restoredRecords().getLast();
+      assertThat(storedConfiguration())
+          .isNotNull()
+          .satisfies(
+              configuration -> {
+                assertThat(configuration.index()).isEqualTo(lastRestoredRecord.index());
+                assertThat(configuration.term()).isEqualTo(1L);
+                assertThat(configuration.force()).isFalse();
+                assertThat(configuration.oldMembers()).isEmpty();
+                assertThat(configuration.newMembers())
+                    .extracting(member -> member.memberId().id(), RaftMember::getType)
+                    .containsExactlyInAnyOrder(
+                        tuple("0", Type.ACTIVE), tuple("1", Type.ACTIVE), tuple("2", Type.ACTIVE));
+              });
+      assertThat(unrecognizedObjects)
+          .allSatisfy(
+              (key, expected) -> assertThat(objectStore.get(key)).get().isEqualTo(expected));
+    }
+
+    @Test
+    void shouldFailExplicitlyWithoutPayloadLeakageWhenRequiredSegmentHasUnsupportedFormatVersion()
+        throws Exception {
+      // given - [1, 4] is valid v1 while required [5, 8] has an unsupported future format version
+      // with no usable alternative
+      appendRecords(1, 8);
+      putRootHistory(HISTORY_ID);
+      objectStore.put(
+          BackupSegmentKey.random(LOG_ID, HISTORY_ID, 4).key(),
+          segmentBytes(HISTORY_ID, 1, 4, BackupSegmentWriter.Options.DEFAULT));
+      final var secret = "secret-format-v2-payload-do-not-leak";
+      final var unsupportedKey = BackupSegmentKey.random(LOG_ID, HISTORY_ID, 8).key();
+      final var validSegment = segmentBytes(HISTORY_ID, 5, 8, BackupSegmentWriter.Options.DEFAULT);
+      objectStore.put(
+          unsupportedKey,
+          TestBackupLog.withUnsupportedFormatVersion(
+              validSegment, secret.getBytes(StandardCharsets.UTF_8)));
+      saveStreamingBackup(1, 8, Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("checkpoint=1")
+          .hasMessageContaining(unsupportedKey)
+          .hasMessageContaining("Unsupported .seg format version 2")
+          .hasRootCauseInstanceOf(BackupSegmentException.UnsupportedVersion.class)
+          .satisfies(
+              error -> {
+                assertNoMessageInChainContains(error, secret);
+                final var rootCause = findUnsupportedVersion(error);
+                assertThat(rootCause.scope())
+                    .isEqualTo(BackupSegmentException.UnsupportedVersion.Scope.FORMAT);
+                assertThat(rootCause.foundVersion()).isEqualTo(2);
+                assertThat(rootCause.supportedVersion())
+                    .isEqualTo(BackupSegmentFooter.FORMAT_VERSION);
+              });
+      assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta")).doesNotExist();
+      assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".conf")).doesNotExist();
+    }
+
+    @Test
+    void shouldFailExplicitlyWithoutPayloadLeakageWhenRequiredSegmentHasUnsupportedBodyVersion()
+        throws Exception {
+      // given - [1, 4] is valid v1 while required [5, 8] has a valid v1 tail with body version 2
+      // and no usable alternative
+      appendRecords(1, 8);
+      putRootHistory(HISTORY_ID);
+      objectStore.put(
+          BackupSegmentKey.random(LOG_ID, HISTORY_ID, 4).key(),
+          segmentBytes(HISTORY_ID, 1, 4, BackupSegmentWriter.Options.DEFAULT));
+      final var secret = "secret-body-v2-payload-do-not-leak";
+      final var unsupportedKey = BackupSegmentKey.random(LOG_ID, HISTORY_ID, 8).key();
+      final var validSegment = segmentBytes(HISTORY_ID, 5, 8, BackupSegmentWriter.Options.DEFAULT);
+      final var futureBodySegment =
+          TestBackupLog.withUnsupportedBodyVersion(
+              validSegment, secret.getBytes(StandardCharsets.UTF_8));
+      // Sanity check the fixture itself has a valid v1 tail before passing it to restore
+      final var opened =
+          BackupSegment.open(
+              futureBodySegment.length,
+              (offset, length) ->
+                  Arrays.copyOfRange(futureBodySegment, (int) offset, (int) (offset + length)));
+      assertThat(opened.footer().bodyFormatVersion()).isEqualTo(2);
+
+      objectStore.put(unsupportedKey, futureBodySegment);
+      saveStreamingBackup(1, 8, Optional.empty());
+
+      // when / then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("checkpoint=1")
+          .hasMessageContaining(unsupportedKey)
+          .hasRootCauseInstanceOf(BackupSegmentException.UnsupportedVersion.class)
+          .satisfies(
+              error -> {
+                assertNoMessageInChainContains(error, secret);
+                final var rootCause = findUnsupportedVersion(error);
+                assertThat(rootCause.scope())
+                    .isEqualTo(BackupSegmentException.UnsupportedVersion.Scope.BODY);
+                assertThat(rootCause.foundVersion()).isEqualTo(2);
+                assertThat(rootCause.supportedVersion())
+                    .isEqualTo(BackupSegmentFooter.BODY_FORMAT_VERSION);
+              });
+      assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta")).doesNotExist();
+      assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".conf")).doesNotExist();
+    }
+
+    @Test
+    void shouldFailExplicitlyWhenRewindSegmentBeforeSnapshotHasUnsupportedFormatVersion()
+        throws Exception {
+      // given - snapshot at index 4 has minExportedPosition = 2, so restore must walk back into
+      // [1, 4], whose only segment has an unsupported format version
+      appendRecords(1, 8);
+      final var snapshot = takeSnapshot(4, 4, 2, 4);
+      archiveSnapshot(snapshot, Optional.of(HISTORY_ID));
+      putRootHistory(HISTORY_ID);
+      final var secret = "secret-rewind-v2-payload-do-not-leak";
+      final var unsupportedKey = BackupSegmentKey.random(LOG_ID, HISTORY_ID, 4).key();
+      final var validRewind = segmentBytes(HISTORY_ID, 1, 4, BackupSegmentWriter.Options.DEFAULT);
+      objectStore.put(
+          unsupportedKey,
+          TestBackupLog.withUnsupportedFormatVersion(
+              validRewind, secret.getBytes(StandardCharsets.UTF_8)));
+      objectStore.put(
+          BackupSegmentKey.random(LOG_ID, HISTORY_ID, 8).key(),
+          segmentBytes(HISTORY_ID, 5, 8, BackupSegmentWriter.Options.DEFAULT));
+      saveStreamingBackup(1, 8, Optional.of(snapshot.getId()));
+
+      // when / then
+      assertThatThrownBy(() -> restoreService.restore(1, BackupValidator.none()))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("checkpoint=1")
+          .hasMessageContaining(unsupportedKey)
+          .hasMessageContaining("Unsupported .seg format version 2")
+          .hasRootCauseInstanceOf(BackupSegmentException.UnsupportedVersion.class)
+          .satisfies(
+              error -> {
+                assertNoMessageInChainContains(error, secret);
+                final var rootCause = findUnsupportedVersion(error);
+                assertThat(rootCause.scope())
+                    .isEqualTo(BackupSegmentException.UnsupportedVersion.Scope.FORMAT);
+                assertThat(rootCause.foundVersion()).isEqualTo(2);
+                assertThat(rootCause.supportedVersion())
+                    .isEqualTo(BackupSegmentFooter.FORMAT_VERSION);
+              });
+      assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".meta")).doesNotExist();
+      assertThat(dataDirectoryToRestore.resolve(raftPartition.name() + ".conf")).doesNotExist();
+    }
+
+    private static byte[] withUnknownFields(
+        final byte[] json, final Consumer<ObjectNode> customizer) throws IOException {
+      final var tree = (ObjectNode) BackupMetadataSyncer.MAPPER.readTree(json);
+      customizer.accept(tree);
+      return BackupMetadataSyncer.MAPPER.writeValueAsBytes(tree);
+    }
+
+    private static void assertNoMessageInChainContains(final Throwable error, final String secret) {
+      Throwable current = error;
+      for (int depth = 0; current != null && depth < 32; depth++) {
+        assertThat(current.getMessage()).doesNotContain(secret);
+        current = current.getCause();
+      }
+    }
+
+    private static BackupSegmentException.UnsupportedVersion findUnsupportedVersion(
+        final Throwable error) {
+      Throwable current = error;
+      for (int depth = 0; current != null && depth < 32; depth++) {
+        if (current instanceof final BackupSegmentException.UnsupportedVersion unsupported) {
+          return unsupported;
+        }
+        current = current.getCause();
+      }
+      throw new AssertionError("Expected UnsupportedVersion in cause chain", error);
     }
   }
 
