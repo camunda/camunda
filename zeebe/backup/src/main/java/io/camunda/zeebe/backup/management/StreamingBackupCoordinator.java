@@ -65,12 +65,12 @@ import org.jspecify.annotations.Nullable;
  *
  * <ol>
  *   <li>Waits until Raft commits the checkpoint position and takes that commit index as target.
- *   <li>Flushes the continuous log upload through the target index with {@link LogFlusher}, which
- *       coalesces concurrent flushes.
+ *   <li>For a checkpoint with a snapshot ID, resolves its reservation or pins a replacement.
+ *       Flushes the required log through the target index with {@link LogFlusher}, which coalesces
+ *       concurrent flushes.
  *   <li>Proves with {@link BackupLogView} which uploaded segments cover the log without a gap, and
- *       selects a recent archived snapshot preceding the checkpoint whose log tail through the
- *       target index is covered, or uploads such a local snapshot on demand through {@link
- *       SnapshotUploader}.
+ *       uploads the reserved snapshot through {@link SnapshotUploader}. Without a reservation,
+ *       selects a recent eligible archive or uploads an eligible local snapshot.
  *   <li>Determines whether the uploaded log continues the previous backup without a gap, collects
  *       every object the backup depends on, and awaits their replication.
  *   <li>Returns a {@link Backup} with empty file sets whose descriptor names the snapshot, the
@@ -145,8 +145,7 @@ public final class StreamingBackupCoordinator {
   }
 
   /**
-   * @param snapshotUploader uploads local snapshots on demand when no archived snapshot can back a
-   *     backup; without it, such backups fail
+   * @param snapshotUploader uploads reserved local snapshots and fills in for missing archives
    * @param workerExecutor runs the blocking preparation steps and probes segment tails; a {@link
    *     BoundedVirtualThreadExecutor} bounds both together
    */
@@ -237,7 +236,8 @@ public final class StreamingBackupCoordinator {
       final BackupIdentifier backupId,
       final BackupDescriptor descriptor,
       final long targetIndex,
-      final UploadResult uploadResult) {
+      final UploadResult uploadResult,
+      final @Nullable PersistedSnapshot reserved) {
     final HistoryInfo history =
         historySupplier
             .current()
@@ -279,14 +279,38 @@ public final class StreamingBackupCoordinator {
             : CheckpointRecord.NOT_CONTIGUOUS;
     final var tail = new UploadedTail(logId, historyId, requiredIndex);
     final var eligible = new EligibleSnapshots(logId, historyId, checkpointPosition, requiredIndex);
-    final @Nullable SnapshotManifest snapshot = selectOrUploadSnapshot(logId, tail, eligible);
-
-    final long standaloneStartIndex = snapshot != null ? Math.max(1L, snapshot.index() + 1L) : 1L;
+    final @Nullable SnapshotManifest snapshot;
+    final long standaloneStartIndex;
+    if (reserved != null) {
+      snapshot = uploadReservedSnapshot(reserved, eligible);
+      standaloneStartIndex = replayStart(reserved);
+    } else {
+      snapshot = selectOrUploadSnapshot(logId, tail, eligible);
+      standaloneStartIndex = snapshot != null ? Math.max(1L, snapshot.index() + 1L) : 1L;
+    }
     if (!tail.coversFrom(standaloneStartIndex)) {
-      // only reached without a snapshot: a selected snapshot's tail is always covered
       throw new SnapshotNotFoundException(
-          "No archived or local snapshot precedes checkpoint position %d and uploaded segments only cover continuously from index %d through %d"
-              .formatted(checkpointPosition, tail.coveredStart(), requiredIndex));
+          missingLogCoverageMessage(
+              logId,
+              historyId,
+              backupId,
+              checkpointPosition,
+              snapshot,
+              standaloneStartIndex,
+              requiredIndex));
+    }
+
+    if (reserved != null
+        && reserved.getMetadata().minExportedPosition() == 0L
+        && tail.earliestCoveredPosition().orElse(-1L) != 1L) {
+      final var earliest = tail.earliestCoveredPosition();
+      throw new IllegalStateException(
+          "Snapshot %s for backup %s has unknown exporter progress and requires record position 1, but uploaded segments from index %d start at record position %s (earlier log history is not backfilled once uploads exist)"
+              .formatted(
+                  reserved.getId(),
+                  backupId,
+                  tail.coveredStart(),
+                  earliest.isPresent() ? earliest.getAsLong() : "<none>"));
     }
 
     final ContiguityAndSegments resolved =
@@ -348,6 +372,75 @@ public final class StreamingBackupCoordinator {
         resolved.contiguous() ? previousBackupPosition : CheckpointRecord.NOT_CONTIGUOUS);
   }
 
+  private String missingLogCoverageMessage(
+      final LogId logId,
+      final UUID historyId,
+      final BackupIdentifier backupId,
+      final long checkpointPosition,
+      final @Nullable SnapshotManifest snapshot,
+      final long standaloneStartIndex,
+      final long requiredIndex) {
+    final var coveredSuffix =
+        backupLogView.segmentsCoveringBackTo(logId, historyId, requiredIndex, 0L);
+    final var storeCoverage =
+        coveredSuffix.isEmpty()
+            ? "nothing uploaded covers required end index %d".formatted(requiredIndex)
+            : "uploaded suffix covers indices %d through %d"
+                .formatted(coveredSuffix.getFirst().footer().indices().first(), requiredIndex);
+    if (snapshot == null) {
+      return ("Uploaded log for backup %s (checkpoint position %d) does not cover required indices %d through %d without a snapshot (%s; earlier log history is not backfilled once uploads exist)")
+          .formatted(
+              backupId, checkpointPosition, standaloneStartIndex, requiredIndex, storeCoverage);
+    }
+    if (snapshot.minExportedPosition() == 0L && snapshot.processedPosition() != 0L) {
+      return ("Uploaded log for backup %s (checkpoint position %d) does not cover required indices %d through %d: snapshot %s has unknown exporter progress and requires full log history from index 1 (%s; earlier log history is not backfilled once uploads exist)")
+          .formatted(
+              backupId,
+              checkpointPosition,
+              standaloneStartIndex,
+              requiredIndex,
+              snapshot.snapshotId(),
+              storeCoverage);
+    }
+    return ("Uploaded log for backup %s (checkpoint position %d) does not cover required indices %d through %d needed by snapshot %s (%s; earlier log history is not backfilled once uploads exist)")
+        .formatted(
+            backupId,
+            checkpointPosition,
+            standaloneStartIndex,
+            requiredIndex,
+            snapshot.snapshotId(),
+            storeCoverage);
+  }
+
+  private static long replayStart(final PersistedSnapshot snapshot) {
+    // The broker can reuse an old index before it knows exporter progress. Only a snapshot
+    // taken before any record was processed can safely omit a recordless prefix.
+    final var metadata = snapshot.getMetadata();
+    return metadata.minExportedPosition() == 0L && metadata.processedPosition() != 0L
+        ? 1L
+        : Math.max(1L, snapshot.getIndex() + 1L);
+  }
+
+  private SnapshotManifest uploadReservedSnapshot(
+      final PersistedSnapshot reserved, final EligibleSnapshots eligible) {
+    // uploadNow holds its own reservation, even if this preparation is cancelled.
+    final var manifest =
+        Objects.requireNonNull(await(Objects.requireNonNull(snapshotUploader).uploadNow(reserved)));
+    // uploadNow can reuse a manifest by ID. Restore checks these fields against the local files.
+    final var metadata = reserved.getMetadata();
+    if (manifest.index() != reserved.getIndex()
+        || manifest.processedPosition() != metadata.processedPosition()
+        || manifest.lastFollowupEventPosition() != metadata.lastFollowupEventPosition()
+        || manifest.minExportedPosition() != metadata.minExportedPosition()
+        || manifest.maxExportedPosition() != metadata.maxExportedPosition()
+        || !eligible.test(manifest)) {
+      throw new SnapshotNotFoundException(
+          "Reserved snapshot %s cannot back checkpoint at position %d"
+              .formatted(reserved.getId(), eligible.checkpointPosition));
+    }
+    return manifest;
+  }
+
   /**
    * Selects a snapshot preceding the checkpoint whose log tail through the required index is
    * covered: the uploader's last snapshot, the newest archived one, or else the newest local one,
@@ -385,12 +478,14 @@ public final class StreamingBackupCoordinator {
 
     // even a log covered from index 1 needs a local snapshot uploaded, as a partition created by
     // scaling up starts from a bootstrap snapshot holding state its log does not
-    final List<PersistedSnapshot> localSnapshots = localSnapshots();
+    final List<PersistedSnapshot> localSnapshots =
+        localSnapshots(Objects.requireNonNull(await(snapshotStore.getAvailableSnapshots())));
     if (uploader != null) {
       final List<PersistedSnapshot> candidates =
           localSnapshots.stream()
-              .filter(local -> local.getIndex() <= tail.requiredIndex)
-              .filter(local -> isLocalSnapshotBefore(local, eligible.checkpointPosition))
+              .filter(
+                  local ->
+                      isLocalSnapshotBefore(local, eligible.checkpointPosition, tail.requiredIndex))
               .filter(local -> tail.coversTailOf(local.getIndex()))
               .sorted(NEWEST_LOCAL_FIRST)
               .toList();
@@ -425,9 +520,7 @@ public final class StreamingBackupCoordinator {
    * The snapshots of the local store, including a received bootstrap snapshot: the store reports it
    * as its latest snapshot, but not among its available snapshots.
    */
-  private List<PersistedSnapshot> localSnapshots() {
-    final Set<PersistedSnapshot> available =
-        Objects.requireNonNull(await(snapshotStore.getAvailableSnapshots()));
+  private List<PersistedSnapshot> localSnapshots(final Set<PersistedSnapshot> available) {
     final List<PersistedSnapshot> snapshots = new ArrayList<>(available);
     snapshotStore
         .getLatestSnapshot()
@@ -441,9 +534,10 @@ public final class StreamingBackupCoordinator {
    * the legacy backup's strict comparison.
    */
   private static boolean isLocalSnapshotBefore(
-      final PersistedSnapshot snapshot, final long checkpointPosition) {
+      final PersistedSnapshot snapshot, final long checkpointPosition, final long maxIndex) {
     final var metadata = snapshot.getMetadata();
-    return metadata.processedPosition() < checkpointPosition
+    return snapshot.getIndex() <= maxIndex
+        && metadata.processedPosition() < checkpointPosition
         && metadata.lastFollowupEventPosition() < checkpointPosition
         && metadata.maxExportedPosition() < checkpointPosition;
   }
@@ -521,11 +615,11 @@ public final class StreamingBackupCoordinator {
     if (snapshot != null && !tail.coversExporters(snapshot)) {
       if (snapshot.minExportedPosition() == 0L) {
         throw new IllegalStateException(
-            "Snapshot %s for backup %s requires continuous exporter coverage from index 1, but uploaded segments start at index %d"
+            "Snapshot %s for backup %s requires continuous exporter coverage from index 1, but uploaded segments start at index %d (earlier log history is not backfilled once uploads exist)"
                 .formatted(snapshot.snapshotId(), backupId, tail.coveredStart()));
       }
       throw new IllegalStateException(
-          "Uploaded segments for backup %s start at position %s, past snapshot %s minimum exported position %d + 1; restoring this backup would fail exporter recovery"
+          "Uploaded segments for backup %s start at position %s, past snapshot %s minimum exported position %d + 1; restoring this backup would fail exporter recovery (earlier log history is not backfilled once uploads exist)"
               .formatted(
                   backupId,
                   earliestUploaded.isPresent() ? earliestUploaded.getAsLong() : "<none>",
@@ -886,6 +980,7 @@ public final class StreamingBackupCoordinator {
     private Phase phase = Phase.AWAITING_COMMIT;
     private boolean cancelled;
     private @Nullable CompletableFuture<Long> commitFuture;
+    private @Nullable PersistedSnapshot reservedSnapshot;
     private @Nullable WorkerTask workerTask;
     private boolean workerStarted;
     private @Nullable Thread workerThread;
@@ -938,8 +1033,9 @@ public final class StreamingBackupCoordinator {
       final ActorFuture<UploadResult> flush;
       try {
         flush =
-            Objects.requireNonNull(
-                logFlusher.uploadUpTo(targetIndex), "logFlusher returned null future");
+            descriptor.snapshotId().isPresent()
+                ? flushCheckpoint(targetIndex, descriptor.snapshotId().orElseThrow())
+                : logFlusher.uploadUpTo(targetIndex, 0L);
       } catch (final RuntimeException e) {
         fail(e);
         return;
@@ -948,6 +1044,68 @@ public final class StreamingBackupCoordinator {
       flush.onComplete(
           (uploadResult, flushError) -> onFlushed(targetIndex, uploadResult, flushError),
           Runnable::run);
+    }
+
+    private ActorFuture<UploadResult> flushCheckpoint(
+        final long targetIndex, final String snapshotId) {
+      // Submit both reads before either callback: the snapshot-store actor cannot call itself.
+      final var reserved = snapshotStore.getReservedSnapshot(backupId.checkpointId(), snapshotId);
+      final var available = snapshotStore.getAvailableSnapshots();
+      return reserved.andThen(
+          snapshot ->
+              available.andThen(
+                  snapshots ->
+                      snapshot.isPresent()
+                          ? flushFromSnapshot(targetIndex, snapshot.get(), snapshots)
+                          : flushWithReplacement(targetIndex, snapshots),
+                  Runnable::run),
+          Runnable::run);
+    }
+
+    // The command can outlive its leader's reservation. Pin a local replacement before flushing;
+    // unlike the original checkpoint reservation, this one belongs to the preparation.
+    private ActorFuture<UploadResult> flushWithReplacement(
+        final long targetIndex, final Set<PersistedSnapshot> available) {
+      final var replacement =
+          localSnapshots(available).stream()
+              .filter(
+                  snapshot ->
+                      isLocalSnapshotBefore(snapshot, descriptor.checkpointPosition(), targetIndex))
+              .min(NEWEST_LOCAL_FIRST)
+              .orElseThrow(
+                  () ->
+                      new SnapshotNotFoundException(
+                          "No eligible local snapshot for checkpoint " + backupId.checkpointId()));
+      return replacement
+          .reserve()
+          .andThen(
+              pin -> {
+                workerExited.whenComplete((ignored, error) -> pin.release());
+                return flushFromSnapshot(targetIndex, replacement, available);
+              },
+              Runnable::run);
+    }
+
+    private ActorFuture<UploadResult> flushFromSnapshot(
+        final long targetIndex,
+        final PersistedSnapshot snapshot,
+        final Set<PersistedSnapshot> available) {
+      if (!isLocalSnapshotBefore(snapshot, descriptor.checkpointPosition(), targetIndex)) {
+        throw new SnapshotNotFoundException("Ineligible checkpoint snapshot " + snapshot.getId());
+      }
+      // An older reservation can still be waiting on its store lookup. Account for its exporter
+      // requirements as well as its replay index before skipping any retained entries.
+      final long from =
+          available.stream()
+              .mapToLong(StreamingBackupCoordinator::replayStart)
+              .reduce(replayStart(snapshot), Math::min);
+      synchronized (lock) {
+        if (cancelled) {
+          throw new CancellationException("Streaming backup cancelled");
+        }
+        reservedSnapshot = snapshot;
+      }
+      return logFlusher.uploadUpTo(targetIndex, from);
     }
 
     private void onFlushed(
@@ -987,15 +1145,17 @@ public final class StreamingBackupCoordinator {
     }
 
     private void runWorker(final long targetIndex, final UploadResult uploadResult) {
+      final @Nullable PersistedSnapshot snapshot;
       synchronized (lock) {
         if (cancelled) {
           return;
         }
+        snapshot = reservedSnapshot;
         workerStarted = true;
         workerThread = Thread.currentThread();
       }
       try {
-        result.complete(prepareOnWorker(backupId, descriptor, targetIndex, uploadResult));
+        result.complete(prepareOnWorker(backupId, descriptor, targetIndex, uploadResult, snapshot));
       } catch (final RuntimeException e) {
         result.completeExceptionally(e);
       } finally {
@@ -1156,12 +1316,12 @@ public final class StreamingBackupCoordinator {
   }
 
   /**
-   * Flushes continuous log uploads through at least {@code targetIndex}, coalescing concurrent
-   * requests, such as {@code LogUploadService#uploadUpTo}.
+   * Flushes through {@code targetIndex}, coalescing concurrent requests from the earliest {@code
+   * replayStart} (inclusive, or zero for the normal periodic start).
    */
   @FunctionalInterface
   public interface LogFlusher {
-    ActorFuture<UploadResult> uploadUpTo(long targetIndex);
+    ActorFuture<UploadResult> uploadUpTo(long targetIndex, long replayStart);
   }
 
   /**

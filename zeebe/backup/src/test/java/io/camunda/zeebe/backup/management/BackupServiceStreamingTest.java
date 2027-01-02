@@ -36,11 +36,13 @@ import io.camunda.zeebe.backup.management.StreamingBackupCoordinator.CommitAwait
 import io.camunda.zeebe.backup.processing.state.DbBackupRangeState;
 import io.camunda.zeebe.backup.processing.state.DbCheckpointMetadataState;
 import io.camunda.zeebe.backup.segment.HistoryManifest;
+import io.camunda.zeebe.backup.segment.SnapshotManifest;
 import io.camunda.zeebe.backup.upload.BackupFormatGate;
 import io.camunda.zeebe.backup.upload.HistorySupplier;
 import io.camunda.zeebe.backup.upload.HistorySupplier.HistoryInfo;
 import io.camunda.zeebe.backup.upload.LogUploader.UploadResult;
 import io.camunda.zeebe.backup.upload.SnapshotArchive;
+import io.camunda.zeebe.backup.upload.SnapshotUploader;
 import io.camunda.zeebe.backup.upload.UploadProgress;
 import io.camunda.zeebe.backup.upload.UploadedPosition;
 import io.camunda.zeebe.logstreams.log.LogAppendEntry;
@@ -51,7 +53,9 @@ import io.camunda.zeebe.scheduler.future.ActorFuture;
 import io.camunda.zeebe.scheduler.future.CompletableActorFuture;
 import io.camunda.zeebe.scheduler.testing.ControlledActorSchedulerExtension;
 import io.camunda.zeebe.scheduler.testing.TestConcurrencyControl;
+import io.camunda.zeebe.snapshots.PersistedSnapshot;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
+import io.camunda.zeebe.snapshots.impl.FileBasedSnapshotMetadata;
 import io.camunda.zeebe.util.Either;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -79,6 +83,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -109,6 +115,7 @@ final class BackupServiceStreamingTest {
 
   private final InMemoryObjectStore objectStore = new InMemoryObjectStore();
   private final PersistedSnapshotStore snapshotStore = mock(PersistedSnapshotStore.class);
+  private final SnapshotUploader uploader = mock(SnapshotUploader.class);
   private final BackupStore backupStore = mock(BackupStore.class);
   private final LogStreamWriter logStreamWriter = mock(LogStreamWriter.class);
 
@@ -192,6 +199,50 @@ final class BackupServiceStreamingTest {
     inOrder.verify(backupStore).completeInProgress(any());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"history", "snapshot", "segment"})
+  void shouldNotConfirmOnDemandBackupWhenReplicationFails(final String dependency) {
+    // given - the reserved snapshot and log have been uploaded, but a dependency is not replicated
+    final var snapshot = mock(PersistedSnapshot.class);
+    final var snapshotId = "30-1-30-30-30";
+    when(snapshot.getIndex()).thenReturn(30L);
+    when(snapshot.getMetadata())
+        .thenReturn(new FileBasedSnapshotMetadata(1, 30, 30, 30, 30, false, 0L));
+    when(snapshotStore.getReservedSnapshot(BACKUP_ID.checkpointId(), snapshotId))
+        .thenReturn(CompletableActorFuture.completed(Optional.of(snapshot)));
+    final var manifest =
+        new SnapshotManifest(
+            snapshotId, 30, 1, 30, 30, 30, 30, Optional.of(HISTORY_ID), T0, List.of());
+    when(uploader.uploadNow(snapshot)).thenReturn(CompletableFuture.completedFuture(manifest));
+    final var store =
+        new ForwardingObjectStore(objectStore) {
+          @Override
+          public void awaitReplication(final Collection<String> keys) {
+            final boolean missing =
+                switch (dependency) {
+                  case "history" -> keys.contains(LOG_ID.historyManifestKey(HISTORY_ID));
+                  case "snapshot" -> keys.contains(LOG_ID.snapshotManifestKey(snapshotId));
+                  default -> keys.stream().anyMatch(key -> key.endsWith(".seg"));
+                };
+            if (missing) {
+              throw new IllegalStateException("unreplicated " + dependency);
+            }
+          }
+        };
+    final var service =
+        service(() -> coordinator(store, position -> committed(50L), Runnable::run), true);
+    final var backup = inProgressBackup(10L, 40L, Optional.of(snapshotId));
+
+    // when
+    final var result = service.takeBackup(backup, new TestConcurrencyControl());
+
+    // then
+    assertThatThrownBy(result::join).hasRootCauseMessage("unreplicated " + dependency);
+    verify(backupStore).markFailedIfInProgress(eq(BACKUP_ID), any());
+    verify(backupStore, never()).completeInProgress(any());
+    verifyNoInteractions(logStreamWriter);
+  }
+
   @Test
   void shouldKeepLegacyLayoutForCheckpointCarryingReservedSnapshot() {
     // given - the checkpoint reservation chose the legacy layout before the gate opened
@@ -202,18 +253,7 @@ final class BackupServiceStreamingTest {
               coordinatorRequested.set(true);
               return null;
             });
-    final var inProgress = mock(InProgressBackup.class);
-    when(inProgress.id()).thenReturn(BACKUP_ID);
-    when(inProgress.backupDescriptor())
-        .thenReturn(
-            new BackupDescriptorImpl(
-                Optional.of("30-1-25-20-0"),
-                OptionalLong.of(10L),
-                40L,
-                1,
-                "8.11.0",
-                T0,
-                CheckpointType.SCHEDULED_BACKUP));
+    final var inProgress = inProgressBackup(10L, 40L, Optional.of("30-1-25-20-0"));
     when(inProgress.reserveSnapshot())
         .thenReturn(
             CompletableActorFuture.completedExceptionally(new IllegalStateException("stop")));
@@ -274,7 +314,8 @@ final class BackupServiceStreamingTest {
             Optional::empty,
             UploadProgress.empty(),
             () -> 10L,
-            target -> CompletableActorFuture.completed(UploadResult.Deferred.INSTANCE),
+            (target, replayStart) ->
+                CompletableActorFuture.completed(UploadResult.Deferred.INSTANCE),
             null,
             Runnable::run);
     final var service = service(() -> coordinator);
@@ -616,8 +657,9 @@ final class BackupServiceStreamingTest {
         HISTORY,
         uploadProgress,
         commitAwaiter,
-        target -> CompletableActorFuture.completed(new UploadResult.UpToDate(50L, 10L)),
-        null,
+        (target, replayStart) ->
+            CompletableActorFuture.completed(new UploadResult.UpToDate(50L, 10L)),
+        uploader,
         workerExecutor);
   }
 
@@ -640,6 +682,11 @@ final class BackupServiceStreamingTest {
 
   private BackupServiceImpl service(
       final Supplier<@Nullable StreamingBackupCoordinator> coordinator) {
+    return service(coordinator, false);
+  }
+
+  private BackupServiceImpl service(
+      final Supplier<@Nullable StreamingBackupCoordinator> coordinator, final boolean onDemand) {
     return new BackupServiceImpl(
         backupStore,
         logStreamWriter,
@@ -649,7 +696,7 @@ final class BackupServiceStreamingTest {
         new SimpleMeterRegistry(),
         new TestConcurrencyControl(),
         new StreamingBackupSupport(
-            BackupFormatGate.alwaysNewLayout(), HISTORY, coordinator, NOTHING_TO_CLOSE));
+            BackupFormatGate.alwaysNewLayout(), onDemand, HISTORY, coordinator, NOTHING_TO_CLOSE));
   }
 
   private BackupService backupService(final StreamingBackupSupport streamingSupport) {
@@ -724,12 +771,19 @@ final class BackupServiceStreamingTest {
 
   private static InProgressBackup inProgressBackup(
       final long previousBackupPosition, final long checkpointPosition) {
+    return inProgressBackup(previousBackupPosition, checkpointPosition, Optional.empty());
+  }
+
+  private static InProgressBackup inProgressBackup(
+      final long previousBackupPosition,
+      final long checkpointPosition,
+      final Optional<String> snapshotId) {
     final var inProgress = mock(InProgressBackup.class);
     when(inProgress.id()).thenReturn(BACKUP_ID);
     when(inProgress.backupDescriptor())
         .thenReturn(
             new BackupDescriptorImpl(
-                Optional.empty(),
+                snapshotId,
                 OptionalLong.of(previousBackupPosition),
                 checkpointPosition,
                 1,

@@ -76,7 +76,7 @@ public final class BackupApiRequestHandlerStep implements PartitionTransitionSte
             () -> streamProcessor.getLastProcessedPositionAsync(),
             context.partitionId(),
             isBackupEnabled,
-            context.getBackupFormatGate());
+            context.backgroundSnapshotGate());
     context.getActorSchedulingService().submitActor(requestHandler).onComplete(installed);
     installed.onComplete(
         (ignore, error) -> {

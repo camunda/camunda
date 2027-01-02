@@ -293,12 +293,12 @@ final class BackupServiceImpl {
   }
 
   /**
-   * A checkpoint that carries a reserved snapshot was written after the checkpoint snapshot
-   * reservation chose the legacy layout, so it stays legacy even if the shared format gate opened
-   * since then; otherwise the reserved snapshot would be pinned for nothing.
+   * With background uploads, a reservation means the checkpoint chose legacy before the gate
+   * opened. On demand, both layouts reserve a snapshot.
    */
   private boolean usesStreamingLayout(final InProgressBackup inProgressBackup) {
-    return inProgressBackup.backupDescriptor().snapshotId().isEmpty()
+    return (streamingSupport.onDemand()
+            || inProgressBackup.backupDescriptor().snapshotId().isEmpty())
         && streamingSupport.formatGate().useNewLayout();
   }
 

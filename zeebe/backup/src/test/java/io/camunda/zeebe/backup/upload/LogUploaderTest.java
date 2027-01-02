@@ -2009,6 +2009,50 @@ final class LogUploaderTest {
     assertThat(uploadedIndices(store)).containsExactly(1L, 2L, 3L, 8L, 9L, 10L);
   }
 
+  @ParameterizedTest
+  @ValueSource(longs = {1, 7})
+  void shouldStartAtSnapshotReplayAfterVerifiedProgressOrCompaction(final long head)
+      throws IOException {
+    // given - the incoming backup no longer needs entries 4..8, even if still retained
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 12);
+    final var progress = newProgress();
+    final var uploader =
+        uploader(store, journal).progress(progress).allowGaps().checkpoint(3L).build();
+    uploader.uploadUpTo(3L, 2L);
+    journal.compactBefore(head);
+
+    // when
+    uploader.uploadUpTo(10L, 9L);
+    uploader.uploadUpTo(12L, 9L);
+
+    // then - no overlap with the verified tail, and the gap survives a change of leader
+    assertThat(uploadedIndices(store)).containsExactly(2L, 3L, 9L, 10L, 11L, 12L);
+    assertThat(progress.verified().orElseThrow().contiguous()).isFalse();
+    final var recovered = newProgress();
+    uploader(store, journal)
+        .progress(recovered)
+        .allowGaps()
+        .checkpoint(3L)
+        .build()
+        .uploadUpTo(12L, 9L);
+    assertThat(recovered.verified().orElseThrow().contiguous()).isFalse();
+  }
+
+  @Test
+  void shouldKeepContinuousBridgeEvenWhenSnapshotReplayStartsLater() throws IOException {
+    // given
+    final var store = new InMemoryObjectStore();
+    final var journal = FakeJournal.withApplications(1, 10);
+    final var uploader = uploader(store, journal).checkpoint(3L).build();
+
+    // when
+    uploader.uploadUpTo(10L, 9L);
+
+    // then
+    assertThat(uploadedIndices(store)).containsExactly(3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+  }
+
   @Test
   void shouldMarkNonContiguousWhenGapDetectedAndGapsAllowed() {
     // given - 1..3 uploaded, then 4..6 compacted away

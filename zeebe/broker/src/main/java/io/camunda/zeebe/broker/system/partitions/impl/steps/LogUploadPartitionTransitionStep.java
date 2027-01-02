@@ -65,13 +65,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Installs a one-shot {@link LogUploadService} actor on partition leadership when {@code
- * log-upload-interval} is configured and a {@link BackupStore} is active, together with a
- * background {@link SnapshotUploader} listening for new local snapshots. Without {@code
- * log-upload-interval} (the default), it never touches the object store, so no {@code .seg},
- * history manifest, or snapshot objects are written. With it, the log and snapshot upload object
- * stores are only opened by their first upload, so an unavailable backup store fails that upload
- * instead of the transition to leader.
+ * Installs one-shot log and snapshot uploaders on the partition leader. Without {@code
+ * log-upload-interval}, only a streaming backup needs them: no periodic tick or snapshot listener
+ * is installed. Both object stores open lazily on first use.
  *
  * <p>Snapshot uploads run on a per-partition virtual-thread-per-task executor. Resource bound per
  * broker: at most one background snapshot upload thread per led partition ({@link SnapshotUploader}
@@ -184,18 +180,19 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
     scratchCleanupExecutor.execute(
         () -> cleanStaleScratchFiles(scratchDirectory, scratchFilesStaleBefore));
 
-    final var logUploadInterval =
-        context.getBrokerCfg().getData().getBackup().getLogUploadInterval();
+    final var backupCfg = context.getBrokerCfg().getData().getBackup();
+    final var logUploadInterval = backupCfg.getLogUploadInterval();
     final BackupStore backupStore = context.getBackupStore();
-    if (logUploadInterval == null || targetRole != Role.LEADER || backupStore == null) {
+    if (targetRole != Role.LEADER
+        || backupStore == null
+        || (logUploadInterval == null && !context.getBackupFormatGate().useNewLayout())) {
       return CompletableActorFuture.completed(null);
     }
 
     final BackupCompressor compressor = context.getBackupCompressor();
     if (compressor == null) {
       return CompletableActorFuture.completedExceptionally(
-          new IllegalStateException(
-              "BackupCompressor must be configured when log-upload-interval is set"));
+          new IllegalStateException("BackupCompressor must be configured for log uploads"));
     }
 
     final var meterRegistry = context.getPartitionTransitionMeterRegistry();
@@ -236,7 +233,8 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
             compressor,
             scratchDirectory,
             metrics,
-            LogUploader.Options.DEFAULT,
+            LogUploader.Options.DEFAULT.withAllowGaps(
+                logUploadInterval == null && !backupCfg.isContinuous()),
             openTelemetry);
 
     final var service =
@@ -267,15 +265,18 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
               uploads.closeAsync();
             }
             installed.completeExceptionally(err);
-          } else if (uploads != null) {
-            context.setLogUploadService(service);
+            return;
+          }
+          context.setLogUploadService(service);
+          if (uploads != null) {
             context.setSnapshotUploader(uploads.uploader());
             snapshotUploads = uploads;
-            startSnapshotUploads(context, service, uploads, snapshotStore, installed);
-          } else {
-            context.setLogUploadService(service);
-            installed.complete(null);
+            if (logUploadInterval != null) {
+              startSnapshotUploads(context, service, uploads, snapshotStore, installed);
+              return;
+            }
           }
+          installed.complete(null);
         });
     return installed;
   }
@@ -337,9 +338,9 @@ public final class LogUploadPartitionTransitionStep implements PartitionTransiti
   }
 
   /**
-   * Builds the partition's background snapshot uploader on its own lazily opened {@link
-   * LayeredObjectStore}, so snapshot I/O is metered and traced inside the store's concurrency limit
-   * and tagged separately from log uploads, and on its own virtual-thread-per-task executor.
+   * Builds the partition's snapshot uploader on its own lazily opened {@link LayeredObjectStore},
+   * so snapshot I/O is metered and traced inside the store's concurrency limit and tagged
+   * separately from log uploads, and on its own virtual-thread-per-task executor.
    */
   private static SnapshotUploads createSnapshotUploads(
       final PartitionTransitionContext context,

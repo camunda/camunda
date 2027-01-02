@@ -183,6 +183,14 @@ public final class LogUploader {
    *     is interrupted, with its interrupt flag kept set
    */
   public UploadResult uploadUpTo(final long targetIndex) {
+    return uploadUpTo(targetIndex, 0L);
+  }
+
+  /**
+   * Flushes for a backup needing entries from {@code replayStart} (inclusive), or 0 for the normal
+   * periodic start. Continuous backups must also cover the bridge from the previous backup.
+   */
+  public UploadResult uploadUpTo(final long targetIndex, final long replayStart) {
     if (targetIndex < 0L) {
       throw new IllegalArgumentException("Expected non-negative targetIndex, got " + targetIndex);
     }
@@ -199,7 +207,7 @@ public final class LogUploader {
     try {
       for (int attempt = 1; ; attempt++) {
         try {
-          return attemptUpload(targetIndex);
+          return attemptUpload(targetIndex, replayStart);
         } catch (final JournalHeadMovedException e) {
           if (attempt >= MAX_UPLOAD_ATTEMPTS_PER_RUN) {
             throw new IllegalStateException(
@@ -218,7 +226,7 @@ public final class LogUploader {
     }
   }
 
-  private UploadResult attemptUpload(final long targetIndex) {
+  private UploadResult attemptUpload(final long targetIndex, final long replayStart) {
     final var historyOpt = historySupplier.current();
     if (historyOpt.isEmpty()) {
       recordDeferredLag();
@@ -235,7 +243,7 @@ public final class LogUploader {
     try (final JournalReader reader = readerSupplier.get()) {
       // Resolving the checkpoint may block on the store. Until then assume no confirmed backup.
       recordUnconfirmedLag(reader, progressOf(historyId));
-      final InitialUploadStart initialStart = initialStart();
+      final InitialUploadStart initialStart = initialStart(replayStart);
       // Read the head after resolving the checkpoint so its pre-head sentinel stays below it.
       final long journalFirstIndex = reader.seekToFirst();
       final boolean journalHasEntries = reader.hasNext();
@@ -247,9 +255,19 @@ public final class LogUploader {
         return new UploadResult.UpToDate(0L, initialStart.confirmedBackupPosition());
       }
 
-      final StartState start =
+      final StartState resolved =
           resolveStartState(
               reader, logId, historyId, journalFirstIndex, initialStart, clearWatermark);
+      // Only skip entries after verifying the store tail. The skipped bridge is a gap even
+      // when those entries are still in the journal.
+      final StartState start =
+          options.allowGaps() && replayStart > resolved.resumeAfterIndex() + 1L
+              ? new StartState(
+                  replayStart - 1L,
+                  OptionalLong.empty(),
+                  rememberContinuity(historyId, new Continuity.NonContiguous(replayStart)),
+                  resolved.requiresProgressReset())
+              : resolved;
       final long nextIndexToUpload = start.resumeAfterIndex() + 1L;
       recordLag(
           reader, nextIndexToUpload, start.lastPosition(), initialStart.confirmedCheckpointIndex());
@@ -430,8 +448,16 @@ public final class LogUploader {
                     .formatted(partitionId, update)));
   }
 
-  private InitialUploadStart initialStart() {
-    return Objects.requireNonNull(initialStartSupplier.get(), "initialStart");
+  private InitialUploadStart initialStart(final long replayStart) {
+    final var initial = Objects.requireNonNull(initialStartSupplier.get(), "initialStart");
+    if (replayStart == 0L) {
+      return initial;
+    }
+    final long checkpoint = initial.confirmedCheckpointIndex();
+    return new InitialUploadStart(
+        checkpoint > 0L ? Math.min(replayStart, checkpoint) : replayStart,
+        checkpoint,
+        initial.confirmedBackupPosition());
   }
 
   /** While deferred the history is unknown, so use the last verified progress to estimate lag. */

@@ -562,6 +562,69 @@ public final class StateControllerImplTest {
   }
 
   @Test
+  public void shouldKeepKnownExporterPositionWhenBackupPositionIsUnknown() {
+    // given - a snapshot from before continuous backups were enabled
+    exporterPosition.set(4L);
+    snapshotController.recover().join();
+    final var previous =
+        snapshotController.takeTransientSnapshot(5L, false).join().persist().join();
+    backupPosition.set(-1L);
+
+    // when
+    exporterPosition.set(8L);
+    final var snapshot =
+        snapshotController.takeTransientSnapshot(10L, false).join().persist().join();
+
+    // then - only the exporter position advances, not the compaction bound
+    assertThat(snapshot.getIndex()).isEqualTo(previous.getIndex()).isEqualTo(4L);
+    assertThat(snapshot.getTerm()).isEqualTo(previous.getTerm());
+    assertThat(snapshot.getCompactionBound()).isEqualTo(previous.getCompactionBound());
+    assertThat(snapshot.getMetadata().processedPosition()).isEqualTo(10L);
+    assertThat(snapshot.getMetadata().minExportedPosition()).isEqualTo(8L);
+
+    // when - there are no exporters
+    exporterPosition.set(Long.MAX_VALUE);
+    final var withoutExporters =
+        snapshotController.takeTransientSnapshot(11L, false).join().persist().join();
+
+    // then
+    assertThat(withoutExporters.getIndex()).isEqualTo(previous.getIndex());
+    assertThat(withoutExporters.getMetadata().minExportedPosition()).isEqualTo(Long.MAX_VALUE);
+  }
+
+  @Test
+  public void shouldNotKeepExporterPositionWhenReusingIndexZero() {
+    // given
+    backupPosition.set(-1L);
+    exporterPosition.set(5L);
+    snapshotController.recover().join();
+    takeSnapshot(5L);
+
+    // when
+    final var snapshot = snapshotController.takeTransientSnapshot(6L, false).join().snapshotId();
+
+    // then
+    assertThat(snapshot.getIndex()).isZero();
+    assertThat(snapshot.getExportedPosition()).isZero();
+  }
+
+  @Test
+  public void shouldNotKeepExporterPositionInPreRecordSnapshot() {
+    // given
+    exporterPosition.set(4L);
+    snapshotController.recover().join();
+    takeSnapshot(5L);
+    backupPosition.set(-1L);
+
+    // when
+    final var snapshot = snapshotController.takeTransientSnapshot(0L, true).join().snapshotId();
+
+    // then
+    assertThat(snapshot.getIndex()).isEqualTo(4L);
+    assertThat(snapshot.getExportedPosition()).isZero();
+  }
+
+  @Test
   public void shouldUseProcessedPositionWhenSmallerThanBackupAndExporter() {
     // given
     final var processedPosition = 3L;

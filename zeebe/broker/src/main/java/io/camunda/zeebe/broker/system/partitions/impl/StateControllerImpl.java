@@ -207,8 +207,17 @@ public class StateControllerImpl implements StateController {
         // re-use index and term from the latest snapshot to ensure that the records from there are
         // not compacted until they get exported and backed up.
         final var persistedSnapshot = latestSnapshot.get();
+        // A missing backup only holds back compaction. Keep known exporter progress, as the log
+        // before a non-zero index can already be gone and a restore must not ask for it again.
+        final var keepExportedPosition =
+            exportedPosition != -1
+                && lastProcessedPosition != 0
+                && persistedSnapshot.getIndex() > 0;
         return new NextSnapshotId(
-            persistedSnapshot.getIndex(), persistedSnapshot.getTerm(), lastProcessedPosition, 0);
+            persistedSnapshot.getIndex(),
+            persistedSnapshot.getTerm(),
+            lastProcessedPosition,
+            keepExportedPosition ? exportedPosition : 0);
       }
 
       return new NextSnapshotId(0, 0, lastProcessedPosition, 0);

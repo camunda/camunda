@@ -74,9 +74,9 @@ public final class LogUploadService extends Actor {
   private final LogUploader uploader;
   private final ThreadFactory workerThreads;
   private final LogUploadMetrics metrics;
-  private final Duration logUploadInterval;
+  private final @Nullable Duration logUploadInterval;
   private final LongSupplier commitIndexSupplier;
-  private final OutageBackoff backoff;
+  private final @Nullable OutageBackoff backoff;
   private final Duration drainTimeout;
   private final UnaryOperator<Duration> initialTickDelay;
   private final AutoCloseable onClose;
@@ -92,6 +92,7 @@ public final class LogUploadService extends Actor {
   private volatile boolean closing;
 
   /**
+   * @param logUploadInterval null for on-demand uploads only, without a timer
    * @param initialTickDelay maps the upload interval to the delay before the first periodic upload;
    *     {@link #INITIAL_JITTER} desynchronizes the periodic uploads of all partitions
    */
@@ -99,7 +100,7 @@ public final class LogUploadService extends Actor {
       final int partitionId,
       final LogUploader uploader,
       final LogUploadMetrics metrics,
-      final Duration logUploadInterval,
+      final @Nullable Duration logUploadInterval,
       final LongSupplier commitIndexSupplier,
       final UnaryOperator<Duration> initialTickDelay,
       final AutoCloseable onClose) {
@@ -141,7 +142,7 @@ public final class LogUploadService extends Actor {
       final int partitionId,
       final LogUploader uploader,
       final LogUploadMetrics metrics,
-      final Duration logUploadInterval,
+      final @Nullable Duration logUploadInterval,
       final LongSupplier commitIndexSupplier,
       final Duration maxBackoff,
       final Duration drainTimeout,
@@ -156,9 +157,9 @@ public final class LogUploadService extends Actor {
             .name("zeebe-log-upload-p" + partitionId + "-", 0)
             .factory();
     this.metrics = Objects.requireNonNull(metrics, "metrics");
-    this.logUploadInterval = Objects.requireNonNull(logUploadInterval, "logUploadInterval");
+    this.logUploadInterval = logUploadInterval;
     this.commitIndexSupplier = Objects.requireNonNull(commitIndexSupplier, "commitIndexSupplier");
-    backoff = new OutageBackoff(logUploadInterval, maxBackoff);
+    backoff = logUploadInterval == null ? null : new OutageBackoff(logUploadInterval, maxBackoff);
     this.drainTimeout = Objects.requireNonNull(drainTimeout, "drainTimeout");
     this.initialTickDelay = Objects.requireNonNull(initialTickDelay, "initialTickDelay");
     this.onClose = Objects.requireNonNull(onClose, "onClose");
@@ -166,6 +167,9 @@ public final class LogUploadService extends Actor {
 
   @Override
   protected void onActorStarted() {
+    if (logUploadInterval == null) {
+      return;
+    }
     final Duration initialDelay = initialTickDelay.apply(logUploadInterval);
     LOG.debug(
         "Started continuous log uploader for partition {} (interval={}, initialDelay={})",
@@ -235,6 +239,10 @@ public final class LogUploadService extends Actor {
    * and coalesce on this actor so at most one upload runs per partition at a time.
    */
   public ActorFuture<UploadResult> uploadUpTo(final long targetIndex) {
+    return uploadUpTo(targetIndex, 0L);
+  }
+
+  public ActorFuture<UploadResult> uploadUpTo(final long targetIndex, final long replayStart) {
     final ActorFuture<UploadResult> result = new CompletableActorFuture<>();
     if (closedOrClosing.get()) {
       result.completeExceptionally(closingException());
@@ -249,7 +257,7 @@ public final class LogUploadService extends Actor {
                   result.completeExceptionally(closingException());
                   return;
                 }
-                pendingOnDemand.add(new PendingOnDemand(targetIndex, result));
+                pendingOnDemand.add(new PendingOnDemand(targetIndex, replayStart, result));
                 maybeStartNextRun();
               });
     } catch (final RuntimeException e) {
@@ -316,7 +324,7 @@ public final class LogUploadService extends Actor {
     periodicPending = true;
     // Maintain a fixed tick cadence while healthy so long uploads trigger an immediate follow-up
     // tick on completion instead of adding a full idle interval after completion.
-    if (!logUploadInterval.isZero() && backoff.consecutiveFailures() == 0) {
+    if (logUploadInterval != null && Objects.requireNonNull(backoff).consecutiveFailures() == 0) {
       scheduleNextTick(logUploadInterval);
     }
     maybeStartNextRun();
@@ -334,12 +342,9 @@ public final class LogUploadService extends Actor {
     pendingOnDemand.clear();
     periodicPending = false;
 
-    long targetIndex = servingPeriodic ? Math.max(0L, commitIndexSupplier.getAsLong()) : 0L;
-    for (final PendingOnDemand req : attached) {
-      targetIndex = Math.max(targetIndex, req.targetIndex());
-    }
-
-    final var run = new ActiveRun(partitionId, targetIndex, servingPeriodic, attached);
+    final long periodicTarget =
+        servingPeriodic ? Math.max(0L, commitIndexSupplier.getAsLong()) : 0L;
+    final var run = new ActiveRun(partitionId, periodicTarget, servingPeriodic, attached);
     activeRun = run;
 
     try {
@@ -375,7 +380,7 @@ public final class LogUploadService extends Actor {
   }
 
   private void handlePeriodicSuccess() {
-    final var outcome = backoff.onSuccess();
+    final var outcome = Objects.requireNonNull(backoff).onSuccess();
     gapLogged = false;
     metrics.setOutage(false);
     if (outcome.recovered()) {
@@ -401,7 +406,7 @@ public final class LogUploadService extends Actor {
     cancelNextTick();
     metrics.recordError();
     metrics.setOutage(true);
-    final var outcome = backoff.onFailure();
+    final var outcome = Objects.requireNonNull(backoff).onFailure();
     if (cause instanceof UploadGapException) {
       if (!gapLogged) {
         gapLogged = true;
@@ -489,7 +494,8 @@ public final class LogUploadService extends Actor {
     }
   }
 
-  private record PendingOnDemand(long targetIndex, ActorFuture<UploadResult> future) {}
+  private record PendingOnDemand(
+      long targetIndex, long replayStart, ActorFuture<UploadResult> future) {}
 
   /**
    * One-shot upload run on its own worker thread. {@link #cancel()} interrupts that thread, and
@@ -499,7 +505,7 @@ public final class LogUploadService extends Actor {
   private static final class ActiveRun {
 
     private final int partitionId;
-    private final long targetIndex;
+    private final long periodicTarget;
     private final boolean periodic;
     private final List<PendingOnDemand> callers;
     private final CompletableActorFuture<Boolean> workerExited = new CompletableActorFuture<>();
@@ -512,11 +518,11 @@ public final class LogUploadService extends Actor {
 
     ActiveRun(
         final int partitionId,
-        final long targetIndex,
+        final long periodicTarget,
         final boolean periodic,
         final List<PendingOnDemand> callers) {
       this.partitionId = partitionId;
-      this.targetIndex = targetIndex;
+      this.periodicTarget = periodicTarget;
       this.periodic = periodic;
       this.callers = callers;
     }
@@ -542,7 +548,13 @@ public final class LogUploadService extends Actor {
             throw new CancellationException("Log upload cancelled before start");
           }
         }
-        result = logUploader.uploadUpTo(targetIndex);
+        long targetIndex = periodicTarget;
+        long replayStart = periodic ? 0L : callers.getFirst().replayStart();
+        for (final var caller : callers) {
+          targetIndex = Math.max(targetIndex, caller.targetIndex());
+          replayStart = Math.min(replayStart, caller.replayStart());
+        }
+        result = logUploader.uploadUpTo(targetIndex, replayStart);
       } catch (final Throwable t) {
         failure = t;
       } finally {

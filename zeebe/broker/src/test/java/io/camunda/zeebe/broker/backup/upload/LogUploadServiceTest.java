@@ -268,6 +268,50 @@ final class LogUploadServiceTest {
   }
 
   @Test
+  void shouldCoalesceFromEarliestReplayStartWithoutPeriodicUploads() throws Exception {
+    // given
+    final var uploader = mock(LogUploader.class);
+    final var entered = new CountDownLatch(1);
+    final var release = new CountDownLatch(1);
+    when(uploader.uploadUpTo(10L, 5L))
+        .thenAnswer(
+            ignored -> {
+              entered.countDown();
+              release.await();
+              return new UploadResult.UpToDate(10L);
+            });
+    when(uploader.uploadUpTo(30L, 12L)).thenReturn(new UploadResult.UpToDate(30L));
+    final var service =
+        new LogUploadService(
+            1,
+            uploader,
+            metrics,
+            null,
+            () -> 1L,
+            interval -> {
+              throw new AssertionError("unexpected timer");
+            },
+            () -> {});
+    scheduler.submitActor(service).join();
+    try {
+      // when
+      service.uploadUpTo(10L, 5L);
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+      final var newer = service.uploadUpTo(30L, 22L);
+      final var older = service.uploadUpTo(20L, 12L);
+      assertThat(service.pendingOnDemandCount().join()).isEqualTo(2);
+      release.countDown();
+
+      // then
+      assertThat(newer.join(5, TimeUnit.SECONDS)).isEqualTo(new UploadResult.UpToDate(30L));
+      assertThat(older.join(5, TimeUnit.SECONDS)).isEqualTo(new UploadResult.UpToDate(30L));
+    } finally {
+      release.countDown();
+      service.closeAsync().join(5, TimeUnit.SECONDS);
+    }
+  }
+
+  @Test
   void shouldBoundPeriodicTicksToCommitIndex() {
     // given
     final var targets = new CopyOnWriteArrayList<Long>();
@@ -568,7 +612,7 @@ final class LogUploadServiceTest {
   private static LogUploader stubUploader(final UploadStub stub) {
     // stubOnly: periodic ticks would otherwise accumulate recorded invocations on the mock.
     final var uploader = mock(LogUploader.class, withSettings().stubOnly());
-    when(uploader.uploadUpTo(anyLong()))
+    when(uploader.uploadUpTo(anyLong(), anyLong()))
         .thenAnswer(invocation -> stub.upload(invocation.getArgument(0, Long.class)));
     return uploader;
   }
