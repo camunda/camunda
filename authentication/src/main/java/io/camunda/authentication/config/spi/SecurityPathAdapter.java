@@ -7,11 +7,17 @@
  */
 package io.camunda.authentication.config.spi;
 
+import static io.camunda.cluster.PhysicalTenantIds.DEFAULT_PHYSICAL_TENANT_ID;
+import static io.camunda.spring.utils.PhysicalTenantContext.PHYSICAL_TENANTS_PATH_SEGMENT;
+
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.security.core.port.out.SecurityPathPort;
 import io.camunda.security.spring.security.CamundaSecurityFilterChainConstants;
+import io.camunda.spring.utils.PhysicalTenantConfigUtil;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.core.env.Environment;
 
 /**
@@ -88,9 +94,11 @@ public final class SecurityPathAdapter implements SecurityPathPort {
           "/favicon.ico");
 
   private final boolean webappEnabled;
+  private final Set<String> adminFilterBypassPaths;
 
-  private SecurityPathAdapter(final boolean webappEnabled) {
+  private SecurityPathAdapter(final boolean webappEnabled, final Set<String> physicalTenantIds) {
     this.webappEnabled = webappEnabled;
+    adminFilterBypassPaths = withTenantPrefixes(ADMIN_FILTER_BYPASS_PATHS, physicalTenantIds);
   }
 
   /**
@@ -108,7 +116,23 @@ public final class SecurityPathAdapter implements SecurityPathPort {
         environment.getProperty(
             CamundaSecurityFilterChainConstants.WEBAPP_ENABLED_PROPERTY,
             Boolean.class,
-            AuthenticationConfiguration.DEFAULT_WEBAPP_ENABLED));
+            AuthenticationConfiguration.DEFAULT_WEBAPP_ENABLED),
+        PhysicalTenantConfigUtil.discover(environment));
+  }
+
+  /**
+   * The paths as they are, plus each of them under {@code /physical-tenants/<id>} for every
+   * configured tenant and the {@code default} alias. The admin filter is shared by the cluster and
+   * the per-tenant chains and matches the full application path.
+   */
+  private static Set<String> withTenantPrefixes(
+      final Set<String> paths, final Set<String> physicalTenantIds) {
+    return Stream.concat(
+            Stream.of(""),
+            Stream.concat(Stream.of(DEFAULT_PHYSICAL_TENANT_ID), physicalTenantIds.stream())
+                .map(id -> PHYSICAL_TENANTS_PATH_SEGMENT + id))
+        .flatMap(prefix -> paths.stream().map(path -> prefix + path))
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   @Override
@@ -148,7 +172,7 @@ public final class SecurityPathAdapter implements SecurityPathPort {
 
   @Override
   public Set<String> adminFilterBypassPaths() {
-    return ADMIN_FILTER_BYPASS_PATHS;
+    return adminFilterBypassPaths;
   }
 
   @Override

@@ -12,6 +12,7 @@ import io.camunda.authentication.clusteradmin.ClusterAdminConverterConfiguration
 import io.camunda.authentication.clusteradmin.ClusterAdminOidcSecurityConfiguration;
 import io.camunda.authentication.config.spi.AdminUserPresenceAdapter;
 import io.camunda.authentication.config.spi.BasicAuthUserDetailsAdapter;
+import io.camunda.authentication.config.spi.PhysicalTenantAdminUserMissingAdapter;
 import io.camunda.authentication.config.spi.SecurityPathAdapter;
 import io.camunda.authentication.config.spi.WebAppProviderAdapter;
 import io.camunda.authentication.pt.PhysicalTenantSecurityConfiguration;
@@ -23,6 +24,7 @@ import io.camunda.security.core.port.out.SecurityPathPort;
 import io.camunda.security.spring.CamundaSecurityAutoConfiguration;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.security.OidcResourceServerCustomizer;
+import io.camunda.security.spring.spi.AdminUserMissingHandlerPort;
 import io.camunda.security.spring.spi.WebAppProviderPort;
 import io.camunda.service.RoleServices;
 import io.camunda.service.registry.ServiceRegistry;
@@ -94,8 +96,21 @@ public class WebSecurityConfig {
       havingValue = "basic",
       matchIfMissing = true)
   public AdminUserPresencePort adminUserPresencePort(
-      final ServiceRegistry serviceRegistry, final CamundaSecurityLibraryProperties properties) {
-    return new AdminUserPresenceAdapter(serviceRegistry, properties.getInitialization());
+      final ServiceRegistry serviceRegistry,
+      final CamundaSecurityLibraryProperties properties,
+      final Environment environment) {
+    return new AdminUserPresenceAdapter(
+        serviceRegistry, properties.getInitialization(), environment);
+  }
+
+  /** Sends a tenant without an admin to its own setup page instead of the default tenant's. */
+  @Bean
+  @ConditionalOnProperty(
+      name = "camunda.security.authentication.method",
+      havingValue = "basic",
+      matchIfMissing = true)
+  public AdminUserMissingHandlerPort adminUserMissingHandlerPort() {
+    return new PhysicalTenantAdminUserMissingAdapter();
   }
 
   /**

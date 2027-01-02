@@ -313,6 +313,7 @@ the same package as `ResourceAccessProvider` and `TenantAccess`, which are both 
 | `spring.security`  | `OidcResourceServerCustomizer`          | `ProtectedResourceMetadataCustomizer` (`authentication`)                                                                                                                                                                       |
 | `spring.session`   | `WebSessionAttributeConverter`          | `MigratingWebSessionAttributeConverter` (`dist`)                                                                                                                                                                               |
 | `spring.spi`       | `WebAppProviderPort`                    | `WebAppProviderAdapter` (`authentication`) — derives the web app id from the request path prefix                                                                                                                               |
+| `spring.spi`       | `AdminUserMissingHandlerPort`           | `PhysicalTenantAdminUserMissingAdapter` (`authentication`) — redirects to the setup page of the tenant the request addresses                                                                                                   |
 
 The pattern to note: the authorization *read* ports each have two implementations, one per storage
 layer — search-index-backed for the REST layer, RocksDB-backed for the engine.
