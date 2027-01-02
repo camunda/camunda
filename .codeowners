@@ -182,6 +182,7 @@ mwnw*                       @camunda/engineering-operations
 ################################
 # Shared utilities
 /cluster/                   @camunda/zeebe-distributed-platform
+/spikes/j2cl-partition-distribution/ @camunda/zeebe-distributed-platform
 
 # Zeebe distributed system modules
 /zeebe/atomix/              @camunda/zeebe-distributed-platform
