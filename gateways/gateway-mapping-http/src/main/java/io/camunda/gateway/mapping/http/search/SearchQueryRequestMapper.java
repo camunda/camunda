@@ -1157,10 +1157,11 @@ public final class SearchQueryRequestMapper {
       }
     } else if (requestedPage instanceof final CursorForwardPagination req) {
       validatePaginationCursor(req.getAfter(), violations);
-      } else if (requestedPage instanceof final CursorBackwardPagination req) {
+    } else if (requestedPage instanceof final CursorBackwardPagination req) {
       validatePaginationCursor(req.getBefore(), violations);
     }
   }
+
   private static void validatePaginationCursor(
       final @Nullable String cursor, final List<String> violations) {
     if (cursor == null || cursor.isEmpty()) {
@@ -1170,13 +1171,13 @@ public final class SearchQueryRequestMapper {
       final var decodedCursor = Base64.getDecoder().decode(cursor);
       final var values = CURSOR_MAPPER.readValue(decodedCursor, Object[].class);
       if (values == null || values.length == 0) {
-       violations.add(ERROR_MESSAGE_INVALID_PAGINATION_CURSOR.formatted(cursor));
+        violations.add(ERROR_MESSAGE_INVALID_PAGINATION_CURSOR.formatted(cursor));
       }
-      } catch (final Exception e) {
+    } catch (final Exception e) {
       violations.add(ERROR_MESSAGE_INVALID_PAGINATION_CURSOR.formatted(cursor));
     }
   }
-  
+
   private static Optional<Integer> getPageLimit(final SearchQueryPageRequest requestedPage) {
     return Optional.ofNullable(
         switch (requestedPage) {
