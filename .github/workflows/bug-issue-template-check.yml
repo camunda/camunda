@@ -1,0 +1,61 @@
+# description: Statically checks that a new bug issue follows the bug report issue form. If it does not, labels the issue, mentions the author in one comment and asks them to follow the template, otherwise the issue needs manual triage. Updates the comment and removes the label once the issue is edited to follow the template.
+# test location: .github/scripts/bug-issue-template-check.test.mjs
+# type: Project Management
+# owner: @camunda/engineering-operations
+---
+name: Bug Issue Template Check
+
+on:
+  # Runs from the default branch. `edited` lets an author fix the issue after the comment.
+  issues:
+    types: [opened, edited]
+
+defaults:
+  run:
+    shell: bash
+
+permissions: {}
+
+env:
+  TEST_OWNER: '@camunda/engineering-operations'
+
+# One run per issue at a time, so a quick edit after opening cannot post a second comment.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check bug issue follows the template
+    # Pull requests never trigger `issues`; bots are skipped here and again in the script.
+    if: github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      id-token: write # Vault JWT login
+      contents: read # checkout of the default branch (the template and the script)
+      issues: write # label and comment
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+
+      # The issue is read from the event payload file by the script, never put into a command line.
+      - name: Check the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE_PATH: .github/ISSUE_TEMPLATE/1. bug_report.yml
+        run: node .github/scripts/bug-issue-template-check.mjs
+
+      - name: Observe build status
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/observe-build-status
+        with:
+          build_status: ${{ job.status }}
+          secret_vault_address: ${{ secrets.VAULT_ADDR }}
+          secret_vault_jwtRole: ${{ secrets.VAULT_JWT_ROLE }}
+          secret_vault_jwtPath: ${{ secrets.VAULT_JWT_PATH }}
+          secret_vault_jwtAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
