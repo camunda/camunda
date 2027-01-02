@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.rocksdb.BlockBasedTableConfig;
 import org.rocksdb.ColumnFamilyOptions;
@@ -120,9 +121,10 @@ final class ZeebeRocksDbFactoryTest {
             ColumnFamilyOptions::writeBufferSize,
             ColumnFamilyOptions::compactionPriority,
             ColumnFamilyOptions::numLevels)
-        .containsExactly(16_901_492L, CompactionPriority.OldestLargestSeqFirst, 4);
+        .containsExactly(14_438_460L, CompactionPriority.OldestLargestSeqFirst, 4);
 
     // then - user options should override defaults
+    assertThat(customOptions.memtablePrefixBloomSizeRatio()).isEqualTo(0.15);
     assertThat(customOptions)
         .extracting(
             ColumnFamilyOptions::writeBufferSize,
@@ -130,6 +132,27 @@ final class ZeebeRocksDbFactoryTest {
             ColumnFamilyOptions::numLevels)
         // numLevels is not overridden, so the default of 4 should remain
         .containsExactly(ByteValue.ofMegabytes(16), CompactionPriority.ByCompensatedSize, 4);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "prefix_extractor, rocksdb.FixedPrefix.16, 0.15",
+    "memtable_whole_key_filtering, true, 0.15",
+    "memtable_prefix_bloom_size_ratio, 0, 0"
+  })
+  void shouldPreserveWriteBufferSizeWhenOverridingMemtableFiltering(
+      final String option, final String value, final double expectedBloomRatio) {
+    // given
+    final var config =
+        new RocksDbConfiguration().setMemoryAllocationStrategy(MemoryAllocationStrategy.PARTITION);
+    config.getColumnFamilyOptions().setProperty(option, value);
+
+    // when
+    try (final var options = createColumnFamilyOptions(config, new RuntimeInfo(1))) {
+      // then
+      assertThat(options.memtablePrefixBloomSizeRatio()).isEqualTo(expectedBloomRatio);
+      assertThat(options.writeBufferSize()).isEqualTo(50_704_475L);
+    }
   }
 
   @Test
@@ -140,10 +163,11 @@ final class ZeebeRocksDbFactoryTest {
             new RocksDbConfiguration(), new RuntimeInfo(1024 * 1024 * 1024, 3));
 
     // then - column family options match our defaults
-    assertThat(columnFamilyOptions.memtablePrefixBloomSizeRatio()).isEqualTo(0.15);
+    assertThat(columnFamilyOptions.memtableWholeKeyFiltering()).isFalse();
+    assertThat(columnFamilyOptions.memtablePrefixBloomSizeRatio()).isEqualTo(0.005);
     assertThat(columnFamilyOptions.minWriteBufferNumberToMerge()).isEqualTo(3);
     assertThat(columnFamilyOptions.maxWriteBufferNumber()).isEqualTo(6);
-    assertThat(columnFamilyOptions.writeBufferSize()).isEqualTo(3_380_298L);
+    assertThat(columnFamilyOptions.writeBufferSize()).isEqualTo(2_887_692L);
     assertThat(columnFamilyOptions.compactionPriority())
         .isEqualTo(CompactionPriority.OldestLargestSeqFirst);
     assertThat(columnFamilyOptions.compactionStyle()).isEqualTo(CompactionStyle.LEVEL);
@@ -260,7 +284,7 @@ final class ZeebeRocksDbFactoryTest {
         createColumnFamilyOptions(customRocksDbConfiguration, runtimeInfo);
 
     // then
-    assertThat(customColumnFamilyOptions.writeBufferSize()).isEqualTo(16_901_492L);
+    assertThat(customColumnFamilyOptions.writeBufferSize()).isEqualTo(14_438_460L);
   }
 
   @Test
@@ -275,7 +299,7 @@ final class ZeebeRocksDbFactoryTest {
             customRocksDbConfiguration, new RuntimeInfo(128 * 1024 * 1024, 3));
 
     // then
-    assertThat(customColumnFamilyOptions.writeBufferSize()).isEqualTo(50_704_475L);
+    assertThat(customColumnFamilyOptions.writeBufferSize()).isEqualTo(43_315_381L);
   }
 
   @Test
