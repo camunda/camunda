@@ -15,6 +15,7 @@ import static io.camunda.gateway.mapping.http.validator.ErrorMessages.*;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validate;
 import static io.camunda.gateway.mapping.http.validator.RequestValidator.validateDate;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.camunda.gateway.mapping.http.validator.RequestValidator;
 import io.camunda.gateway.protocol.model.*;
@@ -78,7 +79,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.ProblemDetail;
 
 public final class SearchQueryRequestMapper {
-  private static final JsonMapper CURSOR_MAPPER = JsonMapper.builder().build();
+  private static final JsonMapper CURSOR_MAPPER =
+      JsonMapper.builder().enable(DeserializationFeature.USE_LONG_FOR_INTS).build();
   
   public static final AdvancedStringFilter EMPTY_ADVANCED_STRING_FILTER =
       AdvancedStringFilter.Builder.create().build();
