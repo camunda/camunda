@@ -1150,7 +1150,7 @@ final class RetentionSweepTest {
     log.store.put(abandoned, new byte[0]);
     log.store.put(sameIndex, new byte[0]);
     log.store.put(eligible, new byte[0]);
-    final var catalog = new BackupCatalog(LOG_ID, ROOT);
+    final var catalog = new InMemoryCatalog(LOG_ID, ROOT);
     catalog.confirm(100, BackupCatalogTest.proposal(1, 4, 3));
     catalog.delete(110, 1);
     final var sweep =
@@ -1172,6 +1172,57 @@ final class RetentionSweepTest {
         .doesNotContain(abandoned);
     assertThat(plan.result()).isEqualTo(new RetentionSweep.Result(2, 0, 1, 0, List.of()));
     assertThat(sweep.plan(catalog.projection()).result().brokenBackups()).isEmpty();
+  }
+
+  @Test
+  void shouldKeepLocalizedSnapshotIdentitiesWhenPlanningCatalogRetention() {
+    // given: a partition whose leaders used different formatting locales
+    final var log = new Log();
+    LongStream.rangeClosed(1, 8).forEach(i -> log.segment(ROOT, i));
+    final var localized = "٤-١-٨-٨-٠-a5";
+    log.snapshot(ROOT, 4, 8, localized);
+    log.snapshot(ROOT, 5, 10);
+    final var descriptor = log.backup(Optional.of(ROOT), Optional.of(localized), 11, 8, COMPLETED);
+    final var first =
+        new BackupCatalog.Entry(100, new BackupIdentifierImpl(0, 1, 1), descriptor, 4, 4);
+    final var second = BackupCatalog.Entry.from(110, BackupCatalogTest.proposal(2, 5, 5));
+    final var catalog = new BackupCatalog(LOG_ID, ROOT).confirm(first).confirm(second);
+    final var sweep =
+        new RetentionSweep(log.backups, GRACE, InstantSource.fixed(START.plus(GRACE)));
+
+    // when
+    final var plan = sweep.plan(catalog.projection(List.of(first, second)));
+
+    // then
+    assertThat(plan.result().brokenBackups()).isEmpty();
+    assertThat(plan.batches())
+        .flatExtracting(batch -> batch)
+        .doesNotContain(
+            LOG_ID.snapshotManifestKey(localized), LOG_ID.snapshotPrefix(localized) + SST);
+  }
+
+  @Test
+  void shouldOnlyReclaimCanonicalLocalizedPartialUploads() {
+    // given
+    final var log = new Log();
+    final var id = "٣-١-٦-٦-٠";
+    final var abandoned = LOG_ID.snapshotPrefix(id) + SST;
+    final var foreign =
+        List.of(
+            LOG_ID.snapshotDataPrefix() + id + "/" + SST,
+            LOG_ID.snapshotDataPrefix() + "%33-1-6-6-0/" + SST,
+            LOG_ID.snapshotPrefix("٣-1-٦-٦-٠") + SST,
+            LOG_ID.snapshotPrefix(id) + "unknown.bin",
+            LOG_ID.snapshotPrefix(id) + "nested/" + SST);
+    log.store.put(abandoned, new byte[0]);
+    foreign.forEach(key -> log.store.put(key, new byte[0]));
+
+    // when
+    final var result = log.sweep();
+
+    // then
+    assertThat(result.incompleteUploads()).isOne();
+    assertThat(log.keys()).containsAll(foreign).doesNotContain(abandoned);
   }
 
   @Test
@@ -1204,7 +1255,7 @@ final class RetentionSweepTest {
     // given
     final var log = new Log();
     log.history(HistoryManifest.root(new UUID(0, 2), 1, START));
-    final var catalog = new BackupCatalog(LOG_ID, ROOT);
+    final var catalog = new InMemoryCatalog(LOG_ID, ROOT);
     catalog.confirm(100, BackupCatalogTest.proposal(1, 4, 3));
     final var sweep =
         new RetentionSweep(log.backups, GRACE, InstantSource.fixed(START.plus(GRACE)));
@@ -1267,9 +1318,14 @@ final class RetentionSweepTest {
     }
 
     SnapshotManifest snapshot(final UUID history, final long index, final long exported) {
+      return snapshot(history, index, exported, id(index));
+    }
+
+    SnapshotManifest snapshot(
+        final UUID history, final long index, final long exported, final String snapshotId) {
       final var s =
           new SnapshotManifest(
-              id(index),
+              snapshotId,
               index,
               1,
               2 * index,
@@ -1284,7 +1340,7 @@ final class RetentionSweepTest {
       return s;
     }
 
-    void backup(
+    BackupDescriptorImpl backup(
         final Optional<UUID> history,
         final Optional<String> snapshot,
         final long checkpoint,
@@ -1310,6 +1366,7 @@ final class RetentionSweepTest {
               Optional.empty(),
               Optional.of(now),
               Optional.of(now)));
+      return descriptor;
     }
 
     List<Long> replayPublishedBackup() {

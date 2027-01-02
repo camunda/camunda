@@ -28,7 +28,6 @@ final class SnapshotInventory {
   private final SnapshotArchive archive;
   private final LogId logId;
   private final Instant cutoff;
-  private final String dataPrefix;
   private final Map<String, ArchivedSnapshot> complete = new HashMap<>();
   private final Map<String, List<String>> unlisted = new HashMap<>();
   // A snapshot's keys are contiguous, even when they span listing pages.
@@ -38,7 +37,6 @@ final class SnapshotInventory {
     archive = new SnapshotArchive(store);
     this.logId = logId;
     this.cutoff = cutoff;
-    dataPrefix = logId.snapshotDataPrefix();
   }
 
   boolean loadManifest(final StoredObject object) {
@@ -80,12 +78,8 @@ final class SnapshotInventory {
 
   boolean collectData(final StoredObject object) {
     final String key = object.key();
-    final int slash = key.indexOf('/', dataPrefix.length());
-    if (slash < 0) {
-      return true;
-    }
-    final var id = key.substring(dataPrefix.length(), slash);
-    if (id.equals(excludedId) || complete.containsKey(id)) {
+    final var id = logId.tryParseSnapshotDataKey(key).orElse(null);
+    if (id == null || id.equals(excludedId) || complete.containsKey(id)) {
       return true;
     }
     if (!unlisted.containsKey(id) && parseId(id) == null) {
@@ -96,28 +90,46 @@ final class SnapshotInventory {
     if (object.lastModified().isAfter(cutoff)) {
       excludedId = id;
       files.clear();
-    } else if (snapshotFile(id, key.substring(slash + 1))) {
+    } else if (snapshotFile(id, key.substring(key.lastIndexOf('/') + 1))) {
       files.add(key);
     }
     return true;
   }
 
   static @Nullable FileBasedSnapshotId parseId(final String id) {
-    if (!(FileBasedSnapshotId.ofFileName(id) instanceof final Parsed parsed)
-        || !parsed.snapshotId().getSnapshotIdAsString().equals(id)) {
+    if (!(FileBasedSnapshotId.ofFileName(id) instanceof final Parsed parsed)) {
       return null;
     }
-    // The optional checksum is an unpadded hexadecimal CRC32C; the parser accepts arbitrary text.
-    final int separator = id.lastIndexOf('-');
-    if (id.chars().filter(c -> c == '-').count() == 5) {
-      final var checksum = id.substring(separator + 1);
-      if (checksum.length() > 8
-          || (checksum.length() > 1 && checksum.startsWith("0"))
-          || !checksum.chars().allMatch(c -> c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) {
+    // FileBasedSnapshotId formats all five numbers with the writer's decimal digits. Check
+    // their spelling without reformatting in the reader's locale or changing the stored ID.
+    final int zero = id.charAt(0) - Character.digit(id.charAt(0), 10);
+    int start = 0;
+    for (int field = 0; field < 5; field++) {
+      final int dash = id.indexOf('-', start);
+      final int end = dash < 0 ? id.length() : dash;
+      if (end - start > 1 && id.charAt(start) == zero) {
         return null;
       }
+      for (int i = start; i < end; i++) {
+        final char digit = id.charAt(i);
+        if (digit < zero || digit > zero + 9) {
+          return null;
+        }
+      }
+      if (dash < 0) {
+        return parsed.snapshotId();
+      }
+      start = dash + 1;
     }
-    return parsed.snapshotId();
+    return validChecksum(id.substring(start)) ? parsed.snapshotId() : null;
+  }
+
+  // The optional checksum is an unpadded hexadecimal CRC32C; the parser accepts arbitrary text.
+  private static boolean validChecksum(final String checksum) {
+    return !checksum.isEmpty()
+        && checksum.length() <= 8
+        && (checksum.length() == 1 || !checksum.startsWith("0"))
+        && checksum.chars().allMatch(c -> c >= '0' && c <= '9' || c >= 'a' && c <= 'f');
   }
 
   // Without a manifest only known Zeebe and RocksDB checkpoint files belong to us.

@@ -1059,6 +1059,41 @@ final class CheckpointRecordsProcessorTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2})
+  void shouldNotInferCatalogEligibilityOrBoundsFromLegacyReplay(final int version) {
+    // given
+    final var catalog = new DbBackupCatalog(zeebedb, zeebedb.createContext());
+    final var checkpoint =
+        new CheckpointRecord()
+            .setCheckpointId(7)
+            .setCheckpointPosition(10)
+            .setNumberOfPartitions(3)
+            .setCheckpointTimestamp(1000);
+    processor.replay(
+        new MockTypedCheckpointRecord(
+            11, 10, CheckpointIntent.CREATED, RecordType.EVENT, checkpoint));
+    assertThatThrownBy(() -> catalog.cancel(7, 10)).hasMessageContaining("no pending CREATE");
+
+    // when
+    final var confirmation = confirmBackupCommand(7, 10, 1);
+    processor.replay(
+        new MockTypedCheckpointRecord(
+            21,
+            20,
+            CheckpointIntent.CONFIRMED_BACKUP,
+            RecordType.EVENT,
+            confirmation,
+            -1,
+            -1,
+            version));
+
+    // then
+    assertThat(state.getLatestBackupId()).isEqualTo(7);
+    assertThat(backupRangeState.getAllRanges()).containsExactly(new BackupRange(7, 7));
+    assertThatThrownBy(catalog::head).hasMessageContaining("No backup catalog created");
+  }
+
   @Test
   void shouldReplayConfirmedBackupRecord() {
     // given
