@@ -186,6 +186,7 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
   private boolean ongoingTransition = false;
   // Raft thread only. Never reset: it lives as long as this context.
   private boolean campaigningDisallowed = false;
+  private CompletableFuture<Void> stalledFlush = CompletableFuture.completedFuture(null);
   // Keeps track of snapshot replication to notify new listeners about missed events
   private MissedSnapshotReplicationEvents missedSnapshotReplicationEvents =
       MissedSnapshotReplicationEvents.NONE;
@@ -293,7 +294,8 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
               threadContext,
               raftLog,
               partitionConfig.getPreferSnapshotReplicationThreshold(),
-              new RaftServiceMetrics(name, meterRegistry));
+              new RaftServiceMetrics(name, meterRegistry),
+              this::isLeader);
 
       snapshotChunkSize = partitionConfig.getSnapshotChunkSize();
 
@@ -1071,7 +1073,9 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
         final var leaderRole = (LeaderRole) this.role;
         leaderRole.onInitialEntriesCommitted(
             () -> {
-              if (this.role == leaderRole) { // ensure no other role change happened in between
+              // A leader recovering its own removal only finishes the configuration. Do not
+              // start a writable broker for it while the final configuration is pending.
+              if (this.role == leaderRole && cluster.isLocalVoterInNewConfiguration()) {
                 notifyRoleChangeListeners();
                 // Transitioning to leader completes
                 // once the initial entry gets committed
@@ -1094,7 +1098,15 @@ public class RaftContext implements AutoCloseable, HealthMonitorable {
    * campaign still grants votes and polls.
    */
   public boolean isCampaigningDisallowed() {
-    return campaigningDisallowed;
+    return campaigningDisallowed || !stalledFlush.isDone();
+  }
+
+  /** Don't immediately win another election with the same stalled disk. */
+  public void stepDownUntilFlushed(final CompletableFuture<Void> flush) {
+    checkThread();
+    stalledFlush = flush;
+    setLeader(null);
+    transition(Role.FOLLOWER);
   }
 
   /**

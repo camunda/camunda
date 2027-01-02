@@ -19,6 +19,7 @@ package io.atomix.raft.roles;
 import com.google.common.base.Throwables;
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.LeadershipTransferResult;
+import io.atomix.raft.LeadershipTransferWriteBarrier;
 import io.atomix.raft.RaftError;
 import io.atomix.raft.RaftError.Type;
 import io.atomix.raft.RaftException;
@@ -71,13 +72,17 @@ import io.camunda.zeebe.util.buffer.BufferWriter;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /** Leader state. */
 public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
@@ -85,11 +90,14 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   private static final int MAX_APPEND_ATTEMPTS = 5;
   private final LeaderAppender appender;
   private final LeadershipTransferRunner leadershipTransferRunner;
+  private final Set<CompletableFuture<TransferResponse>> pendingTransfers = new HashSet<>();
   private Scheduled appendTimer;
   private long configuring;
+  private @Nullable ArrayDeque<CompletableFuture<Void>> deferredAppends;
   private volatile CompletableFuture<Void> commitInitialEntriesFuture;
   private ApplicationEntry lastZbEntry = null;
   private CompletableFuture<ReconfigureResponse> ongoingReconfigurationRequestFuture;
+  private ReconfigureRequest pendingRemoval;
 
   private final LeadershipTransferPauseGuard pauseGuard;
 
@@ -123,8 +131,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     takeLeadership();
 
     // Append an initial no-op entry to the log, so that the leader can commit its log prefix.
-    appendInitialEntries();
-    commitInitialEntriesFuture = commitInitialEntries();
+    commitInitialEntriesFuture = appendInitialEntries();
     // A forced or joint configuration is left by appending an entry anyway. Appending the first
     // entry instead would leave it as a side effect, and a reconfiguration accepted in between
     // would then get the exit entry appended on top of its uncommitted joint entry.
@@ -408,7 +415,49 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       }
     }
 
-    ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+    final var barrier = raft.getLeadershipTransferWriteBarrier();
+    if (barrier != LeadershipTransferWriteBarrier.NONE
+        && !raft.getCluster().isLocalVoter(updatedMembers)) {
+      // Freeze at the sequencer before assigning positions behind our removal. The broker drains
+      // admitted writes before completing the barrier and reopens admission on role change.
+      if (leadershipTransferRunner.isInProgress()) {
+        return CompletableFuture.completedFuture(
+            logResponse(
+                ReconfigureResponse.builder()
+                    .withStatus(Status.ERROR)
+                    .withError(Type.UNAVAILABLE, "Leadership transfer in progress")
+                    .build()));
+      }
+      final var frozen = barrier.freeze(raft.getConfigurationChangeTimeout());
+      pendingRemoval = request;
+      ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+      frozen.whenComplete(
+          (ignored, error) ->
+              raft.getThreadContext()
+                  .execute(
+                      () -> {
+                        if (!isRunning()) {
+                          return;
+                        }
+                        pendingRemoval = null;
+                        if (error != null) {
+                          ongoingReconfigurationRequestFuture.completeExceptionally(error);
+                          return;
+                        }
+                        enterJointConsensus(request, currentMembers, configuration);
+                      }));
+    } else {
+      ongoingReconfigurationRequestFuture = new CompletableFuture<>();
+      enterJointConsensus(request, currentMembers, configuration);
+    }
+    return ongoingReconfigurationRequestFuture;
+  }
+
+  private void enterJointConsensus(
+      final ReconfigureRequest request,
+      final Collection<RaftMember> currentMembers,
+      final Configuration configuration) {
+    final var updatedMembers = request.members();
     configure(updatedMembers, currentMembers, request.fenced(), request.membershipVersion())
         .whenComplete(
             (jointConsensusIndex, jointConsensusError) -> {
@@ -424,7 +473,6 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
                             .build()));
               }
             });
-    return ongoingReconfigurationRequestFuture;
   }
 
   @Override
@@ -652,6 +700,16 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
   }
 
   private boolean isDuplicateReconfigureRequest(final ReconfigureRequest request) {
+    // While the sequencer drains, the joint configuration isn't in the log yet.
+    if (pendingRemoval != null) {
+      return Configuration.equalMembership(
+          pendingRemoval.members(),
+          pendingRemoval.fenced(),
+          pendingRemoval.membershipVersion(),
+          request.members(),
+          request.fenced(),
+          request.membershipVersion());
+    }
     final var ongoing = raft.getCluster().getConfiguration();
     return Configuration.equalMembership(
         ongoing.newMembers(),
@@ -682,6 +740,16 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       log.trace("Cancelling append timer");
       appendTimer.cancel();
     }
+    if (pendingRemoval != null) {
+      ongoingReconfigurationRequestFuture.completeExceptionally(
+          new NoLeader("Leader stopped while draining writes"));
+    }
+    if (deferredAppends != null) {
+      finishCompaction(new NoLeader("Leader stopped while waiting for disk space"));
+    }
+    // Shutdown can discard even a successful append's queued transfer callback.
+    pendingTransfers.forEach(transfer -> transfer.complete(invalidTransfer()));
+    pendingTransfers.clear();
     leadershipTransferRunner.onLeaderStopped();
     // Paused mode always exits on a role transition (stop() runs when leadership is lost).
     pauseGuard.clear();
@@ -745,10 +813,11 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
         .forEach(member -> member.openReplicationContext(raft.getLog()));
   }
 
-  /** Appends initial entries to the log to take leadership. */
-  private void appendInitialEntries() {
-    final long term = raft.getTerm();
-    appendEntry(new RaftLogEntry(term, new InitialEntry()));
+  private CompletableFuture<Void> appendInitialEntries() {
+    if (appendEntry(new RaftLogEntry(raft.getTerm(), new InitialEntry())) == null) {
+      return awaitCompaction().thenCompose(ignored -> appendInitialEntries());
+    }
+    return commitInitialEntries();
   }
 
   /**
@@ -854,7 +923,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     raft.checkThread();
     if (isRunning()) {
       appender.appendEntries();
-      appender.stepDownIfQuorumUnreachable();
+      appender.stepDownIfStalled(System.currentTimeMillis());
     }
   }
 
@@ -890,7 +959,11 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
    * one, or the first regular configuration after a forced one.
    */
   private boolean reconfigurationInProgress() {
-    return configuring() || jointConsensus() || forcedConfiguration();
+    return deferredAppends != null
+        || pendingRemoval != null
+        || configuring()
+        || jointConsensus()
+        || forcedConfiguration();
   }
 
   private boolean forcedConfiguration() {
@@ -915,6 +988,10 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       entry = appendEntry(new RaftLogEntry(term, configurationEntry));
     } catch (final Exception e) {
       return CompletableFuture.failedFuture(e);
+    }
+    if (entry == null) {
+      return awaitCompaction()
+          .thenCompose(ignored -> configure(newMembers, oldMembers, fenced, membershipVersion));
     }
 
     // Store the index of the configuration entry in order to prevent other configurations
@@ -945,66 +1022,74 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     return super.onConfigure(request);
   }
 
+  private boolean isActiveMember(final MemberId target, final long incarnation) {
+    // The joint configuration also includes voters that are leaving or being demoted.
+    return raft.getCluster().getConfiguration().newMembers().stream()
+        .anyMatch(
+            member ->
+                member.memberId().equals(target)
+                    && member.incarnation() == incarnation
+                    && member.getType() == RaftMember.Type.ACTIVE);
+  }
+
+  private TransferResponse invalidTransfer() {
+    return logResponse(
+        TransferResponse.builder()
+            .withStatus(Status.ERROR)
+            .withError(Type.ILLEGAL_MEMBER_STATE)
+            .build());
+  }
+
   @Override
   public CompletableFuture<TransferResponse> onTransfer(final TransferRequest request) {
     logRequest(request);
-
-    if (!raft.getCluster().isMember(request.member())
-        || raft.getCluster().getMember(request.member()).getType() != RaftMember.Type.ACTIVE) {
-      return CompletableFuture.completedFuture(
-          logResponse(
-              TransferResponse.builder()
-                  .withStatus(RaftResponse.Status.ERROR)
-                  .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
-                  .build()));
+    final var target = request.member();
+    final var member = raft.getCluster().getMember(target);
+    // A deferred append is not yet part of the log prefix the transferee would catch up to.
+    if (!isRunning()
+        || deferredAppends != null
+        || member == null
+        || !isActiveMember(target, member.incarnation())) {
+      return CompletableFuture.completedFuture(invalidTransfer());
     }
 
-    final CompletableFuture<TransferResponse> future = new CompletableFuture<>();
+    final long incarnation = member.incarnation();
+    final var future = new CompletableFuture<TransferResponse>();
+    pendingTransfers.add(future);
+    // Stepping down closes the appender. Finish the committed batch first, then recheck the target.
     appender
         .appendEntries(raft.getLog().getLastIndex())
         .whenComplete(
-            (result, error) -> {
-              if (isRunning()) {
-                if (error == null) {
-                  log.info("Transferring leadership to {}", request.member());
-                  raft.transition(RaftServer.Role.FOLLOWER);
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder().withStatus(RaftResponse.Status.OK).build()));
-                } else if (error instanceof CompletionException
-                    && error.getCause() instanceof RaftException) {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(
-                                  ((RaftException) error.getCause()).getType(), error.getMessage())
-                              .build()));
-                } else if (error instanceof RaftException) {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(((RaftException) error).getType(), error.getMessage())
-                              .build()));
-                } else {
-                  future.complete(
-                      logResponse(
-                          TransferResponse.builder()
-                              .withStatus(RaftResponse.Status.ERROR)
-                              .withError(RaftError.Type.PROTOCOL_ERROR, error.getMessage())
-                              .build()));
-                }
-              } else {
-                future.complete(
-                    logResponse(
-                        TransferResponse.builder()
-                            .withStatus(RaftResponse.Status.ERROR)
-                            .withError(RaftError.Type.ILLEGAL_MEMBER_STATE)
-                            .build()));
-              }
-            });
+            (result, error) ->
+                future.completeAsync(
+                    () -> {
+                      // Stop must fail other pending transfers, not the one causing this
+                      // transition.
+                      pendingTransfers.remove(future);
+                      return finishTransfer(target, incarnation, error);
+                    },
+                    raft.getThreadContext()));
     return future;
+  }
+
+  private TransferResponse finishTransfer(
+      final MemberId target, final long incarnation, final Throwable error) {
+    if (!isRunning() || !isActiveMember(target, incarnation)) {
+      return invalidTransfer();
+    }
+    if (error != null) {
+      final var cause = error instanceof CompletionException ? error.getCause() : error;
+      final var type =
+          cause instanceof final RaftException failure ? failure.getType() : Type.PROTOCOL_ERROR;
+      return logResponse(
+          TransferResponse.builder()
+              .withStatus(Status.ERROR)
+              .withError(type, error.getMessage())
+              .build());
+    }
+    log.info("Transferring leadership to {}", target);
+    raft.transition(Role.FOLLOWER);
+    return logResponse(TransferResponse.builder().withStatus(Status.OK).build());
   }
 
   @Override
@@ -1060,7 +1145,35 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
   }
 
-  private IndexedRaftLogEntry appendEntry(final RaftLogEntry entry) {
+  // Give each append its own turn: callbacks on a shared future need not run in submission order.
+  private CompletableFuture<Void> awaitCompaction() {
+    final var turn = new CompletableFuture<Void>();
+    deferredAppends.add(turn);
+    return turn;
+  }
+
+  private void finishCompaction(final @Nullable Throwable error) {
+    final var waiting = deferredAppends;
+    deferredAppends = null;
+    if (error != null && isRunning()) {
+      raft.transition(Role.FOLLOWER);
+    }
+    for (final var turn : waiting) {
+      if (error != null) {
+        turn.completeExceptionally(error);
+      } else if (!isRunning()) {
+        turn.completeExceptionally(new NoLeader("Leader stopped before append"));
+      } else {
+        turn.complete(null);
+      }
+    }
+  }
+
+  /** Returns null while disk-full recovery waits for a force to release the journal. */
+  private @Nullable IndexedRaftLogEntry appendEntry(final RaftLogEntry entry) {
+    if (deferredAppends != null) {
+      return null;
+    }
     try {
       return appendWithRetry(entry);
     } catch (final Exception e) {
@@ -1070,7 +1183,7 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     }
   }
 
-  private IndexedRaftLogEntry appendWithRetry(final RaftLogEntry entry) {
+  private @Nullable IndexedRaftLogEntry appendWithRetry(final RaftLogEntry entry) {
     if (isPausedForTransfer()) {
       // Safety backstop only - nothing should be attempting to append while we're in a paused state
       throw new IllegalStateException(
@@ -1080,14 +1193,26 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
     int retries = 0;
 
     RuntimeException lastError = null;
-    // we retry in a blocking fashion to avoid interleaving append requests; this however blocks the
-    // raft thread.
+    // Retry immediately unless compaction needs the journal lock held by a background force.
     while (retries <= MAX_APPEND_ATTEMPTS) {
       try {
         return append(entry);
       } catch (final JournalException.OutOfDiskSpace e) {
         // ignore the replication threshold in order to free as much data as possible
-        if (!raft.getLogCompactor().compactIgnoringReplicationThreshold()) {
+        final var reclaimed = raft.getLogCompactor().compactIgnoringReplicationThreshold();
+        if (!reclaimed.isDone()) {
+          // Let heartbeats run while the force holds the journal read lock. Keep later writes
+          // behind this one, including validation against the preceding application entry.
+          deferredAppends = new ArrayDeque<>();
+          reclaimed.whenComplete(
+              (deleted, error) -> {
+                if (isRunning()) {
+                  finishCompaction(error == null && !deleted ? e : error);
+                }
+              });
+          return null;
+        }
+        if (!reclaimed.join()) {
           // no reason to retry if we failed to delete any data
           throw e;
         }
@@ -1180,6 +1305,18 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       return;
     }
 
+    // During joint consensus the old configuration can still make this leader appear
+    // active. Don't accept writes behind a configuration that will end its leadership.
+    if ((configuring() || jointConsensus())
+        && !raft.getCluster().isLocalVoterInNewConfiguration()) {
+      appendListener.onWriteError(new NoLeader("Leader is leaving the voter set"));
+      return;
+    }
+
+    if (deferredAppends != null) {
+      deferAppend(entry, appendListener);
+      return;
+    }
     final ValidationResult result = raft.getEntryValidator().validateEntry(lastZbEntry, entry);
     if (result.failed()) {
       appendListener.onWriteError(new IllegalStateException(result.errorMessage()));
@@ -1195,12 +1332,28 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
       return;
     }
 
+    if (indexed == null) {
+      deferAppend(entry, appendListener);
+      return;
+    }
     if (indexed.isApplicationEntry()) {
       lastZbEntry = indexed.getApplicationEntry();
     }
 
     appendListener.onWrite(indexed);
     replicate(indexed, appendListener);
+  }
+
+  private void deferAppend(final ApplicationEntry entry, final AppendListener listener) {
+    awaitCompaction()
+        .whenComplete(
+            (ignored, error) -> {
+              if (error == null) {
+                safeAppendEntry(entry, listener);
+              } else {
+                listener.onWriteError(error);
+              }
+            });
   }
 
   private void replicate(final IndexedRaftLogEntry indexed, final AppendListener appendListener) {
@@ -1225,28 +1378,21 @@ public final class LeaderRole extends ActiveRole implements ZeebeLogAppender {
           raft.getThreadContext());
     }
 
-    appendEntriesFuture.whenCompleteAsync(
+    // Appender futures complete on the Raft thread. Deliver the terminal outcome here:
+    // shutdown discards tasks queued from close(), including outstanding client errors.
+    appendEntriesFuture.whenComplete(
         (commitIndex, commitError) -> {
-
-          // have the state machine apply the index which should do nothing but ensures it keeps
-          // up to date with the latest entries, so it can handle configuration and initial
-          // entries properly on fail over
           if (commitError == null) {
-            if (isRunning()) {
-              appendListener.onCommit(commitIndex, committedPosition);
-            }
+            appendListener.onCommit(commitIndex, committedPosition);
           } else {
-            long index = -1L;
-            if (commitError instanceof final AppendFailureException appendFailureException) {
-              index = appendFailureException.getIndex();
-            }
+            final long index =
+                commitError instanceof final AppendFailureException failure
+                    ? failure.getIndex()
+                    : -1L;
             appendListener.onCommitError(index, commitError);
-            // replicating the entry will be retried on the next append request
-            // commitIndex is always null here, because the future completed with an error
             log.warn("Failed to replicate entry: {}", entryIndex, commitError);
           }
-        },
-        raft.getThreadContext());
+        });
   }
 
   public synchronized void onInitialEntriesCommitted(final Runnable runnable) {

@@ -28,11 +28,13 @@ import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.ClusterMembershipService;
 import io.atomix.cluster.MemberId;
+import io.atomix.raft.DeterministicSingleThreadContext;
 import io.atomix.raft.RaftException;
 import io.atomix.raft.RaftException.NoLeader;
 import io.atomix.raft.RaftServer.Role;
 import io.atomix.raft.cluster.RaftMember.Type;
 import io.atomix.raft.cluster.impl.DefaultRaftMember;
+import io.atomix.raft.cluster.impl.RaftClusterContext;
 import io.atomix.raft.impl.LogCompactor;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.metrics.RaftReplicationMetrics;
@@ -60,6 +62,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +74,8 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 public class LeaderRoleTest {
@@ -87,6 +92,8 @@ public class LeaderRoleTest {
     context = Mockito.mock(RaftContext.class, RETURNS_DEEP_STUBS);
     logCompactor = mock(LogCompactor.class);
 
+    // Avoid lazy deep stubbing of getCluster() on the Raft thread during concurrent appends.
+    when(context.getCluster()).thenReturn(mock(RaftClusterContext.class));
     when(context.getName()).thenReturn("leader");
     when(context.getElectionTimeout()).thenReturn(Duration.ofMillis(100));
     when(context.getHeartbeatInterval()).thenReturn(Duration.ofMillis(100));
@@ -213,7 +220,8 @@ public class LeaderRoleTest {
               return new TestIndexedRaftLogEntry(1, 1, raftLogEntry.getApplicationEntry());
             });
     // make sure we report something was deleted, otherwise the leader would step down
-    when(context.getLogCompactor().compactIgnoringReplicationThreshold()).thenReturn(true);
+    when(logCompactor.compactIgnoringReplicationThreshold())
+        .thenReturn(CompletableFuture.completedFuture(true));
 
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
     final var latch = new CountDownLatch(1);
@@ -233,8 +241,9 @@ public class LeaderRoleTest {
     verify(logCompactor, times(1)).compactIgnoringReplicationThreshold();
   }
 
-  @Test
-  public void shouldStopAppendEntryOnOutOfDisk() throws InterruptedException {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldStopAppendEntryOnOutOfDisk(final boolean deferred) throws Exception {
     // given - fail once with OOD then accept the next entry
     when(log.append(any(RaftLogEntry.class)))
         .thenThrow(new JournalException.OutOfDiskSpace("Boom file out"))
@@ -244,7 +253,9 @@ public class LeaderRoleTest {
               return new TestIndexedRaftLogEntry(1, 1, raftLogEntry.getApplicationEntry());
             });
     // make sure we report nothing was deleted, otherwise the leader would retry
-    when(context.getLogCompactor().compactIgnoringReplicationThreshold()).thenReturn(false);
+    final var reclaimed =
+        deferred ? new CompletableFuture<Boolean>() : CompletableFuture.completedFuture(false);
+    when(logCompactor.compactIgnoringReplicationThreshold()).thenReturn(reclaimed);
 
     final AtomicReference<Throwable> caughtError = new AtomicReference<>();
     final ByteBuffer data = ByteBuffer.allocate(Integer.BYTES).putInt(0, 1);
@@ -260,6 +271,10 @@ public class LeaderRoleTest {
 
     // when
     leaderRole.appendEntry(0, 1, data, listener);
+    if (deferred) {
+      CompletableFuture.runAsync(() -> reclaimed.complete(false), threadContext)
+          .get(5, TimeUnit.SECONDS);
+    }
 
     // then
     assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
@@ -295,6 +310,47 @@ public class LeaderRoleTest {
     verify(context, timeout(1000)).transition(Role.FOLLOWER);
 
     assertThat(caughtError.get()).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void shouldNotTimeOutACompletedFlushWhileItsCallbackIsQueued() {
+    // given
+    when(context.getThreadContext())
+        .thenReturn(DeterministicSingleThreadContext.createContext(MemberId.from("0")));
+    when(log.flushesAsynchronously()).thenReturn(true);
+    final var flush = new CompletableFuture<Void>();
+    when(log.flush(2L)).thenReturn(flush);
+    when(context.getMaxQuorumResponseTimeout()).thenReturn(Duration.ofSeconds(5));
+    final var appender = new LeaderAppender(leaderRole);
+    appender.appendEntries(2);
+    flush.complete(null);
+
+    // when - the heartbeat was queued before the disk completion callback
+    appender.stepDownIfStalled(System.currentTimeMillis() + 5001);
+
+    // then
+    verify(context, Mockito.never()).stepDownUntilFlushed(flush);
+    appender.close();
+  }
+
+  @Test
+  void shouldStepDownIfLocalPersistenceStallsEvenWithReachableVoters() {
+    // given
+    when(log.flushesAsynchronously()).thenReturn(true);
+    final var flush = new CompletableFuture<Void>();
+    when(log.flush(2L)).thenReturn(flush);
+    when(context.getMaxQuorumResponseTimeout()).thenReturn(Duration.ofSeconds(5));
+    when(context.getCluster().getReplicationTargets()).thenReturn(Set.of());
+    final var appender = new LeaderAppender(leaderRole);
+    final var pending = appender.appendEntries(2);
+
+    // when - the heartbeat check runs after the quorum timeout, with the disk still blocked
+    appender.stepDownIfStalled(System.currentTimeMillis() + 5001);
+
+    // then
+    verify(context).stepDownUntilFlushed(flush);
+    appender.close();
+    assertThat(pending).isCompletedExceptionally();
   }
 
   @Test

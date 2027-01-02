@@ -73,6 +73,8 @@ public final class ZeebePartition extends Actor
   /** Counts transfer freezes, so a resume that completes late cannot clear a newer freeze. */
   private long transferFreezes;
 
+  private CompletableActorFuture<Long> pendingWriteFreeze;
+
   /** Tells the leader which node may ask it to transfer leadership. */
   private final ClusterConfigurationCoordinatorCheck coordinatorCheck;
 
@@ -319,6 +321,13 @@ public final class ZeebePartition extends Actor
   }
 
   private void onRoleChange(final Role newRole, final long newTerm) {
+    // A late pause must not freeze the next role's sequencer. Unlike a timeout, do not resume
+    // the outgoing leader's processor or reopen its command API: the transition replaces the
+    // processor and registering the next leader's stream clears the command freeze.
+    if (pendingWriteFreeze != null && !pendingWriteFreeze.isDone()) {
+      pendingWriteFreeze.completeExceptionally(
+          new IllegalStateException("Role changed while freezing writes"));
+    }
     // The transfer-pause flag and the write gate both outlive role transitions, so a transfer that
     // ends by stepping down (e.g. the watchdog firing) could leave either stuck paused. Clear both
     // explicitly on every transition rather than relying on teardown/rebuild.
@@ -571,8 +580,16 @@ public final class ZeebePartition extends Actor
     final CompletableActorFuture<Long> result = new CompletableActorFuture<>();
     actor.run(
         () -> {
+          final var processor = context.getStreamProcessor();
+          if (processor == null || context.getLogStream() == null) {
+            result.completeExceptionally(
+                new IllegalStateException("Partition is not ready to freeze writes"));
+            return;
+          }
+          pendingWriteFreeze = result;
           LOG.info(
-              "Freezing partition {} writes for leadership transfer", context.getPartitionId());
+              "Freezing partition {} writes before relinquishing leadership",
+              context.getPartitionId());
           // Make the transfer pause visible to shouldProcess(), so a disk/admin resume mid-transfer
           // cannot silently un-pause the partition.
           context.setPausedForTransfer(true);
@@ -586,14 +603,12 @@ public final class ZeebePartition extends Actor
           result.onComplete((ok, error) -> barrierTimeout.cancel());
           // Await the processor confirming paused: once done, every write it submitted has already
           // enqueued its Raft append.
-          context
-              .getStreamProcessor()
+          processor
               .pauseProcessing()
               .onComplete(
                   (ignored, error) -> {
                     if (result.isDone()) {
-                      // Barrier already timed out and rolled back; ignore the late processor
-                      // result.
+                      // The barrier timed out or the role changed.
                       return;
                     }
 

@@ -114,7 +114,7 @@ class StreamProcessorTransitionStepTest {
     assertThat(transitionContext.getStreamProcessor())
         .isNotNull()
         .isNotEqualTo(streamProcessorFromPrevRole);
-    verify(streamProcessor).openAsync(anyBoolean());
+    verify(streamProcessor).openAsync(false);
   }
 
   @ParameterizedTest

@@ -20,9 +20,15 @@ import static org.mockito.Mockito.when;
 
 import io.atomix.cluster.MemberId;
 import io.atomix.raft.DeterministicSingleThreadContext;
+import io.atomix.raft.impl.LogCompactor;
+import io.atomix.raft.metrics.RaftLogMetrics;
+import io.atomix.raft.metrics.RaftServiceMetrics;
+import io.atomix.raft.snapshot.InMemorySnapshot;
+import io.atomix.raft.snapshot.TestSnapshotStore;
 import io.camunda.zeebe.journal.CheckedJournalException.FlushException;
 import io.camunda.zeebe.journal.Journal;
 import io.camunda.zeebe.util.CheckedRunnable;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOError;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -31,9 +37,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jmock.lib.concurrent.DeterministicScheduler;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,6 +49,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 final class CoalescedFlusherTest {
+  @AutoClose private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final DeterministicScheduler scheduler = new DeterministicScheduler();
   private final CoalescedFlusher flusher =
       new CoalescedFlusher(new DeterministicSingleThreadContext(scheduler, MemberId.from("test")));
@@ -115,15 +124,7 @@ final class CoalescedFlusherTest {
     // given
     final var started = new CountDownLatch(1);
     final var resume = new CountDownLatch(1);
-    doAnswer(
-            invocation -> {
-              started.countDown();
-              assertThat(resume.await(5, TimeUnit.SECONDS)).isTrue();
-              flushedIndex.set(6);
-              return null;
-            })
-        .when(journal)
-        .flush();
+    blockForceThroughSix(started, resume);
     final var first = flusher.flush(journal, 6);
     final var worker = CompletableFuture.runAsync(scheduler::runNextPendingCommand);
 
@@ -145,6 +146,92 @@ final class CoalescedFlusherTest {
     runFlushThrough(7);
     assertThat(second).isCompleted();
     verify(journal, times(2)).flush();
+  }
+
+  @Test
+  void shouldDeferSnapshotCompactionUntilTheForceReleasesTheJournal() throws Exception {
+    // given - a force holds the journal read lock, so deleteUntil would block the Raft thread
+    final var raft = new DeterministicScheduler();
+    final var context = new DeterministicSingleThreadContext(raft, MemberId.from("raft"));
+    final var snapshots = new TestSnapshotStore(new AtomicReference<>());
+    InMemorySnapshot.newPersistedSnapshot(0, 5L, 1, 30, snapshots);
+    final var started = new CountDownLatch(1);
+    final var resume = new CountDownLatch(1);
+    blockForceThroughSix(started, resume);
+    final var log = new RaftLog(journal, flusher, new RaftLogMetrics(registry));
+    final var compactor =
+        new LogCompactor(context, log, 1, new RaftServiceMetrics("1", registry), () -> true);
+    final var pending = log.flush(6);
+    final CompletableFuture<Void> next;
+    final var worker = CompletableFuture.runAsync(scheduler::runNextPendingCommand);
+    try {
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // when - a heartbeat task behind the compaction can still run while disk is stalled
+      compactor.compactFromSnapshots(snapshots);
+      next = log.flush(7);
+      final var heartbeat = CompletableFuture.runAsync(() -> {}, context);
+      raft.runUntilIdle();
+      assertThat(heartbeat).isCompleted();
+      assertThat(compactor.getCompactableIndex()).isEqualTo(5);
+      assertThat(pending).isNotDone();
+      verify(journal, never()).deleteUntil(4);
+    } finally {
+      resume.countDown();
+    }
+    worker.get(5, TimeUnit.SECONDS);
+
+    // then - even another request ahead of the queued retry must leave room for compaction
+    final var later = log.flush(8);
+    assertThat(pending).isCompleted();
+    raft.runUntilIdle();
+    verify(journal).deleteUntil(4);
+    assertThat(next).isNotDone();
+    assertThat(later).isNotDone();
+    runFlushThrough(8);
+    assertThat(next).isCompleted();
+    assertThat(later).isCompleted();
+    verify(journal, times(2)).flush();
+  }
+
+  @Test
+  void shouldResumePendingFlushesEvenWhenEmergencyCompactionFails() throws Exception {
+    // given
+    final var raft = new DeterministicScheduler();
+    final var context = new DeterministicSingleThreadContext(raft, MemberId.from("raft"));
+    final var log = new RaftLog(journal, flusher, new RaftLogMetrics(registry));
+    final var compactor =
+        new LogCompactor(context, log, 1, new RaftServiceMetrics("1", registry), () -> true);
+    final var failure = new IllegalStateException("compaction failed");
+    when(journal.deleteUntil(0)).thenThrow(failure);
+    log.flush(6);
+    final var next = log.flush(7);
+    final var reclaimed = compactor.compactIgnoringReplicationThreshold();
+
+    // when
+    runFlushThrough(6);
+    assertThat(scheduler.isIdle()).isTrue();
+    assertThatThrownBy(raft::runUntilIdle)
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("compaction failed");
+
+    // then
+    assertThat(reclaimed.exceptionNow()).isSameAs(failure);
+    runFlushThrough(7);
+    assertThat(next).isCompleted();
+  }
+
+  private void blockForceThroughSix(final CountDownLatch started, final CountDownLatch resume)
+      throws FlushException {
+    doAnswer(
+            invocation -> {
+              started.countDown();
+              assertThat(resume.await(5, TimeUnit.SECONDS)).isTrue();
+              flushedIndex.set(6);
+              return null;
+            })
+        .when(journal)
+        .flush();
   }
 
   @Test

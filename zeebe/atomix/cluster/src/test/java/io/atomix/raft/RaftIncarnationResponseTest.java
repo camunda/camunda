@@ -17,6 +17,8 @@ import io.atomix.raft.cluster.impl.RaftMemberContext;
 import io.atomix.raft.impl.RaftContext;
 import io.atomix.raft.protocol.AbstractRaftRequest;
 import io.atomix.raft.protocol.ForceConfigureRequest;
+import io.atomix.raft.protocol.RaftResponse;
+import io.atomix.raft.protocol.TransferRequest;
 import io.atomix.raft.roles.LeaderRole;
 import io.atomix.raft.storage.system.Configuration;
 import java.io.IOException;
@@ -34,6 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * How the leader and a candidate handle each kind of response of a member that answers as another
@@ -470,6 +474,68 @@ final class RaftIncarnationResponseTest {
     // then the snapshot replication to the new incarnation starts over
     assertThat(memberContext(leader, replaced).getSnapshotIndex()).isZero();
     assertThat(memberContext(leader, replaced).canInstall()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldRejectTransferWhenTheTargetIsRemovedOrReplacedBeforeStepDown(final boolean replace) {
+    // given
+    final var leader = electLeader();
+    final var target = followers(leader).getFirst();
+    final var transfer =
+        context(leader)
+            .getRaftRole()
+            .onTransfer(TransferRequest.builder().withMember(target).build());
+    assertThat(transfer).isNotDone();
+
+    // when - an already queued configuration change runs before the transfer callback
+    if (replace) {
+      replaceIncarnation(leader, target, 1);
+    } else {
+      appendRemoval(leader, target);
+    }
+    raft.runUntilDone(leader);
+
+    // then
+    assertThat(transfer).isCompleted();
+    assertThat(transfer.join().status()).isEqualTo(RaftResponse.Status.ERROR);
+    assertThat(transfer.join().error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(context(leader).isLeader()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void shouldRejectATransferToAnOldVoterDuringJointConsensus(final boolean demote) {
+    // given - the target is still active in the old configuration
+    final var leader = electLeader();
+    final var target = followers(leader).getFirst();
+    final var request = TransferRequest.builder().withMember(target).build();
+    final var role = context(leader).getRaftRole();
+    final var pending = role.onTransfer(request);
+    final var cluster = context(leader).getCluster();
+    final var current = cluster.getConfiguration();
+    final var updated =
+        demote
+            ? withType(leader, target, RaftMember.Type.PASSIVE)
+            : current.newMembers().stream().filter(m -> !m.memberId().equals(target)).toList();
+    cluster.configure(
+        new Configuration(
+            current.index() + 1,
+            current.term(),
+            Instant.now().toEpochMilli(),
+            updated,
+            current.newMembers()));
+    assertThat(cluster.getMember(target).getType()).isEqualTo(RaftMember.Type.ACTIVE);
+
+    // when - reject both at admission and at the deferred step-down
+    final var late = role.onTransfer(request);
+    assertThat(late).isDone();
+    raft.runUntilDone(leader);
+
+    // then
+    assertThat(late.join().error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(pending.join().error().type()).isEqualTo(RaftError.Type.ILLEGAL_MEMBER_STATE);
+    assertThat(context(leader).isLeader()).isTrue();
   }
 
   @Test

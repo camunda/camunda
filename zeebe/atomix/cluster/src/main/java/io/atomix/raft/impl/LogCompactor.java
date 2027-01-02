@@ -12,7 +12,9 @@ import io.atomix.raft.storage.log.RaftLog;
 import io.atomix.utils.concurrent.ThreadContext;
 import io.camunda.zeebe.snapshots.PersistedSnapshotStore;
 import io.camunda.zeebe.util.VisibleForTesting;
-import org.agrona.LangUtil;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +23,7 @@ public final class LogCompactor {
 
   private final ThreadContext threadContext;
   private final RaftLog log;
+  private final BooleanSupplier isLeader;
 
   // Don't compact everything, leave enough entries so that slow followers are not forced into
   // snapshot replication immediately.
@@ -31,12 +34,23 @@ public final class LogCompactor {
 
   // used when performing compaction; may be updated from a different thread
   private volatile long compactableIndex;
+  private @Nullable CompletableFuture<Boolean> emergencyCompaction;
 
   public LogCompactor(
       final ThreadContext threadContext,
       final RaftLog log,
       final int replicationThreshold,
       final RaftServiceMetrics metrics) {
+    this(threadContext, log, replicationThreshold, metrics, () -> false);
+  }
+
+  public LogCompactor(
+      final ThreadContext threadContext,
+      final RaftLog log,
+      final int replicationThreshold,
+      final RaftServiceMetrics metrics,
+      final BooleanSupplier isLeader) {
+    this.isLeader = isLeader;
     this.threadContext = threadContext;
     this.log = log;
     this.replicationThreshold = replicationThreshold;
@@ -72,7 +86,32 @@ public final class LogCompactor {
    * @return true if any data was deleted, false otherwise
    */
   public boolean compact() {
-    return compact(compactableIndex - replicationThreshold);
+    threadContext.checkThread();
+    // Waiting for the force's read lock would stop the leader's heartbeat timeout.
+    if (isLeader.getAsBoolean() && log.deferCompaction(threadContext, this::retryCompaction)) {
+      return false;
+    }
+
+    // A snapshot arriving during a disk-full retry must not downgrade it to normal compaction.
+    final var emergency = emergencyCompaction;
+    emergencyCompaction = null;
+    final long index =
+        emergency == null ? compactableIndex - replicationThreshold : compactableIndex;
+    final boolean compacted;
+    try (final var ignored = metrics.compactionTime()) {
+      compacted = log.deleteUntil(index);
+      LOGGER.debug("Compacted log up to index {}", index);
+    } catch (final RuntimeException e) {
+      LOGGER.error("Failed to compact up to index {}", index, e);
+      if (emergency != null) {
+        emergency.completeExceptionally(e);
+      }
+      throw e;
+    }
+    if (emergency != null) {
+      emergency.complete(compacted);
+    }
+    return compacted;
   }
 
   /**
@@ -82,10 +121,17 @@ public final class LogCompactor {
    *
    * <p>The log is compacted up to the latest compactable index, ignoring the replication threshold.
    *
-   * @return true if any data was deleted, false otherwise
+   * @return completes on Raft after compaction, with whether any data was deleted
    */
-  public boolean compactIgnoringReplicationThreshold() {
-    return compact(compactableIndex);
+  public CompletableFuture<Boolean> compactIgnoringReplicationThreshold() {
+    threadContext.checkThread();
+    if (emergencyCompaction != null) {
+      return emergencyCompaction;
+    }
+    final var result = new CompletableFuture<Boolean>();
+    emergencyCompaction = result;
+    compact();
+    return result;
   }
 
   /** Compacts the log based on the snapshot store's lowest compaction bound. */
@@ -93,17 +139,9 @@ public final class LogCompactor {
     snapshotStore.getCompactionBound().onComplete(this::onSnapshotCompactionBound, threadContext);
   }
 
-  private boolean compact(final long index) {
-    threadContext.checkThread();
-
-    try (final var ignored = metrics.compactionTime()) {
-      final var compacted = log.deleteUntil(index);
-      LOGGER.debug("Compacted log up to index {}", index);
-      return compacted;
-    } catch (final Exception e) {
-      LOGGER.error("Failed to compact up to index {}", index, e);
-      LangUtil.rethrowUnchecked(e);
-      return false;
+  private void retryCompaction() {
+    if (log.isOpen()) {
+      compact(); // use the latest snapshot bound
     }
   }
 

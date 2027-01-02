@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -44,6 +45,7 @@ public final class CoalescedFlusher implements RaftLogFlusher {
       new PriorityQueue<>(Comparator.comparingLong(Request::index));
   private boolean flushing;
   private boolean closed;
+  private @Nullable Runnable retryCompaction;
 
   /**
    * @param flushContext the thread context on which flushes run; closed when this flusher is
@@ -66,12 +68,37 @@ public final class CoalescedFlusher implements RaftLogFlusher {
 
     final var request = new Request(index, new CompletableFuture<>());
     pending.add(request);
-    if (!flushing) {
+    flushIfNeeded(journal);
+    return request.result();
+  }
+
+  private void flushIfNeeded(final Journal journal) {
+    if (!flushing && retryCompaction == null && !pending.isEmpty() && !closed) {
       flushing = true;
       flushContext.execute(() -> flushPending(journal));
     }
+  }
 
-    return request.result();
+  synchronized boolean deferCompaction(
+      final Journal journal, final Executor raft, final Runnable retry) {
+    if (!flushing || closed) {
+      return false;
+    }
+    // Keep the next force off the journal until Raft has compacted, even if more requests
+    // arrive between the completion of this force and the retry running on Raft.
+    retryCompaction = () -> raft.execute(() -> compactAndResume(journal, retry));
+    return true;
+  }
+
+  private void compactAndResume(final Journal journal, final Runnable retry) {
+    try {
+      retry.run();
+    } finally {
+      synchronized (this) {
+        retryCompaction = null;
+        flushIfNeeded(journal);
+      }
+    }
   }
 
   /** Fails all pending results, as the records they are waiting for may not exist anymore. */
@@ -86,6 +113,7 @@ public final class CoalescedFlusher implements RaftLogFlusher {
   public void close() {
     synchronized (this) {
       closed = true;
+      retryCompaction = null;
       failPending(new FlushException("Flusher is closed", null));
     }
 
@@ -129,10 +157,11 @@ public final class CoalescedFlusher implements RaftLogFlusher {
       pending.poll().result().complete(null);
     }
 
-    // cover the requests which arrived while flushing with a single, follow-up flush
-    flushing = !pending.isEmpty() && !closed;
-    if (flushing) {
-      flushContext.execute(() -> flushPending(journal));
+    flushing = false;
+    if (retryCompaction != null) {
+      retryCompaction.run();
+    } else {
+      flushIfNeeded(journal);
     }
   }
 
