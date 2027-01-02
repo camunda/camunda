@@ -30,13 +30,9 @@ final class ColumnFamilyEmptiness {
   // Bound the per-database cost to 1 KiB of entries. Other IDs always go through RocksDB.
   private final AtomicIntegerArray states = new AtomicIntegerArray(256);
 
-  void beforePut(final byte[] key, final int length) {
-    // Raw writes can target a different logical family than the handle used to write them.
-    if (length >= Long.BYTES) {
-      final long id = ByteBuffer.wrap(key).order(ZB_DB_BYTE_ORDER).getLong();
-      if (id >= 0 && id < states.length() && states.get((int) id) != MAY_HAVE_DATA) {
-        states.set((int) id, MAY_HAVE_DATA);
-      }
+  void beforePut(final long id) {
+    if (id >= 0 && id < states.length() && states.get((int) id) != MAY_HAVE_DATA) {
+      states.set((int) id, MAY_HAVE_DATA);
     }
   }
 

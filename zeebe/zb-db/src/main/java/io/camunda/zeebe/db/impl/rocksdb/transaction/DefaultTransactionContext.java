@@ -47,6 +47,14 @@ public final class DefaultTransactionContext implements TransactionContext {
     }
   }
 
+  /**
+   * Version of the key family for this context only, or zero outside a transaction. Changes on
+   * batch reuse, local key mutations and key commits by any context on the same database.
+   */
+  public long keyVersion() {
+    return transaction.keyVersion();
+  }
+
   @Override
   public ZeebeDbTransaction getCurrentTransaction() {
     if (!transaction.isInCurrentTransaction()) {

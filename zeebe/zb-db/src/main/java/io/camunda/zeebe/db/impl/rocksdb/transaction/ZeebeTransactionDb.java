@@ -34,6 +34,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.rocksdb.Checkpoint;
@@ -58,6 +59,7 @@ public class ZeebeTransactionDb<
       "Expected to close RocksDB resource successfully, but exception was thrown. Will continue to close remaining resources.";
   private final RocksDB rocksDB;
   private final ColumnFamilyEmptiness emptiness = new ColumnFamilyEmptiness();
+  private final AtomicLong keyCommits = new AtomicLong();
   private final List<AutoCloseable> closables;
   private final ReadOptions prefixReadOptions;
   private final ReadOptions defaultReadOptions;
@@ -143,6 +145,18 @@ public class ZeebeTransactionDb<
       throw new RuntimeException(
           "Unexpected error occurred trying to access private nativeHandle_ field", e);
     }
+  }
+
+  void onKeyCommit() {
+    keyCommits.incrementAndGet();
+  }
+
+  long keyCommits() {
+    return keyCommits.get();
+  }
+
+  void beforePut(final long familyId) {
+    emptiness.beforePut(familyId);
   }
 
   boolean isKnownEmpty(final int id) {
@@ -240,7 +254,7 @@ public class ZeebeTransactionDb<
 
   @Override
   public TransactionContext createContext() {
-    final var zeebeTransaction = new ZeebeTransaction(rocksDB, defaultWriteOptions, emptiness);
+    final var zeebeTransaction = new ZeebeTransaction(rocksDB, defaultWriteOptions, this);
     closables.add(zeebeTransaction);
     return new DefaultTransactionContext(zeebeTransaction);
   }

@@ -7,11 +7,15 @@
  */
 package io.camunda.zeebe.db.impl.rocksdb.transaction;
 
+import static io.camunda.zeebe.db.impl.ZeebeDbConstants.ZB_DB_BYTE_ORDER;
 import static io.camunda.zeebe.db.impl.rocksdb.transaction.RocksDbInternal.isRocksDbExceptionRecoverable;
 
 import io.camunda.zeebe.db.TransactionOperation;
 import io.camunda.zeebe.db.ZeebeDbException;
 import io.camunda.zeebe.db.ZeebeDbTransaction;
+import io.camunda.zeebe.protocol.ZbColumnFamilies;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import org.agrona.LangUtil;
 import org.jspecify.annotations.Nullable;
 import org.rocksdb.ColumnFamilyHandle;
@@ -24,18 +28,25 @@ import org.rocksdb.WriteOptions;
 
 public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
 
+  private static final VarHandle FAMILY_ID =
+      MethodHandles.byteArrayViewVarHandle(long[].class, ZB_DB_BYTE_ORDER);
+
   private final long nativeHandle;
   private final long dbNativeHandle;
   private final WriteBatchWithIndex writeBatch;
   private final RocksDB db;
   private final WriteOptions writeOptions;
-  private final ColumnFamilyEmptiness emptiness;
+  private final ZeebeTransactionDb<?> transactionDb;
 
   private boolean inCurrentTransaction;
+  private boolean writesKeys;
+  private long localKeyVersion;
 
   ZeebeTransaction(
-      final RocksDB db, final WriteOptions writeOptions, final ColumnFamilyEmptiness emptiness) {
-    this.emptiness = emptiness;
+      final RocksDB db,
+      final WriteOptions writeOptions,
+      final ZeebeTransactionDb<?> transactionDb) {
+    this.transactionDb = transactionDb;
     // overwriteKey=true collapses repeated writes for the same key into a single index entry.
     // This ensures the delta-only WriteBatchWithIndex#newIterator does not return duplicates per
     // key. While we don't use it, it's still good to be prepared for it, and there is no cost to
@@ -61,7 +72,8 @@ public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
       final byte[] value,
       final int valueLength)
       throws Exception {
-    emptiness.beforePut(key, keyLength);
+    final long familyId = beforeWrite(key, keyLength);
+    transactionDb.beforePut(familyId);
     // WriteBatchWithIndex.put is an instance method; the receiver must be the first arg.
     try {
       RocksDbInternal.putWithHandle.invokeExact(
@@ -89,6 +101,7 @@ public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
 
   public void delete(final long columnFamilyHandle, final byte[] key, final int keyLength)
       throws Exception {
+    beforeWrite(key, keyLength);
     // WriteBatchWithIndex.delete is an instance method; the receiver must be the first arg.
     try {
       RocksDbInternal.removeWithHandle.invokeExact(
@@ -102,8 +115,25 @@ public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
     return writeBatch.newIteratorWithBase(handle, db.newIterator(handle, options));
   }
 
+  private long beforeWrite(final byte[] key, final int length) {
+    // Raw writes can target a different logical family than the handle used to write them.
+    final long id = length >= Long.BYTES ? (long) FAMILY_ID.get(key, 0) : -1;
+    if (id == ZbColumnFamilies.KEY.getValue()) {
+      writesKeys = true;
+      localKeyVersion++;
+    }
+    return id;
+  }
+
+  long keyVersion() {
+    // Both counters only increase: the batch can change locally or another context can commit.
+    return inCurrentTransaction ? localKeyVersion + transactionDb.keyCommits() : 0;
+  }
+
   void resetTransaction() {
     writeBatch.clear();
+    writesKeys = false;
+    localKeyVersion++;
     inCurrentTransaction = true;
   }
 
@@ -153,6 +183,9 @@ public class ZeebeTransaction implements ZeebeDbTransaction, AutoCloseable {
   void commitInternal() throws RocksDBException {
     inCurrentTransaction = false;
     db.write(writeOptions, writeBatch);
+    if (writesKeys) {
+      transactionDb.onKeyCommit();
+    }
     writeBatch.clear();
   }
 

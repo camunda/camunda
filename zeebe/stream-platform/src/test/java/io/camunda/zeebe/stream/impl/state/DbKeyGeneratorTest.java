@@ -10,10 +10,17 @@ package io.camunda.zeebe.stream.impl.state;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatException;
 
+import io.camunda.zeebe.db.AccessMetricsConfiguration;
+import io.camunda.zeebe.db.ColumnFamilyMetricsDoc;
+import io.camunda.zeebe.db.ConsistencyChecksSettings;
+import io.camunda.zeebe.db.TransactionContext;
 import io.camunda.zeebe.db.ZeebeDb;
+import io.camunda.zeebe.db.impl.DbString;
+import io.camunda.zeebe.db.impl.rocksdb.RocksDbConfiguration;
+import io.camunda.zeebe.db.impl.rocksdb.ZeebeRocksDbFactory;
 import io.camunda.zeebe.protocol.Protocol;
 import io.camunda.zeebe.protocol.ZbColumnFamilies;
-import io.camunda.zeebe.stream.util.DefaultZeebeDbFactory;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.File;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,17 +31,141 @@ class DbKeyGeneratorTest {
   private static final int PARTITION_ID = 1;
   @TempDir private File tempFolder;
   private ZeebeDb<ZbColumnFamilies> db;
+  private TransactionContext context;
   private DbKeyGenerator dbKeyGenerator;
 
   @BeforeEach
   void createDb() {
-    db = DefaultZeebeDbFactory.defaultFactory().createDb(tempFolder);
-    dbKeyGenerator = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
+    db =
+        new ZeebeRocksDbFactory<ZbColumnFamilies>(
+                new RocksDbConfiguration(),
+                new ConsistencyChecksSettings(true, true),
+                new AccessMetricsConfiguration(AccessMetricsConfiguration.Kind.FINE),
+                SimpleMeterRegistry::new)
+            .createDb(tempFolder);
+    context = db.createContext();
+    dbKeyGenerator = new DbKeyGenerator(PARTITION_ID, db, context);
   }
 
   @AfterEach
   void closeDb() throws Exception {
     db.close();
+  }
+
+  @Test
+  void shouldReadTheKeyOnlyOncePerBatchAfterChangingWriters() {
+    // given: a follower advanced the key before handing the database to a new processor
+    final var follower = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
+    final var last = Protocol.encodePartitionId(PARTITION_ID, 100L);
+    follower.setKeyIfHigher(last);
+    final var gets =
+        db.getMeterRegistry()
+            .get(ColumnFamilyMetricsDoc.LATENCY.getName())
+            .tags("columnFamily", "KEY", "operation", "get")
+            .timer();
+    final var before = gets.count();
+
+    // when
+    context.runInTransaction(
+        () -> {
+          dbKeyGenerator.validateKey(last);
+          dbKeyGenerator.validateKey(dbKeyGenerator.nextKey());
+          dbKeyGenerator.nextKey();
+        });
+    context.runInTransaction(() -> dbKeyGenerator.validateKey(last + 2));
+
+    // then
+    assertThat(gets.count() - before).isEqualTo(2);
+    assertThat(follower.getCurrentKey()).isEqualTo(last + 2);
+  }
+
+  @Test
+  void shouldSeeACommitFromAnotherContextAfterReadingTheCurrentKey() throws Exception {
+    // given
+    final var other = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
+    dbKeyGenerator.nextKey();
+    final var transaction = context.getCurrentTransaction();
+    final var initial = dbKeyGenerator.getCurrentKey();
+
+    // when
+    final var first = other.nextKey();
+    final var second = dbKeyGenerator.nextKey();
+    transaction.commit();
+
+    // then
+    assertThat(first).isEqualTo(initial + 1);
+    assertThat(second).isEqualTo(first + 1);
+    assertThat(other.getCurrentKey()).isEqualTo(second);
+  }
+
+  @Test
+  void shouldPreferTheStagedKeyOverAnExternalCommitUntilRollback() throws Exception {
+    // given
+    final var other = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
+    final var transaction = context.getCurrentTransaction();
+    final var staged = dbKeyGenerator.nextKey();
+
+    // when
+    other.setKeyIfHigher(staged + 10);
+
+    // then
+    assertThat(dbKeyGenerator.getCurrentKey()).isEqualTo(staged);
+    transaction.rollback();
+    assertThat(dbKeyGenerator.getCurrentKey()).isEqualTo(staged + 10);
+  }
+
+  @Test
+  void shouldSeeAnotherGeneratorAdvanceTheSameWriteBatch() {
+    // given
+    final var other = new DbKeyGenerator(PARTITION_ID, db, context);
+    context.runInTransaction(
+        () -> {
+          final var first = dbKeyGenerator.nextKey();
+
+          // when
+          other.setKeyIfHigher(first + 10);
+
+          // then
+          assertThat(dbKeyGenerator.nextKey()).isEqualTo(first + 11);
+          assertThat(other.getCurrentKey()).isEqualTo(first + 11);
+        });
+  }
+
+  @Test
+  void shouldDiscardStagedKeysOnRollbackAndReloadAfterCommit() throws Exception {
+    // given
+    final var transaction = context.getCurrentTransaction();
+    final var first = dbKeyGenerator.nextKey();
+    dbKeyGenerator.setKeyIfHigher(first + 10);
+    assertThat(dbKeyGenerator.getCurrentKey()).isEqualTo(first + 10);
+
+    // when
+    transaction.rollback();
+
+    // then
+    context.runInTransaction(() -> assertThat(dbKeyGenerator.nextKey()).isEqualTo(first));
+    final var other = new DbKeyGenerator(PARTITION_ID, db, db.createContext());
+    other.nextKey();
+    context.runInTransaction(() -> assertThat(dbKeyGenerator.nextKey()).isEqualTo(first + 2));
+  }
+
+  @Test
+  void shouldSeeDeletionOfTheStagedKey() {
+    // given
+    final var keys =
+        db.createColumnFamily(ZbColumnFamilies.KEY, context, new DbString(), new NextValue());
+    final var latestKey = new DbString();
+    latestKey.wrapString("latestKey");
+    context.runInTransaction(
+        () -> {
+          final var first = dbKeyGenerator.nextKey();
+
+          // when
+          keys.deleteExisting(latestKey);
+
+          // then
+          assertThat(dbKeyGenerator.nextKey()).isEqualTo(first);
+        });
   }
 
   @Test
