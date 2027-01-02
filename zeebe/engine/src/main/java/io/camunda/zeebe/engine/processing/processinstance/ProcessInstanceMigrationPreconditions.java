@@ -359,7 +359,7 @@ public final class ProcessInstanceMigrationPreconditions {
     }
 
     final boolean activeProcessInstanceExistsForTarget =
-        messageState.existActiveProcessInstance(
+        messageState.isCorrelationKeyLocked(
             processInstance.getValue().getTenantId(),
             targetProcessDefinition.getBpmnProcessId(),
             correlationKey);

@@ -357,7 +357,7 @@ public final class MessageCorrelateBehavior {
   private boolean isCorrelationKeyHeld(
       final MessageData messageData, final MessageStartEventSubscriptionRecord subscriptionRecord) {
     return messageData.correlationKey().capacity() != 0
-        && messageState.existActiveProcessInstance(
+        && messageState.isCorrelationKeyLocked(
             messageData.tenantId(),
             subscriptionRecord.getBpmnProcessIdBuffer(),
             messageData.correlationKey());

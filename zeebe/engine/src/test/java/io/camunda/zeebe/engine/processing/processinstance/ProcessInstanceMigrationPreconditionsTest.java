@@ -9,27 +9,40 @@ package io.camunda.zeebe.engine.processing.processinstance;
 
 import static io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceMigrationPreconditions.isAdHocRelatedProcess;
 import static io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceMigrationPreconditions.isAdHocSubProcess;
+import static io.camunda.zeebe.util.buffer.BufferUtil.wrapString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.camunda.zeebe.el.ExpressionLanguage;
 import io.camunda.zeebe.el.ExpressionLanguageFactory;
 import io.camunda.zeebe.engine.processing.bpmn.clock.ZeebeFeelEngineClock;
 import io.camunda.zeebe.engine.processing.deployment.model.element.ExecutableProcess;
 import io.camunda.zeebe.engine.processing.deployment.model.transformation.BpmnTransformer;
+import io.camunda.zeebe.engine.processing.processinstance.ProcessInstanceMigrationPreconditions.ProcessInstanceMigrationPreconditionFailedException;
 import io.camunda.zeebe.engine.state.deployment.DeployedProcess;
 import io.camunda.zeebe.engine.state.deployment.PersistedProcess;
+import io.camunda.zeebe.engine.state.instance.ElementInstance;
+import io.camunda.zeebe.engine.state.mutable.MutableProcessingState;
+import io.camunda.zeebe.engine.util.ProcessingStateExtension;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.protocol.impl.record.value.processinstance.ProcessInstanceRecord;
+import io.camunda.zeebe.protocol.record.intent.ProcessInstanceIntent;
 import io.camunda.zeebe.protocol.record.value.BpmnElementType;
 import java.time.InstantSource;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 /**
- * Unit tests for {@link ProcessInstanceMigrationPreconditions} focusing on Ad-Hoc Sub-Process
- * validation.
+ * Unit tests for {@link ProcessInstanceMigrationPreconditions}: Ad-Hoc Sub-Process validation and
+ * the message start lock of the target process.
  *
- * <p>These are pure unit tests: the BPMN model is compiled directly with a {@link BpmnTransformer},
- * so they never start the engine or read its live ZeebeDb state.
+ * <p>The Ad-Hoc tests compile the BPMN model directly with a {@link BpmnTransformer}. Only the lock
+ * tests use ZeebeDb state, and none of them starts the engine.
  */
 final class ProcessInstanceMigrationPreconditionsTest {
 
@@ -136,5 +149,79 @@ final class ProcessInstanceMigrationPreconditionsTest {
   private DeployedProcess deployedProcessOf(final BpmnModelInstance model) {
     final ExecutableProcess process = transformer.transformDefinitions(model).getFirst();
     return new DeployedProcess(process, new PersistedProcess());
+  }
+
+  @Nested
+  @ExtendWith(ProcessingStateExtension.class)
+  class MessageStartLockTest {
+
+    private static final String TENANT_A = "tenant-a";
+    private static final String TENANT_B = "tenant-b";
+    private static final String TARGET_PROCESS_ID = "target";
+    private static final long PROCESS_INSTANCE_KEY = 1L;
+
+    private MutableProcessingState processingState;
+
+    @Test
+    void shouldRejectMigrationIfTenantHoldsLockForTargetProcess() {
+      // given
+      processingState
+          .getMessageState()
+          .lockCorrelationKey(TENANT_A, wrapString(TARGET_PROCESS_ID), wrapString("key"), 2L);
+
+      // when/then
+      assertThatThrownBy(() -> migrate(TENANT_A))
+          .isInstanceOf(ProcessInstanceMigrationPreconditionFailedException.class);
+    }
+
+    @Test
+    void shouldRejectMigrationIfOldLockExistsForTargetProcess() {
+      // given - a lock from before locks had a tenant
+      processingState
+          .getMessageState()
+          .putActiveProcessInstance(wrapString(TARGET_PROCESS_ID), wrapString("key"));
+
+      // when/then
+      assertThatThrownBy(() -> migrate(TENANT_A))
+          .isInstanceOf(ProcessInstanceMigrationPreconditionFailedException.class);
+    }
+
+    @Test
+    void shouldAllowMigrationIfOnlyOtherTenantHoldsLock() {
+      // given
+      processingState
+          .getMessageState()
+          .lockCorrelationKey(TENANT_A, wrapString(TARGET_PROCESS_ID), wrapString("key"), 2L);
+
+      // when/then
+      assertThatCode(() -> migrate(TENANT_B)).doesNotThrowAnyException();
+    }
+
+    private void migrate(final String tenantId) {
+      final var messageState = processingState.getMessageState();
+      messageState.putProcessInstanceCorrelationKey(PROCESS_INSTANCE_KEY, wrapString("key"));
+      final var processInstance =
+          new ElementInstance(
+              PROCESS_INSTANCE_KEY,
+              ProcessInstanceIntent.ELEMENT_ACTIVATED,
+              new ProcessInstanceRecord()
+                  .setBpmnProcessId(wrapString(PROCESS_ID))
+                  .setTenantId(tenantId));
+      final var target = mock(DeployedProcess.class);
+      when(target.getBpmnProcessId()).thenReturn(wrapString(TARGET_PROCESS_ID));
+      when(target.getProcess())
+          .thenReturn(
+              transformer
+                  .transformDefinitions(
+                      Bpmn.createExecutableProcess(TARGET_PROCESS_ID)
+                          .startEvent()
+                          .message("start")
+                          .endEvent()
+                          .done())
+                  .getFirst());
+
+      ProcessInstanceMigrationPreconditions.requireNoStartEventInstanceForTargetProcess(
+          processInstance, target, messageState);
+    }
   }
 }

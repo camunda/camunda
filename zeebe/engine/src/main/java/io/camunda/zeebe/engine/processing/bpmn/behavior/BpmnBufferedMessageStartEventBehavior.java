@@ -115,9 +115,14 @@ public final class BpmnBufferedMessageStartEventBehavior {
             metrics);
   }
 
+  /**
+   * Returns a copy of the correlation key of the context's process instance. The state reuses the
+   * buffer it returns on later reads, and the key is still needed after them.
+   */
   public Optional<DirectBuffer> findCorrelationKey(final BpmnElementContext context) {
     final var processInstanceKey = context.getProcessInstanceKey();
-    return Optional.ofNullable(messageState.getProcessInstanceCorrelationKey(processInstanceKey));
+    return Optional.ofNullable(messageState.getProcessInstanceCorrelationKey(processInstanceKey))
+        .map(BufferUtil::cloneBuffer);
   }
 
   /**
@@ -368,7 +373,9 @@ public final class BpmnBufferedMessageStartEventBehavior {
                     && !messageState.existMessageCorrelation(
                         storedMessage.getMessageKey(), process.getBpmnProcessId())
                     && !isBusinessIdAlreadyHeld(storedMessage, bpmnProcessId)
-                    && !hasLivePendingAsk(storedMessage.getMessageKey(), process.getKey())) {
+                    && !hasLivePendingAsk(storedMessage.getMessageKey(), process.getKey())
+                    && !hasTenantLock(
+                        process, storedMessage.getMessage().getCorrelationKeyBuffer())) {
 
                   if (storedMessage.getMessageKey() < messageCorrelation.messageKey) {
                     messageCorrelation.messageKey = storedMessage.getMessageKey();
@@ -392,6 +399,10 @@ public final class BpmnBufferedMessageStartEventBehavior {
 
   private Optional<Correlation> findNextMessageToCorrelate(
       final DeployedProcess process, final DirectBuffer correlationKey) {
+
+    if (hasTenantLock(process, correlationKey)) {
+      return Optional.empty();
+    }
 
     final var messageCorrelation = new Correlation();
     final var bpmnProcessId = BufferUtil.bufferAsString(process.getBpmnProcessId());
@@ -448,6 +459,17 @@ public final class BpmnBufferedMessageStartEventBehavior {
     } else {
       return Optional.empty();
     }
+  }
+
+  /**
+   * Returns {@code true} when a running instance of the process's tenant holds the correlation key.
+   * Locks without a tenant still block every tenant, but this pick-up never checked them, and still
+   * doesn't. Checking them belongs to https://github.com/camunda/camunda/issues/74445.
+   */
+  private boolean hasTenantLock(final DeployedProcess process, final DirectBuffer correlationKey) {
+    return correlationKey.capacity() > 0
+        && messageState.hasTenantCorrelationKeyLock(
+            process.getTenantId(), process.getBpmnProcessId(), correlationKey);
   }
 
   /**
