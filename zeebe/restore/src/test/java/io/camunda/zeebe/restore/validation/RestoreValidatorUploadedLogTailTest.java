@@ -854,6 +854,137 @@ final class RestoreValidatorUploadedLogTailTest {
   }
 
   @Test
+  void shouldProbeSegmentsOfOnePartitionInParallel() throws IOException {
+    // given
+    final var window = stubPartitionWithParallelReads(1, 1);
+    final var reading = new CountDownLatch(2);
+    when(backupStore.objectStore())
+        .thenReturn(
+            new ForwardingObjectStore(objectStore) {
+              @Override
+              public Optional<byte[]> getRange(
+                  final String key, final long offset, final int length) {
+                if (window.contains(key)) {
+                  awaitConcurrentReads(reading);
+                }
+                return super.getRange(key, offset, length);
+              }
+            });
+
+    // when
+    final var result = new RestoreValidator(1, backupStore, null).validate(timeRangeRequest());
+
+    // then
+    assertRestoredToMarker(result, 1);
+    assertThat(reading.getCount()).isZero();
+  }
+
+  @Test
+  void shouldMakeProgressWithAllEightWorkersReadingPartitions() throws IOException {
+    // given - exported positions require the logs of all nine partitions in one batch
+    for (int partition = 1; partition <= 9; partition++) {
+      stubPartitionWithParallelReads(partition, 9);
+    }
+    final var listing = new CountDownLatch(8);
+    final var readers = ConcurrentHashMap.<Thread>newKeySet();
+    when(backupStore.objectStore())
+        .thenReturn(
+            new ForwardingObjectStore(objectStore) {
+              @Override
+              public List<StoredObject> list(
+                  final String prefix, final @Nullable String startAfter, final int limit) {
+                readers.add(Thread.currentThread());
+                awaitConcurrentReads(listing);
+                return super.list(prefix, startAfter, limit);
+              }
+
+              @Override
+              public Optional<byte[]> getRange(
+                  final String key, final long offset, final int length) {
+                readers.add(Thread.currentThread());
+                return super.getRange(key, offset, length);
+              }
+            });
+    final var validator = new RestoreValidator(9, backupStore, partition -> BACKUP_POSITION + 20);
+
+    // when
+    final var result = validator.validate(rdbmsRequest(null));
+
+    // then - the same eight workers must read the footers inline to make progress
+    assertRestoredToMarker(result, 9);
+    assertThat(listing.getCount()).isZero();
+    assertThat(readers).hasSize(8);
+  }
+
+  @Test
+  void shouldInterruptParallelFooterReadsAtTheSharedDeadline() throws Exception {
+    // given - partition 1 spends nine seconds of the ten-second deadline
+    stubPartition(1, metadata(1, 2, Optional.of(CLUSTER_ID)), streamingBackup(2));
+    final var first = uploadLog(1, HISTORY_ID, MARKER_POSITION);
+    final var window = stubPartitionWithParallelReads(2, 2);
+    final var now = new AtomicReference<>(BACKUP_TIME);
+    final var interrupted = new CountDownLatch(2);
+    final var readers = new ConcurrentHashMap<String, Thread>();
+    when(backupStore.objectStore())
+        .thenReturn(
+            new ForwardingObjectStore(objectStore) {
+              @Override
+              public Optional<byte[]> getRange(
+                  final String key, final long offset, final int length) {
+                if (key.equals(first)) {
+                  now.set(BACKUP_TIME.plusSeconds(9));
+                } else if (window.contains(key)) {
+                  readers.put(key, Thread.currentThread());
+                  try {
+                    new CountDownLatch(1).await();
+                  } catch (final InterruptedException e) {
+                    interrupted.countDown();
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                  }
+                }
+                return super.getRange(key, offset, length);
+              }
+            });
+    final var validator = new RestoreValidator(2, backupStore, null, now::get);
+
+    // when
+    final var started = System.nanoTime();
+    final var result = validator.validate(timeRangeRequest());
+
+    // then - neither footer read gets a fresh timeout
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+    assertThat(result.getLeft()).hasMessageContaining("Timed out");
+    assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(readers).containsOnlyKeys(window);
+    assertThat(readers.values()).doesNotHaveDuplicates();
+  }
+
+  private List<String> stubPartitionWithParallelReads(final int partition, final int count)
+      throws IOException {
+    stubPartition(
+        partition, metadata(partition, count, Optional.of(CLUSTER_ID)), streamingBackup(count));
+    // The second backward window [107, 128] spans two objects.
+    uploadLog(partition, HISTORY_ID, 1, 106);
+    final var first = uploadLog(partition, HISTORY_ID, 107, 117);
+    final var second = uploadLog(partition, HISTORY_ID, 118, 128);
+    uploadLog(partition, HISTORY_ID, 129, MARKER_POSITION);
+    return List.of(first, second);
+  }
+
+  private static void awaitConcurrentReads(final CountDownLatch reading) {
+    reading.countDown();
+    try {
+      if (!reading.await(2, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("Segment reads did not overlap");
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @Test
   void shouldReadTheUploadedLogOnTheBoundedProbeThreadsOnly() throws IOException {
     // given - the log spans several objects, whose footers are read while walking it
     final var readingThreads = ConcurrentHashMap.<String>newKeySet();

@@ -687,8 +687,7 @@ public class RestorePointResolver {
    */
   private static Optional<CheckpointEntry> firstCountedCheckpointAfter(
       @NonNull final BackupMetadata metadata, @NonNull final RangeEntry range) {
-    return metadata.checkpoints().stream()
-        .filter(checkpoint -> checkpoint.checkpointId() > range.end())
+    return checkpointsAfter(metadata, range.end()).stream()
         .filter(checkpoint -> !isUncountedMarker(checkpoint))
         .findFirst();
   }
@@ -769,8 +768,8 @@ public class RestorePointResolver {
       return rangeEnd;
     }
     var effectiveEnd = rangeEnd;
-    for (final var checkpoint : metadata.checkpoints()) {
-      if (checkpoint.checkpointId() <= rangeEnd.checkpointId() || isUncountedMarker(checkpoint)) {
+    for (final var checkpoint : checkpointsAfter(metadata, rangeEnd.checkpointId())) {
+      if (isUncountedMarker(checkpoint)) {
         continue;
       }
       if (!continuesTail(checkpoint, uploadedLogTail)) {
@@ -794,22 +793,32 @@ public class RestorePointResolver {
    */
   private static int indexOfCheckpoint(
       @NonNull final List<CheckpointEntry> list, final long checkpointId) {
+    final int index = indexAfter(list, checkpointId) - 1;
+    return index >= 0 && list.get(index).checkpointId() == checkpointId ? index : -1;
+  }
+
+  private static List<CheckpointEntry> checkpointsAfter(
+      final BackupMetadata metadata, final long id) {
+    final var checkpoints = metadata.checkpoints();
+    return checkpoints.subList(indexAfter(checkpoints, id), checkpoints.size());
+  }
+
+  /**
+   * The first checkpoint with a greater ID, or the list size. The metadata mirror appends
+   * increasing IDs and reloads in ID order, not timestamp order.
+   */
+  private static int indexAfter(final List<CheckpointEntry> list, final long id) {
     int low = 0;
-    int high = list.size() - 1;
-
-    while (low <= high) {
+    int high = list.size();
+    while (low < high) {
       final int mid = (low + high) >>> 1;
-      final int cmp = Long.compare(list.get(mid).checkpointId(), checkpointId);
-
-      if (cmp < 0) {
+      if (list.get(mid).checkpointId() <= id) {
         low = mid + 1;
-      } else if (cmp > 0) {
-        high = mid - 1;
       } else {
-        return mid; // checkpoint found
+        high = mid;
       }
     }
-    return -1; // key not found
+    return low;
   }
 
   /**
