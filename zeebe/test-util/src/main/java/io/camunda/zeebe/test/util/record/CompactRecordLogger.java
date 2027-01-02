@@ -2432,8 +2432,12 @@ public class CompactRecordLogger {
 
   private String summarizeStorageOrdinalPartition(final Record<?> record) {
     final var value = (StorageOrdinalPartitionRecordValue) record.getValue();
-    return "ordinal:%d status:%s scope:%s"
-        .formatted(value.getStorageOrdinal(), value.getStatus(), value.getIssuedByStrategyScope());
+    return "ordinal:%d status:%s scope:%s replaces:%d"
+        .formatted(
+            value.getStorageOrdinal(),
+            value.getStatus(),
+            value.getIssuedByStrategyScope(),
+            value.getReplacedStorageOrdinal());
   }
 
   private String formatPinnedTime(final long time) {

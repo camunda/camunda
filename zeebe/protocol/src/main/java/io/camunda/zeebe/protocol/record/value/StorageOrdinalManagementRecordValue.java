@@ -46,10 +46,4 @@ public interface StorageOrdinalManagementRecordValue
    *     it is not closed yet
    */
   String getClosedByStrategy();
-
-  /**
-   * @return the storage ordinal that this one replaced as the active storage ordinal of its scope,
-   *     or {@code -1} if there was none
-   */
-  int getReplacedStorageOrdinal();
 }

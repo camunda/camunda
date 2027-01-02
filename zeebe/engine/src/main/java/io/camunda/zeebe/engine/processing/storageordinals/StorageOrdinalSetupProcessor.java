@@ -14,12 +14,17 @@ import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.St
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverExecutionScheduler;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategy;
 import io.camunda.zeebe.engine.processing.storageordinals.management.rollover.StorageOrdinalRolloverStrategyFactory;
+import io.camunda.zeebe.engine.processing.storageordinals.partition.StorageOrdinalPartitionActivateProcessor;
+import io.camunda.zeebe.engine.processing.storageordinals.partition.StorageOrdinalPartitionBehaviours;
+import io.camunda.zeebe.engine.processing.storageordinals.partition.StorageOrdinalPartitionCloseProcessor;
 import io.camunda.zeebe.engine.processing.streamprocessor.TypedRecordProcessors;
 import io.camunda.zeebe.engine.processing.streamprocessor.writers.Writers;
 import io.camunda.zeebe.engine.state.immutable.ScheduledTaskState;
+import io.camunda.zeebe.engine.state.immutable.StorageOrdinalPartitionState;
 import io.camunda.zeebe.engine.state.mutable.MutableStorageOrdinalManagementState;
 import io.camunda.zeebe.protocol.record.ValueType;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
+import io.camunda.zeebe.protocol.record.intent.StorageOrdinalPartitionIntent;
 import io.camunda.zeebe.stream.api.state.KeyGenerator;
 import java.time.InstantSource;
 import java.util.List;
@@ -32,6 +37,8 @@ public final class StorageOrdinalSetupProcessor {
 
   public static void addStorageOrdinalProcessors(
       final MutableStorageOrdinalManagementState managementState,
+      final StorageOrdinalPartitionState partitionState,
+      final int partitionId,
       final Supplier<ScheduledTaskState> scheduledTaskStateFactory,
       final TypedRecordProcessors typedRecordProcessors,
       final Writers writers,
@@ -53,6 +60,9 @@ public final class StorageOrdinalSetupProcessor {
             rolloverStrategies,
             clock);
 
+    final StorageOrdinalPartitionBehaviours partitionBehaviours =
+        new StorageOrdinalPartitionBehaviours(partitionState, partitionId);
+
     typedRecordProcessors
         .withListener(
             new StorageOrdinalRolloverExecutionScheduler(
@@ -66,6 +76,14 @@ public final class StorageOrdinalSetupProcessor {
             ValueType.STORAGE_ORDINAL_MANAGEMENT,
             StorageOrdinalManagementIntent.CLOSE,
             new StorageOrdinalManagementCloseProcessor(
-                processingManagementBehaviours, writers, keyGenerator));
+                processingManagementBehaviours, writers, keyGenerator))
+        .onCommand(
+            ValueType.STORAGE_ORDINAL_PARTITION,
+            StorageOrdinalPartitionIntent.ACTIVATE,
+            new StorageOrdinalPartitionActivateProcessor(partitionBehaviours, writers))
+        .onCommand(
+            ValueType.STORAGE_ORDINAL_PARTITION,
+            StorageOrdinalPartitionIntent.CLOSE,
+            new StorageOrdinalPartitionCloseProcessor(partitionBehaviours, writers));
   }
 }

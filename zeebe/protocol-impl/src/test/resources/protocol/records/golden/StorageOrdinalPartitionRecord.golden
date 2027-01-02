@@ -22,12 +22,16 @@ import io.camunda.zeebe.protocol.record.value.StorageOrdinalStatus;
 public class StorageOrdinalPartitionRecord extends UnifiedRecordValue
     implements StorageOrdinalPartitionRecordValue {
 
+  public static final StringValue PARTITION_ID_KEY = new StringValue("partitionId");
   public static final StringValue STORAGE_ORDINAL_KEY = new StringValue("storageOrdinal");
   public static final StringValue STATUS_KEY = new StringValue("status");
   public static final StringValue TRANSITIONED_AT_KEY = new StringValue("transitionedAt");
   public static final StringValue ISSUED_BY_STRATEGY_SCOPE_KEY =
       new StringValue("issuedByStrategyScope");
-  public static final StringValue PARTITION_ID_KEY = new StringValue("partitionId");
+  public static final StringValue REPLACED_STORAGE_ORDINAL_KEY =
+      new StringValue("replacedStorageOrdinal");
+
+  private final IntegerProperty partitionIdProp = new IntegerProperty(PARTITION_ID_KEY, -1);
 
   private final IntegerProperty storageOrdinalProp = new IntegerProperty(STORAGE_ORDINAL_KEY, 0);
 
@@ -40,21 +44,38 @@ public class StorageOrdinalPartitionRecord extends UnifiedRecordValue
   private final StringProperty issuedByStrategyScopeProp =
       new StringProperty(ISSUED_BY_STRATEGY_SCOPE_KEY, "");
 
-  private final IntegerProperty partitionIdProp = new IntegerProperty(PARTITION_ID_KEY, -1);
+  /**
+   * The storage ordinal that this one replaces as the active storage ordinal of its scope. The
+   * partition closes it, if it is the active one of the scope, before it makes this storage ordinal
+   * active.
+   */
+  private final IntegerProperty replacedStorageOrdinalProp =
+      new IntegerProperty(REPLACED_STORAGE_ORDINAL_KEY, -1);
 
   public StorageOrdinalPartitionRecord() {
-    super(5);
-    declareProperty(storageOrdinalProp)
+    super(6);
+    declareProperty(partitionIdProp)
+        .declareProperty(storageOrdinalProp)
         .declareProperty(statusProp)
         .declareProperty(transitionedAtProp)
         .declareProperty(issuedByStrategyScopeProp)
-        .declareProperty(partitionIdProp);
+        .declareProperty(replacedStorageOrdinalProp);
   }
 
   public StorageOrdinalPartitionRecord copy() {
     final StorageOrdinalPartitionRecord copy = new StorageOrdinalPartitionRecord();
     copy.copyFrom(this);
     return copy;
+  }
+
+  @Override
+  public int getPartitionId() {
+    return partitionIdProp.getValue();
+  }
+
+  public StorageOrdinalPartitionRecord setPartitionId(final int partitionId) {
+    partitionIdProp.setValue(partitionId);
+    return this;
   }
 
   @Override
@@ -99,12 +120,12 @@ public class StorageOrdinalPartitionRecord extends UnifiedRecordValue
   }
 
   @Override
-  public int getPartitionId() {
-    return partitionIdProp.getValue();
+  public int getReplacedStorageOrdinal() {
+    return replacedStorageOrdinalProp.getValue();
   }
 
-  public StorageOrdinalPartitionRecord setPartitionId(final int partitionId) {
-    partitionIdProp.setValue(partitionId);
+  public StorageOrdinalPartitionRecord setReplacedStorageOrdinal(final int replacedStorageOrdinal) {
+    replacedStorageOrdinalProp.setValue(replacedStorageOrdinal);
     return this;
   }
 }

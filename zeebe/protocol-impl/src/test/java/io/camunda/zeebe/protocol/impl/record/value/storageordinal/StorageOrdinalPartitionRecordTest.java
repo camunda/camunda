@@ -23,13 +23,15 @@ final class StorageOrdinalPartitionRecordTest {
             .setPartitionId(3)
             .setStatus(StorageOrdinalStatus.CLOSED)
             .setTransitionedAt(2_000L)
-            .setIssuedByStrategyScope("global");
+            .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(5);
 
     // when
     final var copy = original.copy();
 
     // then
     assertThat(copy).isNotSameAs(original).isEqualTo(original);
+    assertThat(copy.getReplacedStorageOrdinal()).isEqualTo(5);
   }
 
   @Test
@@ -40,7 +42,9 @@ final class StorageOrdinalPartitionRecordTest {
             .setStorageOrdinal(11)
             .setPartitionId(3)
             .setStatus(StorageOrdinalStatus.ACTIVE)
-            .setIssuedByStrategyScope("global");
+            .setTransitionedAt(1_000L)
+            .setIssuedByStrategyScope("global")
+            .setReplacedStorageOrdinal(5);
     final var copy = original.copy();
 
     // when
@@ -48,12 +52,25 @@ final class StorageOrdinalPartitionRecordTest {
         .setStorageOrdinal(22)
         .setPartitionId(4)
         .setStatus(StorageOrdinalStatus.CLOSED)
-        .setIssuedByStrategyScope("partition:4");
+        .setTransitionedAt(2_000L)
+        .setIssuedByStrategyScope("partition:4")
+        .setReplacedStorageOrdinal(9);
 
     // then
     assertThat(copy.getStorageOrdinal()).isEqualTo(11);
     assertThat(copy.getPartitionId()).isEqualTo(3);
     assertThat(copy.getStatus()).isEqualTo(StorageOrdinalStatus.ACTIVE);
+    assertThat(copy.getTransitionedAt()).isEqualTo(1_000L);
     assertThat(copy.getIssuedByStrategyScope()).isEqualTo("global");
+    assertThat(copy.getReplacedStorageOrdinal()).isEqualTo(5);
+  }
+
+  @Test
+  void shouldHaveNoReplacedStorageOrdinalByDefault() {
+    // when
+    final var record = new StorageOrdinalPartitionRecord();
+
+    // then
+    assertThat(record.getReplacedStorageOrdinal()).isEqualTo(-1);
   }
 }

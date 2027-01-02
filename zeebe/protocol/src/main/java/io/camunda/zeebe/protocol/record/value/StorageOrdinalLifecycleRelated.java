@@ -49,4 +49,10 @@ public interface StorageOrdinalLifecycleRelated {
    *     processId:<bpmnProcessId>}, or an empty string if it is not set
    */
   String getIssuedByStrategyScope();
+
+  /**
+   * @return the storage ordinal that this one replaced as the active storage ordinal of its scope,
+   *     or {@code -1} if there was none
+   */
+  int getReplacedStorageOrdinal();
 }

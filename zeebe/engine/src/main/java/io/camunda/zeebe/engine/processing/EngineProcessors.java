@@ -338,6 +338,8 @@ public final class EngineProcessors {
 
     StorageOrdinalSetupProcessor.addStorageOrdinalProcessors(
         processingState.getStorageOrdinalManagementState(),
+        processingState.getStorageOrdinalPartitionState(),
+        typedRecordProcessorContext.getPartitionId(),
         scheduledTaskStateFactory,
         typedRecordProcessors,
         writers,

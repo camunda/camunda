@@ -43,6 +43,7 @@ import io.camunda.zeebe.protocol.impl.record.value.scaling.ScaleRecord;
 import io.camunda.zeebe.protocol.impl.record.value.secretreference.SecretReferenceRecord;
 import io.camunda.zeebe.protocol.impl.record.value.signal.SignalSubscriptionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalManagementRecord;
+import io.camunda.zeebe.protocol.impl.record.value.storageordinal.StorageOrdinalPartitionRecord;
 import io.camunda.zeebe.protocol.impl.record.value.tenant.TenantRecord;
 import io.camunda.zeebe.protocol.impl.record.value.timer.TimerRecord;
 import io.camunda.zeebe.protocol.impl.record.value.usertask.UserTaskRecord;
@@ -80,6 +81,7 @@ import io.camunda.zeebe.protocol.record.intent.RoleIntent;
 import io.camunda.zeebe.protocol.record.intent.SecretReferenceIntent;
 import io.camunda.zeebe.protocol.record.intent.SignalSubscriptionIntent;
 import io.camunda.zeebe.protocol.record.intent.StorageOrdinalManagementIntent;
+import io.camunda.zeebe.protocol.record.intent.StorageOrdinalPartitionIntent;
 import io.camunda.zeebe.protocol.record.intent.TenantIntent;
 import io.camunda.zeebe.protocol.record.intent.TimerIntent;
 import io.camunda.zeebe.protocol.record.intent.UserTaskIntent;
@@ -301,6 +303,13 @@ public final class RecordToWrite implements LogAppendEntry {
   public RecordToWrite storageOrdinal(
       final StorageOrdinalManagementIntent intent, final StorageOrdinalManagementRecord value) {
     recordMetadata.valueType(ValueType.STORAGE_ORDINAL_MANAGEMENT).intent(intent);
+    unifiedRecordValue = value;
+    return this;
+  }
+
+  public RecordToWrite storageOrdinalPartition(
+      final StorageOrdinalPartitionIntent intent, final StorageOrdinalPartitionRecord value) {
+    recordMetadata.valueType(ValueType.STORAGE_ORDINAL_PARTITION).intent(intent);
     unifiedRecordValue = value;
     return this;
   }

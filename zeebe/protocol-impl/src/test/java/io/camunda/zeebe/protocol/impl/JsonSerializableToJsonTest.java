@@ -5754,14 +5754,16 @@ final class JsonSerializableToJsonTest {
                     .setPartitionId(3)
                     .setStatus(StorageOrdinalStatus.CLOSED)
                     .setTransitionedAt(2000L)
-                    .setIssuedByStrategyScope("global"),
+                    .setIssuedByStrategyScope("global")
+                    .setReplacedStorageOrdinal(5),
         """
         {
           "storageOrdinal": 11,
           "partitionId": 3,
           "status": "CLOSED",
           "transitionedAt": 2000,
-          "issuedByStrategyScope": "global"
+          "issuedByStrategyScope": "global",
+          "replacedStorageOrdinal": 5
         }
         """
       },
@@ -5774,7 +5776,8 @@ final class JsonSerializableToJsonTest {
           "partitionId": -1,
           "status": "PENDING",
           "transitionedAt": -1,
-          "issuedByStrategyScope": ""
+          "issuedByStrategyScope": "",
+          "replacedStorageOrdinal": -1
         }
         """
       },
