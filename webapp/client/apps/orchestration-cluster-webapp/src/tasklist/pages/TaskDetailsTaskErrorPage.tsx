@@ -7,13 +7,19 @@
  */
 
 import {Alert, Button} from '@camunda/design-system';
-import type {ErrorComponentProps} from '@tanstack/react-router';
+import {useRouter, type ErrorComponentProps} from '@tanstack/react-router';
+import {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {TruncatedVariableError} from '#/shared/errors';
 
 const TaskDetailsTaskErrorPage: React.FC<ErrorComponentProps> = ({error, reset}) => {
 	const {t} = useTranslation();
+	const router = useRouter();
 	const isTruncatedVariableError = error instanceof TruncatedVariableError;
+	const handleRetry = useCallback(() => {
+		reset();
+		void router.invalidate();
+	}, [reset, router]);
 
 	return (
 		<div className="flex h-full w-full flex-col items-center justify-center gap-4 p-4" data-testid="task-tab-content">
@@ -33,7 +39,7 @@ const TaskDetailsTaskErrorPage: React.FC<ErrorComponentProps> = ({error, reset})
 				)}
 			/>
 			{isTruncatedVariableError ? null : (
-				<Button variant="secondary" onClick={reset}>
+				<Button variant="secondary" onClick={handleRetry}>
 					{t('tasklist.taskDetailsProcessRetryButtonLabel')}
 				</Button>
 			)}
