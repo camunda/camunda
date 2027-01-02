@@ -81,6 +81,46 @@ final class MsgpackObjectProcessorTest {
   }
 
   @Test
+  void shouldRequireANullableImmutableValueUntilSet() throws Exception {
+    // given
+    final var value =
+        source(
+            "Empty",
+            """
+        import io.camunda.zeebe.msgpack.spec.MsgPackReader;
+        import io.camunda.zeebe.msgpack.spec.MsgPackWriter;
+        @MsgpackValue public record Empty() {
+          public static Empty read(MsgPackReader reader) {
+            if (reader.readMapHeader() != 0) throw new IllegalArgumentException();
+            return new Empty();
+          }
+          public int write(MsgPackWriter writer) { return writer.writeMapHeader(0); }
+          public int getLength() { return MsgPackWriter.getEncodedMapHeaderLength(0); }
+        }
+        """);
+    final var codec = codecOf("@Nullable Empty payload;", value);
+    final var target = codec.newInstance();
+    final var message =
+        encoded(
+            w -> {
+              w.writeMapHeader(1);
+              w.writeString(utf8("payload"));
+              w.writeMapHeader(0);
+            });
+
+    // when
+    codec.read(target, message);
+
+    // then
+    assertThat(codec.write(target)).isEqualTo(message);
+    target.reset();
+    assertThat(get(target, "payload")).isNull();
+    assertThatThrownBy(() -> codec.write(target)).hasMessageContaining("payload");
+    final var missing = encoded(w -> w.writeMapHeader(0));
+    assertThatThrownBy(() -> codec.read(target, missing)).hasMessageContaining("payload");
+  }
+
+  @Test
   void shouldKeepTheDefaultOfAMissingEnum() throws Exception {
     // given
     final var codec = codecOf("Kind kind = Kind.TWO; int count = 1;", enumKind());

@@ -12,6 +12,7 @@ import io.camunda.zeebe.msgpack.pojo.Document;
 import io.camunda.zeebe.msgpack.pojo.Ignore;
 import io.camunda.zeebe.msgpack.pojo.Key;
 import io.camunda.zeebe.msgpack.pojo.MsgpackObject;
+import io.camunda.zeebe.msgpack.pojo.MsgpackValue;
 import io.camunda.zeebe.msgpack.pojo.Raw;
 import io.camunda.zeebe.msgpack.pojo.Sanitized;
 import java.util.ArrayList;
@@ -325,7 +326,7 @@ final class ModelBuilder {
             || isType(field.asType(), REQUIRED_BUFFER);
     if (nullable && (!kind.nullable || holder)) {
       throw new IllegalArgumentException(
-          ("Field %s must not be @Nullable: only a string, binary, raw, document, enum, Boolean, "
+          ("Field %s must not be @Nullable: only a string, binary, raw, document, enum, @MsgpackValue, Boolean, "
                   + "Long or Integer field can be unset. Use Long, Integer, RequiredLong or "
                   + "RequiredInt for a long or int")
               .formatted(fieldName));
@@ -413,6 +414,9 @@ final class ModelBuilder {
         if (element.getKind() == ElementKind.ENUM) {
           requireNoToString(element, field);
           return Type.ENUM;
+        }
+        if (element.getAnnotation(MsgpackValue.class) != null) {
+          return Type.VALUE;
         }
         if (element.getAnnotation(MsgpackObject.class) != null) {
           return Type.NESTED;
@@ -617,7 +621,7 @@ final class ModelBuilder {
   }
 
   private String javaType(final TypeMirror mirror, final Type kind) {
-    return kind == Type.ENUM || kind == Type.NESTED
+    return kind == Type.ENUM || kind == Type.VALUE || kind == Type.NESTED
         ? ((TypeElement) ((DeclaredType) mirror).asElement()).getQualifiedName().toString()
         : mirror.toString();
   }

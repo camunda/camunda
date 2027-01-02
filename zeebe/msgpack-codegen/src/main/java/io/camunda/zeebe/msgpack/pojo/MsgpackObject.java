@@ -36,17 +36,18 @@ import java.lang.annotation.Target;
  * (stored by {@code toString()}), {@code List<String>} and {@code List<DirectBuffer>} (arrays of
  * strings), {@code List<Long>}, {@code List<Integer>}, {@code org.agrona.collections.IntArrayList}
  * and {@code LongArrayList} (arrays of integers, the agrona ones without boxing), lists of these
- * {@code List}s to any depth (arrays of arrays), other {@link MsgpackObject} types and {@code
- * io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code UnpackedObject}, embedded as a nested
- * map that references the source buffer), and {@code final List}s of those (also nested), stored as
- * an array of maps. A list of them starts empty and its items need a public constructor without
- * parameters. List elements cannot be nullable. {@code PackedValue} is not supported as a field or
- * list element because it can write zero bytes. Use {@link Raw} on a buffer field instead.
+ * {@code List}s to any depth (arrays of arrays), immutable {@link MsgpackValue} fields, other
+ * {@link MsgpackObject} types and {@code io.camunda.zeebe.msgpack.value.BaseValue}s (e.g. an {@code
+ * UnpackedObject}, embedded as a nested map that references the source buffer), and {@code final
+ * List}s of those (also nested), stored as an array of maps. A list of them starts empty and its
+ * items need a public constructor without parameters. List elements cannot be nullable. {@code
+ * PackedValue} is not supported as a field or list element because it can write zero bytes. Use
+ * {@link Raw} on a buffer field instead.
  *
  * <p>A property without default, like a legacy property declared without one, is a {@link
  * RequiredLong}, {@link RequiredInt} or {@link RequiredBuffer}, or a {@code @Nullable} {@code
- * DirectBuffer}, {@code String}, enum, {@code Boolean}, {@code Long} or {@code Integer}. Writing it
- * while unset, and reading a message without its key, fails.
+ * DirectBuffer}, {@code String}, enum, {@link MsgpackValue}, {@code Boolean}, {@code Long} or
+ * {@code Integer}. Writing it while unset, and reading a message without its key, fails.
  *
  * <p>Buffer fields with a default need an initializer. The default buffer is shared, so it must
  * never be modified. For a buffer without a default, {@link RequiredBuffer} supports the same

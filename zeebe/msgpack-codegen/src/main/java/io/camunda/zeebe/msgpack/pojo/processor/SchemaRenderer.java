@@ -34,7 +34,7 @@ final class SchemaRenderer {
       case BINARY -> "binary";
       case DOCUMENT -> "document";
       case RAW -> "raw";
-      case RAW_MAP -> "map";
+      case RAW_MAP, VALUE -> "map";
       case ENUM -> "enum<" + simpleName(property.javaType()) + ">";
       case NESTED -> nestedType(property.javaType());
       case LIST -> listType(property.listElement());

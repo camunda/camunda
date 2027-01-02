@@ -133,6 +133,7 @@ final class CodecRenderer {
             case BINARY -> "    w.writeBinary($value);\n";
             case RAW, RAW_MAP -> "    w.writeRaw(Decoding.raw($value, $key));\n";
             case DOCUMENT -> "    w.writeBinary(DocumentValue.normalize($value));\n";
+            case VALUE -> "    $value.write(w);\n";
             case ENUM -> "    w.writeString(ENUM_NAMES_$i[$value.ordinal()]);\n";
             case LIST -> "$list";
             case NESTED ->
@@ -168,6 +169,7 @@ final class CodecRenderer {
             case BOOLEAN, BOXED_BOOLEAN ->
                 "    n += MsgPackWriter.getEncodedBooleanValueLength();\n";
             case STRING -> "    n += MsgPackWriter.getEncodedStringLength($value.capacity());\n";
+            case VALUE -> "    n += $value.getLength();\n";
             case JAVA_STRING -> "    n += MsgPackWriter.getEncodedStringLength($value);\n";
             case BINARY ->
                 "    n += MsgPackWriter.getEncodedBinaryValueLength($value.capacity());\n";
@@ -214,6 +216,7 @@ final class CodecRenderer {
             case REQUIRED_LONG -> "target.$field.set(r.readInteger());";
             case REQUIRED_INT -> "target.$field.set(r.readInt());";
             case STRING -> readBuffer(p, true, "readString");
+            case VALUE -> "target.$field = $type.read(r);";
             case JAVA_STRING -> "target.$field = r.readStringUtf8();";
             case RAW -> readBuffer(p, true, "readRaw");
             case RAW_MAP -> readBuffer(p, false, "readRawMap");

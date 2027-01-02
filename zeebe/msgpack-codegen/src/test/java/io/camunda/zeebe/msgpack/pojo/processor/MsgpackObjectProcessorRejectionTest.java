@@ -40,6 +40,31 @@ final class MsgpackObjectProcessorRejectionTest {
         .anyMatch(e -> fragments.stream().allMatch(e::contains));
   }
 
+  @Test
+  void shouldRejectInvalidImmutableValueMethodsEvenWithoutAnEnclosingPojo() {
+    // given
+    final var value =
+        source(
+            "Bad",
+            """
+        import io.camunda.zeebe.msgpack.spec.MsgPackReader;
+        @MsgpackValue public final class Bad {
+          public Bad read(MsgPackReader reader) { return this; }
+          public int write(MsgPackReader reader) { return 0; }
+          public long getLength() { return 0; }
+        }
+        """);
+
+    // when
+    final var result = compile(value);
+
+    // then
+    assertThat(result.errors())
+        .anyMatch(e -> e.contains("public static sample.Bad read(MsgPackReader)"))
+        .anyMatch(e -> e.contains("public int write(MsgPackWriter)"))
+        .anyMatch(e -> e.contains("public int getLength()"));
+  }
+
   static Stream<Arguments> invalidPojos() {
     return Stream.of(
         classes(
